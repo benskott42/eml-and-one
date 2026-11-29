@@ -2,7 +2,8 @@ import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
-import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { encloseInv, type InvPart } from "./ball-inv";
+import { besideSumOf, invMeaningsOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -958,9 +959,20 @@ export function engineEnclose(
       }
     }
     if (isInf(y.im) && isExactZero(y.re)) return [{ re: infinite(false), im: fromQ(y.im.v.isNeg() ? qNeg(QHALF) : QHALF), key }];
-    if (isInf(y.re) && isExactZero(y.im)) {
-      // ln(+∞) is +∞; ln(−∞ ± 0i) is +∞ − iπ, on the cut.
-      return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
+    // (b1) dirLowerLog: an exact real ±∞ and any finite imag ball ψ.
+    // ln(+∞ + iψ) = +∞, with imag an exact 0 of sign sgn ψ (both signs when ψ contains 0).
+    // ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ ≤ 0 (including ±0).
+    // A non-exact ψ that contains 0 on the −∞ side is π against −π, so it is refused.
+    if (isInf(y.re) && y.re.exact && y.im.v.isFinite() && y.im.r.isFinite()) {
+      const psiPos = y.im.v.gt(y.im.r);
+      const psiNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
+      const psiExact = isExactZero(y.im);
+      if (y.re.v.isNeg()) {
+        if (!psiExact && !psiPos && !psiNeg) fail();
+        return [{ re: infinite(false), im: psiPos ? fromQ(QONE) : fromQ(qNeg(QONE)), key }];
+      }
+      const zeros = psiExact ? [y.im.v.isNeg()] : psiPos ? [false] : psiNeg ? [true] : [false, true];
+      return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key } : {}) }));
     }
     if (!y.re.v.isFinite() || !y.im.v.isFinite()) fail();
     if (zeroVector(y)) sawLn0 = true;
@@ -1181,6 +1193,12 @@ export function engineEnclose(
     if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
     const x = xs[0] as Ball;
     const y = ys ? (ys[0] as Ball) : undefined;
+    // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
+    // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
+    // part still skips the word and walks the gates.
+    if ((op === "twoMul" || op === "mulTwo" || op === "divTwo") && isExactZero(x.re) && x.re.v.isNeg() && isExactZero(x.im) && !x.im.v.isNeg()) {
+      return [{ re: NEG_ZERO, im: ZERO }];
+    }
     if (!finiteBall(x) || negZeroPart(x) || (y && (!finiteBall(y) || negZeroPart(y)))) return null;
     const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
     // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
@@ -1235,11 +1253,42 @@ export function engineEnclose(
    * sinh(x) − x must not cancel because the shortcut made sinh(x) the node x.
    */
   /**
+   * Theorem A: asin z = A(z) + R with |R| ≤ (1 + m⁻²)/(4m²) for |z| ≥ m ≥ 2.
+   * The circuit is A. The side is re-checked on the ball; an imag ball that
+   * contains 0 is refused (the two banks differ by about 2·acosh|x|). On an
+   * axis R is purely imaginary, so the real part of A is kept.
+   */
+  const widenAsym = (cur: Ball, a: Ball, side: "U" | "L" | undefined): Ball => {
+    const gap = (v: Decimal, r: Decimal): Decimal => {
+      const g = new DD(dn(v)).sub(new DU(r));
+      return g.gt(0) ? g : zeroD;
+    };
+    const gx = gap(a.re.v, a.re.r);
+    const gy = gap(a.im.v, a.im.r);
+    const m = new DD(gx).mul(gx).add(new DD(gy).mul(gy)).sqrt();
+    if (m.lt(2)) fail("series-range");
+    const imPos = a.im.v.gt(a.im.r);
+    const imNeg = a.im.v.isNeg() && a.im.v.abs().gt(a.im.r);
+    const im0 = isExactZero(a.im);
+    const rePos = a.re.v.gt(a.re.r);
+    const reNeg = a.re.v.isNeg() && a.re.v.abs().gt(a.re.r);
+    const ballSide: "U" | "L" | null = imNeg || (im0 && rePos) ? "U" : imPos || (im0 && reNeg) ? "L" : null;
+    if (!ballSide || (side !== undefined && side !== ballSide)) fail("series-side");
+    const m2 = new DD(m).mul(m);
+    const num = new DU(1).add(new DU(1).div(m2));
+    const den = new DD(4).mul(m2);
+    const extra = num.div(den);
+    const onAxis = im0 || isExactZero(a.re);
+    const widen = (c: Comp): Comp => (c.v.isFinite() ? { v: c.v, r: c.r.add(extra), exact: false } : c);
+    return { re: onAxis ? cur.re : widen(cur.re), im: widen(cur.im), key: atom(`A${cur.key ?? 0}`) };
+  };
+  /**
    * A shortcut that recorded what it stands for, f(arg) (facts.ts noteSeriesMeaning): the
    * hull of the circuit's ball and f's Taylor enclosure on each candidate of arg's ball
    * (ball-series.ts, which proves the remainder). The hull, not f alone, because a
    * hash-consed node may also be reached as its plain circuit. A part stays an exact 0
    * only where the circuit has that exact 0 and f is 0 on the whole rectangle.
+   * An asinAsym meaning is Theorem A above, not a Taylor polynomial.
    */
   const hullSeries = (n: Node, balls: Ball[]): Ball[] => {
     const meanings = seriesMeaningsOf(n);
@@ -1262,6 +1311,10 @@ export function engineEnclose(
         if (!args) fail("series-arg");
         for (const a of args as Ball[]) {
           if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
+          if (m.fn === "asinAsym") {
+            cur = widenAsym(cur, a, m.side);
+            continue;
+          }
           const f = seriesEnclose(m.fn, { v: a.re.v, r: a.re.r }, { v: a.im.v, r: a.im.r }, P);
           if (!f) fail("series-range");
           const g = f as NonNullable<typeof f>;
@@ -1291,9 +1344,36 @@ export function engineEnclose(
           const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
           extra = extra.add(m.mul(m).mul(m));
         }
-        return { re: widen(b.re, extra), im: widen(b.im, extra), key: atom(`W${n.id}`) };
+        // A real leading-term shortcut (sinh, artanh, arcsin of a real) stays real:
+        // the dropped tail is real, so an exact 0 imag is not widened into a bound.
+        const keepIm = seriesShortcutText(n) === "series shortcut: the leading term z, for a small |z|" && isExactZero(b.im);
+        return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), key: atom(`W${n.id}`) };
       }),
     );
+  };
+  const fromInv = (p: InvPart): Comp => {
+    if (p.q) return fromQ({ n: p.q.n, d: p.q.d });
+    if (p.exact && (p.negZero || p.v === "-0")) return NEG_ZERO;
+    if (p.exact && p.v === "0") return ZERO;
+    if (p.exact) {
+      const v = new B(p.v);
+      return v.sd() <= P ? { v, r: zeroU, exact: true } : { v, r: ulp(v), exact: false };
+    }
+    return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
+  };
+  /** The template ball of a marked inverse, or null to walk the lowering instead. */
+  const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
+    const args = memo.get(m.arg);
+    if (!args) return null;
+    const out: Ball[] = [];
+    for (const a of args) {
+      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P);
+      if (ans.kind === "refuse") return "refuse";
+      if (ans.kind === "fallback") return null;
+      for (const b of ans.balls) out.push({ re: fromInv(b.re), im: fromInv(b.im), key: atom(`I${m.arg.id}:${out.length}`) });
+    }
+    if (out.length === 0 || out.length > MAX_BRANCHES) return null;
+    return out;
   };
   /** The RPN word of each small pure subtree, for the recognized words above. */
   const words = new Map<Node, string>();
@@ -1313,6 +1393,23 @@ export function engineEnclose(
         stack.push({ n, seen: frame.seen, args: true });
         for (const m of pending) stack.push({ n: m.arg, seen: false });
         continue;
+      }
+      const invs = invMeaningsOf(n);
+      const invPending = invs.filter((m) => !memo.has(m.arg));
+      if (invPending.length) {
+        if (frame.args) return { ok: false, reason: "missingChild" };
+        stack.push({ n, seen: frame.seen, args: true });
+        for (const m of invPending) stack.push({ n: m.arg, seen: false });
+        continue;
+      }
+      if (invs.length) {
+        const templ = invOf(invs[0] as InvMeaning);
+        // A cut the template will not certify (Im exactly −0) falls through to the
+        // gate walk. The walk is the round-10 enclosure, which had no wrong certificate.
+        if (Array.isArray(templ)) {
+          put(n, templ);
+          continue;
+        }
       }
       if (++steps > maxNodes * 2) return { ok: false, reason: "maxNodes" };
       // Running out of time is not "the enclosure could not confirm": a caller that
