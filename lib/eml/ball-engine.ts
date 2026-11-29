@@ -55,7 +55,45 @@ import { EmlLimitError, type Node } from "./node";
  * is carried; candidates that exp brings back together are merged. The value is
  * confirmed only if every candidate confirms it.
  */
-type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: number; key?: number };
+/** An exact rational, reduced, d > 0. */
+type Q = { n: bigint; d: bigint };
+const B0 = BigInt(0);
+const B1 = BigInt(1);
+const B2 = BigInt(2);
+function gcd(a: bigint, b: bigint): bigint {
+  let x = a < B0 ? -a : a;
+  let y = b < B0 ? -b : b;
+  while (y !== B0) [x, y] = [y, x % y];
+  return x;
+}
+function qOf(n: bigint, d: bigint = B1): Q {
+  if (d < B0) [n, d] = [-n, -d];
+  const g = gcd(n, d) || B1;
+  return { n: n / g, d: d / g };
+}
+const qSub = (a: Q, b: Q): Q => qOf(a.n * b.d - b.n * a.d, a.d * b.d);
+const qMul = (a: Q, b: Q): Q => qOf(a.n * b.n, a.d * b.d);
+const qNeg = (a: Q): Q => ({ n: -a.n, d: a.d });
+const qEq = (a: Q, b: Q): boolean => a.n === b.n && a.d === b.d;
+const Q0: Q = { n: B0, d: B1 };
+const QHALF: Q = { n: B1, d: B2 };
+const QONE: Q = { n: B1, d: B1 };
+/** q mod 2 into [−1, 1): exp(iqπ) is periodic in 2, and the lower bank keeps −1. */
+function qWrap(q: Q): Q {
+  const twoD = B2 * q.d;
+  let m = (q.n + q.d) % twoD;
+  if (m < B0) m += twoD;
+  return qOf(m - q.d, q.d);
+}
+/** A terminating decimal as an exact rational. */
+function qOfDecimal(v: Decimal): Q {
+  const [n, d] = v.toFraction();
+  return qOf(BigInt(n.toFixed(0)), BigInt(d.toFixed(0)));
+}
+/** Largest numerator or denominator a π coefficient keeps (a coefficient past it stays a ball). */
+const Q_LIMIT = BigInt("1000000000000000000000000");
+
+type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: Q; key?: number };
 type Ball = { re: Comp; im: Comp; key?: number };
 
 class BallFail extends Error {
@@ -383,9 +421,12 @@ export function engineEnclose(
     return { re, im, key };
   };
 
-  const fromQ = (q: number): Comp => {
-    if (q === 0) return ZERO;
-    const v = pi.mul(q);
+  /** q·π. The center is π at P digits times n/d, within a relative 10^(2−P). */
+  const fromQ = (q: Q): Comp => {
+    if (q.n === B0) return ZERO;
+    const big = (x: bigint) => (x < B0 ? -x : x) > Q_LIMIT;
+    const v = pi.mul(q.n.toString()).div(q.d.toString());
+    if (big(q.n) || big(q.d)) return { v, r: up(v).mul(tenU), exact: false };
     return { v, r: up(v).mul(tenU), exact: false, q };
   };
 
@@ -402,9 +443,9 @@ export function engineEnclose(
       const v = a.v.sub(b.v);
       return v.isNeg() === a.v.isNeg() ? a : { v, r: zeroU, exact: true };
     }
-    const qa = a.q ?? (isExactZero(a) ? 0 : undefined);
-    const qb = b.q ?? (isExactZero(b) ? 0 : undefined);
-    if (qa !== undefined && qb !== undefined) return fromQ(qa - qb);
+    const qa = a.q ?? (isExactZero(a) ? Q0 : undefined);
+    const qb = b.q ?? (isExactZero(b) ? Q0 : undefined);
+    if (qa !== undefined && qb !== undefined) return fromQ(qSub(qa, qb));
     if (isExactZero(b)) return a;
     if (isExactZero(a)) {
       const kb = compKey(b);
@@ -450,7 +491,7 @@ export function engineEnclose(
 
   const negComp = (c: Comp): Comp => {
     const k = compKey(c);
-    return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: c.q === 0 ? 0 : -c.q } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
+    return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: qNeg(c.q) } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
   };
   /** a + b as a − (−b); the negation is exact, signed zeros follow IEEE (−0 + −0 = −0). */
   const addBall = (a: Ball, b: Ball): Ball => subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
@@ -458,8 +499,8 @@ export function engineEnclose(
   /** cos and sin of an exact angle on an axis (0, ±1, signed zeros as exact mode snaps them), or null. */
   const axisTrig = (theta: Comp): { c: Decimal; s: Decimal } | null => {
     if (isExactZero(theta)) return { c: new B(1), s: theta.v };
-    if (theta.q === undefined || !Number.isInteger(theta.q * 2)) return null;
-    const k = (((theta.q * 2) % 4) + 4) % 4;
+    if (theta.q === undefined || (B2 * theta.q.n) % theta.q.d !== B0) return null;
+    const k = Number(((((B2 * theta.q.n) / theta.q.d) % BigInt(4)) + BigInt(4)) % BigInt(4));
     return { c: new B(k === 0 ? 1 : k === 2 ? -1 : 0), s: new B(k === 1 ? 1 : k === 3 ? -1 : 0) };
   };
 
@@ -477,7 +518,7 @@ export function engineEnclose(
   const principal = (x: Ball): boolean => {
     if (!x.re.v.isFinite()) return false;
     if (isExactZero(x.im)) return true;
-    if (x.im.q !== undefined) return x.im.q >= -1 && x.im.q < 1;
+    if (x.im.q !== undefined) return -x.im.q.d <= x.im.q.n && x.im.q.n < x.im.q.d;
     // |Im X| + r < π, the sum rounded up at P + 12 digits (a 20-digit π refused π − 10^(−120)).
     return upWide(x.im.v.abs(), x.im.r).lt(piLowD);
   };
@@ -503,10 +544,58 @@ export function engineEnclose(
   const exactProductOf = (k: number): Ball | null => {
     const combo = combos[k];
     if (!combo || combo.size === 0) return null;
-    // Cheap test first: every atom a log of an exact point, every power small.
+    // One atom (coefficient 1) may be the log of any finite nonzero ball Z, the rest logs of
+    // exact real points rₖ: then the value is Z·R with R = Π rₖ^cₖ, part by part. A π
+    // coefficient scales exactly ((q·R)·π), an exact 0 stays exact, a ball widens by |R|.
+    let free: Ball | null = null;
+    let allReal = true;
     for (const [aId, c] of combo) {
       const y = lnAtomArg.get(aId);
-      if (!y || Math.abs(c) > 8 || !exactPoint(y)) return null;
+      if (!y || Math.abs(c) > 8) return null;
+      const pt = exactPoint(y);
+      if (pt && isExactZero(y.im)) continue;
+      if (pt) {
+        allReal = false;
+        continue;
+      }
+      if (free || c !== 1 || !roundTrips(y)) return null;
+      free = y;
+    }
+    if (free) {
+      if (!allReal) return null;
+      let r = QONE;
+      for (const [aId, c] of combo) {
+        const y = lnAtomArg.get(aId) as Ball;
+        if (y === free) continue;
+        const rk = qOfDecimal(y.re.v);
+        for (let j = 0; j < Math.abs(c); j += 1) r = c > 0 ? qMul(r, rk) : qMul(r, qOf(rk.d, rk.n));
+      }
+      if (r.n === B0) return null;
+      const rNeg = r.n < B0;
+      const absR = up(new DU(r.n.toString()).div(new DU(r.d.toString())));
+      const scale = (c: Comp): Comp | null => {
+        if (!c.v.isFinite() || !c.r.isFinite()) return null;
+        if (c.q !== undefined) {
+          const qc = fromQ(qMul(c.q, r));
+          return qc.q !== undefined ? qc : null;
+        }
+        if (isExactZero(c)) return signedZero(c.v.isNeg() !== rNeg);
+        const v = c.v.mul(r.n.toString()).div(r.d.toString());
+        if (c.exact) {
+          const W = productClone(P);
+          const t = new W(c.v).mul(r.n.toString());
+          const exactV = t.div(r.d.toString());
+          if (exactV.mul(r.d.toString()).eq(t) && exactV.sd() <= P) return { v: new B(exactV), r: zeroU, exact: true };
+        }
+        // Two roundings (the product and the quotient), each under one ulp of the result.
+        return { v, r: c.r.mul(absR).add(ulp(v).mul(2)), exact: false };
+      };
+      const re = scale(free.re);
+      const im = scale(free.im);
+      if (!re || !im) return null;
+      const key = atom(`E${k}`);
+      if (!expArg.has(key)) return null;
+      return { re, im, key };
     }
     const W = productClone(P);
     let nr = new W(1);
@@ -570,18 +659,15 @@ export function engineEnclose(
             if (!expArg.has(key)) expArg.set(key, x);
             if (isExactZero(a.re) && a.im.q !== undefined) {
               if (isExactZero(b.im) && b.re.exact && (b.re.v.abs().eq(1) || b.re.v.abs().eq(2))) {
-                const q = a.im.q / b.re.v.toNumber();
-                return [{ re: ZERO, im: fromQ(q), key }];
+                return [{ re: ZERO, im: fromQ(qMul(a.im.q, qOf(B1, BigInt(b.re.v.toNumber())))), key }];
               }
               if (isExactZero(b.re) && b.im.exact && b.im.v.abs().eq(1)) {
-                const q = a.im.q * b.im.v.toNumber();
-                return [{ re: fromQ(q), im: ZERO, key }];
+                return [{ re: fromQ(qMul(a.im.q, qOf(BigInt(b.im.v.toNumber())))), im: ZERO, key }];
               }
             }
             if (isExactZero(a.im) && a.re.q !== undefined) {
               if (isExactZero(b.im) && b.re.exact && (b.re.v.abs().eq(1) || b.re.v.abs().eq(2))) {
-                const q = a.re.q / b.re.v.toNumber();
-                return [{ re: fromQ(q), im: ZERO, key }];
+                return [{ re: fromQ(qMul(a.re.q, qOf(B1, BigInt(b.re.v.toNumber())))), im: ZERO, key }];
               }
             }
           }
@@ -693,25 +779,24 @@ export function engineEnclose(
       const x = expArg.get(y.key);
       if (x && x.re.v.isFinite()) {
         if (principal(x)) return [isExactZero(x.re) && x.re.v.isNeg() ? { ...x, re: ZERO, key: undefined } : x];
-        if (x.im.q !== undefined && Number.isInteger(x.im.q * 2)) {
-          let q = (((x.im.q + 1) % 2) + 2) % 2 - 1;
-          if (Object.is(q, -0)) q = 0;
+        // ln(exp(a + iqπ)) = a + i·wrap(q)·π for every exact rational q (exp has period 2πi).
+        if (x.im.q !== undefined) {
           const re = isExactZero(x.re) && x.re.v.isNeg() ? ZERO : x.re;
-          return [{ re, im: fromQ(q), key }];
+          return [{ re, im: fromQ(qWrap(x.im.q)), key }];
         }
       }
     }
-    if (isInf(y.im) && isExactZero(y.re)) return [{ re: infinite(false), im: fromQ(y.im.v.isNeg() ? -0.5 : 0.5), key }];
+    if (isInf(y.im) && isExactZero(y.re)) return [{ re: infinite(false), im: fromQ(y.im.v.isNeg() ? qNeg(QHALF) : QHALF), key }];
     if (isInf(y.re) && isExactZero(y.im)) {
       // ln(+∞) is +∞; ln(−∞ ± 0i) is +∞ − iπ, on the cut.
-      return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(-1) : signedZero(y.im.v.isNeg()), key }];
+      return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
     }
     if (!y.re.v.isFinite() || !y.im.v.isFinite()) fail();
     if (zeroVector(y)) sawLn0 = true;
-    if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(-1) : signedZero(y.im.v.isNeg()), key }];
+    if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
     if (isExactZero(y.im) && y.re.exact && y.re.v.eq(1)) return [{ re: ZERO, im: signedZero(y.im.v.isNeg()), key }];
-    if (isExactZero(y.im) && y.re.exact && y.re.v.eq(-1)) return [{ re: ZERO, im: fromQ(-1), key }];
-    if (isExactZero(y.re) && y.im.exact && y.im.v.abs().eq(1)) return [{ re: ZERO, im: fromQ(y.im.v.isNeg() ? -0.5 : 0.5), key }];
+    if (isExactZero(y.im) && y.re.exact && y.re.v.eq(-1)) return [{ re: ZERO, im: fromQ(qNeg(QONE)), key }];
+    if (isExactZero(y.re) && y.im.exact && y.im.v.abs().eq(1)) return [{ re: ZERO, im: fromQ(y.im.v.isNeg() ? qNeg(QHALF) : QHALF), key }];
     // Exact center-vs-radius comparisons (never v ± r under ROUND_HALF_UP).
     const reStrictlyPos = y.re.v.gt(y.re.r);
     const reStrictlyNeg = y.re.v.isNeg() && y.re.v.abs().gt(y.re.r);
@@ -733,11 +818,11 @@ export function engineEnclose(
     const ims: Comp[] = [];
     if (isExactZero(y.im)) {
       if (reStrictlyPos) ims.push(signedZero(y.im.v.isNeg()));
-      else if (reStrictlyNeg) ims.push(fromQ(-1));
+      else if (reStrictlyNeg) ims.push(fromQ(qNeg(QONE)));
       else fail();
     } else if (isExactZero(y.re)) {
-      if (imStrictlyPos) ims.push(fromQ(0.5));
-      else if (imStrictlyNeg) ims.push(fromQ(-0.5));
+      if (imStrictlyPos) ims.push(fromQ(QHALF));
+      else if (imStrictlyNeg) ims.push(fromQ(qNeg(QHALF)));
       else fail();
     } else if (reLoLeZero && imContainsZero) {
       // The rectangle meets the negative real axis, where Arg jumps from π to −π.
@@ -789,7 +874,7 @@ export function engineEnclose(
     if (a.key !== undefined && a.key === b.key) return a;
     const part = (x: Comp, y: Comp): Comp | null => {
       if (x.exact && y.exact) return x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg() ? x : null;
-      if (x.q !== undefined && x.q === y.q) return x;
+      if (x.q !== undefined && y.q !== undefined && qEq(x.q, y.q)) return x;
       if (!x.v.isFinite() || !y.v.isFinite()) return null;
       // Midpoint of the two centers, with radius enclosing both intervals on DU.
       const v = x.v.add(y.v).div(2);
@@ -921,7 +1006,7 @@ export function engineEnclose(
         const wb = words.get(n.b);
         const word = wa !== undefined && wb !== undefined && wa.length + wb.length + 1 <= WORD_MAX ? wa + wb + "E" : undefined;
         if (word !== undefined) words.set(n, word);
-        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(1), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(1), key: atom("Aimag:1/1") } : null;
+        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : null;
         if (known) {
           memo.set(n, [known]);
           continue;
