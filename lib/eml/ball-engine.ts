@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { installFastMul } from "./fast-mul";
-import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesShortcutText } from "./facts";
+import { seriesEnclose } from "./ball-series";
+import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -983,7 +984,46 @@ export function engineEnclose(
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
    * sinh(x) − x must not cancel because the shortcut made sinh(x) the node x.
    */
-  const put = (n: Node, balls: Ball[]): void => {
+  /**
+   * A shortcut that recorded what it stands for, f(arg) (facts.ts noteSeriesMeaning): the
+   * hull of the circuit's ball and f's Taylor enclosure on each candidate of arg's ball
+   * (ball-series.ts, which proves the remainder). The hull, not f alone, because a
+   * hash-consed node may also be reached as its plain circuit. A part stays an exact 0
+   * only where the circuit has that exact 0 and f is 0 on the whole rectangle.
+   */
+  const hullSeries = (n: Node, balls: Ball[]): Ball[] => {
+    const meanings = seriesMeaningsOf(n);
+    if (meanings.length === 0) return balls;
+    const hullComp = (c: Comp, s: { v: Decimal; r: Decimal }, zero: boolean): Comp => {
+      if (zero && c.exact && c.v.isZero()) return c.v.isNeg() ? NEG_ZERO : ZERO;
+      if (!c.v.isFinite() || !c.r.isFinite()) fail("series-hull");
+      const v = new B(s.v);
+      // |x − y| from above: both orders rounded toward +∞, and the larger is the nonnegative one.
+      const absDiff = (x: Decimal, y: Decimal): Decimal => up(Decimal.max(new WU(x).sub(new WU(y)), new WU(y).sub(new WU(x))));
+      const gap = absDiff(c.v, v).add(c.r);
+      const own = absDiff(s.v, v).add(s.r);
+      return { v, r: gap.gt(own) ? gap : own, exact: false };
+    };
+    const out: Ball[] = [];
+    for (const b of balls) {
+      let cur = b;
+      for (const m of meanings) {
+        const args = memo.get(m.arg);
+        if (!args) fail("series-arg");
+        for (const a of args as Ball[]) {
+          if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
+          const f = seriesEnclose(m.fn, { v: a.re.v, r: a.re.r }, { v: a.im.v, r: a.im.r }, P);
+          if (!f) fail("series-range");
+          const g = f as NonNullable<typeof f>;
+          cur = { re: hullComp(cur.re, g.re, g.reZero), im: hullComp(cur.im, g.im, g.imZero) };
+        }
+      }
+      out.push({ re: cur.re, im: cur.im, key: atom(`H${n.id}`) });
+    }
+    return out;
+  };
+  const put = (n: Node, raw: Ball[]): void => {
+    const balls = hullSeries(n, raw);
     const rem = remainderOf(n);
     if (!rem) {
       memo.set(n, balls);
@@ -1009,13 +1049,21 @@ export function engineEnclose(
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
   try {
-    const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
+    const stack: { n: Node; seen: boolean; args?: boolean }[] = [{ n: root, seen: false }];
     let steps = 0;
     while (stack.length) {
       const frame = stack.pop();
       if (!frame) break;
       const n = frame.n;
       if (memo.has(n)) continue;
+      // A series meaning's argument is not always under the circuit: evaluate it first.
+      const pending = seriesMeaningsOf(n).filter((m) => !memo.has(m.arg));
+      if (pending.length) {
+        if (frame.args) return { ok: false, reason: "missingChild" };
+        stack.push({ n, seen: frame.seen, args: true });
+        for (const m of pending) stack.push({ n: m.arg, seen: false });
+        continue;
+      }
       if (++steps > maxNodes * 2) return { ok: false, reason: "maxNodes" };
       // Running out of time is not "the enclosure could not confirm": a caller that
       // reads ok: false as a refusal would turn a timeout into "could not verify",

@@ -15,7 +15,7 @@
 import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
-import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, seriesErrorExp, seriesShortcutText } from "./facts";
+import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -34,7 +34,10 @@ export function structuralRefusal(root: Node): string | null {
     seen.add(n);
     if (isMarkedExactInt(n)) continue;
     // A shortcut whose remainder the ball can bound is widened by it (ball-engine.ts remainderOf).
-    if (isSeriesShortcut(n) && seriesErrorExp(n) === undefined && seriesShortcutText(n) !== LEAD_SHORTCUT) return "series-shortcut";
+    // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
+    const meanings = seriesMeaningsOf(n);
+    for (const m of meanings) stack.push(m.arg);
+    if (isSeriesShortcut(n) && meanings.length === 0 && seriesErrorExp(n) === undefined && seriesShortcutText(n) !== LEAD_SHORTCUT) return "series-shortcut";
     if (isUnverified(n)) return "unverified";
     if (isExactUnsure(n)) return "exact-unsure";
     if (n.type === "eml") {

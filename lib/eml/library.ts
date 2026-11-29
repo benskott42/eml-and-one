@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -363,7 +363,7 @@ function cosMinusOne(a: Node, b: Node): Node | null {
   if (count === 1) {
     const halfSquare = tHalfOf(tMul(arg, arg));
     const series = sign > 0 ? rawMul(tNeg(ONE), halfSquare) : halfSquare;
-    return markSeries(noteDecade(series, scale * 2), "series shortcut: −x²/2, for |x| ≤ 10^(−241)");
+    return noteSeriesMeaning(markSeries(noteDecade(series, scale * 2), "series shortcut: −x²/2, for |x| ≤ 10^(−241)"), sign > 0 ? "cosm1" : "negcosm1", arg);
   }
   let power = rawMul(arg, arg);
   let acc: Node | null = null;
@@ -382,10 +382,11 @@ function cosMinusOne(a: Node, b: Node): Node | null {
   if (!acc) return null;
   // The powers and the lift are not the expression's cancellation.
   // cos(x)−1 leads with −x²/2. 1−cos leads with the opposite sign.
-  return markSeries(
+  const out = markSeries(
     noteTinyReal(shieldLift(acc, [arg]), scale * 2, sign > 0),
     "series shortcut: even powers kept until the remainder is past the 480-digit cap",
   );
+  return noteSeriesMeaning(out, sign > 0 ? "cosm1" : "negcosm1", arg);
 }
 
 /** The circuit is chosen from the structural range of a and b. */
@@ -1665,7 +1666,7 @@ export function tTanh(t: Node): Node {
   }
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, TANH_ODD, SERIES_WIDE);
+  const series = oddSeries(t, TANH_ODD, SERIES_WIDE, "tanh");
   if (series) {
     notePositiveImage(series, t, Math.tanh, 1);
     return series;
@@ -1778,7 +1779,7 @@ function retainSum(acc: Node, term: Node, leadDecade: number, subtract: boolean)
  * x plus the next odd powers. The leading term alone is only past the cap for
  * |x| ≤ 10^(−241). This is an accelerator: a zero that comes out of it is not certified.
  */
-function oddSeries(t: Node, corrections: SignedRatio[], limit: number): Node | null {
+function oddSeries(t: Node, corrections: SignedRatio[], limit: number, fn: "sin" | "tan" | "tanh" | "arctan"): Node | null {
   const scale = tinyScale(t, limit);
   if (scale === null || scale <= SERIES_ODD) return null;
   const count = termCount(scale, corrections.length + 1);
@@ -1793,7 +1794,8 @@ function oddSeries(t: Node, corrections: SignedRatio[], limit: number): Node | n
     acc = retainSum(acc, term, scale, coeff.sign < 0);
   }
   // Coefficients and the lift are not the expression's cancellation. The argument is.
-  return markSeries(noteTinyReal(shieldLift(acc, [t]), scale, realIsNegative(t)), POLY_NOTE);
+  // The ball reads f(t) from this record, not the truncated circuit (ball-series.ts).
+  return noteSeriesMeaning(markSeries(noteTinyReal(shieldLift(acc, [t]), scale, realIsNegative(t)), POLY_NOTE), fn, t);
 }
 
 /** sin x = x − x³/6 + x⁵/120 − x⁷/5040 + … */
@@ -1852,7 +1854,7 @@ export function tSin(t: Node): Node {
   if (special) return special;
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, SIN_ODD, SERIES_POLY);
+  const series = oddSeries(t, SIN_ODD, SERIES_POLY, "sin");
   if (series) return series;
   const it = tMul(tI(), t);
   const num = tSub(tExp(it), tExp(tNeg(it)));
@@ -1883,7 +1885,7 @@ export function tTan(t: Node): Node {
   if (twelfths !== null && twelfths % 12 === 9) return recognized(tMinusOne());
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, TAN_ODD, SERIES_WIDE);
+  const series = oddSeries(t, TAN_ODD, SERIES_WIDE, "tan");
   if (series) return series;
   // tan(z) = −i tanh(i z), and tanh(w) = 1 − 2/(exp(2w)+1).
   // A large positive exponent overflows to +∞ and the quotient vanishes,
@@ -2027,7 +2029,7 @@ export function tArcsin(t: Node): Node {
       if (isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) return markUnverified(E(t, ONE));
       return recognized(series);
     }
-    return box < 1e-60 ? markUnverified(series) : markSeries(series, SMALL_NOTE);
+    return box < 1e-60 ? markUnverified(series) : noteSeriesMeaning(markSeries(series, SMALL_NOTE), "arcsin", t);
   }
   const re = realBounds(t);
   const side = provenImagSign(t);
@@ -2081,7 +2083,7 @@ export function tArctan(t: Node): Node {
   if (zero) return zero;
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, ARCTAN_ODD, SERIES_WIDE);
+  const series = oddSeries(t, ARCTAN_ODD, SERIES_WIDE, "arctan");
   if (series) return series;
   // arctan has its poles at ±i, where it is ±∞i: arctan(iy) = i·artanh(y) and y → 1.
   // −i·artanh(i·i) did not see i·i as −1, so the infinity lost its quarter turn and

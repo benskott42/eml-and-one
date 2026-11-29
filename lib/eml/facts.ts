@@ -1127,3 +1127,25 @@ export function exactGaussianOf(node: Node): Gaussian | null {
   if (isSeriesShortcut(node) || isUnverified(node) || isExactUnsure(node)) return null;
   return factsOf(node).gaussian ?? null;
 }
+
+/**
+ * What a series-shortcut node stands for: f(arg), where the circuit is a truncated
+ * Taylor polynomial of f (library.ts oddSeries, cosMinusOne, arcsinSeries). The ball
+ * engine encloses f itself on arg's ball (ball-series.ts). A hash-consed node may also
+ * be reached as its plain circuit, or carry two meanings, so every meaning is kept and
+ * the ball takes the hull of the circuit and each of them. Not on the wire: there the
+ * shortcut stays refused.
+ */
+export type SeriesMeaning = { fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1"; arg: Node };
+const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
+
+export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node): Node {
+  const list = seriesMeanings.get(node) ?? [];
+  if (!list.some((m) => m.fn === fn && m.arg === arg)) list.push({ fn, arg });
+  seriesMeanings.set(node, list);
+  return node;
+}
+
+export function seriesMeaningsOf(node: Node): readonly SeriesMeaning[] {
+  return seriesMeanings.get(node) ?? [];
+}
