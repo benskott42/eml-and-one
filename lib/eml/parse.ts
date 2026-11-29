@@ -35,6 +35,13 @@ import {
   tLn,
   tLogBase,
   tMul,
+  productOf,
+  isZeroExponent,
+  nonRealFactor,
+  positiveRealFactor,
+  lowerImagFactor,
+  realFactor,
+  unitImagFactor,
   tPi,
   tPow,
   tSqrt,
@@ -45,7 +52,7 @@ import {
   userNeg,
   unaryBuilders,
 } from "./library";
-import { mayBeInfinite, naiveSub } from "./lowering";
+import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
 import { isExactUnsure, isUnverified, markExactUnsure, markUnverified } from "./facts";
@@ -415,8 +422,119 @@ function builtOn(root: Node, part: Node): boolean {
  * recorded value (library.ts constantWord): pi*i is the K 21 word, 2*pi*i K 31.
  */
 function foldAst(ast: Ast): Node {
-  return constantWord(foldAstBuild(ast));
+  return guardComplexZero(ast, constantWord(foldAstBuild(ast)));
 }
+
+/**
+ * A zero the user built from a non-real factor, such as i·0, (i·0)/1 or (i·0)^1.
+ * Its imaginary part is a signed zero the circuit does not track, and IEEE
+ * complex arithmetic moves that sign into the real part: c·(0 ± 0i) is −0 or +0
+ * for c < 0. The library sees only the shared 0 leaf, so the parser keeps the mark.
+ */
+const complexZeros = new WeakSet<Ast>();
+
+/** Calls whose value at ±0 ± 0i does not depend on the imaginary zero's sign, beyond the zero itself. */
+const ZERO_SAFE_CALLS = new Set(["sin", "cos", "tan", "sinh", "cosh", "tanh", "exp", "arcsin", "arccos", "arctan", "arsinh", "artanh", "sigma"]);
+
+/** The operands foldAstBuild folded for this node, flattened the same way. */
+function operandsOf(ast: Ast): Ast[] {
+  if (ast.k === "n") return [];
+  if (ast.k === "pre") return [ast.arg];
+  if (ast.k === "+" && holdsNegatedGroup(ast)) return ast.args;
+  if (ast.k === "+" || ast.k === "*") {
+    const flat: Ast[] = [];
+    const pending: Ast[] = [ast];
+    while (pending.length) {
+      const item = pending.pop();
+      if (!item) break;
+      if (item.k === ast.k) {
+        for (let i = item.args.length - 1; i >= 0; i -= 1) {
+          const child = item.args[i];
+          if (child) pending.push(child);
+        }
+      } else flat.push(item);
+    }
+    return flat;
+  }
+  return ast.args;
+}
+
+/**
+ * Refuse a signed zero whose sign would depend on an untracked imaginary zero,
+ * and mark the zeros that carry one. Exact mode must not certify a sign that
+ * another grouping or another complex algorithm gives the other way:
+ * ((cos(2)·i)+0)·0, cos(2)·((i·0)/1) and (0·cos(2))/i are refused.
+ */
+function guardComplexZero(ast: Ast, out: Node): Node {
+  foldedNodes.set(ast, out);
+  if (ast.k === "n") return out;
+  const args = operandsOf(ast);
+  const parts = args.map((arg) => foldedNodes.get(arg)).filter((node): node is Node => node !== undefined);
+  if (parts.length !== args.length || isUnverified(out) || isExactUnsure(out)) return out;
+  const tainted = args.map((arg) => complexZeros.has(arg));
+  const zero = (node: Node) => certifiedZeroSign(node);
+  const outZero = zero(out) !== null;
+  const anyTainted = tainted.some(Boolean);
+  const refuse = (node: Node) => markUnverified(node);
+  if (ast.k === "*") {
+    const touched = anyTainted || parts.some((part) => nonRealFactor(part));
+    // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
+    const hasZero = outZero || parts.some((part) => zero(part) !== null);
+    if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
+    // +0 times positive reals and at most one ±i is +0 in every grouping and algorithm.
+    // A marked zero times −i is not: −i is −0 − i, and −0 − (±0) is either zero.
+    let units = 0;
+    const plain = parts.every((part, k) => {
+      const z = zero(part);
+      if (z !== null) return z === 1;
+      const unit = unitImagFactor(part);
+      if (unit !== 0) {
+        units += 1;
+        return units <= 1 && (unit === 1 || !tainted.some((t, j) => t && j !== k));
+      }
+      // A pure imaginary below the axis, such as 1/i or cos(2)·i, beside an unmarked +0.
+      if (lowerImagFactor(part)) {
+        units += 1;
+        return units <= 1 && !anyTainted;
+      }
+      return positiveRealFactor(part);
+    });
+    if (!plain) return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    complexZeros.add(ast);
+    return out;
+  }
+  if (ast.k === "bin" && ast.name === "/") {
+    const [a, b] = parts as [Node, Node];
+    // Dividing by a zero that carries an imaginary sign: the infinity's direction is not tracked.
+    if (tainted[1]) return refuse(rawDiv(a, b));
+    if (zero(a) === null || mayBeInfinite(b)) return out;
+    // A denominator not certified real can carry a signed zero part: 0/(−i) is −0 or +0 by algorithm.
+    if (!tainted[0] && (b.type === "var" || realFactor(b))) return out;
+    // +0 over i is +0, and a marked +0 over a positive real is +0. Anything else
+    // depends on the imaginary zero or on the division algorithm: (−0)/i and 0/(−i).
+    // The quotient word printed 0/i as −0, so the +0 leaf is returned here.
+    const overI = zero(a) === 1 && !tainted[0] && unitImagFactor(b) === 1;
+    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b));
+    complexZeros.add(ast);
+    return overI ? tZero() : out;
+  }
+  if (!anyTainted) return out;
+  if (ast.k === "bin" && ast.name === "^") {
+    // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
+    if (outZero) complexZeros.add(ast);
+    else if (!tainted[0]) return out;
+    else if (!isZeroExponent(parts[1] as Node) && zero(parts[1] as Node) === null) return refuse(rawMul(ONE, out));
+    return out;
+  }
+  // ln(+0 ± 0i) is −∞ ± 0i either way; ln(−0 ± 0i) is −∞ ± πi.
+  const lnOfPlusZero = (ast.k === "call" && (ast.name === "ln" || ast.name === "log") && parts.length === 1 && zero(parts[0] as Node) === 1);
+  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero) return refuse(rawMul(ONE, out));
+  if (outZero) complexZeros.add(ast);
+  return out;
+}
+
+/** The node each folded subexpression produced, for the parent's complex-zero guard. */
+const foldedNodes = new WeakMap<Ast, Node>();
 
 function foldAstBuild(ast: Ast): Node {
   if (ast.k === "n") return ast.node;
@@ -441,7 +559,7 @@ function foldAstBuild(ast: Ast): Node {
       } else flat.push(item);
     }
     const parts = flat.map(foldAst);
-    return refuseFrom(parts, balanced(ast.k, parts));
+    return refuseFrom(parts, ast.k === "*" ? productOf(parts) : balanced("+", parts));
   }
   if (ast.k === "pre") {
     const arg = foldAst(ast.arg);
@@ -456,7 +574,10 @@ function foldAstBuild(ast: Ast): Node {
   const pair = [left, right];
   if (ast.name === "-") return refuseFrom(pair, userSub(left, right));
   if (ast.name === "/") return refuseFrom(pair, tDiv(left, right));
-  return refuseFrom(pair, tPow(left, right));
+  // x^0 is 1 even when the exponent's sign was refused. refuseFrom would drop that 1.
+  const powered = tPow(left, right);
+  if (isZeroExponent(right)) return powered;
+  return refuseFrom(pair, powered);
 }
 
 export function compileExpression(source: string, variables: Record<string, Node>): Node {
