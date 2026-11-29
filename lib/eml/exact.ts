@@ -1109,6 +1109,12 @@ function residueMoved(before: Decimal, after: Decimal): boolean {
   return after.sub(before).abs().gt(before.abs().mul("1e-6"));
 }
 
+/** Either part of a finite reading moved between two precisions. */
+function readingMoved(before: ExactReport, after: ExactReport): boolean {
+  if (!zFinite(before.value) || !zFinite(after.value)) return false;
+  return residueMoved(before.value.re, after.value.re) || residueMoved(before.value.im, after.value.im);
+}
+
 /**
  * Re-evaluate a residue with more digits. A part that stays put is real, the
  * same way dust is kept. A part that moves is not certified at this precision:
@@ -1453,9 +1459,14 @@ function provedByBalls(
  * rounding residue can hold still while its logarithm is a finite number.
  */
 function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport | null {
-  if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN() || report.sawLead) return null;
+  if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return null;
   const gap = report.lossGap ?? 0;
   const digits = report.digits ?? D.precision;
+  // A series shortcut drops terms past its cap, so sin(x) − x can be exactly 0 in the
+  // circuit while the true value is −x³/6. A vanished result there is refused (see
+  // exactReport), and so is the ln 0 it feeds: ln(sin(10^(−100)) − 10^(−100)) is
+  // −691.7 + iπ, not −∞. No precision raise recovers a dropped term.
+  if (report.sawLead) return report.touchedLn0 && gap > digits - 24 ? certifyZero(report) : null;
   if (!(gap > digits - 24)) return null;
   let prec = Math.min(PRECISION_CAP, Math.max(digits, gap + 48));
   for (let hop = 0; hop < 8; hop += 1) {
@@ -2092,6 +2103,13 @@ function exactReportCore(
     if (vanished(r.value)) return gap;
     const top = exponentCeil(r.value);
     if (Number.isFinite(top) && top <= 24 - gap) return gap;
+    // A cancellation can leave exactly that dropped term, and a later factor scales it up:
+    // 10^300·(exp(10^(−250)) − 1 − 10^(−250)) is 10^300·x²/2 = 5×10^(−201), and its
+    // 5×10^(−185) sat far above 10^(−501). When the pass cancelled, the term matters.
+    // Only when the lifted cancellation reaches down to the dropped term (lift gap 469 beside
+    // the term's 501): cos(10^(−300)) (lift 300, term 601) and ((1 + 10^(−130)) − 1) + i/2
+    // (lift 130, term 519) keep their values.
+    if (gap > PRECISION_CAP - 48 && (r.surviveLoss ?? 0) > 8 && (r.liftGap ?? 0) >= gap - 48) return gap;
     return 0;
   };
   const absorbedGap = (r: ExactReport): number => Math.max(firstOrderGap(r), secondOrderGap(r));
@@ -2178,9 +2196,22 @@ function exactReportCore(
         if (full > rd) {
           const wider = atPrecision(full, root, env, budget);
           if (!wider.unverified) {
+            const before = revealed;
             const widerNonzeroResidue = residueParts(wider).some((name) => !wider.value[name].isZero());
             revealed = widerNonzeroResidue ? settleResidue(wider, root, env, budget) : wider;
             if (revealed.unverified) return revealed;
+            // Two readings of a deep cancellation must agree. 10^60·(exp(10^(−200)) − 1 − 10^(−200))
+            // read 10^(−213) at 273 digits and 10^(−260) at 320 (truth 5×10^(−341)): rounding
+            // noise times 10^60 at each precision. Raise until two readings agree, or refuse.
+            let prev = before;
+            for (let hop = 0; hop < 6 && readingMoved(prev, revealed); hop += 1) {
+              const at = revealed.digits ?? full;
+              if (at >= PRECISION_CAP) return certifyZero(revealed);
+              prev = revealed;
+              revealed = atPrecision(Math.min(PRECISION_CAP, at + 48), root, env, budget);
+              if (revealed.unverified) return revealed;
+            }
+            if (readingMoved(prev, revealed)) return certifyZero(revealed);
           }
         }
       }
@@ -2299,10 +2330,23 @@ function exactReportCore(
         }
       }
     } else if (sl > 8 && digits - sl < D.precision - 12 && digits < PRECISION_CAP) {
-      const target = Math.min(PRECISION_CAP, sl + D.precision);
+      // A lifted cancellation can lose more than any one gate: (exp(x) − 1) − x for
+      // x = 10^(−200) loses 200 digits in each of two gates, and 10^60 times it read
+      // 10^(−260) at 320 digits (truth 5×10^(−341)). The lift gap sees the total.
+      const target = Math.min(PRECISION_CAP, Math.max(sl, settled.liftGap ?? 0) + D.precision);
       if (target > digits) {
         const raised = atPrecision(target, root, env, budget);
-        if (!raised.unverified) settled = raised;
+        if (!raised.unverified) {
+          const moved = residueMoved(settled.value.re, raised.value.re) || residueMoved(settled.value.im, raised.value.im);
+          if (moved) {
+            if (target >= PRECISION_CAP) return certifyZero(raised);
+            const check = atPrecision(Math.min(PRECISION_CAP, target + 48), root, env, budget);
+            if (check.unverified || residueMoved(raised.value.re, check.value.re) || residueMoved(raised.value.im, check.value.im)) {
+              return certifyZero(raised);
+            }
+            settled = check;
+          } else settled = raised;
+        }
       }
     }
   }
