@@ -1367,7 +1367,7 @@ function propagateDivSeriesError(out: Node, a: Node, b: Node): Node {
     // Float64 turns ln(10^(−320))/(10^(−130)−0.5) into ∞/finite. The modulus is
     // finite and at least 1, so the dropped term does not grow. Leave it on the
     // numerator; copying a refusal here made the whole quotient unverified.
-    if (expB === null && provenAbsAtLeast(b, 0)) expB = 0;
+    if (expB === null && provenAbsAtLeast(b, 0, 0)) expB = 0;
     if (expB === null) markUnverified(out);
     else if (expB < 0) markSeriesError(out, errA - expB);
   }
