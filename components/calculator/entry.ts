@@ -91,7 +91,7 @@ function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entr
   if (node.type === "one") {
     return { value: { re: 1, im: 0 }, text: "1", singular: null, mode, touchedLn0: false, overflowed: false, underflowed: false, nearCut: false, pendingExact: false, unverified: false, notice: null };
   }
-  if (mode === "exact") {
+  const pending = () => {
     const blank = exactScreen("computing");
     return {
       value: { re: Number.NaN, im: Number.NaN },
@@ -106,9 +106,13 @@ function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entr
       unverified: false,
       notice: null,
     };
-  }
+  };
+  if (mode === "exact") return pending();
   try {
     const report = evaluateReport(node, env, { maxNodes: 80_000 });
+    // An arcosh on its cut needs the exact engine for its bank. The screen loads
+    // that engine lazily, so the exact worker fills this float row instead.
+    if (report.needsExact) return pending();
     if (report.unverified) {
       return {
         value: { re: Number.NaN, im: Number.NaN },
@@ -240,6 +244,12 @@ export function programDigits(node: Node): string | null {
 
 export function isUnverifiedEntry(item: Entry): boolean {
   return item.unverified === true || item.notice?.split(" · ").includes("couldn't verify") === true;
+}
+
+/** A float row showing a reading that exact refused to certify. FLOAT_UNVERIFIED flags it. */
+export function floatUnreliable(item: Entry): boolean {
+  if (item.mode !== "float" || item.pendingExact || item.cancelled || !isUnverifiedEntry(item)) return false;
+  return item.text !== "—" && !(Number.isNaN(item.value.re) && Number.isNaN(item.value.im));
 }
 
 /** Exact reduced fraction `= n/d` for non-terminating rationals (e.g. 1/3 -> `= 1/3`), or null. */

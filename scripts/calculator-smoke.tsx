@@ -598,6 +598,81 @@ async function main() {
     heldRoot.unmount();
   });
   heldView.close();
+
+  // Float mode keeps a reading exact refused, finite or ∞, and flags it.
+  // The compare worker here refuses every job, as exact does for
+  // ln(ln(1+1e-200)−1e-200) and ln(sqrt(1e-940)−1e-470).
+  class RefusingWorker {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    postMessage(data: { request: number }) {
+      setTimeout(() => this.onmessage?.({ data: { type: "done", request: data.request, text: "—", re: Number.NaN, im: Number.NaN, singular: null, touchedLn0: false, exactInfRe: -1, unverified: true } }), 0);
+    }
+    terminate() {}
+  }
+  workerGlobal.Worker = RefusingWorker as unknown as typeof HoldingWorker;
+  const refused = new JSDOM(`<!doctype html><html><body><div id="root"></div></body></html>`, {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  const refusedView = refused.window;
+  globals.window = refusedView;
+  globals.self = refusedView;
+  globals.document = refusedView.document;
+  globals.HTMLElement = refusedView.HTMLElement;
+  const refusedMount = refusedView.document.getElementById("root");
+  if (!refusedMount) {
+    console.error("missing refused root");
+    process.exit(1);
+  }
+  const refusedRoot = createRoot(refusedMount);
+  await act(async () => {
+    refusedRoot.render(<EmlCalculator />);
+  });
+  const refusedWait = async (ms: number) => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+  };
+  const hardware = [...refusedView.document.querySelectorAll("button")].find((button) => button.textContent?.trim() === "hardware");
+  if (hardware instanceof refusedView.HTMLButtonElement) {
+    await act(async () => {
+      hardware.click();
+    });
+    await refusedWait(40);
+  }
+  const refusedForm = refusedView.document.querySelector("form.ti-form");
+  const refusedInput = refusedForm?.querySelector("input");
+  const refusedSubmit = refusedForm?.querySelector("button");
+  const refusedSetter = Object.getOwnPropertyDescriptor(refusedView.HTMLInputElement.prototype, "value")?.set;
+  for (const [source, want] of [
+    ["ln(ln(1+1e-200)-1e-200)", "−460.517"],
+    ["ln(sqrt(1e-940)-1e-470)", "−∞"],
+  ] as const) {
+    if (!(refusedInput instanceof refusedView.HTMLInputElement) || !(refusedSubmit instanceof refusedView.HTMLButtonElement)) {
+      console.error("missing expression field in refused test");
+      failed = true;
+      break;
+    }
+    await act(async () => {
+      refusedSetter?.call(refusedInput, source);
+      refusedInput.dispatchEvent(new refusedView.Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      refusedSubmit.click();
+    });
+    await refusedWait(80);
+    const shown = refusedView.document.querySelector(".ti-lcd-result")?.textContent ?? "";
+    const flags = [...refusedView.document.querySelectorAll(".ti-lcd-flag")].map((el) => el.textContent ?? "");
+    if (!shown.includes(want) || !flags.includes("exact couldn't verify · float may be wrong")) {
+      console.error("a refused float reading was blanked or not flagged", source, shown, flags);
+      failed = true;
+    }
+  }
+  await act(async () => {
+    refusedRoot.unmount();
+  });
+  refusedView.close();
   delete workerGlobal.Worker;
 
   // Step 7 re-test: float mode keeps "· e" naming and the rotation notice

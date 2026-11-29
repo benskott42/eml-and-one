@@ -1,12 +1,16 @@
 import { type C, C1, eml } from "./complex";
 import { dependsOnUnverified, isUnverified, noteDependsUnverified } from "./facts";
 
-type ArcoshSign = (node: Node) => boolean | null;
-let readArcoshSign: ArcoshSign | null = null;
+type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
+let readArcoshExact: ArcoshExact | null = null;
 
-/** Registered by exact.ts. A top-level import of that module cycles back through this one. */
-export function registerArcoshSign(fn: ArcoshSign): void {
-  readArcoshSign = fn;
+/**
+ * Registered by exact.ts when it loads. A top-level import of that module
+ * cycles back through this one, and the screen loads it lazily. Without it a
+ * float arcosh on the cut asks for the exact engine (EvalReport.needsExact).
+ */
+export function registerArcoshExact(fn: ArcoshExact): void {
+  readArcoshExact = fn;
 }
 
 /**
@@ -379,33 +383,34 @@ export type EvalReport = {
   nearCut: boolean;
   /** The circuit dropped a term. The number is not a result. */
   unverified?: boolean;
+  /**
+   * Set with unverified: an arcosh sat on its cut and the exact engine was not
+   * loaded to pick the bank. Exact can still certify the result.
+   */
+  needsExact?: boolean;
 };
 
 function zeroC(v: C): boolean {
   return (v.re === 0 || Object.is(v.re, -0)) && (v.im === 0 || Object.is(v.im, -0));
 }
 
-/** A finite real on the negative axis, including −0 and −1. */
-function negativeReal(z: C): boolean {
-  if (!Number.isFinite(z.re) || !Number.isFinite(z.im)) return false;
-  if (!(z.im === 0 || Object.is(z.im, -0))) return false;
-  return z.re < 0 || Object.is(z.re, -0);
+/**
+ * arcosh's cut is (−∞, 1]. Within about 10^(−6) of it the float imaginary part
+ * of the argument can be rounding noise: sqrt(−30)·sqrt(−30) comes back as
+ * −30 − 1.3·10^(−14)i, and (−7.5 + 10^(−17)i)·1 loses its +10^(−17). A float
+ * ±0 is not the original sign either. The side is then not a float fact.
+ */
+function onArcoshCut(arg: C): boolean {
+  return arg.re < 1 && Math.abs(arg.im) <= 1e-6 * Math.max(1, Math.abs(arg.re));
 }
 
-/**
- * Which bank arcosh should use. A float ±0 is not the original imaginary sign:
- * a tiny part underflows or rounds away, and both signs can land on −0.
- * +0 is the upper bank. −0 asks the exact imaginary part, and a signed zero
- * there still counts. Null means the sign is not known.
- */
-function arcoshUpperBank(argNode: Node, arg: C): boolean | null {
-  if (arg.im > 0) return true;
-  if (arg.im < 0) return false;
-  if (!Object.is(arg.im, -0)) return true;
-  const read = readArcoshSign;
+/** The exact engine's arcosh, or null when it is not loaded, refuses, or is not finite. */
+function exactArcosh(node: Node, env: Record<string, C>): C | null {
+  const read = readArcoshExact;
   if (!read) return null;
   try {
-    return read(argNode);
+    const v = read(node, env);
+    return v && finiteC(v) ? v : null;
   } catch {
     return null;
   }
@@ -467,6 +472,7 @@ function evaluateReportAt(root: Node, env: Record<string, C>, budget: EvalBudget
   const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
   let steps = 0;
   let arcoshUnsure = false;
+  let arcoshNeedsExact = false;
 
   while (stack.length) {
     if ((++steps & 63) === 0) {
@@ -539,25 +545,27 @@ function evaluateReportAt(root: Node, env: Record<string, C>, budget: EvalBudget
     const angleValue = angle ? memo.get(angle) : undefined;
     const angleInfinite = !!angleValue && (!Number.isFinite(angleValue.re) || !Number.isFinite(angleValue.im));
     let value = angleInfinite ? { re: NaN, im: NaN } : eml(a, b);
-    // arcosh near x ≤ −1 can land on either side of the cut. The side follows
-    // the original imaginary part, not a float ±0. A negative real stays upper.
+    // arcosh on or near its cut can land on either side, and the float product
+    // sqrt(z−1)·sqrt(z+1) can take the wrong root, which negates the result.
+    // The side follows the original imaginary part, which float may have lost,
+    // so the exact engine decides. Without it a float +0 is a typed real on the
+    // upper bank, where the principal value is |Re| + |Im|i; anything else waits
+    // for exact.
     const arcosh = precisionNotes.get(n);
-    if (arcosh?.kind === "arcosh") {
+    if (arcosh?.kind === "arcosh" && finiteC(value)) {
       const arg = memo.get(arcosh.arg);
-      if (arg && Number.isFinite(arg.re) && Number.isFinite(arg.im)) {
-        const near = arg.re <= -1 && nearBranchCut(value);
-        const plain = negativeReal(arg);
-        const resultNeg = value.im < 0 || Object.is(value.im, -0);
-        if (near || (plain && resultNeg)) {
-          const upper = arcoshUpperBank(arcosh.arg, arg);
-          if (upper === null) {
-            arcoshUnsure = true;
-            value = { re: NaN, im: NaN };
-          } else if (upper && resultNeg) {
-            value = { re: value.re, im: -value.im };
-          } else if (!upper && near && value.im > 0) {
-            value = { re: value.re, im: -value.im };
-          }
+      if (arg && finiteC(arg) && onArcoshCut(arg)) {
+        const exact = exactArcosh(n, env);
+        if (exact) value = exact;
+        else if (readArcoshExact) {
+          arcoshUnsure = true;
+          value = { re: NaN, im: NaN };
+        } else if (arg.im === 0 && !Object.is(arg.im, -0)) {
+          value = { re: Math.abs(value.re), im: Math.abs(value.im) };
+        } else {
+          arcoshUnsure = true;
+          arcoshNeedsExact = true;
+          value = { re: NaN, im: NaN };
         }
       }
     }
@@ -601,6 +609,7 @@ function evaluateReportAt(root: Node, env: Record<string, C>, budget: EvalBudget
       underflowed: false,
       nearCut: false,
       unverified: true,
+      ...(arcoshNeedsExact ? { needsExact: true } : {}),
     };
   }
   let singular = why.get(root) ?? null;

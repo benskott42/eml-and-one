@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { type C } from "@/lib/eml/complex";
 import { beyondFloatBound } from "@/lib/eml/float-bound";
+import { formatC } from "@/lib/eml/format";
 import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
@@ -92,17 +93,7 @@ export function useExactJobs({
       const exact = { re: payload.re, im: payload.im };
       if (job.kind === "compare") {
         if (payload.unverified) {
-          // A refused infinity still has a float reading (the log of a rounding
-          // residue). Exact mode shows "—"; float mode must not keep that reading.
-          if (payload.exactInfRe || payload.exactInfIm) {
-            publishWatch(job.watch, {
-              ...current,
-              unverified: true,
-              text: "—",
-              value: { re: Number.NaN, im: Number.NaN },
-            });
-            return;
-          }
+          // The float reading stays, finite or ∞, under FLOAT_UNVERIFIED (see floatUnreliable).
           publishWatch(job.watch, { ...current, unverified: true });
           return;
         }
@@ -115,11 +106,14 @@ export function useExactJobs({
         return;
       }
       if (!current.pendingExact) return;
+      // A float row waits here when its arcosh needed exact for the bank. It
+      // shows the exact value rounded to float, in float's format.
+      const floatRow = current.mode === "float" && Number.isFinite(exact.re) && Number.isFinite(exact.im) && !payload.underflowedExact && !payload.overflowedExact;
       publishWatch(job.watch, {
         ...current,
         pendingExact: false,
         value: exact,
-        text: payload.text,
+        text: floatRow ? formatC(exact) : payload.text,
         singular: payload.singular,
         touchedLn0: payload.touchedLn0,
         nearCut: payload.nearCut === true,

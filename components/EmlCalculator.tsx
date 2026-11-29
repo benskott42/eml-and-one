@@ -13,7 +13,7 @@ import {
 } from "@/lib/eml/library";
 import { E, ONE, type Node, evaluateReport, input as inputNode, nodeFromRpn, substitute } from "@/lib/eml/node";
 import table from "@/lib/eml/best-known.json";
-import { FLOAT_DIFFERS, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
+import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
 import { INITIAL_X, INITIAL_Y, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
 import { parseProgramInput, rankProgram, stepProgram, unnumberedReason, unrankProgram } from "@/lib/eml/programIndex";
 import {
@@ -25,6 +25,7 @@ import {
   clip,
   entry,
   failure,
+  floatUnreliable,
   noteFor,
   programDigits,
   resultError,
@@ -804,6 +805,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
               {named ? ` · ${named}` : ""}
             </p>
             {top?.floatDiffers && top.exactBeside ? <p className="ti-lcd-flag" aria-live="polite">{FLOAT_DIFFERS} · {top.exactBeside}</p> : null}
+            {top && floatUnreliable(top) ? <p className="ti-lcd-flag" aria-live="polite">{FLOAT_UNVERIFIED}</p> : null}
             {top && shownSingular(top) ? <p className="ti-lcd-flag" aria-live="polite">{shownSingular(top)}</p> : null}
             {model.note ? (
               <div className="ti-lcd-note">
