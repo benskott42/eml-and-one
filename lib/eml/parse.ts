@@ -247,9 +247,9 @@ function toRpn(tokens: Tok[]): Out[] {
         continue;
       }
       if (name === "pi" || name === "e" || name === "i") out.push({ k: "const", name });
-      else if (name === "x" || name === "y") out.push({ k: "var", name });
+      else if (name === "x" || name === "y" || name === "z") out.push({ k: "var", name });
       else if (knownCall(name)) throw new EmlError(`Write ${name} with parentheses, as ${name}(1).`);
-      else throw new EmlError(`Unknown name “${tok.text}”. Use x, y, pi, e, i, or inf.`);
+      else throw new EmlError(`Unknown name “${tok.text}”. Use x, y, z, pi, e, i, or inf.`);
       wantValue = false;
       continue;
     }

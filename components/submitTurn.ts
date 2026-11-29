@@ -6,12 +6,12 @@ import { readScalar } from "@/components/keyTables";
 export type Submission = { node: Node; numbers: Record<string, C> };
 
 /**
- * Compiles the expression field with x and y read from their fields. This is
+ * Compiles the expression field with x, y and z read from their fields. This is
  * the work that was done in the submit event itself: compileExpression builds
  * the whole circuit inside one isolateCircuit, so the node it returns does not
  * depend on what was built before or after it.
  */
-export function compileSubmission(text: string, xText: string, yText: string): Submission {
+export function compileSubmission(text: string, xText: string, yText: string, zText = ""): Submission {
   const variables: Record<string, Node> = {};
   const numbers: Record<string, C> = {};
   if (/\bx\b/i.test(text)) {
@@ -21,6 +21,10 @@ export function compileSubmission(text: string, xText: string, yText: string): S
   if (/\by\b/i.test(text)) {
     variables.y = readScalar(yText, "y");
     numbers.y = evaluateReport(variables.y).value;
+  }
+  if (/\bz\b/i.test(text)) {
+    variables.z = readScalar(zText, "z");
+    numbers.z = evaluateReport(variables.z).value;
   }
   return { node: compileExpression(text, variables), numbers };
 }

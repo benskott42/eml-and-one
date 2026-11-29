@@ -14,7 +14,7 @@ import {
 import { E, ONE, type Node, evaluateReport, input as inputNode, nodeFromRpn, substitute } from "@/lib/eml/node";
 import table from "@/lib/eml/best-known.json";
 import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
-import { INITIAL_X, INITIAL_Y, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
+import { INITIAL_X, INITIAL_Y, INITIAL_Z, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
 import { parseProgramInput, rankProgram, stepProgram, unnumberedReason, unrankProgram } from "@/lib/eml/programIndex";
 import {
   EMPTY,
@@ -37,6 +37,10 @@ import { type CalcAction, type CalcState, INITIAL_CALC_STATE, calcReducer } from
 import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/components/calculator/twoButtons";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
 import { CircuitInspector } from "@/components/calculator/CircuitInspector";
+import { RecordsPanel } from "@/components/calculator/RecordsPanel";
+import { FunctionGallery } from "@/components/calculator/FunctionGallery";
+import { ChecksPanel, LimitsPanel } from "@/components/calculator/AboutPanels";
+import { LabPanel } from "@/components/calculator/LabPanel";
 import { ComplexMap } from "@/components/calculator/ComplexMap";
 import { CopyNumber, Fold, GolfPanel, KeyButton, PressLine } from "@/components/calculator/widgets";
 import { compileSubmission, nextTurn } from "@/components/submitTurn";
@@ -159,6 +163,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   const model = calcState.model;
   const [xText, setXText] = useState(INITIAL_X);
   const [yText, setYText] = useState(INITIAL_Y);
+  const [zText, setZText] = useState(INITIAL_Z);
   const [expr, setExpr] = useState("sin(pi/6)");
   const [programField, setProgramField] = useState("");
   const [mode, setMode] = useState<Mode>("exact");
@@ -176,7 +181,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     setCalcState(next);
   }, []);
   const setHeldShortcut = useCallback((text: string) => setHeld({ text, tape: stateRef.current.model.tape }), []);
-  const textRef = useRef({ xText, yText });
+  const textRef = useRef({ xText, yText, zText });
   const modeRef = useRef<Mode>("exact");
   const queueRef = useRef<Array<() => void>>([]);
   const jobRef = useRef(0);
@@ -226,7 +231,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   // dispatch is the only writer of stateRef (synchronously before setCalcState),
   // so 1, 1, EML in one turn always sees the latest stack. textRef follows the
   // inputs during render, so a press right after typing reads the new text.
-  textRef.current = { xText, yText };
+  textRef.current = { xText, yText, zText };
 
   const { cancelExact } = useExactJobs({ stack: model.stack, stateRef, queueRef, dispatch });
 
@@ -345,10 +350,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         return;
       }
       try {
-        const node = readScalar(text, tapeLabel === "y" ? "y" : "x");
+        const node = readScalar(text, tapeLabel === "y" ? "y" : tapeLabel === "z" ? "z" : "x");
         const item = {
           ...entry(node, text.trim(), modeRef.current),
-          bound: valuesOf(textRef.current.xText, textRef.current.yText),
+          bound: valuesOf(textRef.current.xText, textRef.current.yText, textRef.current.zText),
         };
         pushEntry(item, tapeLabel, noteFor(item));
       } catch (err) {
@@ -418,7 +423,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         const raw = textRef.current.xText;
         arg = {
           ...entry(readScalar(raw, "x"), raw.trim() || "x", modeRef.current),
-          bound: valuesOf(raw, textRef.current.yText),
+          bound: valuesOf(raw, textRef.current.yText, textRef.current.zText),
         };
         rest = [];
       }
@@ -491,7 +496,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     // The compile runs in the next task (see submitTurn.ts), so the submit's own
     // task stays short. Presses in between queue, as during a recompute.
     const job = (jobRef.current += 1);
-    const { xText, yText } = textRef.current;
+    const { xText, yText, zText } = textRef.current;
     const pendingNote = "Computing…";
     dispatch({ type: "BEGIN_PENDING", note: pendingNote });
     cancelTurnRef.current?.();
@@ -499,7 +504,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       cancelTurnRef.current = null;
       if (job !== jobRef.current) return;
       try {
-        const { node, numbers } = compileSubmission(text, xText, yText);
+        const { node, numbers } = compileSubmission(text, xText, yText, zText);
         const item = { ...entry(node, text, modeRef.current), bound: numbers };
         dispatch({ type: "FINISH_SUBMIT", item, tapeLabel: text });
       } catch (err) {
@@ -704,6 +709,11 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         varNodes.y = yNode;
         numbers.y = evaluateReport(yNode).value;
       }
+      if (parsed.word.includes("z")) {
+        const zNode = readScalar(textRef.current.zText, "z");
+        varNodes.z = zNode;
+        numbers.z = evaluateReport(zNode).value;
+      }
       const bound = Object.keys(numbers).length > 0 ? numbers : undefined;
       const boundNodes = Object.keys(varNodes).length > 0 ? varNodes : undefined;
       showProgram(nodeFromRpn(parsed.word.split("")), parsed.word, false, notice, bound, boundNodes);
@@ -748,14 +758,15 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       if (target instanceof HTMLElement && target.closest("input, textarea")) return;
       const key = event.key;
       const lower = key.length === 1 ? key.toLowerCase() : key;
-      if (lower !== "1" && lower !== "e" && lower !== "x" && lower !== "y" && key !== "Backspace" && key !== "Escape") return;
-      if (twoButtonsRef.current && (lower === "x" || lower === "y")) return;
+      if (lower !== "1" && lower !== "e" && lower !== "x" && lower !== "y" && lower !== "z" && key !== "Backspace" && key !== "Escape") return;
+      if (twoButtonsRef.current && (lower === "x" || lower === "y" || lower === "z")) return;
       event.preventDefault();
       const run = () => {
         if (lower === "1") pushOne();
         else if (lower === "e") applyEml();
         else if (lower === "x") pushScalar(textRef.current.xText, "x");
         else if (lower === "y") pushScalar(textRef.current.yText, "y");
+        else if (lower === "z") pushScalar(textRef.current.zText, "z");
         else if (key === "Backspace") undo();
         else if (key === "Escape") dispatch({ type: "SET_ERROR", error: null });
       };
@@ -897,6 +908,16 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
                 autoComplete="off"
               />
             </label>
+            <label className="ti-label">
+              z
+              <input
+                value={zText}
+                onChange={(event) => setZText(event.target.value)}
+                className="ti-field"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
           </div>
           )}
 
@@ -918,6 +939,9 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
             </KeyButton>
             <KeyButton onClick={() => pushScalar(yText, "y")} title="Push the value of y" onReveal={setHeldShortcut}>
               push y
+            </KeyButton>
+            <KeyButton onClick={() => pushScalar(zText, "z")} title="Push the value of z" onReveal={setHeldShortcut}>
+              push z
             </KeyButton>
             <KeyButton onClick={swap} title="Swap the top two values" onReveal={setHeldShortcut}>
               swap
@@ -948,7 +972,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
               Compute
             </button>
           </form>
-          <p className="ti-caption">log(b, x) is log base b of x, as on the log key; log(x) and ln(x) are the natural log.</p>
+          <p className="ti-caption">log(b, x) is log base b of x, as on the log key; log(x) and ln(x) are the natural log. abs, min and max take real values.</p>
           <div className="ti-chips">
             {EXAMPLES.map((example) => (
               <button
@@ -1056,6 +1080,11 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         <CircuitInspector node={top?.node ?? null} />
         {twoButtons ? null : <ComplexMap onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <GolfPanel onLoadProgram={loadProgramText} />}
+        {twoButtons ? null : <RecordsPanel onLoadProgram={loadProgramText} />}
+        {twoButtons ? null : <FunctionGallery onLoadProgram={loadProgramText} />}
+        {twoButtons ? null : <LabPanel onLoadProgram={loadProgramText} />}
+        {twoButtons ? null : <LimitsPanel />}
+        {twoButtons ? null : <ChecksPanel />}
 
         <Fold summary="Branch, subtraction, and infinity">
           <p>

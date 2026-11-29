@@ -276,18 +276,18 @@ export type ParsedProgram =
   | { kind: "word"; word: string; rotatedFrom: string | null };
 
 /**
- * A word of 1, E, x, and y has to be one RPN program.
+ * A word of 1, E, x, y, and z has to be one RPN program.
  * Null when it is. The message says whether E ran out of values or the word left the wrong number.
  */
 export function wordProgramError(word: string): string | null {
   let height = 0;
   for (const token of word) {
-    if (token === "1" || token === "x" || token === "y") height += 1;
+    if (token === "1" || token === "x" || token === "y" || token === "z") height += 1;
     else if (token === "E") {
       if (height < 2) return "That word uses E before it has two values.";
       height -= 1;
     } else {
-      return "Use # and digits, a string of 0 and 1, or a word of 1, E, x, and y.";
+      return "Use # and digits, a string of 0 and 1, or a word of 1, E, x, y, and z.";
     }
   }
   if (height !== 1) return "That word does not leave one value.";
@@ -298,7 +298,7 @@ export function wordProgramError(word: string): string | null {
  * A program number is # followed by digits. A string of 0 and 1 is button presses
  * (0 is EML, 1 is the 1 key) and is rotated into the one valid program.
  * rotatedFrom is the text the user typed when that rotation changed it.
- * A word of 1, E, x, and y is checked here, before it is built. Spaces inside
+ * A word of 1, E, x, y, and z is checked here, before it is built. Spaces inside
  * a number are an error, and a minus sign is reported on its own.
  */
 export function parseProgramInput(source: string): ParsedProgram {
@@ -337,10 +337,10 @@ export function parseProgramInput(source: string): ParsedProgram {
     throw new RangeError("Program numbers start with #. A string of 0 and 1 is button presses.");
   }
   if (/[eE]/.test(compact)) {
-    if (!/^[1eExXyY]+$/.test(compact)) {
-      throw new RangeError("Use # and digits, a string of 0 and 1, or a word of 1, E, x, and y.");
+    if (!/^[1eExXyYzZ]+$/.test(compact)) {
+      throw new RangeError("Use # and digits, a string of 0 and 1, or a word of 1, E, x, y, and z.");
     }
-    const word = compact.replace(/e/g, "E").replace(/X/g, "x").replace(/Y/g, "y");
+    const word = compact.replace(/e/g, "E").replace(/X/g, "x").replace(/Y/g, "y").replace(/Z/g, "z");
     if (/^[1E]+$/.test(word)) {
       const turned = rotateToProgram(word);
       return { kind: "word", word: turned, rotatedFrom: turned === word ? null : word };
@@ -349,10 +349,10 @@ export function parseProgramInput(source: string): ParsedProgram {
     if (mixed) throw new RangeError(mixed);
     return { kind: "word", word, rotatedFrom: null };
   }
-  if (!/^[01xXyY]+$/.test(compact)) {
-    throw new RangeError("Use # and digits, a string of 0 and 1, or a word of 1, E, x, and y.");
+  if (!/^[01xXyYzZ]+$/.test(compact)) {
+    throw new RangeError("Use # and digits, a string of 0 and 1, or a word of 1, E, x, y, and z.");
   }
-  const pressed = compact.replace(/0/g, "E").replace(/X/g, "x").replace(/Y/g, "y");
+  const pressed = compact.replace(/0/g, "E").replace(/X/g, "x").replace(/Y/g, "y").replace(/Z/g, "z");
   if (/^[1E]+$/.test(pressed)) {
     const turned = rotateToProgram(pressed);
     return { kind: "word", word: turned, rotatedFrom: turned === pressed ? null : compact };

@@ -738,3 +738,149 @@ html.ti-two-buttons .ti-btn-eml {
   stroke: #c8ddb9;
   stroke-width: 1.5;
 }
+
+/* Records and gallery tables: scroll sideways inside the manual, never the page. */
+.ti-table-wrap {
+  max-width: 100%;
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.ti-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ti-table th,
+.ti-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.ti-table thead th {
+  color: #b7c3cd;
+  font-weight: 600;
+}
+
+.ti-table tbody th {
+  color: #f7f4ee;
+  font-weight: 600;
+}
+
+.ti-records-tag,
+.ti-records-other {
+  color: #b7c3cd;
+  font-size: 0.75rem;
+}
+
+.ti-records-other {
+  white-space: normal;
+  min-width: 9rem;
+}
+
+.ti-chip-small {
+  padding: 2px 7px;
+  font-size: 0.78rem;
+}
+
+.ti-structure {
+  overflow-wrap: anywhere;
+}
+
+.ti-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ti-gallery-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #262c32;
+  color: #e7edf2;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ti-gallery-item:hover,
+.ti-gallery-item:focus-visible {
+  border-color: #9bb88c;
+}
+
+.ti-gallery-plot {
+  width: 100%;
+  height: auto;
+}
+
+.ti-gallery-axis {
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 0.6;
+}
+
+.ti-gallery-re,
+.ti-gallery-im {
+  fill: none;
+  stroke-width: 1.4;
+}
+
+.ti-gallery-re {
+  stroke: #9bb88c;
+}
+
+.ti-gallery-im {
+  stroke: #e2b36b;
+  stroke-dasharray: 3 2;
+}
+
+.ti-gallery-formula {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.ti-gallery-word {
+  color: #b7c3cd;
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+
+.ti-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: #d5dde4;
+  font-size: 0.85rem;
+}
+
+.ti-textarea {
+  min-height: 7em;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  text-transform: none;
+}
+
+.ti-inline-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.ti-inline-label .ti-field {
+  margin-top: 0;
+}

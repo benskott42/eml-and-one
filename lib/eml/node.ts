@@ -882,7 +882,7 @@ export function nodeFromRpn(tokens: readonly string[]): Node {
         hashes.push(ONE_HASH);
         byKey?.set(ONE_HASH.key, ONE);
       }
-    } else if (token === "x" || token === "y") {
+    } else if (token === "x" || token === "y" || token === "z") {
       const v = V(token);
       stack.push(v);
       if (track) {
