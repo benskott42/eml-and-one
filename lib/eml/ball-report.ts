@@ -15,7 +15,7 @@
 import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
-import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger, seriesErrorExp, seriesShortcutText } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -58,7 +58,13 @@ function scanCircuit(root: Node): Scan {
       continue;
     }
     // A shortcut whose remainder the ball can bound is widened by it (ball-engine.ts remainderOf).
-    if (isSeriesShortcut(n) && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
+    // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
+    const meanings = seriesMeaningsOf(n);
+    for (const m of meanings) {
+      facts.push(`F${n.id}:${m.fn}:${m.arg.id}`);
+      stack.push(m.arg);
+    }
+    if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
     if (isUnverified(n)) return no("unverified");
     if (isExactUnsure(n)) return no("exact-unsure");
     if (n.type === "eml") {
