@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { installFastMul } from "./fast-mul";
-import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger } from "./facts";
+import { besideSumOf, isMarkedExactInt, provenInteger } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -644,7 +644,7 @@ export function engineEnclose(
     const imStrictlyPos = y.im.v.gt(y.im.r);
     const imStrictlyNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
     const imContainsZero = y.im.v.abs().lte(y.im.r);
-    if (y.re.v.abs().lte(y.re.r) && imContainsZero) { if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error("ln0ball", y.re.v.toSignificantDigits(6).toString(), y.re.r.toString(), y.im.v.toSignificantDigits(6).toString(), y.im.r.toString(), y.re.exact, y.im.exact); fail(); }
+    if (y.re.v.abs().lte(y.re.r) && imContainsZero) fail();
     const rho = y.re.r.add(y.im.r);
     const h = B.hypot(y.re.v, y.im.v);
     if (!h.isFinite() || h.isZero()) fail();
@@ -851,20 +851,7 @@ export function engineEnclose(
           memo.set(n, [known]);
           continue;
         }
-        let res: Ball[];
-        try {
-          res = gate(a, b);
-        } catch (err) {
-          if (typeof process !== "undefined" && process.env?.BALL_DEBUG) {
-            const show = (x: Node): string => (x.type === "eml" ? `E#${x.id}(${x.a.id},${x.b.id})` : x.type);
-            const desc = (x: Node, d: number): string => (d === 0 || x.type !== "eml" ? show(x) : `[${show(x)} ${desc(x.a, d - 1)} ${desc(x.b, d - 1)}]`);
-            console.error("gatefail", desc(n, 4));
-            const ba = memo.get(n.a)?.[0];
-            const bb = memo.get(n.b)?.[0];
-            console.error(" a", ba?.re.v.toSignificantDigits(8).toString(), ba?.im.v.toSignificantDigits(8).toString(), " b", bb?.re.v.toSignificantDigits(8).toString(), bb?.im.v.toSignificantDigits(8).toString());
-          }
-          throw err;
-        }
+        const res = gate(a, b);
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }

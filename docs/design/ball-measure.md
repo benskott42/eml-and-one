@@ -141,3 +141,79 @@ python tools/ball-measure/compare.py out/*.json --flags out/flags.json --pure ou
 ```
 
 `compare.py` needs `mpmath`. Set `PYTHONIOENCODING=utf-8` on Windows. It prints every table above and lists every row in each class.
+
+## The flagged ball engine (2026-11-29)
+
+Branch `claude/ball-engine`, base `fixes/open-items` at `861573b`. The engine is `lib/eml/ball-engine.ts` (the enclosure) and `lib/eml/ball-report.ts` (`ballExactReport`, which returns the `ExactReport` shape). `EML_ENGINE=ball` selects it in `reportNode` and `reportUnpacked`, so the checks, the golden harness and the wire child can run it. The worker request carries `engine`, and the screen asks for it with `?engine=ball` (remembered in localStorage, cleared with `?engine=point`). The default is still today's engine.
+
+What the engine does, against `exact-ball.ts`, which today's engine still uses unchanged as a tie-breaker:
+
+- **Stage 0, (2a):** a circuit holding a series shortcut, an unverified or exact-unsure node, or a NaN placeholder is refused by structure before any arithmetic. Series shortcuts get no remainder ball yet.
+- **Stage 0, (2b):** `exactFromFacts` is gone. Two facts are read, because they say what the circuit stands for rather than claim a value: a marked exact integer, whose gates or `int:` leaf are a lossy carrier, and a remembered beside-sum, whose gates hold only the huge operand. Today's walk reads both the same way. The exp(+∞ + iθ) 10^(−15) snap is gone: a part is an exact 0 only on an exact axis angle, ±∞ only when its interval excludes 0, and is otherwise refused. That closes `ln(0)-1` → −∞i and `ln(0)-(3*pi/2)` → +∞.
+- **Exact points, by closed rules only:**
+  - The literal `inf` is the exact real infinity (rule 7).
+  - The i, π and iπ words of `best-known.json` are recognized token by token. Their values are proved in `formal/lean/Eml/AppAsin.lean` (`pushes_i`, `pushes_pi`, `pushes_ipi`). This is the structural recognition §6 allows.
+  - Two exact finite points subtract exactly when the result fits in P digits (rule 9).
+  - A key that is an integer combination of leaf atoms only is that exact number. Keys are sound, so `e − (e − 2)` with key 2·[1] is 2.
+- **Other changes from the as-is ball:**
+  - atan2 is decimal.js's at 12 guard digits; the float-seeded path is excluded (B6).
+  - Large trig angles reduce with π carried past the angle's integer digits.
+  - The principal-strip test (`κ = 0`) compares at working precision. A 20-digit lower bound of π refused π − 10^(−120), which lost every exact 0 behind the cut.
+- **Decision:**
+  - Precisions 120, 240 and 480.
+  - A part is printed only when both ends of the union of the candidates' intervals print the same text. Rounding is monotone, so every point in between prints it too.
+  - A part that contains 0 is held for one doubling, then shown as "0 to N digits", with N read from the exponent of the upper bound. It is never a bare 0. A float log10 overstated N by one: `asinh(atan(10^(-100)*i))` claimed `< 10^−100` for 1.0…05×10^−100, and that is fixed.
+  - No snaps, scrubs, gap retries or re-reads.
+
+### Scoreboard, round 3
+
+Today's engine at `861573b`; the ball at `c7e5151` plus the scoreboard fixes. Corpus: golden (203), fuzz seeds 1–4 × 750 (3,000; nothing missing this time), open items (72). Oracle: 2,500-digit mpmath via `tools/fuzz/oracle.py`. Today's "undefined" is its refusal of an indeterminate form, not a value, and is not counted as a certificate. 16 processes ran in parallel on one machine, so the times are inflated. Compare the columns with each other.
+
+| Corpus | Rows | Ball wrong | Today wrong | …ball fixes | Ball refuses, today right | Ball certifies, today refuses | Today median / p95 ms | Ball median / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | **0** | 0 | — | 11 | 10 | 1245 / 12971 | 678 / 2252 |
+| fuzz | 3000 | **0** | 0 | — | 211 | 99 | 68 / 7368 | 172 / 6868 |
+| open | 72 | **0** | 1 | 1 | 0 | 7 | 372 / 14479 | 953 / 5482 |
+| all | 3275 | **0** | 1 | 1 | 222 | 116 | 80 / 8578 | 181 / 6407 |
+
+The oracle flags 4 ball rows. All are oracle artifacts, checked by hand:
+
+- `ln(-0)` and `ln((-0))` are −∞ + iπ. mpmath has no −0, and `check.ts` locks this value for today.
+- `(ln(0)*i)^3` and `((i*(-inf)))^3` are ∞i. mpmath returns 0, and today prints ∞i too.
+
+Today's one wrong value, `ln(exp(1e-200)-1-1e-200)` (−921.7272, wrong in the 8th digit), is right under the ball. The two rows from the first measurement that `fixes/open-items` fixed (the x−1 square and `10^200*(exp(1e-200)-1-1e-200)`) are right under both engines.
+
+Rounds, all corpora:
+
+| Round | Change | Ball wrong | Ball refuses, today right | Ball median / p95 ms |
+| --- | --- | --- | --- | --- |
+| 1 | stage 0 alone | 0 (1 false alarm: a true bound) | 1,094 | 953 / 11,715 (heavy load, today ran beside it) |
+| 2 | i, π, iπ words; bounds from 240 digits | 1 (the log10 bound, fixed) | 448 | 183 / 7,441 |
+| 3 | inf literal; working-precision strip; exact sums; leaf keys | 0 | 222 | 181 / 6,407 |
+
+### The remaining refusal gap (222 rows), by class
+
+| Class | Rows | Examples (today's value, all correct) | Closes with |
+| --- | --- | --- | --- |
+| Enclosure fail: a log of a rectangle that contains 0 | 120 | `acos(3*pi/2)`, `acosh(-i)`, `acosh(pi/4)^0.5`, `atanh(tanh(-i))` | Mostly acos/acosh lowerings. A step that is exactly 1 (or 0) comes from a product or quotient, which the ball keeps as a ball. Next rule: exact products and quotients of exact points (rule 9's `q·x` and `x/q` rows), the multiplicative analogue of the leaf-key rule. |
+| Series shortcut | 76 | `sin(1e-320)`, `sinh(1e-240)`, `tanh(1e-400)`, `atanh(exp(-1000))`, `cos(sinh(exp(-300)))` | B1/B2: the library records (function, argument, kept terms) on the shortcut node, and the ball adds the signed tail of `ball-soundness.md` §5. Until then the structural refusal stays. |
+| Undecided: candidates differ, or loose at 480 | 14 | `asin(0.3^0.5)`, `asin(tanh(e))`, `(-5-10^(-300)*i)^0.5` | B4. An asin lowering whose log meets the cut, and a point 10^(−300) below the cut, which needs more than 480 digits. |
+| Timed out (15 s, under load) | 7 | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
+| Unverified mark | 5 | `asinh(exp(-1000))`, `acos(exp(-1000))` | Builder marks. Same remedy as the shortcuts. |
+
+### Recommendation: when the default can switch
+
+Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball`) and as a CI shadow. Over 3,275 expressions it made **0 wrong certificates** and fixed today's one wrong value. Today's engine on this base also made 0 genuine wrong certificates here, since `fixes/open-items` closed the earlier three. Switch the default when all of these hold:
+
+1. **The gap is closed or listed.** The ball refuses 222 rows today certifies correctly (6.8%). The two classes above that are design work, exact products and quotients and series remainders, cover 196 of them. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
+2. **Shadow in CI.** Run `EML_ENGINE=ball` over the golden harness, in process and `--wire`, with check 180 (open items) and check 181 (design rows) as gates. Then run the fuzz scoreboard each release, with 0 ball wrong certificates as the bar.
+3. **Display for bounds.** The UI shows a whole-bound value as "0 to N digits", but for one bound part beside digits (the imaginary part of `tan(pi/3)`) it shows only the digits, and the note lives in `exactNotes` / `zeroBound`. §6(b)'s UI and README rewording ships with the switch.
+4. **Speed.** The ball's median is about twice today's, because a real result whose imaginary part is a ball pays a 240-digit pass, but its p95 is lower. That is acceptable for the worker. The 480 pass on acos/acosh words is where the §5 cache pays.
+
+### Reproduce
+
+```sh
+sh tools/ball-measure/run-engine.sh out                 # today + ball engine, all corpora, 16 processes
+sh tools/ball-measure/run-engine.sh out2 --no-today     # ball only
+PYTHONIOENCODING=utf-8 python tools/ball-measure/scoreboard.py out2/*.json --today "$(ls out/*.json | paste -sd,)" --list
+```
