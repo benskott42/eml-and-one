@@ -17,6 +17,18 @@ const CERTIFIED: Array<[string, string, string]> = [
   ["asinh(1e-240)", "1×10^−240", "1×10^−240 + (0 to 1675 digits)i"],
   ["asinh(1e-290)", "1×10^−290", "1×10^−290 + (0 to 762 digits)i"],
   ["acos(exp(-1000))", "1.570796326795", "1.570796326795 + (0 to 235 digits)i"],
+  // The same rows in the round-9 spelling. asinh(10^(−240)) and asinh(10^(−290))
+  // keep a different imaginary bound than the 1e-240 forms above; both match mpmath.
+  ["acos((exp(-1000)))", "1.570796326795", "1.570796326795 + (0 to 235 digits)i"],
+  ["asinh((exp(-1000)))", "5.075958897549×10^−435", "5.075958897549×10^−435 + (0 to 2258 digits)i"],
+  ["asinh((10^(-240)))", "1×10^−240", "1×10^−240 + (0 to 473 digits)i"],
+  ["asinh(((10^(-240))*(1e-50)))", "1×10^−290", "1×10^−290 + (0 to 2025 digits)i"],
+  ["(acos((10^(-236)+10^(-236)*i))*(10^(-236)+10^(-236)*i))", "1.570796326795×10^−236 + 1.570796326795×10^−236i", "1.570796326795×10^−236 + 1.570796326795×10^−236i"],
+  // (tan(atan(10^(−400))))^0 is 1. The base is a past-cap decade, so it is finite.
+  ["((tan(atan((10^(-400)))))^(0))", "1", "1"],
+  // tan(10^(−320)) / (ln(10^(−320)) / (10^(−130) − 1/2)). Float magnitude of the
+  // denominator is ∞; the exact value is this multiple of 10^(−324).
+  ["(((tan((1e-320)))^(1))/(ln((1e-320))/((10^(-130))-(0.5))))", "6.785851279738×10^−324", "6.785851279738×10^−324"],
 ];
 const NOT_ZERO = ["asinh(1e-240)-1e-240", "(asinh(1e-240)+1)-(1e-240+1)"];
 
