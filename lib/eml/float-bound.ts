@@ -8,7 +8,13 @@ import type { C } from "./complex";
  * one component, and that drop is a disagreement even when the other component
  * is huge. A few ulps of a moderate result still agree. Signed zeros agree.
  */
-export function beyondFloatBound(got: C, exact: C): boolean {
+/**
+ * `bounds` names the exact parts that are only a ball bound |part| < 10^(−n) (the ball
+ * engine's "0 to n digits"); their exact slot holds a 0 placeholder. A float part inside
+ * that bound cannot disagree with it: the ball cannot settle it (design §4). A float part
+ * outside it is compared against 0 as before, so dust below the screen's digits still agrees.
+ */
+export function beyondFloatBound(got: C, exact: C, bounds?: { re?: number; im?: number }): boolean {
   const gotNaN = Number.isNaN(got.re) || Number.isNaN(got.im);
   const exactNaN = Number.isNaN(exact.re) || Number.isNaN(exact.im);
   if (gotNaN || exactNaN) return gotNaN !== exactNaN;
@@ -31,7 +37,10 @@ export function beyondFloatBound(got: C, exact: C): boolean {
     // flag. Such a component is flagged when a printed digit is wrong.
     return printedAsLongInteger(left) && Math.abs(left - right) >= 0.5;
   };
-  return part(got.re, exact.re) || part(got.im, exact.im);
+  const inside = (left: number, n: number | undefined) => n !== undefined && Number.isFinite(left) && Math.abs(left) < 10 ** -n;
+  const reBeyond = inside(got.re, bounds?.re) ? false : part(got.re, exact.re);
+  const imBeyond = inside(got.im, bounds?.im) ? false : part(got.im, exact.im);
+  return reBeyond || imBeyond;
 }
 
 /** True when formatReal prints |x| as an integer of 13 to 15 digits. */

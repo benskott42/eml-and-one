@@ -2,6 +2,7 @@
 import { type C } from "@/lib/eml/complex";
 import { formatC, isUsable } from "@/lib/eml/format";
 import { exactRationalOf } from "@/lib/eml/facts";
+import { boundNote, type ExactParts } from "@/lib/eml/exact-parts";
 import { recognizedNote, seriesShortcutNote } from "@/lib/eml/library";
 import {
   EmlError,
@@ -44,6 +45,11 @@ export type Entry = {
   cancelled?: boolean;
   floatDiffers?: boolean;
   exactBeside?: string;
+  /**
+   * Ball engine, exact rows: each part's decision. A bound part (|part| < 10^(−n), shown
+   * as "0 to n digits") holds 0 in `value` only as a placeholder, never as an exact 0.
+   */
+  exactParts?: ExactParts;
   notice?: string | null;
   watch?: number;
 };
@@ -287,6 +293,7 @@ export function noteFor(item: Entry): string | null {
     item.overflowed ? "overflow" : null,
     underflowDisclosure(item.value, item.underflowed === true),
     item.nearCut ? "on or very near the branch cut" : null,
+    item.mode === "exact" && !item.pendingExact && !item.cancelled && !unverified ? boundNote(item.exactParts) : null,
     seriesShortcutNote(item.node),
     recognizedNote(item.node),
     facts.pure ? "pure" : null,

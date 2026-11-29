@@ -35,6 +35,7 @@ import {
 } from "@/components/calculator/entry";
 import { type CalcAction, type CalcState, INITIAL_CALC_STATE, calcReducer } from "@/components/calculator/reducer";
 import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/components/calculator/twoButtons";
+import { exactEngineName, subscribeExactEngine, writeExactEngine } from "@/components/calculator/exactEngine";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
 import { CircuitInspector } from "@/components/calculator/CircuitInspector";
 import { RecordsPanel } from "@/components/calculator/RecordsPanel";
@@ -168,6 +169,8 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   const [programField, setProgramField] = useState("");
   const [mode, setMode] = useState<Mode>("exact");
   const twoButtons = useSyncExternalStore(subscribeTwoButtons, readTwoButtons, () => false);
+  // Which exact engine exact mode uses: a per-viewer setting, today's point engine by default.
+  const engine = useSyncExternalStore(subscribeExactEngine, exactEngineName, () => "point" as const);
   // Presses on the static HTML before hydration do nothing; tests and scripts wait for data-ready.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
   // A long-press caption belongs to the screen it was read on. The tape changes
@@ -300,7 +303,8 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       // The next switch has already set the flag for itself; only an unfinished run releases it.
       if (!done) dispatch({ type: "SET_BUSY", busy: false });
     };
-  }, [dispatch, mode]);
+    // A switch of exact engine rebuilds the stack the same way, so no row keeps the other engine's answer.
+  }, [dispatch, mode, engine]);
 
   const commit = useCallback((next: Model) => {
     dispatch({ type: "COMMIT", next });
@@ -571,6 +575,17 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     // was cancelled by the effect's job, and an undo lost its step from the history.
     dispatch({ type: "SET_BUSY", busy: true });
     setMode(step.current);
+  }, [dispatch]);
+
+  const requestEngine = useCallback((next: "point" | "ball") => {
+    if (stateRef.current.busy) {
+      queueRef.current.push(() => requestEngine(next));
+      return;
+    }
+    if (next === exactEngineName()) return;
+    // The rebuild runs in the effect on mode and engine, as for a mode switch.
+    dispatch({ type: "SET_BUSY", busy: true });
+    writeExactEngine(next);
   }, [dispatch]);
 
   const undo = useCallback(() => {
@@ -880,10 +895,21 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           <button type="button" className="ti-btn ti-btn-alpha" disabled={!hasPending} onClick={cancelExact}>
             Cancel
           </button>
+          <button
+            type="button"
+            aria-pressed={engine === "ball"}
+            title="Use the ball-arithmetic exact engine (trial). Off: today's exact engine."
+            onClick={() => requestEngine(engine === "ball" ? "point" : "ball")}
+            className={engine === "ball" ? "ti-btn ti-btn-alpha is-down" : "ti-btn ti-btn-alpha"}
+          >
+            Ball engine
+          </button>
         </div>
         <p className="ti-case-note">
           {mode === "exact"
-            ? "Exact value of this circuit. Cancel stops a long calculation and clears the pending result."
+            ? engine === "ball"
+              ? "Exact mode, ball engine (trial): each part shows only the digits its interval proves. A part that may be 0 shows “0 to N digits”: |part| < 10^−N, not an exact 0. Cancel stops a long calculation."
+              : "Exact value of this circuit. Cancel stops a long calculation and clears the pending result."
             : "Hardware view: the raw 64-bit float value of these gates. A disagreement is flagged, with the exact value beside it."}
         </p>
           {twoButtons ? null : (
@@ -1077,7 +1103,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           arithmetic, roots, logarithms, and the trigonometric functions. The other keys
           are programs written only in those two.
         </p>
-        <CircuitInspector node={top?.node ?? null} />
+        <CircuitInspector node={top?.node ?? null} exactParts={top && top.mode === "exact" && !top.pendingExact && !top.cancelled ? top.exactParts : undefined} />
         {twoButtons ? null : <ComplexMap onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <GolfPanel onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <RecordsPanel onLoadProgram={loadProgramText} />}

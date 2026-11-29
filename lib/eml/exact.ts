@@ -19,6 +19,7 @@ import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, i
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
+import type { ExactParts } from "./exact-parts";
 
 /**
  * Wide-exponent complex values for EML circuits.
@@ -806,6 +807,8 @@ export type ExactReport = {
    * holds 0 there, but the claim is only |part| < 10^(−N). Never an exact 0.
    */
   zeroBound?: { re?: number; im?: number };
+  /** Ball engine: each part's decision (digits, an exact point, or a bound). See lib/eml/exact-parts.ts. */
+  parts?: ExactParts;
   /** Ball engine: why it refused (structural mark, last enclosure failure, or an undecided part). */
   ballReason?: string;
 };
@@ -3357,4 +3360,45 @@ export function formatExact(v: Z): string {
   if (v.re.isZero()) return formatDecImag(v.im);
   const joiner = v.im.isNeg() ? " − " : " + ";
   return `${formatDec(v.re)}${joiner}${formatDecImag(v.im.abs())}`;
+}
+
+/**
+ * What the exact worker posts for a report, and what the screen's in-process fallback
+ * builds from the same report: one function, so both paths give the screen the same
+ * answer. A bound part travels as `parts`; its float `re`/`im` slot holds the report's
+ * 0 placeholder, which the screen reads only together with `parts`.
+ */
+export type ExactPayload = {
+  text: string;
+  re: number;
+  im: number;
+  singular: string | null;
+  touchedLn0: boolean;
+  nearCut: boolean;
+  underflowedExact: boolean;
+  overflowedExact: boolean;
+  exactInfRe: -1 | 0 | 1;
+  exactInfIm: -1 | 0 | 1;
+  unverified: boolean;
+  parts?: ExactParts;
+};
+
+export function exactPayload(report: ExactReport): ExactPayload {
+  const floated = exactToFloat(report.value);
+  const inf = (v: Decimal): -1 | 0 | 1 => (!v.isFinite() && !v.isNaN() ? (v.isNeg() ? -1 : 1) : 0);
+  const payload: ExactPayload = {
+    text: reportText(report),
+    re: floated.re,
+    im: floated.im,
+    singular: report.singular,
+    touchedLn0: report.touchedLn0,
+    nearCut: report.nearCut === true,
+    underflowedExact: exactUnderflowsFloat(report.value),
+    overflowedExact: exactOverflowsFloat(report.value),
+    exactInfRe: inf(report.value.re),
+    exactInfIm: inf(report.value.im),
+    unverified: report.unverified === true,
+  };
+  if (report.parts && !payload.unverified) payload.parts = { re: { ...report.parts.re }, im: { ...report.parts.im } };
+  return payload;
 }
