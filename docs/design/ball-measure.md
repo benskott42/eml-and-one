@@ -144,7 +144,7 @@ python tools/ball-measure/compare.py out/*.json --flags out/flags.json --pure ou
 
 ## The flagged ball engine (2026-11-29)
 
-Branch `claude/ball-engine`, base `fixes/open-items` at `861573b`. The engine is `lib/eml/ball-engine.ts` (the enclosure) and `lib/eml/ball-report.ts` (`ballExactReport`, which returns the `ExactReport` shape). `EML_ENGINE=ball` selects it in `reportNode` and `reportUnpacked`, so the checks, the golden harness and the wire child can run it. The worker request carries `engine`, and the screen asks for it with `?engine=ball` (remembered in localStorage, cleared with `?engine=point`). The default is still today's engine.
+Branch `claude/ball-engine`, base `fixes/open-items` at `861573b`. The engine is `lib/eml/ball-engine.ts` (the enclosure) and `lib/eml/ball-report.ts` (`ballExactReport`, which returns the `ExactReport` shape). `EML_ENGINE=ball` selects it in `reportNode` and `reportUnpacked`, so the checks, the golden harness and the wire child can run it. The worker request carries `engine`. On the screen the "Ball engine" switch beside the mode buttons selects it, per viewer in localStorage, default off; `?engine=ball` and `?engine=point` set the same switch. The default is still today's engine.
 
 What the engine does, against `exact-ball.ts`, which today's engine still uses unchanged as a tie-breaker:
 
@@ -212,7 +212,7 @@ Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball
 
 1. **The gap is closed or listed.** After round 6 the ball refuses 179 rows today certifies correctly (5.5%). Series remainders (76) and the rest of the acos/acosh/atanh enclosure fails (72) cover most of them. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
 2. **Shadow in CI.** Run `EML_ENGINE=ball` over the golden harness, in process and `--wire`, with check 180 (open items) and check 181 (design rows) as gates. Then run the fuzz scoreboard each release, with 0 ball wrong certificates as the bar.
-3. **Display for bounds.** The UI shows a whole-bound value as "0 to N digits", but for one bound part beside digits (the imaginary part of `tan(pi/3)`) it shows only the digits, and the note lives in `exactNotes` / `zeroBound`. §6(b)'s UI and README rewording ships with the switch.
+3. **Display for bounds.** Done for the opt-in. The report carries each part (`parts`: digits, an exact point, or a bound; `lib/eml/exact-parts.ts`), the worker posts the same `exactPayload` the in-process fallback builds, and the screen shows a bound beside digits in its place in the sum: `tan(pi/3)` is `1.732050807569 + (0 to 232 digits)i`, `sinh(-i)` is `(0 to 236 digits) − 0.841470984808i`. The note adds `|Im| < 10^−232, not proved 0`, the inspector lists each part with a Copy value button, and a float reading inside the bound is not flagged as differing. §6(b)'s README rewording ships with the default switch.
 4. **Speed.** The ball's median is about twice today's, because a real result whose imaginary part is a ball pays a 240-digit pass, but its p95 is lower. That is acceptable for the worker. The 480 pass on acos/acosh words is where the §5 cache pays.
 
 ### Reproduce
