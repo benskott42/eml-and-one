@@ -2277,6 +2277,37 @@ function tAbs(t: Node): Node {
   return tSqrt(tSqr(t));
 }
 
+/** |z| of a complex z is analytic nowhere, so no word computes it: refuse a value proved non-real. */
+function refuseComplex(t: Node, name: string): void {
+  const im = rangeOf(t).im;
+  if (im && (im.lo > 0 || im.hi < 0)) {
+    throw new EmlError(`${name} takes real values. |z| of a complex z is not an EML function: it is analytic nowhere.`);
+  }
+}
+
+/**
+ * |x| for a real x: x or −x when the value is known, else √(x · x) (for a variable,
+ * `Eml.AppOps.abs_real_correct`). A value with a proved imaginary part is refused.
+ */
+export function tAbsReal(t: Node): Node {
+  refuseComplex(t, "abs");
+  return tAbs(t);
+}
+
+/** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */
+export function tMinReal(a: Node, b: Node): Node {
+  refuseComplex(a, "min");
+  refuseComplex(b, "min");
+  return tHalfOf(tSub(tAdd(a, b), tAbs(tSub(a, b))));
+}
+
+/** max(a, b) = (a + b + |a − b|)/2 for real a, b (`Eml.AppMinMax.max_real_correct`). */
+export function tMaxReal(a: Node, b: Node): Node {
+  refuseComplex(a, "max");
+  refuseComplex(b, "max");
+  return tHalfOf(tAdd(tAdd(a, b), tAbs(tSub(a, b))));
+}
+
 export function tHypot(a: Node, b: Node): Node {
   const ra = exactRationalOf(a);
   const rb = exactRationalOf(b);

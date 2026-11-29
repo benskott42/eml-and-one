@@ -1,4 +1,6 @@
+import { APP_LONG_WORDS } from "../appLongWords";
 import { APP_SUB_WORD, APP_WORDS, variableRpnFromNode } from "../export";
+import { cyrb53 } from "../hash";
 import { V, evaluateReport } from "../node";
 import { compileExpression } from "../parse";
 import type { CheckModule } from "./_types";
@@ -57,6 +59,16 @@ const expected: Record<string, (x: Cx, y: Cx) => Cx | null> = {
     return { re: re2 * x.re - im2 * x.im, im: re2 * x.im + im2 * x.re };
   },
   sigma: (x) => cdiv(one, cadd(one, cexp(cneg(x)))),
+  avg: (x, y) => cmul(cadd(x, y), half),
+  hypot: (x, y) => csqrt(cadd(cmul(x, x), cmul(y, y))),
+  // log(y, x) is log base y of x.
+  logBase: (x, y) => {
+    const lx = cln(x);
+    const ly = cln(y);
+    return lx && ly ? cdiv(lx, ly) : null;
+  },
+  // The proved formula, principal √(x·x): |x| on reals, ±x off them.
+  abs: (x) => csqrt(cmul(x, x)),
   sinh: (x) => cmul(cmul(cexp(x), csub(one, cexp(cneg(cadd(x, x))))), half),
   cosh: (x) => cmul(cmul(cexp(x), csub(one, cneg(cexp(cneg(cadd(x, x)))))), half),
   artanh: (x) => {
@@ -131,6 +143,37 @@ function cln(z: Cx): Cx | null {
   return { re: Math.log(Math.hypot(z.re, z.im)), im: Math.atan2(z.im, z.re) };
 }
 
+/** S(a) = √(1 − a)·√(1 + a); arcsin a = −i·Log(i·a + S(a)), as Eml.AppAsin proves. */
+function kahanS(a: Cx): Cx {
+  return cmul(csqrt(csub(one, a)), csqrt(cadd(one, a)));
+}
+function asinValue(a: Cx): Cx | null {
+  const l = cln(cadd(cmul(iu, a), kahanS(a)));
+  return l ? cmul(cneg(iu), l) : null;
+}
+const LONG_EXPECTED: Record<string, (x: Cx, y: Cx) => Cx | null> = {
+  asin: (x) => asinValue(x),
+  acos: (x) => {
+    const s = asinValue(x);
+    return s ? { re: Math.PI / 2 - s.re, im: -s.im } : null;
+  },
+  asinh: (x) => cln(cadd(x, kahanS(cmul(iu, x)))),
+  // ((x + y) ∓ √((x − y)²))·½: min and max on reals, this formula everywhere.
+  min: (x, y) => cmul(csub(cadd(x, y), csqrt(cmul(csub(x, y), csub(x, y)))), half),
+  max: (x, y) => cmul(cadd(cadd(x, y), csqrt(cmul(csub(x, y), csub(x, y)))), half),
+};
+/** Off the cuts, where a float's tiny imaginary part could pick the other side. */
+const LONG_POINTS: [Cx, Cx][] = [
+  [{ re: 0, im: 0 }, { re: 0, im: 0 }],
+  [{ re: 0.25, im: 0 }, { re: 3, im: 0 }],
+  [{ re: -0.9, im: 0 }, { re: -2.5, im: 0 }],
+  [{ re: 0.3, im: 0.2 }, { re: 1, im: 0 }],
+  [{ re: -0.7, im: 0.1 }, { re: 0.4, im: -1 }],
+  [{ re: 2, im: 0.5 }, { re: -2, im: 0 }],
+  [{ re: -3, im: -1 }, { re: 5, im: 2 }],
+  [{ re: 0.5, im: -2 }, { re: 0.5, im: -2 }],
+];
+
 const points: [Cx, Cx][] = [
   [{ re: 3, im: 0 }, { re: 5, im: 0 }],
   [{ re: 0, im: 0 }, { re: 0, im: 0 }],
@@ -170,6 +213,30 @@ const checkModule: CheckModule = {
         const scale = Math.max(1, Math.hypot(a.re, a.im), Math.hypot(b.re, b.im), Math.hypot(want.re, want.im));
         if (Math.abs(r.value.re - want.re) > 1e-9 * scale || Math.abs(r.value.im - want.im) > 1e-9 * scale) {
           ctx.fail(`FAIL ${source} at x = ${a.re}+${a.im}i, y = ${b.re}+${b.im}i: ${r.value.re} + ${r.value.im}i, want ${want.re} + ${want.im}i`);
+        }
+      }
+    }
+    // The long words (Eml.AppAsin, Eml.AppMinMax): pinned by length and hash, and the float
+    // engine agrees with the proved formula off the cuts.
+    for (const [name, long] of Object.entries(APP_LONG_WORDS)) {
+      const node = compileExpression(long.source, { x: V("x"), y: V("y") });
+      const word = variableRpnFromNode(node, 1_000_000);
+      if (!word || word.length !== long.length || cyrb53(word) !== long.hash) {
+        ctx.fail(`FAIL ${long.source} circuit changed (K ${word?.length ?? "?"}, Lean proves K ${long.length}): update appLongWords.ts and formal/lean/Eml/App*.lean`);
+        continue;
+      }
+      const f = LONG_EXPECTED[name];
+      if (!f) {
+        ctx.fail(`FAIL ${long.source}: no float reference`);
+        continue;
+      }
+      for (const [a, b] of LONG_POINTS) {
+        const want = f(a, b);
+        if (!want) continue;
+        const r = evaluateReport(node, { x: a, y: b });
+        const scale = Math.max(1, Math.hypot(a.re, a.im), Math.hypot(b.re, b.im), Math.hypot(want.re, want.im));
+        if (Math.abs(r.value.re - want.re) > 1e-9 * scale || Math.abs(r.value.im - want.im) > 1e-9 * scale) {
+          ctx.fail(`FAIL ${long.source} at x = ${a.re}+${a.im}i, y = ${b.re}+${b.im}i: ${r.value.re} + ${r.value.im}i, want ${want.re} + ${want.im}i`);
         }
       }
     }

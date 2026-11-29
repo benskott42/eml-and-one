@@ -27,6 +27,9 @@ import {
 import {
   builtHugeAngle,
   tAvg,
+  tAbsReal,
+  tMaxReal,
+  tMinReal,
   constantWord,
   tDiv,
   tE,
@@ -69,7 +72,7 @@ const UNARY_ALIAS: Record<string, string> = {
   sigmoid: "sigma",
 };
 
-const UNARY: Record<string, (t: Node) => Node> = { ...unaryBuilders, log: tLn };
+const UNARY: Record<string, (t: Node) => Node> = { ...unaryBuilders, log: tLn, abs: tAbsReal };
 for (const [alias, canon] of Object.entries(UNARY_ALIAS)) {
   const build = unaryBuilders[canon];
   if (build) UNARY[alias] = build;
@@ -79,6 +82,8 @@ const binaryCalls = {
   hypot: { node: tHypot, ref: chypot },
   avg: { node: tAvg, ref: cavg },
   pow: { node: tPow, ref: cpow },
+  min: { node: tMinReal, ref: (a: C, b: C) => (a.im === 0 && b.im === 0 ? c(Math.min(a.re, b.re)) : c(NaN)) },
+  max: { node: tMaxReal, ref: (a: C, b: C) => (a.im === 0 && b.im === 0 ? c(Math.max(a.re, b.re)) : c(NaN)) },
   log: {
     node: tLogBase,
     ref: (base: C, value: C) => cdiv(clogPrincipal(value), clogPrincipal(base)),
@@ -845,6 +850,7 @@ const REF_UNARY: Record<string, (z: C) => C> = {
   arcosh: cacosh,
   artanh: catanh,
   sigma: (z) => cdiv(c(1), cadd(c(1), cexp(cneg(z)))),
+  abs: (z) => (z.im === 0 ? c(Math.abs(z.re)) : c(NaN)),
 };
 
 function applyRef(name: string, args: C[]): C {
