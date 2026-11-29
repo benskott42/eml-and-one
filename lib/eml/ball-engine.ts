@@ -593,9 +593,11 @@ export function engineEnclose(
       const re = scale(free.re);
       const im = scale(free.im);
       if (!re || !im) return null;
-      const key = atom(`E${k}`);
-      if (!expArg.has(key)) return null;
-      return { re, im, key };
+      // Only the parts the scaling makes exact are worth taking; the caller keeps its own
+      // ball (and that ball's part keys, which later cancellations read) for the rest.
+      const sharp = (c: Comp) => c.exact || c.q !== undefined;
+      if (!sharp(re) && !sharp(im)) return null;
+      return { re, im, upgrade: true } as unknown as Ball;
     }
     const W = productClone(P);
     let nr = new W(1);
@@ -634,14 +636,27 @@ export function engineEnclose(
   const expBalls = (x: Ball): Ball[] => {
     if (x.re.v.isNaN() || x.im.v.isNaN() || !x.im.v.isFinite()) fail("indeterminate");
     if (x.key !== undefined) {
-      // exp(ln(Y)) is Y.
       const y = lnArg.get(x.key);
       if (y && roundTrips(y)) return [y];
-      // exp(Σ cₖ·ln Aₖ) with integer cₖ is Π Aₖ^cₖ on every branch, since exp(ln A) = A.
       const eKey = atom(`E${x.key}`);
       if (!expArg.has(eKey)) expArg.set(eKey, x);
+      // exp(Σ cₖ·ln Aₖ) with integer cₖ is Π Aₖ^cₖ on every branch, since exp(ln A) = A.
       const product = exactProduct(x.key);
-      if (product) return [product];
+      if (product && !(product as Ball & { upgrade?: boolean }).upgrade) return [product];
+      if (product) {
+        // Z·R: the generic exp, with each part the scaling made exact put in its place.
+        const raw = expBallsRaw(x);
+        if (raw.length !== 1) return raw;
+        const g = raw[0] as Ball;
+        const sharp = (c: Comp) => c.exact || c.q !== undefined;
+        return [{ re: sharp(product.re) ? product.re : g.re, im: sharp(product.im) ? product.im : g.im, ...(g.key !== undefined ? { key: g.key } : {}) }];
+      }
+    }
+    return expBallsRaw(x);
+  };
+
+  const expBallsRaw = (x: Ball): Ball[] => {
+    if (x.key !== undefined) {
       // exp(ln(A) − ln(B)) is A / B for exact π-multiples and exact ±1, ±2, ±i.
       const combo = combos[x.key];
       if (combo && combo.size === 2) {
