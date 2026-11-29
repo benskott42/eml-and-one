@@ -1568,14 +1568,23 @@ function provedByBalls(
  */
 function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport | null {
   if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return null;
-  const gap = report.lossGap ?? 0;
+  const loss = report.lossGap ?? 0;
   const digits = report.digits ?? D.precision;
   // A series shortcut drops terms past its cap, so sin(x) − x can be exactly 0 in the
   // circuit while the true value is −x³/6. A vanished result there is refused (see
   // exactReport), and so is the ln 0 it feeds: ln(sin(10^(−100)) − 10^(−100)) is
   // −691.7 + iπ, not −∞. No precision raise recovers a dropped term.
-  if (report.sawLead) return report.touchedLn0 && gap > digits - 24 ? certifyZero(report) : null;
+  if (report.sawLead) return report.touchedLn0 && loss > digits - 24 ? certifyZero(report) : null;
+  // A bound g whose square was absorbed never sets lossGap: E(1, E(−10^(−120), E(1, 1)))
+  // certifies ∞ (truth 279.028… + πi). The absorbed square is the same snap.
+  // A loss gap still refuses when the enclosure fails. An absorb2-only snap must
+  // not: E(1, exp(10^(−114))−1) is ∞ on the first pass and a finite after the
+  // raise, and refusing here skips that raise.
+  const bound = Object.keys(env).length > 0;
+  const lossOpens = loss > digits - 24;
+  const gap = Math.max(loss, bound ? (report.absorb2 ?? 0) : 0);
   if (!(gap > digits - 24)) return null;
+  const unproved = (): ExactReport | null => (lossOpens ? certifyZero(report) : null);
   let prec = Math.min(PRECISION_CAP, Math.max(digits, gap + 48));
   for (let hop = 0; hop < 8; hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
@@ -1583,7 +1592,7 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
       enclosed = ballEnclose(root, env, prec, budget);
     } catch (err) {
       rethrowBudget(err);
-      return certifyZero(report);
+      return unproved();
     }
     if (enclosed.ok) {
       const proved = provedByBalls(enclosed.balls);
@@ -1592,6 +1601,9 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
           // The snap is the proved infinity. Keep that report so the screen shows
           // it, and so the ordinary refusal rules still apply. A later precision
           // hop must not replace it: this return is that guard.
+          // An absorb2-only infinity is not that proof: the raise may still
+          // recover the finite (T1 at g = 10^(−114)).
+          if (!lossOpens) return null;
           const same =
             report.value.re.isFinite() === proved.value.re.isFinite() &&
             report.value.im.isFinite() === proved.value.im.isFinite() &&
@@ -1617,9 +1629,9 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
           return out;
         }
       }
-      if (proved === null) return certifyZero(report);
+      if (proved === null) return unproved();
     } else if (enclosed.reason !== "fail" && enclosed.reason !== "overflow" && enclosed.reason !== "ln-unconverged") {
-      return certifyZero(report);
+      return unproved();
     }
     const next = Math.min(PRECISION_CAP, prec + 48);
     if (next <= prec) break;
@@ -1628,8 +1640,9 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
   // The enclosure never proved this infinity. exp(g)−1−g is g²/2; when that
   // square is past the working precision the ball fails at every hop and the
   // pass's ln 0 is not a proof. Refuse. An identity the enclosure does prove
-  // returned above, as an exact infinity.
-  return certifyZero(report);
+  // returned above, as an exact infinity. An absorb2-only miss leaves the
+  // raise in charge.
+  return unproved();
 }
 
 /**
@@ -1926,16 +1939,23 @@ function proveRefusedFinite(report: ExactReport, root: Node, env: Record<string,
  * refusal. An enclosure that proves an exact infinity replaces the finite.
  */
 function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport {
-  if (report.unverified || report.sawLead || report.touchedLn0 !== true) return report;
+  if (report.unverified || report.sawLead) return report;
+  // T4 at g = 10^(−114) + 10^(−114)i certifies 265.213 − π/2 i and never touches
+  // ln 0, so the touchedLn0 gate used to skip it (truth 264.866 − π/4 i). A bound
+  // variable with a lost square is that dust band. T8 is the same square under a
+  // magnitude of 3, below the 20 cutoff. If the enclosure cannot pin it, keep the
+  // pass: a correct bound row must not become a refusal.
+  const boundDust = report.touchedLn0 !== true && Object.keys(env).length > 0;
+  if (report.touchedLn0 !== true && !boundDust) return report;
   if (!zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return report;
   const magnitude = D.max(report.value.re.abs(), report.value.im.abs());
-  if (magnitude.lt(20)) return report;
+  if (!boundDust && magnitude.lt(20)) return report;
   const digits = report.digits ?? D.precision;
   const lost = Math.max(report.lossGap ?? 0, report.surviveLoss ?? 0, report.absorb2 ?? 0, report.absorbRe ?? 0);
   if (!(lost > digits - 8)) return report;
-  const refuse = (): ExactReport => ({ ...report, unverified: true });
-  let prec = Math.min(PRECISION_CAP, Math.max(digits, D.precision));
-  for (let hop = 0; hop < 2; hop += 1) {
+  const refuse = (): ExactReport => (boundDust ? report : { ...report, unverified: true });
+  let prec = boundDust ? Math.min(PRECISION_CAP, Math.max(digits, lost + 48)) : Math.min(PRECISION_CAP, Math.max(digits, D.precision));
+  for (let hop = 0; hop < (boundDust ? 6 : 2); hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
     try {
       enclosed = ballEnclose(root, env, prec, budget);
