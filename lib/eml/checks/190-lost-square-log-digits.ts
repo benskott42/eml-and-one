@@ -26,9 +26,20 @@ const ROWS: Array<[string, string]> = [
   ["ln(10^(-300)*(exp(10^(-200))-1-10^(-200)))", "−1612.502712276392"],
 ];
 
-function sigDigits(text: string): number {
-  const body = text.replace(/−/g, "").replace(/[^0-9]/g, "").replace(/^0+/, "");
+function partDigits(part: string): number {
+  const body = part.replace(/−/g, "").replace(/[^0-9]/g, "").replace(/^0+/, "");
   return body.length;
+}
+
+/**
+ * Significant digits of each component, and the shorter of the two. Counting
+ * the whole string let `−599 + 3.14159265359i` pass: the real part is 3 digits
+ * and the imaginary part supplies the rest.
+ */
+function sigDigits(text: string): number {
+  const body = text.endsWith("i") ? text.slice(0, -1) : text;
+  const parts = body.split(/ (?=[+−])/);
+  return Math.min(...parts.map(partDigits));
 }
 
 function shown(source: string, wire: boolean): string | null {
@@ -45,6 +56,8 @@ const checkModule: CheckModule = {
   id: 190,
   weight: 40000,
   run(ctx) {
+    const short = "−599 + 3.14159265359i";
+    if (sigDigits(short) >= 12) ctx.fail(`FAIL lost-square log: ${short} counted as at least 12 digits`);
     for (const [source, want] of ROWS) {
       for (const wire of [false, true]) {
         const got = shown(source, wire);
