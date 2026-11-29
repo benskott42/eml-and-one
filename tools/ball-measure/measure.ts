@@ -171,7 +171,7 @@ function runEngine(src: string) {
   try {
     const rep = ballExactReport(node, {}, { maxNodes: MAX_NODES, deadline: tc + DEADLINE_MS });
     const ms = performance.now() - tc;
-    if (rep.unverified) return { status: "refused" as const, ms };
+    if (rep.unverified) return { status: "refused" as const, reason: rep.ballReason, ms };
     return { status: "certified" as const, text: reportText(rep), re: s(rep.value.re, 40), im: s(rep.value.im, 40), zeroBound: rep.zeroBound ?? null, singular: rep.singular, digits: rep.digits, ms };
   } catch (err) {
     return { status: "error" as const, reason: String(err instanceof Error ? err.name + ":" + err.message : err).slice(0, 120), ms: performance.now() - tc };

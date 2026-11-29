@@ -809,7 +809,10 @@ export function engineEnclose(
     }
     out = memo.get(root);
   } catch (err) {
-    if (err instanceof BallFail) return { ok: false, reason: err.message };
+    if (err instanceof BallFail) {
+      if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error(err.stack);
+      return { ok: false, reason: err.message };
+    }
     // decimal.js refuses a trig argument past its π table, among others.
     if (err instanceof Error && /DecimalError/.test(err.message)) return { ok: false, reason: err.message };
     throw err;

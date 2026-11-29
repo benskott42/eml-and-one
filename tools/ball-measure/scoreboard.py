@@ -49,11 +49,15 @@ for r in rows:
         rec["oracle"] = f"unavailable ({type(exc).__name__})"
     if want is not None:
         rec["oracle"] = mp.nstr(want, 15)
-        if shows(t) and "re" in t:
+        # "undefined" is today's refusal of an indeterminate form, not a value; mpmath extends ∞ arithmetic differently.
+        if shows(t) and "re" in t and t.get("text") != "undefined":
             rec["t_wrong"] = cert_check(t["re"], t["im"], want)
         if shows(b) and "re" in b:
-            why = cert_check(b["re"], b["im"], want)
             zb = b.get("zeroBound") or {}
+            # A bound part claims only |part| < 10^-N, checked below; the value check reads the true part there.
+            bre = mp.nstr(want.real, 60) if "re" in zb else b["re"]
+            bim = mp.nstr(want.imag, 60) if "im" in zb else b["im"]
+            why = cert_check(bre, bim, want)
             for name, w in (("re", want.real), ("im", want.imag)):
                 if name in zb and not (mp.isnan(w)) and not abs(w) < mp.mpf(10) ** (-zb[name]):
                     why = f"{name}: bound 10^-{zb[name]} misses {mp.nstr(w, 6)}"
@@ -100,6 +104,11 @@ if "--list" in sys.argv:
     for x in out:
         if shows(x["t"]) and not x.get("t_wrong") and "unavailable" not in x["oracle"] and not shows(x["b"]):
             print(f"- `{x['source']}` ({x['corpus']}): today `{x['t'].get('text')}`, ball {x['b']['status']} {x['b'].get('reason', '')}")
+    from collections import Counter
+    print("
+Refusal reasons (ball refuses, today right):")
+    for k, v in Counter((x["b"].get("reason") or x["b"]["status"]) for x in out if shows(x["t"]) and not x.get("t_wrong") and "unavailable" not in x["oracle"] and not shows(x["b"])).most_common():
+        print(f"- {k}: {v}")
 if md:
     with open(md, "w", encoding="utf-8") as f:
         f.write(text + "\n")

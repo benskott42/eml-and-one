@@ -2,12 +2,12 @@
  * The ball engine's exact report (docs/design/ball-engine.md §4).
  *
  * One adaptive loop: enclose at 120 digits, double to 240 and 480, and stop as
- * soon as every part is decided. A part is decided when
+ * soon as every part is decided (a part that contains 0 is held one doubling, to 240). A part is decided when
  *   - every candidate holds the same exact point there (an exact 0, ±∞, or a
  *     leaf or marked integer that no rounding touched), or
  *   - the union of the candidates' intervals excludes 0 and both of its ends
  *     print the same text (rounding is monotone, so every point between does),
- *   - or, at the cap only, the interval contains 0: then the claim is the
+ *   - or, from 240 digits on, the interval contains 0: then the claim is the
  *     absolute bound |part| < 10^(−N), shown as "0 to N digits", never an exact 0.
  * Anything else is refused. There are no snaps, scrubs, gap retries or re-reads,
  * and nothing turns a ball near 0 or near an integer into that point.
@@ -20,6 +20,8 @@ import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type 
 
 export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;
+/** The precision from which a part that contains 0 is reported as a bound. */
+const BOUND_PRECISION = 240;
 
 /** A circuit the builder replaced by something that is not its value. The ball has no remainder for it. */
 export function structuralRefusal(root: Node): string | null {
@@ -119,39 +121,48 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   return { kind: "bound", n };
 }
 
-function refused(ln0: boolean): ExactReport {
-  return { value: { re: new Decimal(NaN), im: new Decimal(NaN) }, singular: null, touchedLn0: ln0, unverified: true, engine: "ball", text: "—" };
+function refused(ln0: boolean, reason: string): ExactReport {
+  return { value: { re: new Decimal(NaN), im: new Decimal(NaN) }, singular: null, touchedLn0: ln0, unverified: true, engine: "ball", text: "—", ballReason: reason };
 }
 
 /** ExactReport from balls alone. Same shape as exactReport; `text` is the display, `zeroBound` the labelled parts. */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
-  if (structuralRefusal(root)) return refused(false);
+  const structural = structuralRefusal(root);
+  if (structural) return refused(false, `structural:${structural}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
   let ln0 = false;
+  let reason = "undecided";
   for (let step = 0; step < BALL_LADDER.length; step += 1) {
     const P = BALL_LADDER[step] as number;
     const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline });
     if (!enc.ok) {
+      reason = enc.reason;
       if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
       continue;
     }
     ln0 = ln0 || enc.ln0;
     const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
-    // A part that still contains 0 is decided only at the cap, so go straight there.
-    if (decided === "bound") step = BALL_LADDER.length - 2;
-    if (decided === "more" || decided === "bound") continue;
-    if (decided === "refuse") break;
+    if (decided === "more") {
+      reason = "loose";
+      continue;
+    }
+    if (decided === "refuse") {
+      reason = "undecided";
+      break;
+    }
     return ballSingular({ ...decided, touchedLn0: ln0 });
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
-  return refused(ln0);
+  return refused(ln0, reason);
 }
 
-function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, "touchedLn0"> | "more" | "bound" | "refuse" {
+function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, "touchedLn0"> | "more" | "refuse" {
   const re = decidePart(balls.map((b) => b.re), P);
   const im = decidePart(balls.map((b) => b.im), P);
   if (re.kind === "loose" || im.kind === "loose") return atCap ? "refuse" : "more";
-  if ((re.kind === "bound" || im.kind === "bound") && !atCap) return "bound";
+  // A labelled bound is a decision (design §4). One doubling first, so a tiny part that a
+  // 120-digit radius still covers (((1+10^(−130))−1)+i/2) shows its digits instead.
+  if ((re.kind === "bound" || im.kind === "bound") && P < BOUND_PRECISION) return "more";
   // A bound that proves nothing small is not a decision.
   if ((re.kind === "bound" && re.n < 1) || (im.kind === "bound" && im.n < 1)) return "refuse";
   const val = (p: Part): Decimal => (p.kind === "exact" ? p.v : p.kind === "digits" ? new Decimal(p.mid) : new Decimal(0));

@@ -806,6 +806,8 @@ export type ExactReport = {
    * holds 0 there, but the claim is only |part| < 10^(−N). Never an exact 0.
    */
   zeroBound?: { re?: number; im?: number };
+  /** Ball engine: why it refused (structural mark, last enclosure failure, or an undecided part). */
+  ballReason?: string;
 };
 
 /** The text a report shows: the engine's own when it set one. */
