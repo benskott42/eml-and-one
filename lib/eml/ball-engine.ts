@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
@@ -407,12 +408,27 @@ function cosSinL(theta: Decimal, ctx: PrecCtx): { c: Decimal; s: Decimal } {
 }
 
 function cosSinBall(theta: Decimal, ctx: PrecCtx): { cos: Decimal; sin: Decimal } {
-  const { B } = ctx;
-  const { c, s } = cosSinL(theta, ctx);
-  return { cos: new B(c), sin: new B(s) };
+  const { B, L } = ctx;
+  return memoElem(B, "cs", [theta], () => {
+    const fast = fastCosSin(theta, L);
+    const { c, s } = fast ?? cosSinL(theta, ctx);
+    return { cos: new B(c), sin: new B(s) };
+  });
+}
+
+/** e^x at x's own precision: the fixed-point exp, or decimal.js's past its range. */
+function expCenter(x: Decimal): Decimal {
+  const C = x.constructor as Decimal.Constructor;
+  return memoElem(C, "e", [x], () => fastExp(x, C) ?? x.exp());
 }
 
 function lnPosBall(h: Decimal, ctx: PrecCtx): Decimal {
+  return memoElem(ctx.B, "l", [h], () => lnPosBallRaw(h, ctx));
+}
+
+function lnPosBallRaw(h: Decimal, ctx: PrecCtx): Decimal {
+  const fast = fastLn(h, h.constructor as Decimal.Constructor);
+  if (fast) return fast;
   try {
     return h.ln();
   } catch (err) {
@@ -432,7 +448,7 @@ function lnPosBall(h: Decimal, ctx: PrecCtx): Decimal {
 
 function atan2Ball(y: Decimal, x: Decimal, ctx: PrecCtx): Decimal {
   // decimal.js atan2 at 12 guard digits, then one rounding to P (charged by the caller's 4·tenU).
-  return new ctx.B(ctx.L.atan2(new ctx.L(y), new ctx.L(x)));
+  return memoElem(ctx.B, "a", [y, x], () => new ctx.B(fastAtan2(y, x, ctx.L) ?? ctx.L.atan2(new ctx.L(y), new ctx.L(x))));
 }
 
 /**
@@ -856,7 +872,7 @@ export function engineEnclose(
     }
     if (!x.re.r.isFinite() || !x.im.r.isFinite()) fail();
     if (zeroVector(x)) return [{ re: { v: ctx.oneB, r: zeroU, exact: true, key: ONE_KEY }, im: signedZero(x.im.v.isNeg()), key }];
-    const m = x.re.v.exp();
+    const m = expCenter(x.re.v);
     if (!m.isFinite() || m.isZero()) fail("overflow");
     const mUp = up(m).mul(oneU.add(epsU.mul(2)));
     const d = x.re.r.add(trig ? zeroU : x.im.r);
