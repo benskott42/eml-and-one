@@ -117,7 +117,9 @@ function decidePart(comps: BallCompOut[], P: number): Part {
     return { kind: "digits", text: (neg ? "−" : "") + text, mid: mid.toSignificantDigits(40), digits: Math.min(P, digits) };
   }
   const top = Decimal.max(lo.abs(), hi.abs());
-  const n = top.isZero() ? P : Math.floor(-new Hi(top).log(10).toNumber());
+  // |part| ≤ top < 10^(e+1), read from the exponent. A float log10 of 1.0…01×10^(−100)
+  // rounds to −100 and would claim |part| < 10^(−100), which is false.
+  const n = top.isZero() ? P : -top.e - 1;
   return { kind: "bound", n };
 }
 

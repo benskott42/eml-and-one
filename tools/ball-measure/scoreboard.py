@@ -27,6 +27,10 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 md = sys.argv[sys.argv.index("--md") + 1] if "--md" in sys.argv else None
 if md:
     args.remove(md)
+# --today a.json,b.json: take today's rows from an earlier run (a ball-only rerun used --no-today).
+today_in = sys.argv[sys.argv.index("--today") + 1] if "--today" in sys.argv else None
+if today_in:
+    args.remove(today_in)
 
 rows = []
 for path in args:
@@ -35,12 +39,21 @@ for path in args:
 
 
 def shows(x):
-    return x["status"] in ("certified", "singular")
+    # Today's "undefined" is its refusal of an indeterminate form, not a value.
+    return x["status"] in ("certified", "singular") and x.get("text") != "undefined"
 
 
 out = []
+earlier = {}
+if today_in:
+    for path in today_in.split(","):
+        with open(path, encoding="utf-8") as f:
+            for er in json.load(f)["rows"]:
+                earlier[(er["corpus"], er["source"])] = er["today"]
 for r in rows:
     t, b = r["today"], r["ball"]
+    if t.get("status") == "skipped":
+        t = earlier.get((r["corpus"], r["source"]), t)
     rec = {"corpus": r["corpus"], "source": r["source"], "t": t, "b": b, "negzero": bool(SIGNED_ZERO.search(r["source"]))}
     try:
         want = eval_mp(r["source"])
@@ -105,8 +118,7 @@ if "--list" in sys.argv:
         if shows(x["t"]) and not x.get("t_wrong") and "unavailable" not in x["oracle"] and not shows(x["b"]):
             print(f"- `{x['source']}` ({x['corpus']}): today `{x['t'].get('text')}`, ball {x['b']['status']} {x['b'].get('reason', '')}")
     from collections import Counter
-    print("
-Refusal reasons (ball refuses, today right):")
+    print("\nRefusal reasons (ball refuses, today right):")
     for k, v in Counter((x["b"].get("reason") or x["b"]["status"]) for x in out if shows(x["t"]) and not x.get("t_wrong") and "unavailable" not in x["oracle"] and not shows(x["b"])).most_common():
         print(f"- {k}: {v}")
 if md:

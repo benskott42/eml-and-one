@@ -776,8 +776,12 @@ export function engineEnclose(
       }
       else if (n.type === "input") {
         if (n.label.startsWith("beside:") || n.label.startsWith("unverified")) fail("structural:beside");
-        if (!Number.isFinite(n.value.re) || !Number.isFinite(n.value.im)) fail("structural:placeholder");
-        memo.set(n, [leaf(n.value.re, n.value.im)]);
+        const { re: ire, im: iim } = n.value;
+        // The literal inf is the exact real point +∞ (or −∞) with an exact zero imaginary part (rule 7).
+        if (!Number.isNaN(ire) && !Number.isFinite(ire) && iim === 0) {
+          memo.set(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
+        } else if (!Number.isFinite(ire) || !Number.isFinite(iim)) fail("structural:placeholder");
+        else memo.set(n, [leaf(ire, iim)]);
       }
       else if (n.type === "var") {
         const v = env[n.name];
