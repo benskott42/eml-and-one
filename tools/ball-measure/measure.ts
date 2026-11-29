@@ -35,14 +35,20 @@ function flags(argv: string[]) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     const v = argv[i + 1];
-    if (a === "--corpus" && v) (out.corpus = v), (i += 1);
-    else if (a === "--seeds" && v) (out.seeds = v.split(",").map(Number)), (i += 1);
-    else if (a === "--count" && v) (out.count = Number(v)), (i += 1);
-    else if (a === "--json" && v) (out.json = v), (i += 1);
-    else if (a === "--limit" && v) (out.limit = Number(v)), (i += 1);
-    else if (a === "--shard" && v) (out.shard = v.split("/").map(Number)), (i += 1);
-    else if (a === "--ball" && v) (out.ball = v), (i += 1);
-    else if (a === "--no-today") out.today = false;
+    if (a === "--no-today") {
+      out.today = false;
+      continue;
+    }
+    if (!v) continue;
+    if (a === "--corpus") out.corpus = v;
+    else if (a === "--seeds") out.seeds = v.split(",").map(Number);
+    else if (a === "--count") out.count = Number(v);
+    else if (a === "--json") out.json = v;
+    else if (a === "--limit") out.limit = Number(v);
+    else if (a === "--shard") out.shard = v.split("/").map(Number);
+    else if (a === "--ball") out.ball = v;
+    else continue;
+    i += 1;
   }
   return out;
 }
@@ -160,7 +166,6 @@ function runBall(src: string) {
 
 /** The flagged ball engine (lib/eml/ball-report.ts), as the screen would call it. */
 function runEngine(src: string) {
-  const t0 = performance.now();
   let node;
   try {
     node = compileExpression(src, {});
@@ -179,7 +184,6 @@ function runEngine(src: string) {
 }
 
 function runToday(src: string) {
-  const t0 = performance.now();
   let node;
   try {
     node = compileExpression(src, {});
