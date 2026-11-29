@@ -2421,9 +2421,20 @@ function exactReportCore(
     }
     // A small result is the square itself (or noise under it) and stays. A large one can be
     // the near-pole quotient, where dividing by the lost square leaves a spurious component.
-    // A gap far past twice that magnitude is a deeper term, already below the quotient.
+    // A gap far past twice that magnitude is a deeper term, already below the quotient,
+    // only when that is a proof the dropped term cannot move the printed digits.
+    // ln(-(ln(1+10^(−130))−10^(−130))) sits on the cut: the pass logged the residue
+    // (−867 + πi), not the dropped square (truth −599.365). Raise while a square
+    // still fits under the cap, or refuse.
     if (!amplified || !Number.isFinite(top) || top < 0) return 0;
-    if (gap > 2 * top + digits + 24) return 0;
+    if (gap > 2 * top + digits + 24) {
+      // The pass lost the working digits and the value sits on the cut, so the
+      // magnitude is the log of a residue. ln(-(ln(1+10^(−130))−10^(−130)))
+      // was −867 + πi (loss gap 250 at 251 digits; truth −599.365).
+      const lostThePass = (r.lossGap ?? 0) > digits - 8;
+      if (r.nearCut === true && lostThePass) return Math.min(gap, PRECISION_CAP - 49);
+      return 0;
+    }
     // The square does not fit under the cap. A component still sitting beside the
     // quotient is the lost term and is not certified; a component that already
     // cleared is the real value (tan(acos(10^(−120))) at the second reading).
