@@ -479,7 +479,7 @@ const checks: CheckModule[] = [
         ["sin 1", "Write sin with parentheses, as sin(1)."],
         ["erf(-2)", "Unknown function “erf”."],
         ["2^^3", "A value is missing before “^”."],
-        ["foo", "Unknown name “foo”. Use x, y, pi, e, i, or inf."],
+        ["foo", "Unknown name “foo”. Use x, y, z, pi, e, i, or inf."],
       ];
       for (const [source, want] of messages) {
         let got = "compiled";

@@ -520,9 +520,10 @@ function foldAst(ast: Ast): Node {
   // reads that off the node: the exp form near a pole leaves a stray imaginary
   // part whose sign picks a branch (atanh(tan(π/2 + 10^(−30))) took −π/2·i).
   // A sum rebuilds the tan's gates, so tan(…) + 1 carries its own mark.
+  const guarded = guardComplexZero(ast, node);
   const known = realAst(ast);
-  if (known.real && known.tan) markProvenReal(node);
-  return guardComplexZero(ast, node);
+  if (known.real && known.tan) markProvenReal(guarded);
+  return guarded;
 }
 
 /**
