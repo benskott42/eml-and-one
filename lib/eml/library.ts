@@ -2027,7 +2027,15 @@ export function tArcsin(t: Node): Node {
       if (isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) return markUnverified(E(t, ONE));
       return recognized(series);
     }
-    return box < 1e-60 ? markUnverified(series) : markSeries(series, SMALL_NOTE);
+    if (box >= 1e-60) return markSeries(series, SMALL_NOTE);
+    // Below 10^(−60) the polynomial keeps few terms beside x. Its dropped tail is still bounded:
+    // arcsin's coefficients are at most 1, so after `terms` terms it is under
+    // 2·|z|^(2·terms+3) for |z| ≤ box < 10^(−60). Record that (with two decades of slack for the
+    // float box) instead of refusing; a box that underflowed to 0 bounds nothing and stays refused.
+    if (!(box > 0)) return markUnverified(series);
+    const terms = Math.max(2, Math.min(16, Math.ceil(62 / Math.max(4, -Math.log10(box)))));
+    const err = Math.ceil((2 * terms + 3) * Math.log10(box) + Math.log10(2)) + 2;
+    return markSeriesError(markSeries(series, SMALL_NOTE), err);
   }
   const re = realBounds(t);
   const side = provenImagSign(t);
