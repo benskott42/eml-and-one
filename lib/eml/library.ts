@@ -1317,10 +1317,57 @@ function propagateMulSeriesError(out: Node, a: Node, b: Node): Node {
   return out;
 }
 
+/** Operands of a quotient word, so a series-error check can read them after the float magnitude underflows. */
+const divOperands = new WeakMap<Node, { num: Node; den: Node }>();
+
+/**
+ * |node| > 10^exp, from a finite magnitude or from ln of a known decade.
+ * A float of ln(10^(−320)) is −∞; the exact modulus is still about 737.
+ */
+function provenAbsAtLeast(node: Node, exp: number, depth: number): boolean {
+  if (depth > 8) return false;
+  const direct = magnitudeExp(node);
+  // ceil(log10|z|) >= exp + 1 means |z| > 10^exp.
+  if (direct !== null && direct > exp) return true;
+  const arg = factsOf(node).builtFrom?.lnArg;
+  if (arg) {
+    const d = decadeOf(arg);
+    if (d !== undefined && d <= -2) {
+      // |x| < 10^(d+1), so |ln x| > −(d+1)·ln 10.
+      const minAbs = -(d + 1) * Math.LN10;
+      if (minAbs > 10 ** exp) return true;
+    } else if (d !== undefined && d >= 1) {
+      const minAbs = d * Math.LN10;
+      if (minAbs >= 10 ** exp) return true;
+    }
+  }
+  const div = divOperands.get(node);
+  if (div && provenAbsAtLeast(div.num, exp + 1, depth + 1) && provenAbsAtMost(div.den, 0, depth + 1)) return true;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (neg) return provenAbsAtLeast(neg, exp, depth + 1);
+  return false;
+}
+
+/** |node| ≤ 10^exp. */
+function provenAbsAtMost(node: Node, exp: number, depth: number): boolean {
+  if (depth > 8) return false;
+  const direct = magnitudeExp(node);
+  if (direct !== null && direct <= exp) return true;
+  const d = decadeOf(node);
+  if (d !== undefined && d < exp) return true;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (neg) return provenAbsAtMost(neg, exp, depth + 1);
+  return false;
+}
+
 function propagateDivSeriesError(out: Node, a: Node, b: Node): Node {
   const errA = maxSeriesErrorExp(a);
   if (errA !== undefined) {
-    const expB = magnitudeExp(b);
+    let expB = magnitudeExp(b);
+    // Float64 turns ln(10^(−320))/(10^(−130)−0.5) into ∞/finite. The modulus is
+    // finite and at least 1, so the dropped term does not grow. Leave it on the
+    // numerator; copying a refusal here made the whole quotient unverified.
+    if (expB === null && provenAbsAtLeast(b, 0)) expB = 0;
     if (expB === null) markUnverified(out);
     else if (expB < 0) markSeriesError(out, errA - expB);
   }
@@ -1382,7 +1429,9 @@ function tDivBuild(a: Node, b: Node): Node {
   if (u && v && moderateExponent(u) && moderateExponent(v)) return tExp(tSub(u, v));
   const quotient = integerQuotient(a, b);
   if (quotient) return propagateDivSeriesError(quotient, a, b);
-  return propagateDivSeriesError(derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b), a, b);
+  const divided = derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b);
+  divOperands.set(divided, { num: a, den: b });
+  return propagateDivSeriesError(divided, a, b);
 }
 
 /** A proven integer exponent, including negatives. A float that is not integral is not one. */
@@ -1441,12 +1490,22 @@ function notePositiveImage(node: Node, arg: Node, fn: (x: number) => number, lip
   if (y > slack && y - slack > 0) positiveReals.add(node);
 }
 
+/** A base whose value is finite, including a past-cap real known only by its decade. */
+function finitePowerBase(a: Node): boolean {
+  if (directionOf(a) || isNonfiniteNode(a) || realInfinitySign(a) !== null) return false;
+  if (provenFinite(a)) return true;
+  if (isUnverified(a) || isExactUnsure(a) || dependsOnUnverified(a)) return false;
+  return decadeOf(a) !== undefined;
+}
+
 export function tPow(a: Node, b: Node): Node {
   // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
   // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
   // An infinite base (ln(0)^0) keeps the word and stays undefined.
   // −0 is that zero too: IEEE pow(0, −0) is 1, and 0^−0 printed undefined.
-  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && provenFinite(a)) return recognized(ONE);
+  // A past-cap power of ten has a decade and no float range, so provenFinite
+  // missed it and (tan(atan(10^(−400))))^0 stayed the power word.
+  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && finitePowerBase(a)) return recognized(ONE);
   // (−0)^b. A positive odd integer keeps −0; every other positive real exponent is +0.
   // A negative odd integer of −0 is −∞; every other negative real exponent is +∞.
   // The power word evaluates exp(b·ln(−0)) and loses the sign, so (−0)^(−1) printed +∞.
