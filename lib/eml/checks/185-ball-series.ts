@@ -54,7 +54,7 @@ const REF: Record<SeriesFn, (x: Decimal) => Decimal> = {
 };
 
 const checkModule: CheckModule = {
-  id: 183,
+  id: 185,
   weight: 20000,
   run(ctx) {
     // Coefficients: tan 1/3, 2/15, 17/315; arcsin 1/6, 3/40.

@@ -42,7 +42,7 @@ function taylorCosSin(theta: Decimal, R: Decimal.Constructor): { cos: Decimal; s
 }
 
 export const checkModule: CheckModule = {
-  id: 183,
+  id: 184,
   weight: 20000,
   run(ctx) {
     const rnd = rng(182);
