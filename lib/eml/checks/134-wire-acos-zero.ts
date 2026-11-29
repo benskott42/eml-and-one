@@ -30,7 +30,7 @@ function report(source: string): { app: string; wire: string; appNote: string | 
 }
 
 const checkModule: CheckModule = {
-  id: 118,
+  id: 134,
   weight: 200,
   run(ctx) {
     for (const source of kept) {
