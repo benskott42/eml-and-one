@@ -1,6 +1,5 @@
 import { engineEnclose } from "../../../lib/eml/ball-engine";
 import { compileExpression } from "../../../lib/eml/parse";
-import { factsOf } from "../../../lib/eml/facts";
 const s = process.argv[2];
 const node = compileExpression(s, {});
 for (const P of [120, 240]) {
