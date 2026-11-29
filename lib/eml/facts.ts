@@ -1149,3 +1149,39 @@ export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node
 export function seriesMeaningsOf(node: Node): readonly SeriesMeaning[] {
   return seriesMeanings.get(node) ?? [];
 }
+
+/**
+ * What a library-built node denotes: f(arg), or x^y for pow (arg is the base, y the exponent).
+ * Recorded by the library on the node it returns (noteMeaning). Looked up by that node's
+ * structural id — the hash-consed node itself — and never by matching gate shapes. A circuit
+ * the library did not build has no entry, so a hand-written circuit stays undecided.
+ *
+ * This generalises noteSeriesMeaning past series shortcuts. A hash-consed node can be the
+ * circuit of more than one library function (atanh's root is a ln), so every claim is kept,
+ * the same way a series node keeps every series meaning. Not on the wire.
+ *
+ * Open proof dependencies, named so a later image rule cannot pretend they are closed.
+ * Assumption (M) for asin needs lemma C3c, which is on paper only (lean-handoff-2.md
+ * summary item 4; C3a, √(1−z)√(1+z) = √(1−z²), is proved as Probe13). The ±0 add/sub
+ * word needs Probe15 (add_correct_toC', sub_correct_toC'), which is not in this repo's Lean.
+ */
+export type MeaningFn =
+  | "asin" | "acos" | "atan" | "atanh" | "asinh"
+  | "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh"
+  | "exp" | "ln" | "sqrt" | "pow";
+
+export type Meaning = { fn: MeaningFn; arg: Node; y?: Node };
+
+const meanings = new WeakMap<Node, Meaning[]>();
+
+export function noteMeaning(node: Node, fn: MeaningFn, arg: Node, y?: Node): Node {
+  const list = meanings.get(node) ?? [];
+  if (!list.some((m) => m.fn === fn && m.arg === arg && m.y === y)) list.push(y ? { fn, arg, y } : { fn, arg });
+  meanings.set(node, list);
+  return node;
+}
+
+/** Library meanings of this node, looked up by its structural id. Empty when the library did not build it. */
+export function meaningsOf(node: Node): readonly Meaning[] {
+  return meanings.get(node) ?? [];
+}

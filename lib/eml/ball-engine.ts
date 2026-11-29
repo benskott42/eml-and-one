@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
-import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { besideSumOf, isMarkedExactInt, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -1307,11 +1307,23 @@ export function engineEnclose(
       const n = frame.n;
       if (memo.has(n)) continue;
       // A series meaning's argument is not always under the circuit: evaluate it first.
-      const pending = seriesMeaningsOf(n).filter((m) => !memo.has(m.arg));
+      // A library meaning (facts.ts noteMeaning) is the same kind of fact, keyed by this
+      // node's structural id. Its arg is evaluated first so a later image rule can read
+      // the arg's balls in put. No image rule runs yet: the lookup does not change a ball.
+      // A marked integer or a beside-sum is decided without its gates, so pulling the arg
+      // would walk a subtree that shortcut skips.
+      const pending: Node[] = [];
+      for (const m of seriesMeaningsOf(n)) if (!memo.has(m.arg)) pending.push(m.arg);
+      if (!isMarkedExactInt(n) && !(n.type === "eml" && besideSumOf(n))) {
+        for (const m of meaningsOf(n)) {
+          if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
+          if (m.y && m.y !== n && !memo.has(m.y)) pending.push(m.y);
+        }
+      }
       if (pending.length) {
         if (frame.args) return { ok: false, reason: "missingChild" };
         stack.push({ n, seen: frame.seen, args: true });
-        for (const m of pending) stack.push({ n: m.arg, seen: false });
+        for (const arg of pending) stack.push({ n: arg, seen: false });
         continue;
       }
       if (++steps > maxNodes * 2) return { ok: false, reason: "maxNodes" };
