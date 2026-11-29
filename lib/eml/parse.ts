@@ -55,7 +55,7 @@ import {
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, gaussianArith, gaussianPow, isExactUnsure, isUnverified, learn, markExactUnsure, markUnverified } from "./facts";
+import { type Gaussian, gaussianArith, gaussianPow, isExactUnsure, isUnverified, learn, markExactUnsure, markProvenReal, markUnverified } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -349,6 +349,94 @@ type Ast =
   | { k: "pre"; name: "neg" | "sqrt"; arg: Ast }
   | { k: "call"; name: string; args: Ast[] };
 
+/**
+ * Leaves the user wrote as a number, pi, or e, with their float value. A variable
+ * and i are not in it. Only these leaves start a realness proof.
+ */
+const realLeaf = new WeakMap<Ast, number>();
+/** Literals written as a whole number. 2.0000000000000000001 rounds to the float 2 and is not one. */
+const integerLeaf = new WeakSet<Ast>();
+
+function integerLiteral(ast: Ast): boolean {
+  if (ast.k === "pre" && ast.name === "neg") return integerLiteral(ast.arg);
+  return integerLeaf.has(ast);
+}
+
+/** Real for every real argument. tan at a pole is ∞, not a complex value. */
+const REAL_ON_REALS = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "arsinh", "sqr", "inv", "half", "minus", "sigma"]);
+
+/** The float value of a literal, possibly negated. Null for anything else. */
+function literalValue(ast: Ast): number | null {
+  if (ast.k === "n") return realLeaf.get(ast) ?? null;
+  if (ast.k === "pre" && ast.name === "neg") {
+    const inner = literalValue(ast.arg);
+    return inner === null ? null : -inner;
+  }
+  return null;
+}
+
+type AstReal = { real: boolean; tan: boolean };
+const astReal = new WeakMap<Ast, AstReal>();
+
+function astChildren(ast: Ast): Ast[] {
+  if (ast.k === "n") return [];
+  if (ast.k === "+" || ast.k === "*" || ast.k === "call") return ast.args;
+  if (ast.k === "bin") return [ast.args[0], ast.args[1]];
+  return [ast.arg];
+}
+
+/**
+ * Whether the expression is a real number for certain, and whether it holds a tan.
+ * Real literals, π and e, + − × ÷, powers by a whole-number literal, and functions
+ * that keep the reals. ln, sqrt, arccos, arcsin, arcosh and artanh count only on a
+ * literal well inside their real domain, with a margin far wider than the literal's
+ * float rounding. Anything else is not proven, which is not a claim that it is
+ * complex. Bottom-up and iterative: a sum of many terms is a deep spine.
+ */
+function realAst(root: Ast): AstReal {
+  const stack: { ast: Ast; seen: boolean }[] = [{ ast: root, seen: false }];
+  while (stack.length) {
+    const frame = stack.pop();
+    if (!frame) break;
+    const { ast } = frame;
+    if (astReal.has(ast)) continue;
+    const kids = astChildren(ast);
+    if (!frame.seen) {
+      stack.push({ ast, seen: true });
+      for (const kid of kids) if (!astReal.has(kid)) stack.push({ ast: kid, seen: false });
+      continue;
+    }
+    const of = (kid: Ast | undefined): AstReal => (kid ? (astReal.get(kid) ?? { real: false, tan: false }) : { real: false, tan: false });
+    const tan = kids.some((kid) => of(kid).tan) || (ast.k === "call" && (UNARY_ALIAS[ast.name] ?? ast.name) === "tan");
+    astReal.set(ast, { real: realHere(ast, kids, (kid) => of(kid).real), tan });
+  }
+  return astReal.get(root) ?? { real: false, tan: false };
+}
+
+function realHere(ast: Ast, kids: Ast[], real: (kid: Ast) => boolean): boolean {
+  if (ast.k === "n") return realLeaf.has(ast);
+  if (ast.k === "+" || ast.k === "*") return kids.every(real);
+  if (ast.k === "bin") {
+    if (ast.name === "^") return real(ast.args[0]) && integerLiteral(ast.args[1]);
+    return real(ast.args[0]) && real(ast.args[1]);
+  }
+  if (ast.k === "pre") {
+    if (ast.name === "neg") return real(ast.arg);
+    const x = literalValue(ast.arg);
+    return x !== null && x > 1e-300;
+  }
+  const arg = ast.args[0];
+  if (ast.args.length !== 1 || !arg) return false;
+  const name = UNARY_ALIAS[ast.name] ?? ast.name;
+  if (REAL_ON_REALS.has(name)) return real(arg);
+  const x = literalValue(arg);
+  if (x === null || !Number.isFinite(x)) return false;
+  if (name === "ln" || name === "log" || name === "sqrt") return x > 1e-300;
+  if (name === "arccos" || name === "arcsin" || name === "artanh") return Math.abs(x) < 0.999;
+  if (name === "arcosh") return x > 1.001;
+  return false;
+}
+
 function balanced(op: "+" | "*", nodes: Node[]): Node {
   if (nodes.length === 1) {
     const only = nodes[0];
@@ -422,7 +510,14 @@ function builtOn(root: Node, part: Node): boolean {
  * recorded value (library.ts constantWord): pi*i is the K 21 word, 2*pi*i K 31.
  */
 function foldAst(ast: Ast): Node {
-  return guardComplexZero(ast, constantWord(foldAstBuild(ast)));
+  const node = constantWord(foldAstBuild(ast));
+  // tan of a real is real, and so is any real expression built on it. Exact mode
+  // reads that off the node: the exp form near a pole leaves a stray imaginary
+  // part whose sign picks a branch (atanh(tan(π/2 + 10^(−30))) took −π/2·i).
+  // A sum rebuilds the tan's gates, so tan(…) + 1 carries its own mark.
+  const known = realAst(ast);
+  if (known.real && known.tan) markProvenReal(node);
+  return guardComplexZero(ast, node);
 }
 
 /**
@@ -615,12 +710,15 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
       const leaf: Ast = { k: "n", node: literalNode(item.text) };
       const g = literalGaussian(item.text);
       if (g) leaves.set(leaf, g);
+      realLeaf.set(leaf, Number(item.text));
+      if (/^\d+$/.test(item.text.trim())) integerLeaf.add(leaf);
       stack.push(leaf);
       continue;
     }
     if (item.k === "const") {
       const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
       if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+      if (item.name !== "i") realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
       stack.push(leaf);
       continue;
     }
