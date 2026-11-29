@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, maxSeriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1728,7 +1728,14 @@ export function builtHugeAngle(): boolean {
  * stops a later x − f(x) from certifying the shortcut's zero.
  */
 function tinyRealArgument(t: Node): Node | null {
-  if (tinyScale(t, SERIES_ODD) === null) return null;
+  const scale = tinyScale(t, SERIES_ODD);
+  if (scale === null) return null;
+  // The dropped tail is under |x|³ < 10^(3d+3) (odd series, coefficients at most 1/3). Record it,
+  // so a fold that removes this node, (sin(10^−300)+1) − (10^−300+1), keeps the bound and is
+  // not an exact 0.
+  const known = seriesErrorExp(t);
+  const err = 3 * scale + 3;
+  if (known === undefined || known < err) markSeriesError(t, err);
   return markSeries(t, LEAD_NOTE);
 }
 
