@@ -9,7 +9,7 @@ import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
 import { type Entry, failure, isUnverifiedEntry } from "@/components/calculator/entry";
-import { type ExactEngine, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
+import { type ExactEngine, exactEngineName, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
 import type { CalcAction, CalcState } from "@/components/calculator/reducer";
 
 type Ref<T> = { current: T };
@@ -158,16 +158,16 @@ export function useExactJobs({
   }, []);
 
   useEffect(() => {
-    const run = ({ exactOverflowsFloat, exactReport, exactToFloat, exactUnderflowsFloat, formatExact }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
+    const run = ({ ballExactReport, exactOverflowsFloat, exactReport, exactToFloat, exactUnderflowsFloat, reportText }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
       if (!exactJobs.current.has(request)) return;
       try {
         const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
-        const report = exactReport(target, bound, { maxNodes: 80_000 });
+        const report = exactEngineName() === "ball" ? ballExactReport(target, bound, { maxNodes: 80_000 }) : exactReport(target, bound, { maxNodes: 80_000 });
         const exact = exactToFloat(report.value);
         const exactInfRe = !report.value.re.isFinite() && !report.value.re.isNaN() ? (report.value.re.isNeg() ? -1 : 1) : 0;
         const exactInfIm = !report.value.im.isFinite() && !report.value.im.isNaN() ? (report.value.im.isNeg() ? -1 : 1) : 0;
         finishExact(request, {
-          text: formatExact(report.value),
+          text: reportText(report),
           re: exact.re,
           im: exact.im,
           singular: report.singular,
@@ -337,7 +337,7 @@ export function useExactJobs({
         envNodes = {};
         for (const [name, varNode] of Object.entries(boundNodes)) envNodes[name] = packCircuit(varNode);
       }
-      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes });
+      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes, engine: exactEngineName() });
     }
     startFillWorker.current = () => {
       if (!exactWorkers.current.fill && !workersBrokenRef.current) ensure("fill");
