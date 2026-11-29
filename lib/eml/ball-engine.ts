@@ -472,12 +472,65 @@ export function engineEnclose(
     return upWide(x.im.v.abs(), x.im.r).lt(piLowD);
   };
 
+  /** An exact finite nonzero point that no rounding touched, as (re, im), or null. */
+  const exactPoint = (y: Ball): [Decimal, Decimal] | null => {
+    if (!y.re.exact || !y.im.exact || y.re.q !== undefined || y.im.q !== undefined) return null;
+    if (!y.re.v.isFinite() || !y.im.v.isFinite() || (y.re.v.isZero() && y.im.v.isZero())) return null;
+    return [y.re.v, y.im.v];
+  };
+  /**
+   * The exact value of exp(key) when the key is an integer combination of logs of exact
+   * points (rule 9's q·x and x/q rows, by value rather than by word): Π Aₖ^cₖ. Null when an
+   * atom is anything else, a power is large, or the quotient does not terminate in P digits.
+   */
+  const exactProduct = (k: number): Ball | null => {
+    const combo = combos[k];
+    if (!combo || combo.size === 0) return null;
+    const W = Decimal.clone({ precision: 4 * P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    let nr = new W(1);
+    let ni = new W(0);
+    let dr = new W(1);
+    let di = new W(0);
+    for (const [aId, c] of combo) {
+      const y = lnAtomArg.get(aId);
+      const pt = y ? exactPoint(y) : null;
+      if (!pt || Math.abs(c) > 8) return null;
+      const [ar, ai] = [new W(pt[0]), new W(pt[1])];
+      for (let j = 0; j < Math.abs(c); j += 1) {
+        if (c > 0) [nr, ni] = [nr.mul(ar).sub(ni.mul(ai)), nr.mul(ai).add(ni.mul(ar))];
+        else [dr, di] = [dr.mul(ar).sub(di.mul(ai)), dr.mul(ai).add(di.mul(ar))];
+      }
+      // Each product of exact decimals is exact while it fits; 4P digits is far past any we accept.
+      if (Math.max(nr.sd(), ni.sd(), dr.sd(), di.sd()) > 2 * P) return null;
+    }
+    // N / D = N·conj(D) / |D|², exact only when the division terminates: check by multiplying back.
+    const m2 = dr.mul(dr).add(di.mul(di));
+    const tr = nr.mul(dr).add(ni.mul(di));
+    const ti = ni.mul(dr).sub(nr.mul(di));
+    const qr = tr.div(m2);
+    const qi = ti.div(m2);
+    if (!qr.mul(m2).eq(tr) || !qi.mul(m2).eq(ti) || qr.sd() > P || qi.sd() > P) return null;
+    const part = (v: Decimal): Comp => (v.isZero() ? ZERO : leafComp(new B(v).toString()));
+    const re = part(qr);
+    const im = part(qi);
+    if (!re.exact || !im.exact) return null;
+    // The result's key is exp of the argument's key, as for any other exp, so ln of it returns that sum.
+    const key = atom(`E${k}`);
+    if (!expArg.has(key)) return null;
+    return { re, im, key };
+  };
+
   const expBalls = (x: Ball): Ball[] => {
     if (x.re.v.isNaN() || x.im.v.isNaN() || !x.im.v.isFinite()) fail("indeterminate");
     if (x.key !== undefined) {
       // exp(ln(Y)) is Y.
       const y = lnArg.get(x.key);
       if (y && roundTrips(y)) return [y];
+      // exp(Σ cₖ·ln Aₖ) with integer cₖ is Π Aₖ^cₖ on every branch, since exp(ln A) = A.
+      const eKey = atom(`E${x.key}`);
+      if (!expArg.has(eKey)) expArg.set(eKey, x);
+      const product = exactProduct(x.key);
+      if (product) return [product];
       // exp(ln(A) − ln(B)) is A / B for exact π-multiples and exact ±1, ±2, ±i.
       const combo = combos[x.key];
       if (combo && combo.size === 2) {
