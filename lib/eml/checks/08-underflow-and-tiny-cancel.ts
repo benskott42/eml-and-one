@@ -149,8 +149,13 @@ const checks: CheckModule[] = [
         "ln(1)*10^-500",
         "(0-10^-433)+10^-433",
         "(exp(-1000)+exp(-1000))-2*exp(-1000)",
-        "(0-10^-500)*0",
       ];
+      // −10^(−500) is negative past the cap too, so 0 times it is −0 (it printed 0).
+      const negTiny = exactReport(compileExpression("(0-10^-500)*0", {}), {}, { maxNodes: 400_000 });
+      const negTinyText = formatExact(negTiny.value).replace(/​/g, "");
+      if (negTiny.unverified || negTinyText !== "−0") {
+        ctx.fail("FAIL exact tiny signed zero", "(0-10^-500)*0", negTiny.unverified ? "unverified" : negTinyText);
+      }
       const zeroNodes = zeroRows.map((source) => compileExpression(source, {}));
       for (const [i, source] of zeroRows.entries()) {
         const report = exactReport(zeroNodes[i], {}, { maxNodes: 400_000 });

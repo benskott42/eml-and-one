@@ -114,9 +114,6 @@ const checkModule: CheckModule = {
     // not proven finite. A signed zero times a non-real factor stays unverified
     // on both operand orders. App and the worker wire must agree.
     const uncertified = [
-      "(-pi)^3*0",
-      "0*(-(exp(0.5)^2))",
-      "(exp(0.5))^2*((-0.5)*0)",
       "(0*cos(2))*i",
       "i*(0*cos(2))",
       "((-2/3)*0)*(-1+i)",
@@ -161,6 +158,10 @@ const checkModule: CheckModule = {
     // imaginary factor. A refused zero exponent is still x^0 = 1.
     const restored: Array<[string, string]> = [
       ["0*(exp(0.5)^2)", "0"],
+      // An integer power of a nonzero real records its sign, so these are −0 (they were refused).
+      ["(-pi)^3*0", "−0"],
+      ["0*(-(exp(0.5)^2))", "−0"],
+      ["(exp(0.5))^2*((-0.5)*0)", "−0"],
       ["(exp(0.5)^2)*0", "0"],
       ["0*tanh(1)", "0"],
       ["tanh(1)*0", "0"],
@@ -191,8 +192,7 @@ const checkModule: CheckModule = {
       }
     }
 
-    // Negating the product word's 0 stays that exact 0. A +0 leaf would flip to −0.
-    // The float keeps a minus the exact text does not, and app and wire agree.
+    // −(0·a) and (−0)·a for a positive a are −0 (exact mode printed 0). App and wire agree.
     for (const source of ["-(0*(exp(0.5)^2))", "((-1)*0)*(exp(0.5)^2)"]) {
       const node = compileExpression(source, {});
       const app = show(node);
@@ -202,7 +202,7 @@ const checkModule: CheckModule = {
       const wireExact = unpacked.report;
       const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
       const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
-      if (app.exactUnverified || app.exact !== "0" || wireExactText !== "0" || app.floatUnverified || wireFloat.unverified === true || app.float !== wireFloatText) {
+      if (app.exactUnverified || app.exact !== "−0" || wireExactText !== "−0" || app.floatUnverified || wireFloat.unverified === true || app.float !== wireFloatText) {
         ctx.fail("FAIL product-word zero", source, app.float, app.exact, wireFloatText, wireExactText);
       }
     }

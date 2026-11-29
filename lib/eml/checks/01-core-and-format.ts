@@ -465,9 +465,10 @@ const checks: CheckModule[] = [
     id: 1,
     weight: 26,
     run(ctx) {
+      // arctan(+∞) = π/2. The closed form ran ∞ − ∞ and printed undefined.
       const at = exactReport(compileExpression("atan(1/0)", {}));
-      if (at.value.im.isFinite() || at.singular === null) {
-        ctx.fail("FAIL atan(inf) circuit", formatExact(at.value), at.singular);
+      if (at.unverified || formatExact(at.value) !== "1.570796326795") {
+        ctx.fail("FAIL atan(inf)", at.unverified ? "unverified" : formatExact(at.value), at.singular);
       }
     },
   },
