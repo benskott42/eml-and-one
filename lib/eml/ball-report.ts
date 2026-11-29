@@ -15,6 +15,7 @@
 import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
+import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
 import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
@@ -196,7 +197,11 @@ function refused(ln0: boolean, reason: string): ExactReport {
   return { value: { re: new Decimal(NaN), im: new Decimal(NaN) }, singular: null, touchedLn0: ln0, unverified: true, engine: "ball", text: "—", ballReason: reason };
 }
 
-/** ExactReport from balls alone. Same shape as exactReport; `text` is the display, `zeroBound` the labelled parts. */
+/**
+ * ExactReport from balls alone. Same shape as exactReport; `text` is the display, `parts`
+ * the per-part decision (lib/eml/exact-parts.ts), `zeroBound` the labelled parts. At a
+ * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
+ */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
@@ -249,44 +254,25 @@ function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, 
   const val = (p: Part): Decimal => (p.kind === "exact" ? p.v : p.kind === "digits" ? new Decimal(p.mid) : new Decimal(0));
   const value = { re: val(re), im: val(im) };
   const infinite = !value.re.isFinite() || !value.im.isFinite();
-  const zeroBound: { re?: number; im?: number } = {};
-  if (re.kind === "bound") zeroBound.re = re.n;
-  if (im.kind === "bound") zeroBound.im = im.n;
+  const parts: ExactParts = { re: wirePart(re), im: wirePart(im) };
+  const zeroBound = zeroBoundOf(parts);
   const digits = Math.min(re.kind === "digits" ? re.digits : P, im.kind === "digits" ? im.digits : P);
   return {
     value,
     singular: infinite ? SINGULAR_NONFINITE : null,
     engine: "ball",
-    text: textOf(re, im),
+    text: partsText(parts),
     digits,
-    ...(zeroBound.re !== undefined || zeroBound.im !== undefined ? { zeroBound } : {}),
+    parts,
+    ...(zeroBound ? { zeroBound } : {}),
   };
 }
 
-function partText(p: Part): string | null {
-  if (p.kind === "exact") return exactText(p.v);
-  if (p.kind === "digits") return p.text;
-  return null;
-}
-
-function textOf(re: Part, im: Part): string {
-  const r = partText(re);
-  const i = partText(im);
-  const isZeroText = (t: string | null) => t === null || t === "0" || t === "−0";
-  // A part that is only a bound never prints as a bare 0.
-  if ((r === null && isZeroText(i)) || (i === null && isZeroText(r))) {
-    const n = Math.min(re.kind === "bound" ? re.n : Infinity, im.kind === "bound" ? im.n : Infinity);
-    return `0 to ${n} digits`;
-  }
-  if (isZeroText(i)) return r === null ? "0" : r === "−0" && i === "0" ? "−0" : r;
-  const imag = (t: string) => {
-    const neg = t.startsWith("−");
-    const body = neg ? t.slice(1) : t;
-    return { neg, body: body === "1" ? "i" : body === "∞" ? "∞i" : `${body}i` };
-  };
-  const ii = imag(i as string);
-  if (isZeroText(r)) return `${ii.neg ? "−" : ""}${ii.body}`;
-  return `${r}${ii.neg ? " − " : " + "}${ii.body}`;
+function wirePart(p: Part): ExactPart {
+  if (p.kind === "exact") return { kind: "exact", text: exactText(p.v) };
+  if (p.kind === "digits") return { kind: "digits", text: p.text };
+  if (p.kind === "bound") return { kind: "bound", n: p.n };
+  throw new Error("a loose part is not a decision");
 }
 
 /** The singular text for an infinite result that passed through ln 0. */

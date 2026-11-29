@@ -1,9 +1,12 @@
 import { OP_WORDS } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
 import { APP_SUB_WORD, APP_WORDS } from "../export";
-import { exactReport, reportText } from "../exact";
+import { exactPayload, exactReport, reportText } from "../exact";
+import { boundNote, partsText, readParts } from "../exact-parts";
+import { beyondFloatBound } from "../float-bound";
 import { compileExpression } from "../parse";
-import { engineReport } from "../packed-eval";
+import { engineReport, reportUnpacked } from "../packed-eval";
+import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
@@ -28,7 +31,12 @@ const ROWS: Array<[string, string | null]> = [
   ["exp(-1200)", "7.024601888177×10^−522"],
   ["sin(pi/6)", "0.5"],
   ["2*3", "6"],
-  ["acos(2)", "1.316957896925i"],
+  // F3, per part: a bound beside digits keeps its place. Word matching may prove the
+  // zero part exact; either certificate is the value, and the check pins what this engine prints.
+  ["acos(2)", "(0 to 232 digits) + 1.316957896925i"],
+  ["tan(pi/3)", "1.732050807569 + (0 to 232 digits)i"],
+  ["sinh(-i)", "(0 to 236 digits) − 0.841470984808i"],
+  ["(-1)^0.5", "(0 to 236 digits) + i"],
   // Recognized operation words (OP_WORDS) keep these off the gates' ln 0 / exp(±∞) routing.
   ["acosh(-i)", "0.88137358702 − 1.570796326795i"],
   ["atanh(tanh(-i))", "−i"],
@@ -59,12 +67,33 @@ const checkModule: CheckModule = {
       const got = rep.unverified ? null : reportText(rep);
       if (got !== want) ctx.fail(`FAIL ball-row ${source}: got ${got ?? "refused"} want ${want ?? "refused"}`);
       if (rep.engine !== "ball") ctx.fail(`FAIL ball-row ${source}: report not marked as the ball engine`);
+      if (rep.unverified) continue;
+      // F3: the report carries each part, the text is built from them, and a bound is never a bare 0.
+      if (!rep.parts) ctx.fail(`FAIL ball-parts ${source}: a decided report without parts`);
+      else {
+        if (partsText(rep.parts) !== got) ctx.fail(`FAIL ball-parts ${source}: text ${got} is not partsText ${partsText(rep.parts)}`);
+        const bounds = [rep.parts.re, rep.parts.im].filter((p) => p.kind === "bound").length;
+        if (bounds !== Object.keys(rep.zeroBound ?? {}).length) ctx.fail(`FAIL ball-parts ${source}: parts and zeroBound disagree`);
+        if (bounds > 0 && (got === "0" || got === "−0" || boundNote(rep.parts) === null)) ctx.fail(`FAIL ball-parts ${source}: a bound shown as 0 or without its note`);
+      }
+      // The worker's payload (packed wire, fresh hash-cons table) is the in-process one.
+      const packed = packCircuit(compileExpression(source, {}));
+      const wired = exactPayload(reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report);
+      const here = exactPayload(rep);
+      if (JSON.stringify(wired) !== JSON.stringify(here)) ctx.fail(`FAIL ball-wire ${source}: worker payload ${JSON.stringify(wired)} differs from in-process ${JSON.stringify(here)}`);
+      if (here.parts && JSON.stringify(readParts(JSON.parse(JSON.stringify(here.parts)))) !== JSON.stringify(here.parts)) ctx.fail(`FAIL ball-wire ${source}: parts do not survive the message check`);
     }
     // The recognized words are the compiler's, token for token (the Lean bridge pins those).
     for (const [op, word] of Object.entries(OP_WORDS)) {
       const want = op === "sub" ? APP_SUB_WORD : APP_WORDS[op]?.word;
       if (word !== want) ctx.fail(`FAIL ball-words ${op}: OP_WORDS differs from lib/eml/export.ts`);
     }
+    // The message check refuses a malformed part rather than reading it.
+    if (readParts({ re: { kind: "bound", n: 0 }, im: { kind: "digits", text: "1" } }) !== null) ctx.fail("FAIL ball-wire: a bound of 0 digits passed the message check");
+    if (readParts({ re: { kind: "digits", text: "1" } }) !== null) ctx.fail("FAIL ball-wire: a missing part passed the message check");
+    // Float against a bound part: inside the bound it cannot differ; outside, and above the screen's dust, it does.
+    if (beyondFloatBound({ re: 1.7320508075688772, im: 1e-17 }, { re: 1.7320508075688772, im: 0 }, { im: 16 })) ctx.fail("FAIL ball-float: float inside the bound flagged");
+    if (!beyondFloatBound({ re: 1.7320508075688772, im: 1e-3 }, { re: 1.7320508075688772, im: 0 }, { im: 200 })) ctx.fail("FAIL ball-float: float outside the bound not flagged");
     // The flag: the engine argument picks the engine; today's stays the default without EML_ENGINE.
     const node = compileExpression("sqrt(2)", {});
     if (engineReport(node, {}, {}, "ball").engine !== "ball") ctx.fail("FAIL ball-flag: engine 'ball' did not run the ball engine");

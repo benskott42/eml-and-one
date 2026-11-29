@@ -929,6 +929,8 @@ export function agreementNote(caption: string, value: C, variables: Record<strin
   const ref = referenceExpression(caption, variables);
   if (!ref || !isUsable(ref)) return null;
   const refZero = ref.re === 0 && (ref.im === 0 || Object.is(ref.im, -0));
+  // A ball bound "0 to N digits" is neither 0 nor a value a float reading can be checked against (ball-engine.md §4).
+  if (/^0 to \d+ digits$/.test(text.trim())) return null;
   const textZero = text.trim() === "0" || text.trim() === "−0" || text.trim() === "-0";
   if (refZero && !textZero) return "float underflows";
   if (isUsable(value) && formatC(value) === formatC(ref)) return "matches the usual value";
