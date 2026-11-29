@@ -4,9 +4,24 @@
  * reported the same way the worker reports it.
  */
 import type { C } from "./complex";
+import { ballExactReport } from "./ball-report";
 import { exactReport, type ExactReport } from "./exact";
 import { isolateCircuit, substitute, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
+
+/** Which exact engine decides: today's point engine, or the ball engine (docs/design/ball-engine.md). */
+export type ExactEngineName = "point" | "ball";
+
+/** The engine tests and scripts use: EML_ENGINE=ball selects the ball engine. The default stays "point". */
+export function defaultExactEngine(): ExactEngineName {
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  return env?.EML_ENGINE === "ball" ? "ball" : "point";
+}
+
+/** The report from the chosen engine. */
+export function engineReport(target: Node, env: Record<string, C> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
+  return engine === "ball" ? ballExactReport(target, env, budget) : exactReport(target, env, budget);
+}
 
 /** Node budget used by lib/eml/exact.worker.ts. */
 export const WORKER_NODE_BUDGET = 80_000;
@@ -18,9 +33,10 @@ export function reportNode(
   maxNodes = WORKER_NODE_BUDGET,
   env: Record<string, C> = {},
   envNodes?: Record<string, Node>,
+  engine: ExactEngineName = defaultExactEngine(),
 ): ExactReport {
   const target = envNodes && Object.keys(envNodes).length > 0 ? substitute(node, envNodes) : node;
-  return exactReport(target, env, { maxNodes });
+  return engineReport(target, env, { maxNodes }, engine);
 }
 
 export function reportUnpacked(
@@ -29,6 +45,7 @@ export function reportUnpacked(
   maxNodes = WORKER_NODE_BUDGET,
   env: Record<string, C> = {},
   envNodes?: PackedEnvNodes,
+  engine: ExactEngineName = defaultExactEngine(),
 ): { node: Node; report: ExactReport } {
   // Isolate the hash-cons table per worker request so WeakMap/WeakSet annotations
   // (exactUnsure, unverified, series shortcuts, etc.) cannot bleed into later requests.
@@ -37,6 +54,6 @@ export function reportUnpacked(
     const unpackedEnv: Record<string, Node> | undefined = envNodes
       ? Object.fromEntries(Object.entries(envNodes).map(([name, packed]) => [name, unpackCircuit(packed.tokens, packed.root)]))
       : undefined;
-    return { node, report: reportNode(node, maxNodes, env, unpackedEnv) };
+    return { node, report: reportNode(node, maxNodes, env, unpackedEnv, engine) };
   });
 }

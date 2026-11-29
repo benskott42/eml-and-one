@@ -18,7 +18,8 @@ import path from "node:path";
 import Decimal from "decimal.js";
 import { ballEnclose as ballEncloseAsIs, type BallCompOut, type BallOut } from "../../lib/eml/exact-ball";
 import { pureBallEnclose } from "./pure";
-import { exactReport, formatExact } from "../../lib/eml/exact";
+import { exactReport, formatExact, reportText } from "../../lib/eml/exact";
+import { ballExactReport } from "../../lib/eml/ball-report";
 import { compileExpression } from "../../lib/eml/parse";
 import { fuzzCases, goldenCases, openCases, type Case } from "./corpus";
 
@@ -157,6 +158,26 @@ function runBall(src: string) {
   return { status: "refused" as const, prec: last.P, reason: last.reason ?? (pr === null ? "candidates-differ" : "loose"), balls, parts, ms };
 }
 
+/** The flagged ball engine (lib/eml/ball-report.ts), as the screen would call it. */
+function runEngine(src: string) {
+  const t0 = performance.now();
+  let node;
+  try {
+    node = compileExpression(src, {});
+  } catch (err) {
+    return { status: "error" as const, reason: String(err instanceof Error ? err.message : err).slice(0, 120), ms: 0 };
+  }
+  const tc = performance.now();
+  try {
+    const rep = ballExactReport(node, {}, { maxNodes: MAX_NODES, deadline: tc + DEADLINE_MS });
+    const ms = performance.now() - tc;
+    if (rep.unverified) return { status: "refused" as const, ms };
+    return { status: "certified" as const, text: reportText(rep), re: s(rep.value.re, 40), im: s(rep.value.im, 40), zeroBound: rep.zeroBound ?? null, singular: rep.singular, digits: rep.digits, ms };
+  } catch (err) {
+    return { status: "error" as const, reason: String(err instanceof Error ? err.name + ":" + err.message : err).slice(0, 120), ms: performance.now() - tc };
+  }
+}
+
 function runToday(src: string) {
   const t0 = performance.now();
   let node;
@@ -186,16 +207,17 @@ function runToday(src: string) {
 
 const f = flags(process.argv.slice(2));
 /** as-is: lib/eml/exact-ball.ts. pure: the same file with builder facts ignored (see pure.ts). */
-const ballEnclose = f.ball === "pure" ? pureBallEnclose() : ballEncloseAsIs;
+const ballEnclose = f.ball === "pure" ? pureBallEnclose() : ballEncloseAsIs; // unused for --ball engine
 let cases: Case[] = f.corpus === "golden" ? goldenCases(ROOT) : f.corpus === "open" ? openCases() : fuzzCases(f.count, f.seeds);
 if (f.limit) cases = cases.slice(0, f.limit);
 const [shardK = 0, shardN = 1] = f.shard;
 cases = cases.filter((_, k) => k % shardN === shardK);
-const rows = [];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const rows: any[] = [];
 const t0 = performance.now();
 for (const [k, c] of cases.entries()) {
   const today = f.today ? runToday(c.source) : { status: "skipped" as const, ms: 0 };
-  const ball = runBall(c.source);
+  const ball = f.ball === "engine" ? runEngine(c.source) : runBall(c.source);
   rows.push({ ...c, today, ball });
   if ((k + 1) % 100 === 0) console.error(`${f.corpus} ${k + 1}/${cases.length} ${Math.round((performance.now() - t0) / 1000)}s`);
 }

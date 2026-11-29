@@ -751,6 +751,8 @@ function asZ(value: C | Z): Z {
   return z(value.re, value.im);
 }
 
+export { ballExactReport } from "./ball-report";
+
 export type ExactReport = {
   value: Z;
   singular: string | null;
@@ -795,7 +797,21 @@ export type ExactReport = {
   rangeLost?: boolean;
   /** True when a finite exp underflowed decimal.js minE to 0. */
   underflowLost?: boolean;
+  /** Set by the ball engine (lib/eml/ball-report.ts): which engine decided this report. */
+  engine?: "ball";
+  /** Display text decided by the engine. When present it replaces formatExact(value). */
+  text?: string;
+  /**
+   * Ball engine: a part whose ball contains 0 and is not an exact point. The value
+   * holds 0 there, but the claim is only |part| < 10^(−N). Never an exact 0.
+   */
+  zeroBound?: { re?: number; im?: number };
 };
+
+/** The text a report shows: the engine's own when it set one. */
+export function reportText(report: ExactReport): string {
+  return report.text ?? formatExact(report.value);
+}
 
 type Work = { all: number; re: number; im: number; hits: CancelHit[] };
 
