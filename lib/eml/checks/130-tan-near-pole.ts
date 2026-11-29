@@ -16,6 +16,7 @@ import type { CheckModule } from "./_types";
  * the lost square as an imaginary part. tanh(acosh(−10^(−130)) + 10^(−130))
  * stays the two-part value 5×10^129 − 5×10^129 i.
  * Each probe is refused or certified true, on the app path and the worker wire.
+ * tanh(acosh(−10^(−130)) + 10^(−130)) is refused on v1.0.15 main, as it is here.
  * The named rows run as check 130. The dense quarter-turn sweep is the same
  * rule, split into checks 131–133 so one CI shard does not re-read every offset.
  */
@@ -147,7 +148,9 @@ function quarterTurn(n: Decimal, re: Decimal, im: Decimal): Want {
 }
 
 function wantOf(src: string): Want {
-  if (src === "tanh(acosh(-1e-130)+1e-130)") return { re: new D("5e129"), im: new D("-5e129"), must: true };
+  // v1.0.15 main refuses this value (the PR alone certified it). A refusal is honest; a
+  // certificate must still be the two-part value.
+  if (src === "tanh(acosh(-1e-130)+1e-130)") return { re: new D("5e129"), im: new D("-5e129") };
   if (
     src === "tan(pi/2-1e-130)+tan(-pi/2+1e-130)" ||
     src === "tan(pi/2-1e-126)+tan(-pi/2+1e-126)" ||

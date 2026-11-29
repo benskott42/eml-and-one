@@ -112,6 +112,13 @@ export type Facts = {
   recognized?: boolean;
   /** How this node was built, for structural rewrites and cancellations. */
   builtFrom?: BuiltFromFact;
+  /**
+   * The value is a real number, proven from the expression the user wrote (parse.ts
+   * realAst) on a real expression that holds a tan, and carried by derive through
+   * an Op whose operands are all real.
+   * Crosses the wire as `rl`.
+   */
+  real?: boolean;
 };
 
 export type WireFacts = {
@@ -131,6 +138,7 @@ export type WireFacts = {
   lift?: 1;
   shell?: 1;
   lc?: 1;
+  rl?: 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -248,6 +256,7 @@ export function learn(node: Node, facts: Facts): Node {
   if (facts.builtFrom) {
     next.builtFrom = { ...prev?.builtFrom, ...facts.builtFrom };
   }
+  if (facts.real) next.real = true;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -259,7 +268,8 @@ export function learn(node: Node, facts: Facts): Node {
     next.refused ||
     next.scale ||
     next.recognized ||
-    next.builtFrom
+    next.builtFrom ||
+    next.real
   ) {
     table.set(node, next);
   }
@@ -538,6 +548,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.rational) target.er = [f.rational.n.toString(), f.rational.d.toString()];
   if (f.refused?.unverified) target.unver = 1;
   if (f.refused?.exactUnsure) target.xu = 1;
+  if (f.real) target.rl = 1;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -577,6 +588,16 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.se !== undefined) markSeriesError(node, source.se);
   if (source.cap) noteLostTiny(node);
   if (source.dec !== undefined) noteDecade(node, source.dec);
+  if (source.rl) markProvenReal(node);
+}
+
+/** Record that the parser proved this node's value real (see Facts.real). */
+export function markProvenReal(node: Node): Node {
+  return learn(node, { real: true });
+}
+
+export function isProvenReal(node: Node): boolean {
+  return factsOf(node).real === true;
 }
 
 export function mayBeInfinite(node: Node): boolean {
@@ -969,6 +990,28 @@ function imagRationalOf(op: Op, a: Node, b: Node | undefined): Rational | undefi
 }
 
 /** Record on `out` the facts that follow from the operation and its operands. Returns `out`. */
+/**
+ * A real operand: proven real by the parser, or an exact integer, rational or decimal.
+ * Every Op of two reals is real (a division by 0 is an infinity, which stays as it is).
+ */
+function knownReal(node: Node): boolean {
+  if (node.type === "one") return true;
+  const f = factsOf(node);
+  if (f.real) return true;
+  if (f.refused?.unverified || f.refused?.exactUnsure) return false;
+  return f.integer !== undefined || !!f.rational || !!f.decimal;
+}
+
+/**
+ * The rule for Facts.real: it starts only at a parser mark, so a sum of two exact
+ * rationals is not marked, and two reals give a real (tArcosh builds t − 1 and t + 1
+ * from the tan's own gates, as tan(…) + 1 does).
+ */
+function realOf(a: Node, b?: Node): boolean {
+  const marked = factsOf(a).real === true || (b !== undefined && factsOf(b).real === true);
+  return marked && knownReal(a) && (b === undefined || knownReal(b));
+}
+
 export function derive(op: Op, out: Node, a: Node, b?: Node): Node {
   const angle = angleOf(op, a, b);
   const unit = unitOf(op, a, b);
@@ -976,8 +1019,10 @@ export function derive(op: Op, out: Node, a: Node, b?: Node): Node {
   const decimal = decimalOf(op, a, b);
   const rat = decimal ? null : rationalOf(op, a, b);
   const intVal = out.type !== "input" && !isUnverified(out) && !isExactUnsure(out) ? intOf(op, a, b) : undefined;
-  if (!angle && !unit && !imagRat && !decimal && !rat && intVal === undefined) return out;
+  const real = realOf(a, b);
+  if (!angle && !unit && !imagRat && !decimal && !rat && intVal === undefined && !real) return out;
   return learn(out, {
+    ...(real ? { real: true } : {}),
     ...(angle ? { angle } : {}),
     ...(unit ? { imaginaryUnit: unit } : {}),
     ...(imagRat ? { imagRational: imagRat } : {}),

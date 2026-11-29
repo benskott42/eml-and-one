@@ -15,7 +15,7 @@ import {
   registerArcoshSign,
   trigArg,
 } from "./node";
-import { besideSumOf, decadeOf, dependsOnUnverified, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
@@ -869,6 +869,15 @@ function poleRereadHolds(r: ExactReport, fromPoleReread: boolean): boolean {
   const small = Math.min(re.e, im.e);
   // The square of the reciprocal sits near −2·big. That part was not established.
   return small > -2 * big + 4;
+}
+
+/**
+ * A finite value the parser proved real (facts.ts real) has an imaginary part of
+ * exactly 0. Whatever the gates left there is rounding.
+ */
+function provenRealValue(v: Z): Z {
+  if (!zFinite(v) || v.im.isZero()) return v;
+  return { re: v.re, im: ZERO };
 }
 
 /** True when some tan below `root` has its argument on a quarter-turn pole. */
@@ -2631,7 +2640,8 @@ function exactReportOnce(
       const w = memo.get(beside.other);
       if (!h || !w) throw new EmlError("Could not evaluate this circuit.");
       const op = beside.op === "add" ? (x: Decimal, y: Decimal) => x.add(y) : (x: Decimal, y: Decimal) => x.sub(y);
-      const value = lifted({ re: op(h.re, w.re), im: op(h.im, w.im) }, h, w);
+      const summed = lifted({ re: op(h.re, w.re), im: op(h.im, w.im) }, h, w);
+      const value = isProvenReal(n) ? provenRealValue(summed) : summed;
       // A real part rounded away beside the integer is recorded like any other gate's.
       const outerAbsorbRe = passState.absorbRe;
       const outerAbsorbReTerm = passState.absorbReTerm;
@@ -2700,7 +2710,8 @@ function exactReportOnce(
     // already be cached. The cache entry is the exp formula. Recompute so an
     // infinite argument stays undefined instead of that cached infinity.
     const angle = trigArg(n);
-    const hit = nocache || angle ? undefined : cache.get(n);
+    // A node proven real is read again too: a value cached before the mark kept its stray part.
+    const hit = nocache || angle || isProvenReal(n) ? undefined : cache.get(n);
     if (hit) {
       memo.set(n, hit.value);
       noteSeen(hit.value);
@@ -2808,11 +2819,21 @@ function exactReportOnce(
         if (hidden.gap > passState.absorb2) passState.absorb2 = hidden.gap;
       }
     }
-    const value = lifted(
+    const gated = lifted(
       angleInfinite ? { re: NAN, im: NAN } : exactEml(turn, b, aNoisy, bNoisy, cutImOf.get(n.a) === true, cutImOf.get(n.b) === true),
       a,
       b,
     );
+    // tan of a real is real. Near a pole the exp form divides by 1 + e^(2iz), whose
+    // real part is the square of the offset, and that square's rounding comes out
+    // as an imaginary part with no sign of its own: atanh(tan(π/2 + 10^(−30)))
+    // was −π/2·i, and the value is +π/2·i. An angle this pass holds with an exact 0
+    // imaginary part turned e^(2iz) on the unit circle, so the gates' imaginary
+    // part is that rounding and nothing else. The parser's proof covers a node
+    // whose tan gates were rebuilt without the note (tan(…) + 1).
+    const realTan =
+      !!angleValue && precisionNoteOf(n)?.kind === "pole" && angleValue.re.isFinite() && angleValue.im.isZero();
+    const value = !angleInfinite && (realTan || isProvenReal(n)) ? provenRealValue(gated) : gated;
     const subCutIm = !angleInfinite && passState.gateCutIm;
     cutImOf.set(n, subCutIm);
     const subRangeLost = passState.rangeLost || rangeLostOf.get(n.a) === true || rangeLostOf.get(n.b) === true;
