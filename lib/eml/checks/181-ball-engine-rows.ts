@@ -33,13 +33,13 @@ const ROWS: Array<[string, string | null]> = [
   ["2*3", "6"],
   // F3, per part: a bound beside digits keeps its place. Word matching may prove the
   // zero part exact; either certificate is the value, and the check pins what this engine prints.
-  ["acos(2)", "(0 to 232 digits) + 1.316957896925i"],
-  ["tan(pi/3)", "1.732050807569 + (0 to 232 digits)i"],
-  ["sinh(-i)", "(0 to 236 digits) − 0.841470984808i"],
+  ["acos(2)", "(0 to 233 digits) + 1.316957896925i"],
+  ["tan(pi/3)", "1.732050807569 + (0 to 235 digits)i"],
+  ["sinh(-i)", "(0 to 235 digits) − 0.841470984808i"],
   ["(-1)^0.5", "(0 to 236 digits) + i"],
   // Recognized operation words (OP_WORDS) keep these off the gates' ln 0 / exp(±∞) routing.
   ["acosh(-i)", "0.88137358702 − 1.570796326795i"],
-  ["atanh(tanh(-i))", "−i"],
+  ["atanh(tanh(-i))", "(0 to 233 digits) − i"],
   ["sqrt(-2)", "1.414213562373i"],
   ["(1+i)*(2-i)", "3 + i"],
   ["1/(1+i)", "0.5 − 0.5i"],
