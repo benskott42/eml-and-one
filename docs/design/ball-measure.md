@@ -206,6 +206,19 @@ Counts are from round 3, with round 6 in parentheses where it differs. Round 6's
 | Timed out (15 s, under load) | 7 (13) | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
 | Unverified mark | 5 | `asinh(exp(-1000))`, `acos(exp(-1000))` | Builder marks. Same remedy as the shortcuts. |
 
+### Per-part display (round 7, 2026-11-29)
+
+Branch `claude/ball-display-dc7847` on round 6. No engine change: the report now carries each part (`parts`), the text puts a bound beside digits in its place in the sum, the worker and the in-process fallback post one `exactPayload`, and the screen has the switch. Same corpus and oracle; 16 processes in parallel.
+
+| Corpus | Rows | Ball wrong | Ball refuses, today right | Ball certifies, today refuses | One part digits, other "0 to N digits" | Whole value "0 to N digits" |
+| --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 0 (1 artifact) | 8 | 31 | 9 | 0 |
+| fuzz | 3000 | 0 (2 artifacts) | 171 | 117 | 250 | 7 |
+| open | 72 | 0 (1 artifact) | 0 | 10 | 10 | 0 |
+| all | 3275 | **0** | 179 | 158 | **269** (186 real results with an imaginary bound, 83 imaginary results with a real bound) | 7 |
+
+The four flagged rows are the oracle artifacts listed under round 3 (`ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`). No bound missed its true part, and no bound printed as a bare 0. The 269 rows are the one-part-zero class (118 under the as-is ball, more now that rounds 2–6 decide more rows): a whole-value rule would refuse every one of them, and before this round their text dropped the bound part, so `sinh(-i)` read as a bare imaginary number.
+
 ### Recommendation: when the default can switch
 
 Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball`) and as a CI shadow. Over 3,275 expressions it made **0 wrong certificates** and fixed today's one wrong value. Today's engine on this base also made 0 genuine wrong certificates here, since `fixes/open-items` closed the earlier three. Switch the default when all of these hold:
