@@ -1887,10 +1887,36 @@ export function tTan(t: Node): Node {
   const grown = isSymbolicTanPole(t) ? expGates(tMul(tTwo(), w)) : tExp(tMul(tTwo(), w));
   const tanh = tSub(ONE, tDiv(tTwo(), tAdd(grown, ONE)));
   const built = flagAngle(tMul(tNeg(tI()), tanh), t, true);
-  if (!isSymbolicTanPole(t)) return noteRealImage(built, t, Math.tan, 4);
+  if (!isSymbolicTanPole(t)) return noteTanImage(built, t);
   // Those gates are a large finite, so tan(π/2) − tan(π/2) would be 0.
   // Dividing by 0 makes this pole a real infinity. The difference is then ∞ − ∞.
   return markInfiniteSource(flagAngle(rawDiv(built, tZero()), t, true));
+}
+
+/**
+ * tan's real image, only away from its poles. sec² bounds tan's slope, and on an
+ * interval at distance d from the nearest odd multiple of π/2 that is at most
+ * 1/sin²(d). Near a pole the float says nothing: tan(acos(−10^(−40))) is −10^40,
+ * and Math.tan of the float argument is +1.6×10^16. A range from that float picked
+ * the wrong sign for the branch builders, and the +1 the 600-token scaled sum.
+ */
+function noteTanImage(node: Node, t: Node): Node {
+  const range = rangeOf(t);
+  if (!range.re || !range.im || range.im.lo !== 0 || range.im.hi !== 0) return node;
+  const { lo, hi } = range.re;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo || Math.abs(hi) > 1e8 || Math.abs(lo) > 1e8) return node;
+  const half = Math.PI / 2;
+  // The float π/2 is within 10^(−16) of the true one at these magnitudes; the margin covers that and the rounding of lo and hi.
+  const margin = 1e-9 * Math.max(1, Math.abs(lo), Math.abs(hi));
+  const k = Math.round((lo + hi) / 2 / Math.PI);
+  let dist = Number.POSITIVE_INFINITY;
+  for (const pole of [(2 * k - 1) * half, (2 * k + 1) * half, (2 * k + 3) * half, (2 * k - 3) * half]) {
+    const gap = pole < lo ? lo - pole : pole > hi ? pole - hi : 0;
+    dist = Math.min(dist, gap);
+  }
+  dist -= margin;
+  if (!(dist > 1e-6)) return node;
+  return noteRealImage(node, t, Math.tan, 1 / Math.sin(Math.min(dist, half)) ** 2);
 }
 
 /** The sign of Im(t) when the range proves it. 0 is a proven real. null is unknown. */

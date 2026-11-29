@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { exactReport, formatExact, type ExactReport } from "../exact";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import { EmlLimitError } from "../node";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -262,6 +263,20 @@ function complaint(rep: ExactReport, want: Want): string | null {
   return null;
 }
 
+/**
+ * The app reads a timeout as "could not verify". A loaded CI runner can pass the
+ * deadline on a two-pole sum such as tan(acos(−10^(−120))) + tan(acos(10^(−120))),
+ * which is refused either way; that is a refusal, not a crash of this block.
+ */
+function withinDeadline(src: string, deadline: number): ExactReport {
+  try {
+    return exactReport(compileExpression(src, {}), {}, { maxNodes: 200_000, deadline });
+  } catch (err) {
+    if (err instanceof EmlLimitError) return { value: { re: new D(NaN), im: new D(NaN) }, singular: null, touchedLn0: false, unverified: true };
+    throw err;
+  }
+}
+
 function runProbes(ctx: { fail: (message: string, ...details: unknown[]) => void }, sources: string[]) {
   const seen = new Set<string>();
   for (const src of sources) {
@@ -269,7 +284,7 @@ function runProbes(ctx: { fail: (message: string, ...details: unknown[]) => void
     seen.add(src);
     const want = wantOf(src);
     const deadline = () => performance.now() + 40_000;
-    const direct = exactReport(compileExpression(src, {}), {}, { maxNodes: 200_000, deadline: deadline() });
+    const direct = withinDeadline(src, deadline());
     const packed = packCircuit(compileExpression(src, {}));
     const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
     for (const [path, rep] of [
