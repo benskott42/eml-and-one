@@ -151,7 +151,8 @@ function precCtx(P: number): PrecCtx {
   const pi = B.acos(-1);
   const piL = L.acos(-1);
   const epsL = new L(10).pow(-(P + 10));
-  const piLowD = dn(pi).mul(oneD.sub(new DD(tenU)));
+  // A lower bound of π at P + 12 digits: piL is within half an ulp there, so one whole ulp below is safe.
+  const piLowD = new (Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_FLOOR, minE: -9e15, maxE: 9e15 }))(piL).sub(new Decimal(10).pow(-(P + 10)));
   const ZERO: Comp = { v: zeroB, r: zeroU, exact: true };
   const NEG_ZERO: Comp = { v: new B(-0), r: zeroU, exact: true };
   ctx = { B, L, zeroB, oneB, negOneB, epsU, tenU, pi, piL, piLowD, ZERO, NEG_ZERO, epsL };
@@ -277,6 +278,8 @@ export function engineEnclose(
   };
   /** Upper bound on one ulp of `w` at precision P, computed on DU. */
   const ulp = (w: Decimal): Decimal => up(w).mul(epsU);
+  const WU = Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_CEIL, minE: -9e15, maxE: 9e15 });
+  const upWide = (a: Decimal, b: Decimal): Decimal => new WU(a).add(new WU(b));
 
   // Keys: interned integer combinations of atoms.
   const ids = new Map<string, number>();
@@ -311,6 +314,36 @@ export function engineEnclose(
     return keyOf(out);
   };
   const keyNeg = (a: number): number => keyDiff(EMPTY, a);
+  /** Exact value of each leaf atom R<v>. */
+  const leafAtomValue = new Map<number, Decimal>();
+  /**
+   * A key that is an integer combination of leaf atoms only is that exact number: the
+   * keys are sound (each atom is a function of exact values, and equal keys are equal
+   * values), so e − (e − 2) with key 2·[1] is exactly 2. Null when an atom is not a leaf
+   * or the sum does not fit in P digits.
+   */
+  const leafValue = (k: number): Decimal | null => {
+    const combo = combos[k];
+    if (!combo || combo.size === 0) return null;
+    const terms: Decimal[] = [];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const [a, c] of combo) {
+      const v = leafAtomValue.get(a);
+      if (!v) return null;
+      const t = v.mul(c);
+      terms.push(t);
+      lo = Math.min(lo, t.e - t.sd());
+      hi = Math.max(hi, t.e);
+    }
+    const wide = hi - lo + 4 + Math.ceil(Math.log10(terms.length + 1));
+    if (wide > P + 40) return null;
+    const W = Decimal.clone({ precision: Math.max(wide, 20), rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    let sum = new W(0);
+    for (const t of terms) sum = sum.add(new W(t));
+    if (sum.isZero() || sum.sd() > P) return null;
+    return new B(sum);
+  };
   /** Canonical representative of {k, -k} for even/odd real identities (cos, sin, ln|z|, atan2). */
   const absKey = (k: number): { k: number; neg: boolean } => {
     const combo = combos[k];
@@ -373,6 +406,17 @@ export function engineEnclose(
     if (ka !== undefined && kb !== undefined) {
       key = keyDiff(ka, kb);
       if (key === EMPTY) return ZERO;
+      const known = leafValue(key);
+      if (known) return { v: known, r: zeroU, exact: true, key };
+    }
+    // Two exact finite points subtract exactly (rule 9, componentwise) when the difference fits in P digits.
+    if (a.exact && b.exact && a.q === undefined && b.q === undefined) {
+      const wide = Math.max(a.v.e, b.v.e) - Math.min(a.v.e - a.v.sd(), b.v.e - b.v.sd()) + 2;
+      if (wide <= P) {
+        const W = Decimal.clone({ precision: wide, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+        const exactV = new W(a.v).sub(new W(b.v));
+        if (exactV.isFinite() && !exactV.isZero() && exactV.sd() <= P) return { v: new B(exactV), r: zeroU, exact: true, ...(key !== undefined ? { key } : {}) };
+      }
     }
     const v = a.v.sub(b.v);
     if (!v.isFinite()) fail();
@@ -424,7 +468,8 @@ export function engineEnclose(
     if (!x.re.v.isFinite()) return false;
     if (isExactZero(x.im)) return true;
     if (x.im.q !== undefined) return x.im.q >= -1 && x.im.q < 1;
-    return up(x.im.v).add(x.im.r).lt(piLowD);
+    // |Im X| + r < π, the sum rounded up at P + 12 digits (a 20-digit π refused π − 10^(−120)).
+    return upWide(x.im.v.abs(), x.im.r).lt(piLowD);
   };
 
   const expBalls = (x: Ball): Ball[] => {
@@ -599,7 +644,7 @@ export function engineEnclose(
     const imStrictlyPos = y.im.v.gt(y.im.r);
     const imStrictlyNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
     const imContainsZero = y.im.v.abs().lte(y.im.r);
-    if (y.re.v.abs().lte(y.re.r) && imContainsZero) fail();
+    if (y.re.v.abs().lte(y.re.r) && imContainsZero) { if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error("ln0ball", y.re.v.toSignificantDigits(6).toString(), y.re.r.toString(), y.im.v.toSignificantDigits(6).toString(), y.im.r.toString(), y.re.exact, y.im.exact); fail(); }
     const rho = y.re.r.add(y.im.r);
     const h = B.hypot(y.re.v, y.im.v);
     if (!h.isFinite() || h.isZero()) fail();
@@ -719,6 +764,8 @@ export function engineEnclose(
     }
     if (raw.isZero()) return { v: raw, r: zeroU, exact: true, key: EMPTY };
     const absAtom = atom(`R${raw.abs().toString()}`);
+    const aId = atomIds.get(`R${raw.abs().toString()}`);
+    if (aId !== undefined) leafAtomValue.set(aId, raw.abs());
     return { v: raw, r: zeroU, exact: true, key: raw.isNeg() ? keyNeg(absAtom) : absAtom };
   };
 
@@ -804,7 +851,20 @@ export function engineEnclose(
           memo.set(n, [known]);
           continue;
         }
-        const res = gate(a, b);
+        let res: Ball[];
+        try {
+          res = gate(a, b);
+        } catch (err) {
+          if (typeof process !== "undefined" && process.env?.BALL_DEBUG) {
+            const show = (x: Node): string => (x.type === "eml" ? `E#${x.id}(${x.a.id},${x.b.id})` : x.type);
+            const desc = (x: Node, d: number): string => (d === 0 || x.type !== "eml" ? show(x) : `[${show(x)} ${desc(x.a, d - 1)} ${desc(x.b, d - 1)}]`);
+            console.error("gatefail", desc(n, 4));
+            const ba = memo.get(n.a)?.[0];
+            const bb = memo.get(n.b)?.[0];
+            console.error(" a", ba?.re.v.toSignificantDigits(8).toString(), ba?.im.v.toSignificantDigits(8).toString(), " b", bb?.re.v.toSignificantDigits(8).toString(), bb?.im.v.toSignificantDigits(8).toString());
+          }
+          throw err;
+        }
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }
