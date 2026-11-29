@@ -7,7 +7,7 @@ import type { CheckModule } from "./_types";
  * 10^m*(exp(10^(−k))−1−10^(−k)) for a deep cancellation. The lost square is
  * x²/2, and a later factor of 10^m brings it back. Checked against mpmath at
  * 2,500 digits: the k=100 row is 5×10^99 + 1/6, and twelve fraction digits
- * round to …000.166666666667. The five smaller rows are 5×10^(m−2k); the next
+ * round to …000.166666666667. The five smaller rows are 5×10^(m−2k−1); the next
  * term sits hundreds of digits below the one shown digit.
  */
 const ROWS: Array<[string, string]> = [
