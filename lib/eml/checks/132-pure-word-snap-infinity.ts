@@ -138,7 +138,7 @@ function dustBreak(gre: string, gim: string, h: string, build: () => ReturnType<
 }
 
 const checkModule: CheckModule = {
-  id: 117,
+  id: 132,
   weight: 110000,
   run(ctx) {
     for (const row of WORDS) {

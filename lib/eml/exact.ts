@@ -12,7 +12,7 @@ import {
   type Node,
   isPure,
   precisionMessage,
-  registerArcoshSign,
+  registerArcoshExact,
   trigArg,
 } from "./node";
 import { besideSumOf, decadeOf, dependsOnUnverified, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
@@ -2984,21 +2984,18 @@ function restorePass(saved: PassState): void {
 }
 
 /**
- * Upper bank for an arcosh argument whose float imaginary part is −0.
- * A negative exact imaginary part, including −0, is the lower bank.
- * An unverified non-negative part is unknown. Restores the exact pass so a
- * float evaluation can ask during another exact report.
+ * The exact value of an arcosh gate whose float argument sits on the cut,
+ * rounded to float. Float noise can pick either bank, or the other root,
+ * so float evaluation takes this instead. Null when exact refuses. Restores
+ * the exact pass so a float evaluation can ask during another exact report.
  */
-export function exactArcoshUpper(node: Node): boolean | null {
+export function exactArcoshFloat(node: Node, env: Record<string, C>): C | null {
   const saved = snapshotPass();
   const prec = D.precision;
   try {
-    const ex = exactReport(node, {}, { maxNodes: 80_000 });
-    const im = ex.value.im;
-    if (!im.isFinite()) return null;
-    if (im.isNeg()) return false;
-    if (ex.unverified) return null;
-    return true;
+    const ex = exactReport(node, env, { maxNodes: 80_000 });
+    if (ex.unverified || !ex.value.re.isFinite() || !ex.value.im.isFinite()) return null;
+    return exactToFloat(ex.value);
   } catch {
     return null;
   } finally {
@@ -3007,7 +3004,7 @@ export function exactArcoshUpper(node: Node): boolean | null {
   }
 }
 
-registerArcoshSign(exactArcoshUpper);
+registerArcoshExact(exactArcoshFloat);
 
 // beyondFloatBound lives in ./float-bound so the screen can load it without decimal.js.
 export { beyondFloatBound } from "./float-bound";

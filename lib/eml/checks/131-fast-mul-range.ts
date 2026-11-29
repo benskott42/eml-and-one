@@ -40,7 +40,7 @@ function picture(x: Decimal): string {
 }
 
 const checkModule: CheckModule = {
-  id: 117,
+  id: 131,
   weight: 50,
   run(ctx) {
     for (const row of rows) {

@@ -18,7 +18,16 @@ const signed = [
   "arcosh(-7.5-exp(-800)*i)",
   "arcosh(-3+1e-17*i)",
   "arcosh(-30-1e-17*i)",
+  // Float noise in the argument's imaginary part used to pick the bank.
+  "arcosh(sqrt(-30)*sqrt(-30))",
+  "arcosh((-7.5+1e-17*i)*1)",
+  // The float product took the other root: −1.76 − πi.
+  "arcosh((-3-1e-300*i)*1e-300*1e300)",
+  // Exact refuses the argument alone but certifies the arcosh.
+  "arcosh((-1-1e-9)-exp(-800)*i)",
 ];
+/** arcosh of a real ±∞ is refused, never certified undefined. */
+const infinite = ["arcosh(-inf)", "arcosh(inf)", "arcosh(ln(0))", "arcosh(-ln(0))"];
 
 function matches(got: { re: number; im: number }, want: { re: number; im: number }): boolean {
   const scale = Math.max(1, Math.hypot(want.re, want.im));
@@ -36,7 +45,7 @@ function agrees(got: { re: number; im: number }, want: { re: number; im: number 
 }
 
 const checkModule: CheckModule = {
-  id: 117,
+  id: 130,
   weight: 8000,
   run(ctx) {
     for (const text of probes) {
@@ -91,8 +100,7 @@ const checkModule: CheckModule = {
         }
       }
     }
-    {
-      const source = "arcosh(-inf)";
+    for (const source of infinite) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       const wired = reportUnpacked(packed.tokens, packed.root);
