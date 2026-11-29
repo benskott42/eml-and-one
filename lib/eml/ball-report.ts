@@ -13,9 +13,9 @@
  * and nothing turns a ball near 0 or near an integer into that point.
  */
 import Decimal from "decimal.js";
-import { engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
+import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
-import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified } from "./facts";
+import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, seriesErrorExp, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -33,7 +33,8 @@ export function structuralRefusal(root: Node): string | null {
     if (seen.has(n)) continue;
     seen.add(n);
     if (isMarkedExactInt(n)) continue;
-    if (isSeriesShortcut(n)) return "series-shortcut";
+    // A shortcut whose remainder the ball can bound is widened by it (ball-engine.ts remainderOf).
+    if (isSeriesShortcut(n) && seriesErrorExp(n) === undefined && seriesShortcutText(n) !== LEAD_SHORTCUT) return "series-shortcut";
     if (isUnverified(n)) return "unverified";
     if (isExactUnsure(n)) return "exact-unsure";
     if (n.type === "eml") {

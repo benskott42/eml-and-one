@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { installFastMul } from "./fast-mul";
-import { besideSumOf, isMarkedExactInt, provenInteger } from "./facts";
+import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -122,6 +122,30 @@ const WORD_I = "111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E";
 const WORD_PI = "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E";
 const WORD_IPI = "111111E1EEEE11E1E1EEE";
 const WORD_MAX = WORD_PI.length;
+
+/** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
+export const LEAD_SHORTCUT = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
+
+/**
+ * The remainder a series shortcut leaves on node n, as an absolute radius, or null when the
+ * builder recorded none the ball can use (that circuit is refused, see ball-report.ts).
+ *
+ * - `seriesErrorExp` e: the builder's exponent of the dropped term, carried through sums,
+ *   products and quotients and onto any node a fold left in its place. Each site sets it
+ *   from ⌈3·log10|z|⌉ (odd functions: the tail is under |z|³/3·1/(1−|z|²) < 10^e) or 2d+2
+ *   (exp−1, ln(1+x), √(1+x)−1 at |x| < 10^d: the tail is under |x|² < 10^(2d+2)). The ball
+ *   adds 10^(e+1).
+ * - The leading-term shortcut: the node is its own argument x, |x| ≤ 10^(−241), and every
+ *   odd series the library shortcuts this way has coefficients at most 1/3, so the tail
+ *   is under |x|³. The ball adds (|x|+r)³ from its own enclosure.
+ */
+function remainderOf(n: Node): { exp?: number; cube?: boolean } | null {
+  const e = seriesErrorExp(n);
+  const note = seriesShortcutText(n);
+  if (e !== undefined) return { exp: e, ...(note === LEAD_SHORTCUT ? { cube: true } : {}) };
+  if (note === LEAD_SHORTCUT) return { cube: true };
+  return null;
+}
 
 // Directed rounding clones for radii (upper bounds) and denominators (lower bounds).
 const DU = Decimal.clone({ precision: 20, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
@@ -954,6 +978,33 @@ export function engineEnclose(
   };
 
   const memo = new Map<Node, Ball[]>();
+  /**
+   * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
+   * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
+   * sinh(x) − x must not cancel because the shortcut made sinh(x) the node x.
+   */
+  const put = (n: Node, balls: Ball[]): void => {
+    const rem = remainderOf(n);
+    if (!rem) {
+      memo.set(n, balls);
+      return;
+    }
+    const widen = (c: Comp, extra: Decimal): Comp => {
+      if (!c.v.isFinite()) return c;
+      return { v: c.v, r: c.r.add(extra), exact: false };
+    };
+    memo.set(
+      n,
+      balls.map((b) => {
+        let extra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
+        if (rem.cube) {
+          const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
+          extra = extra.add(m.mul(m).mul(m));
+        }
+        return { re: widen(b.re, extra), im: widen(b.im, extra), key: atom(`W${n.id}`) };
+      }),
+    );
+  };
   /** The RPN word of each small pure subtree, for the recognized words above. */
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
@@ -975,7 +1026,7 @@ export function engineEnclose(
       // A marked exact integer: the gates (or `int:` leaf) under it only carry it.
       const big = isMarkedExactInt(n) ? provenInteger(n) : undefined;
       const beside = n.type === "eml" ? besideSumOf(n) : undefined;
-      if (big !== undefined) memo.set(n, [leaf(big.toString(), 0)]);
+      if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
       else if (beside) {
         // A huge integer kept beside a small term: the gates hold only the integer.
         const h = memo.get(beside.huge);
@@ -990,10 +1041,10 @@ export function engineEnclose(
         const out2: Ball[] = [];
         for (const x of h) for (const y of w) out2.push(beside.op === "add" ? addBall(x, y) : subBall(x, y));
         if (out2.length > MAX_BRANCHES) fail();
-        memo.set(n, out2);
+        put(n, out2);
       }
       else if (n.type === "one") {
-        memo.set(n, [leaf(1, 0)]);
+        put(n, [leaf(1, 0)]);
         words.set(n, "1");
       }
       else if (n.type === "input") {
@@ -1001,14 +1052,14 @@ export function engineEnclose(
         const { re: ire, im: iim } = n.value;
         // The literal inf is the exact real point +∞ (or −∞) with an exact zero imaginary part (rule 7).
         if (!Number.isNaN(ire) && !Number.isFinite(ire) && iim === 0) {
-          memo.set(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
+          put(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
         } else if (!Number.isFinite(ire) || !Number.isFinite(iim)) fail("structural:placeholder");
-        else memo.set(n, [leaf(ire, iim)]);
+        else put(n, [leaf(ire, iim)]);
       }
       else if (n.type === "var") {
         const v = env[n.name];
         if (!v) return { ok: false, reason: "missingVar" };
-        memo.set(n, [leaf(v.re.toString(), v.im.toString())]);
+        put(n, [leaf(v.re.toString(), v.im.toString())]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         stack.push({ n: n.b, seen: false });
@@ -1023,14 +1074,14 @@ export function engineEnclose(
         if (word !== undefined) words.set(n, word);
         const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : null;
         if (known) {
-          memo.set(n, [known]);
+          put(n, [known]);
           continue;
         }
         const res = gate(a, b);
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }
-        memo.set(n, res);
+        put(n, res);
       }
     }
     out = memo.get(root);
