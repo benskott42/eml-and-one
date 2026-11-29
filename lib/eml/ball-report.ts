@@ -138,25 +138,30 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
   let ln0 = false;
   let reason = "undecided";
-  for (let step = 0; step < BALL_LADDER.length; step += 1) {
-    const P = BALL_LADDER[step] as number;
-    const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline });
-    if (!enc.ok) {
-      reason = enc.reason;
-      if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
-      continue;
+  // Two sound enclosures of the same circuit: with the operation words applied directly
+  // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
+  // need. Each certificate is proved on its own, so the first one that decides is printed.
+  for (const words of [true, false]) {
+    for (let step = 0; step < BALL_LADDER.length; step += 1) {
+      const P = BALL_LADDER[step] as number;
+      const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline, words });
+      if (!enc.ok) {
+        reason = enc.reason;
+        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        continue;
+      }
+      ln0 = ln0 || enc.ln0;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (decided === "more") {
+        reason = "loose";
+        continue;
+      }
+      if (decided === "refuse") {
+        reason = "undecided";
+        break;
+      }
+      return ballSingular({ ...decided, touchedLn0: ln0 });
     }
-    ln0 = ln0 || enc.ln0;
-    const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
-    if (decided === "more") {
-      reason = "loose";
-      continue;
-    }
-    if (decided === "refuse") {
-      reason = "undecided";
-      break;
-    }
-    return ballSingular({ ...decided, touchedLn0: ln0 });
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);

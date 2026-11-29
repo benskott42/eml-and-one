@@ -150,7 +150,54 @@ export const OP_WORDS: Readonly<Record<string, string>> = {
   twoMul: "1111111111EEE1EE11EE1EEEE1EExE1EE1E",
 };
 
-type Tmpl = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: Tmpl; b: Tmpl };
+/**
+ * Structural ids: two subtrees get the same id exactly when they are the same tree (the id of
+ * an eml node is interned from its children's ids). No hashing, so no collisions. A word's
+ * hole-free subtrees carry their id, and matching compares ids instead of walking them.
+ */
+const sidTable = new Map<string, number>();
+const sidOf = new WeakMap<Node, number>();
+function internSid(a: number, b: number): number {
+  const k = `${a},${b}`;
+  let id = sidTable.get(k);
+  if (id === undefined) {
+    id = sidTable.size + 2;
+    sidTable.set(k, id);
+  }
+  return id;
+}
+/** The structural id of a pure subtree (only `one` leaves), or 0 when it holds another leaf. */
+function nodeSid(n: Node): number {
+  const known = sidOf.get(n);
+  if (known !== undefined) return known;
+  const stack: Node[] = [n];
+  while (stack.length) {
+    const m = stack[stack.length - 1] as Node;
+    if (sidOf.has(m)) {
+      stack.pop();
+      continue;
+    }
+    if (m.type === "one") {
+      sidOf.set(m, 1);
+      stack.pop();
+    } else if (m.type !== "eml") {
+      sidOf.set(m, 0);
+      stack.pop();
+    } else {
+      const sa = sidOf.get(m.a);
+      const sb = sidOf.get(m.b);
+      if (sa === undefined) stack.push(m.a);
+      else if (sb === undefined) stack.push(m.b);
+      else {
+        sidOf.set(m, sa === 0 || sb === 0 ? 0 : internSid(sa, sb));
+        stack.pop();
+      }
+    }
+  }
+  return sidOf.get(n) as number;
+}
+
+type Tmpl = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: Tmpl; b: Tmpl; sid: number };
 function tmplOf(word: string): Tmpl {
   const st: Tmpl[] = [];
   for (const c of word) {
@@ -159,7 +206,9 @@ function tmplOf(word: string): Tmpl {
     else {
       const b = st.pop() as Tmpl;
       const a = st.pop() as Tmpl;
-      st.push({ k: "E", a, b });
+      const sa = a.k === "1" ? 1 : a.k === "E" ? a.sid : 0;
+      const sb = b.k === "1" ? 1 : b.k === "E" ? b.sid : 0;
+      st.push({ k: "E", a, b, sid: sa === 0 || sb === 0 ? 0 : internSid(sa, sb) });
     }
   }
   return st[0] as Tmpl;
@@ -167,6 +216,7 @@ function tmplOf(word: string): Tmpl {
 const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
+  if (n.type !== "eml") return null;
   for (const [op, t] of OP_TMPLS) {
     const bind: { x?: Node; y?: Node } = {};
     const go = (u: Tmpl, m: Node): boolean => {
@@ -177,7 +227,10 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
         return true;
       }
       if (u.k === "1") return m.type === "one";
-      return m.type === "eml" && go(u.a, m.a) && go(u.b, m.b);
+      if (m.type !== "eml") return false;
+      // A hole-free part of the word: equal exactly when the structural ids are equal.
+      if (u.sid !== 0) return nodeSid(m) === u.sid;
+      return go(u.a, m.a) && go(u.b, m.b);
     };
     if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
   }
@@ -393,9 +446,10 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number } = {},
+  budget: { maxNodes?: number; deadline?: number; words?: boolean } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
+  const useWords = budget.words !== false;
   let sawLn0 = false;
   const deadline = budget.deadline ?? 0;
   const P = Math.max(precision, 40);
@@ -1243,7 +1297,7 @@ export function engineEnclose(
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
-        const op = matchOp(n);
+        const op = useWords ? matchOp(n) : null;
         if (op) {
           ops.set(n, op);
           if (op.y) stack.push({ n: op.y, seen: false });
