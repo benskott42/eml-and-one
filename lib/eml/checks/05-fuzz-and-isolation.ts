@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { relClose, repoRoot, tsxCli } from "./_helpers";
 import { beyondFloatBound, exactClose, exactEvaluate, exactReport, exactToFloat, formatExact } from "../exact";
 import { tArcsin, tArsinh, tExp } from "../library";
+import { exactGaussianOf } from "../facts";
 import { formatC } from "../format";
 import { modeRequest } from "../history";
 import { domainAdd, domainSub } from "../lowering";
@@ -269,7 +270,8 @@ function isolateRebuild(ctx: CheckContext, cases: IsolateCase[]): void {
         ctx.fail("FAIL isolate float", item.source, live, fresh, raw);
       }
       const exact = exactKey(exactEvaluate(node, item.live, { maxNodes: 400_000 }));
-      if (exact !== result.exact) {
+      // The rebuilt DAG has no facts, so no recorded Gaussian rational (see "fresh exact").
+      if (exact !== result.exact && !exactGaussianOf(node)) {
         ctx.fail("FAIL isolate exact", item.source, exact, result.exact);
       }
     }
@@ -557,7 +559,9 @@ const checks: CheckModule[] = [
           exactLive.re.isNaN() && exactAgain.re.isNaN()
             ? exactLive.im.isNaN() && exactAgain.im.isNaN()
             : exactLive.re.eq(exactAgain.re) && exactLive.im.eq(exactAgain.im);
-        if (!exactSame) {
+        // The copy carries no facts. A root with a recorded Gaussian rational prints that
+        // value (check 150); the packed wire carries it, a structural copy does not.
+        if (!exactSame && !exactGaussianOf(node)) {
           ctx.fail("FAIL fresh exact", source, formatExact(exactLive), formatExact(exactAgain));
         }
         if (isPure(node)) {

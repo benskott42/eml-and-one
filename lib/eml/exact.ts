@@ -15,7 +15,7 @@ import {
   registerArcoshSign,
   trigArg,
 } from "./node";
-import { besideSumOf, decadeOf, dependsOnUnverified, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
@@ -1676,6 +1676,9 @@ function settleCrossedSquare(root: Node, env: Record<string, C | Z>, budget: Eva
     return { ...out, unverified: true };
   }
   const need = Math.min(PRECISION_CAP, Math.max(digits, square + 48));
+  // A square read with fewer than 36 digits to spare is not resolved to 12:
+  // 10^233/(10^233+i) − 1 kept 14 at 480 and printed −9.9999999998×10^−467.
+  if (square + 36 > need) return { ...out, unverified: true };
   let again: ExactReport;
   try {
     again = atPrecision(need, root, env, budget, false);
@@ -1868,6 +1871,56 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
   return refuse();
 }
 
+/**
+ * A root built by add, sub, mul and div from Gaussian rationals, such as
+ * (10^n + i)/(10^n − i) − 1, has an exact value recorded with it. The passes
+ * read x − 1 near 1, so a square under the linear term can be dropped, read
+ * with too few digits, or past 480 digits refused: (10^233)/(10^233 + i) − 1
+ * printed −9.9999999998×10^−467 for −1×10^−466. Print the recorded value
+ * when the pass agrees with it wherever both carry a part: each part that is
+ * nonzero in both matches to 10^−6, at least one does, and a part the record
+ * has as 0 is under 10^−6 of the pass's other part. A wrong branch in the
+ * circuit moves a part far more than that. A pass with no finite part to
+ * compare keeps its own verdict.
+ */
+function gaussianReport(root: Node, env: Record<string, C | Z>, out: ExactReport): ExactReport {
+  if (Object.keys(env).length > 0) return out;
+  const g = exactGaussianOf(root);
+  if (!g) return out;
+  const v = out.value;
+  if (!v.re.isFinite() || !v.im.isFinite()) return out;
+  // An exact 0 keeps the sign of zero the pass gave it.
+  if (g.re.n === BigInt(0) && g.im.n === BigInt(0)) return out;
+  const part = (q: { n: bigint; d: bigint }, got: Decimal): Decimal => (q.n === BigInt(0) ? (got.isZero() ? got : new D(0)) : new D(q.n.toString()).div(q.d.toString()));
+  const want: Z = { re: part(g.re, v.re), im: part(g.im, v.im) };
+  let anchored = false;
+  // A pass that vanished agrees with a value below its own resolution:
+  // (10^300+i)·(10^300−i)/10^600 − 1 is 10^−600, and 480 digits read 0 + 0i.
+  if (v.re.isZero() && v.im.isZero()) {
+    const digits = out.digits ?? D.precision;
+    const scales = [out.workExp, out.workRe, out.workIm, 0].filter((w): w is number => w !== undefined && Number.isFinite(w));
+    const floor = Math.max(...scales) - digits + 12;
+    const top = Math.max(...[want.re, want.im].filter((x) => !x.isZero()).map((x) => x.e));
+    if (top >= floor) return out;
+    anchored = true;
+  }
+  for (const name of ["re", "im"] as const) {
+    const got = v[name];
+    const exact = want[name];
+    const other = v[name === "re" ? "im" : "re"];
+    if (got.isZero()) continue;
+    if (exact.isZero()) {
+      if (other.isZero() || got.abs().gt(other.abs().mul("1e-6"))) return out;
+      continue;
+    }
+    if (got.sub(exact).abs().gt(exact.abs().mul("1e-6"))) return out;
+    anchored = true;
+  }
+  if (!anchored) return out;
+  if (!out.unverified && formatExact(want) === formatExact(v)) return out;
+  return { ...out, value: want, digits: D.precision, singular: null, nearCut: false, unverified: false };
+}
+
 export function exactReport(
   root: Node,
   env: Record<string, C | Z> = {},
@@ -1875,6 +1928,11 @@ export function exactReport(
   pass = 0,
 ): ExactReport {
   if (pass !== 0) return exactReportCore(root, env, budget, pass);
+  return gaussianReport(root, env, exactReportTop(root, env, budget));
+}
+
+function exactReportTop(root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport {
+  const pass = 0;
   passState.firstTinyParts = { re: 0, im: 0 };
   passState.firstBig = Number.NEGATIVE_INFINITY;
   const out = exactReportCore(root, env, budget, pass);
@@ -1905,7 +1963,30 @@ export function exactReport(
   if (refusedResult(root, env, budget, out)) return { ...out, unverified: true };
   const squared = squaredTinyPart(root, env, budget, out);
   if (squared.unverified) return squared;
-  return holdDustBand(settleCrossedSquare(root, env, budget, squared) ?? squared, root, env, budget);
+  const settled = holdDustBand(settleCrossedSquare(root, env, budget, squared) ?? squared, root, env, budget);
+  return underResolved(settled) ? { ...settled, unverified: true } : settled;
+}
+
+/**
+ * A pure part that a factor of i moved from the other channel. ((10^233+sqrt(−1))·
+ * (10^233−sqrt(−1))/10^466 − 1)·i read 1×10^−466 at 480 digits out of x − 1 on
+ * the real channel, 11 good digits, and printed 1.0000000001×10^−466 i: the
+ * imaginary channel, where it landed, recorded no cancellation. Without the
+ * factor the same value is refused. Measured against the other channel's
+ * scale, fewer than 24 digits to spare is not a certificate.
+ */
+function underResolved(out: ExactReport): boolean {
+  if (out.unverified || out.sawLead) return false;
+  const v = out.value;
+  if (!v.re.isFinite() || !v.im.isFinite() || v.re.isZero() === v.im.isZero()) return false;
+  const name = v.re.isZero() ? "im" : "re";
+  const own = name === "re" ? out.workRe : out.workIm;
+  const other = name === "re" ? out.workIm : out.workRe;
+  // The part's own channel cancelled: its own checks already judged it.
+  if (own !== undefined && Number.isFinite(own) && own >= 1) return false;
+  if (other === undefined || !Number.isFinite(other) || other < 1) return false;
+  const digits = out.digits ?? D.precision;
+  return digits - (other - v[name].e) < 24;
 }
 
 /**

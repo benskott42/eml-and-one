@@ -200,11 +200,12 @@ const checks: CheckModule[] = [
         ["(1+1e-200)^1e200", "2.718281828459"],
         ["(atan(1e-7)-1e-7)+1e-100", "−3.333333333333×10^−22"],
         ["hypot(1e160,-1)", "1×10^160"],
+        // A Gaussian rational: its recorded exact value (check 150). Refused before.
+        ["((1+10^(-500))-1)+i/2", "1×10^−500 + 0.5i"],
       ];
       // Still refused: a term absorbed into a huge value and cancelled with it, a part
       // past the cap, a collapsed logarithm, and a series zero.
       const refused = [
-        "((1+10^(-500))-1)+i/2",
         "(exp(1200)+1)-exp(1200)",
         "exp(800)*0",
         "ln(1-10^(-500))",

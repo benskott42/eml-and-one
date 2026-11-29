@@ -8,6 +8,12 @@ import type { Node } from "./node";
  */
 export type Rational = { n: bigint; d: bigint };
 
+/** An exact Gaussian rational re + im·i. */
+export type Gaussian = { re: Rational; im: Rational };
+
+/** Widest reduced numerator or denominator a Gaussian fact keeps. (10^300 + i)·(10^300 − i) needs 601. */
+export const GAUSSIAN_DIGITS_MAX = 1200;
+
 /** The value is q·π ("real") or q·π·i ("imag"): a recorded multiple, not a float near one. */
 export type Angle = { q: Rational; unit: "real" | "imag" };
 
@@ -102,6 +108,8 @@ export type Facts = {
   decimal?: ExactDecimal | null;
   /** Exact reduced rational n/d (d > 0); null means poisoned by conflicting values on the same node. */
   rational?: Rational | null;
+  /** Exact Gaussian rational re + im·i, recorded only when a part was complex; null means poisoned. */
+  gaussian?: Gaussian | null;
   /** Exact integer value; `marked: true` means exact evaluation reads it directly. */
   integer?: IntegerFact;
   /** Refusal marks for exact and float certification. */
@@ -122,6 +130,7 @@ export type WireFacts = {
   ang?: [string, string, "r" | "i"];
   ed?: [string, number];
   er?: [string, string];
+  gq?: [string, string, string, string];
   unver?: 1;
   xu?: 1;
   lead?: 1 | string;
@@ -219,6 +228,17 @@ export function learn(node: Node, facts: Facts): Node {
         }
       }
     }
+    if (facts.gaussian !== undefined && !isUnverified(node) && !isExactUnsure(node)) {
+      if (facts.gaussian === null || prev?.gaussian === null) {
+        next.gaussian = null;
+      } else {
+        const norm = normalizeGaussian(facts.gaussian);
+        if (norm) {
+          if (prev?.gaussian !== undefined && !sameGaussian(prev.gaussian, norm)) next.gaussian = null;
+          else next.gaussian = norm;
+        }
+      }
+    }
   }
   if (facts.infinity) {
     next.infinity = { ...prev?.infinity, ...facts.infinity };
@@ -255,6 +275,7 @@ export function learn(node: Node, facts: Facts): Node {
     next.infinity ||
     next.decimal !== undefined ||
     next.rational !== undefined ||
+    next.gaussian !== undefined ||
     next.integer ||
     next.refused ||
     next.scale ||
@@ -536,6 +557,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.angle) target.ang = [f.angle.q.n.toString(), f.angle.q.d.toString(), f.angle.unit === "real" ? "r" : "i"];
   if (f.decimal) target.ed = [f.decimal.n.toString(), f.decimal.s];
   if (f.rational) target.er = [f.rational.n.toString(), f.rational.d.toString()];
+  if (f.gaussian) target.gq = [f.gaussian.re.n.toString(), f.gaussian.re.d.toString(), f.gaussian.im.n.toString(), f.gaussian.im.d.toString()];
   if (f.refused?.unverified) target.unver = 1;
   if (f.refused?.exactUnsure) target.xu = 1;
   const s = f.scale;
@@ -568,6 +590,10 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   }
   if (source.ed) learn(node, { decimal: { n: BigInt(source.ed[0]), s: source.ed[1] } });
   if (source.er) learn(node, { rational: { n: BigInt(source.er[0]), d: BigInt(source.er[1]) } });
+  if (source.gq) {
+    const [rn, rd, imn, imd] = source.gq.map((t) => BigInt(t));
+    learn(node, { gaussian: { re: { n: rn, d: rd }, im: { n: imn, d: imd } } });
+  }
   if (source.unver) markUnverified(node);
   if (source.xu) markExactUnsure(node);
   if (source.lift) markTwoScaled(node);
@@ -985,4 +1011,74 @@ export function derive(op: Op, out: Node, a: Node, b?: Node): Node {
     ...(rat ? { rational: rat } : {}),
     ...(intVal !== undefined ? { integer: { value: intVal } } : {}),
   });
+}
+
+function normalizeGaussian(value: Gaussian): Gaussian | null {
+  const part = (q: Rational): Rational | null => {
+    if (exceedsDigits(q.n, 4 * GAUSSIAN_DIGITS_MAX) || exceedsDigits(q.d, 4 * GAUSSIAN_DIGITS_MAX)) return null;
+    const r = rational(q.n, q.d);
+    if (!r || exceedsDigits(r.n, GAUSSIAN_DIGITS_MAX) || exceedsDigits(r.d, GAUSSIAN_DIGITS_MAX)) return null;
+    return r;
+  };
+  const re = part(value.re);
+  const im = part(value.im);
+  return re && im ? { re, im } : null;
+}
+
+function sameGaussian(a: Gaussian, b: Gaussian): boolean {
+  return a.re.n === b.re.n && a.re.d === b.re.d && a.im.n === b.im.n && a.im.d === b.im.d;
+}
+
+/**
+ * Exact arithmetic on Gaussian rationals, for the value the user wrote (see
+ * parse.ts). Null when a part grows past GAUSSIAN_DIGITS_MAX or a division is by 0.
+ */
+export function gaussianArith(op: "add" | "sub" | "mul" | "div", x: Gaussian, y: Gaussian): Gaussian | null {
+  const add = (p: Rational, q: Rational, sign: bigint): Rational => ({ n: p.n * q.d + sign * q.n * p.d, d: p.d * q.d });
+  const mul = (p: Rational, q: Rational): Rational => ({ n: p.n * q.n, d: p.d * q.d });
+  const one = BigInt(1);
+  if (op === "add" || op === "sub") {
+    const sign = op === "add" ? one : -one;
+    return normalizeGaussian({ re: add(x.re, y.re, sign), im: add(x.im, y.im, sign) });
+  }
+  if (op === "mul") {
+    return normalizeGaussian({ re: add(mul(x.re, y.re), mul(x.im, y.im), -one), im: add(mul(x.re, y.im), mul(x.im, y.re), one) });
+  }
+  if (y.re.n === BigInt(0) && y.im.n === BigInt(0)) return null;
+  // A real divisor divides each part: (10^600 + 1)/10^600 needs no 10^1200.
+  if (y.im.n === BigInt(0)) {
+    const inv: Rational = { n: y.re.d, d: y.re.n };
+    return normalizeGaussian({ re: mul(x.re, inv), im: mul(x.im, inv) });
+  }
+  // (a + bi)/(c + di) = ((ac + bd) + (bc − ad)i) / (c² + d²).
+  const norm = add(mul(y.re, y.re), mul(y.im, y.im), one);
+  if (exceedsDigits(norm.n, 4 * GAUSSIAN_DIGITS_MAX) || exceedsDigits(norm.d, 4 * GAUSSIAN_DIGITS_MAX)) return null;
+  const inv: Rational = { n: norm.d, d: norm.n };
+  const re = add(mul(x.re, y.re), mul(x.im, y.im), one);
+  const im = add(mul(x.im, y.re), mul(x.re, y.im), -one);
+  return normalizeGaussian({ re: mul(re, inv), im: mul(im, inv) });
+}
+
+/** x^p for an integer p, or null past GAUSSIAN_DIGITS_MAX. 0 to a power below 1 has none. */
+export function gaussianPow(x: Gaussian, p: bigint): Gaussian | null {
+  const one: Gaussian = { re: { n: BigInt(1), d: BigInt(1) }, im: { n: BigInt(0), d: BigInt(1) } };
+  const negative = p < BigInt(0);
+  let k = negative ? -p : p;
+  if (x.re.n === BigInt(0) && x.im.n === BigInt(0)) return k === BigInt(0) || negative ? null : x;
+  let base: Gaussian | null = x;
+  let acc: Gaussian | null = one;
+  while (k > BigInt(0)) {
+    if (!base || !acc) return null;
+    if (k & BigInt(1)) acc = gaussianArith("mul", acc, base);
+    k >>= BigInt(1);
+    if (k > BigInt(0)) base = gaussianArith("mul", base, base);
+  }
+  if (!acc) return null;
+  return negative ? gaussianArith("div", one, acc) : acc;
+}
+
+/** The exact Gaussian rational recorded on a node, or null. */
+export function exactGaussianOf(node: Node): Gaussian | null {
+  if (isSeriesShortcut(node) || isUnverified(node) || isExactUnsure(node)) return null;
+  return factsOf(node).gaussian ?? null;
 }

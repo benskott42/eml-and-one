@@ -48,7 +48,7 @@ import {
 import { mayBeInfinite, naiveSub } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { isExactUnsure, isUnverified, markExactUnsure, markUnverified } from "./facts";
+import { type Gaussian, gaussianArith, gaussianPow, isExactUnsure, isUnverified, learn, markExactUnsure, markUnverified } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -487,13 +487,20 @@ function compileNested(source: string, variables: Record<string, Node>): Node {
 
 function compileParsed(source: string, variables: Record<string, Node>): Node {
   const stack: Ast[] = [];
+  // Exact values of the leaves the user wrote: a number literal, or i.
+  const leaves = new WeakMap<Ast, Gaussian>();
   for (const item of toRpn(tokenize(source))) {
     if (item.k === "num") {
-      stack.push({ k: "n", node: literalNode(item.text) });
+      const leaf: Ast = { k: "n", node: literalNode(item.text) };
+      const g = literalGaussian(item.text);
+      if (g) leaves.set(leaf, g);
+      stack.push(leaf);
       continue;
     }
     if (item.k === "const") {
-      stack.push({ k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() });
+      const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
+      if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+      stack.push(leaf);
       continue;
     }
     if (item.k === "var") {
@@ -522,7 +529,80 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   }
   const root = stack.pop();
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
-  return foldAst(root);
+  const node = foldAst(root);
+  const exact = complexGaussian(root, leaves);
+  if (exact) learn(node, { gaussian: exact });
+  return node;
+}
+
+/** A literal as an exact rational: 10, 2.5, 1e-3. */
+function literalGaussian(text: string): Gaussian | null {
+  const m = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text.trim());
+  if (!m || !(m[1] || m[2])) return null;
+  const frac = m[2] ?? "";
+  const exp = Number(m[3] ?? "0") - frac.length;
+  if (!Number.isInteger(exp) || Math.abs(exp) > 1200) return null;
+  const digits = BigInt(`${m[1]}${frac}` || "0");
+  const ten = BigInt(10) ** BigInt(Math.abs(exp));
+  const re = exp >= 0 ? { n: digits * ten, d: BigInt(1) } : { n: digits, d: ten };
+  return { re, im: { n: BigInt(0), d: BigInt(1) } };
+}
+
+/**
+ * The exact value of an expression the user wrote with i, numbers, +, −, ·, /
+ * and integer powers, such as (10^200 + i)/(10^200 − i) − 1. The exact pass
+ * reads x − 1 near 1 and can lose the square under the linear term; this is
+ * the value it is compared with (gaussianReport in exact.ts). A real
+ * expression has its rational and decimal facts and gets none.
+ */
+function complexGaussian(root: Ast, leaves: WeakMap<Ast, Gaussian>): Gaussian | null {
+  let complex = false;
+  const pending: Ast[] = [root];
+  while (pending.length) {
+    const ast = pending.pop();
+    if (!ast) continue;
+    if (ast.k === "n") {
+      const g = leaves.get(ast);
+      if (g && g.im.n !== BigInt(0)) complex = true;
+    } else if (ast.k === "pre") pending.push(ast.arg);
+    else pending.push(...ast.args);
+  }
+  if (!complex) return null;
+  const walk = (ast: Ast): Gaussian | null => {
+    if (ast.k === "n") return leaves.get(ast) ?? null;
+    if (ast.k === "+" || ast.k === "*") {
+      let acc: Gaussian | null = null;
+      for (const arg of ast.args) {
+        const part = walk(arg);
+        if (!part) return null;
+        acc = acc ? gaussianArith(ast.k === "+" ? "add" : "mul", acc, part) : part;
+        if (!acc) return null;
+      }
+      return acc;
+    }
+    if (ast.k === "pre") {
+      if (ast.name !== "neg") return null;
+      const arg = walk(ast.arg);
+      return arg ? { re: { n: -arg.re.n, d: arg.re.d }, im: { n: -arg.im.n, d: arg.im.d } } : null;
+    }
+    if (ast.k === "call") return null;
+    const left = walk(ast.args[0]);
+    const right = left ? walk(ast.args[1]) : null;
+    if (!left || !right) return null;
+    if (ast.name === "-") return gaussianArith("sub", left, right);
+    if (ast.name === "/") return gaussianArith("div", left, right);
+    // Only an integer power is exact here.
+    if (right.im.n !== BigInt(0) || right.re.d !== BigInt(1)) return null;
+    const p = right.re.n;
+    if (p > BigInt(4000) || p < BigInt(-4000)) return null;
+    return gaussianPow(left, p);
+  };
+  try {
+    return walk(root);
+  } catch (err) {
+    if (err instanceof RangeError) return null;
+    throw err;
+  }
 }
 
 const REF_UNARY: Record<string, (z: C) => C> = {
