@@ -1,4 +1,6 @@
+import { OP_WORDS } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
+import { APP_SUB_WORD, APP_WORDS } from "../export";
 import { exactReport, reportText } from "../exact";
 import { compileExpression } from "../parse";
 import { engineReport } from "../packed-eval";
@@ -27,6 +29,13 @@ const ROWS: Array<[string, string | null]> = [
   ["sin(pi/6)", "0.5"],
   ["2*3", "6"],
   ["acos(2)", "1.316957896925i"],
+  // Recognized operation words (OP_WORDS) keep these off the gates' ln 0 / exp(±∞) routing.
+  ["acosh(-i)", "0.88137358702 − 1.570796326795i"],
+  ["atanh(tanh(-i))", "−i"],
+  ["sqrt(-2)", "1.414213562373i"],
+  ["(1+i)*(2-i)", "3 + i"],
+  ["1/(1+i)", "0.5 − 0.5i"],
+  ["pi/6", "0.523598775598"],
   // The real part 10^(−130) is kept, not dropped as today's v1.1 did.
   ["((1+10^(-130))-1)+i/2", "1×10^−130 + 0.5i"],
   // Today printed 1×10^−120 (noise) here.
@@ -50,6 +59,11 @@ const checkModule: CheckModule = {
       const got = rep.unverified ? null : reportText(rep);
       if (got !== want) ctx.fail(`FAIL ball-row ${source}: got ${got ?? "refused"} want ${want ?? "refused"}`);
       if (rep.engine !== "ball") ctx.fail(`FAIL ball-row ${source}: report not marked as the ball engine`);
+    }
+    // The recognized words are the compiler's, token for token (the Lean bridge pins those).
+    for (const [op, word] of Object.entries(OP_WORDS)) {
+      const want = op === "sub" ? APP_SUB_WORD : APP_WORDS[op]?.word;
+      if (word !== want) ctx.fail(`FAIL ball-words ${op}: OP_WORDS differs from lib/eml/export.ts`);
     }
     // The flag: the engine argument picks the engine; today's stays the default without EML_ENGINE.
     const node = compileExpression("sqrt(2)", {});

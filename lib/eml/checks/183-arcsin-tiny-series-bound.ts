@@ -1,0 +1,41 @@
+import { ballExactReport } from "../ball-report";
+import { exactReport, formatExact, reportText } from "../exact";
+import { compileExpression } from "../parse";
+import type { CheckModule } from "./_types";
+
+/**
+ * arcsin of |z| < 10^(−60) (and asinh, acos through it) is a short Taylor polynomial
+ * (library.ts arcsinSeries). It was marked unverified; it now records its dropped tail,
+ * under 2·|z|^(2·terms+3), as a series error. Today's engine keeps its values, the ball
+ * engine certifies them through that remainder, and a cancellation that exposes the tail
+ * is still not an exact 0 in either.
+ */
+const CERTIFIED: Array<[string, string]> = [
+  ["asinh(exp(-1000))", "5.075958897549×10^−435"],
+  ["asinh(1e-240)", "1×10^−240"],
+  ["asinh(1e-290)", "1×10^−290"],
+  ["acos(exp(-1000))", "1.570796326795"],
+];
+const NOT_ZERO = ["asinh(1e-240)-1e-240", "(asinh(1e-240)+1)-(1e-240+1)"];
+
+const checkModule: CheckModule = {
+  id: 183,
+  weight: 20000,
+  run(ctx) {
+    for (const [source, want] of CERTIFIED) {
+      const node = compileExpression(source, {});
+      const today = exactReport(node);
+      const todayText = today.unverified ? null : formatExact(today.value);
+      if (todayText !== want) ctx.fail(`FAIL arcsin-tiny today ${source}: got ${todayText ?? "refused"} want ${want}`);
+      const ball = ballExactReport(node, {}, { deadline: performance.now() + 60_000 });
+      const ballText = ball.unverified ? null : reportText(ball);
+      if (ballText !== want) ctx.fail(`FAIL arcsin-tiny ball ${source}: got ${ballText ?? "refused"} want ${want}`);
+    }
+    for (const source of NOT_ZERO) {
+      const today = exactReport(compileExpression(source, {}));
+      if (!today.unverified && today.value.re.isZero() && today.value.im.isZero()) ctx.fail(`FAIL arcsin-tiny today ${source}: an exact 0`);
+    }
+  },
+};
+
+export default checkModule;

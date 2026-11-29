@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { installFastMul } from "./fast-mul";
-import { besideSumOf, isMarkedExactInt, provenInteger } from "./facts";
+import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -55,7 +55,45 @@ import { EmlLimitError, type Node } from "./node";
  * is carried; candidates that exp brings back together are merged. The value is
  * confirmed only if every candidate confirms it.
  */
-type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: number; key?: number };
+/** An exact rational, reduced, d > 0. */
+type Q = { n: bigint; d: bigint };
+const B0 = BigInt(0);
+const B1 = BigInt(1);
+const B2 = BigInt(2);
+function gcd(a: bigint, b: bigint): bigint {
+  let x = a < B0 ? -a : a;
+  let y = b < B0 ? -b : b;
+  while (y !== B0) [x, y] = [y, x % y];
+  return x;
+}
+function qOf(n: bigint, d: bigint = B1): Q {
+  if (d < B0) [n, d] = [-n, -d];
+  const g = gcd(n, d) || B1;
+  return { n: n / g, d: d / g };
+}
+const qSub = (a: Q, b: Q): Q => qOf(a.n * b.d - b.n * a.d, a.d * b.d);
+const qMul = (a: Q, b: Q): Q => qOf(a.n * b.n, a.d * b.d);
+const qNeg = (a: Q): Q => ({ n: -a.n, d: a.d });
+const qEq = (a: Q, b: Q): boolean => a.n === b.n && a.d === b.d;
+const Q0: Q = { n: B0, d: B1 };
+const QHALF: Q = { n: B1, d: B2 };
+const QONE: Q = { n: B1, d: B1 };
+/** q mod 2 into [−1, 1): exp(iqπ) is periodic in 2, and the lower bank keeps −1. */
+function qWrap(q: Q): Q {
+  const twoD = B2 * q.d;
+  let m = (q.n + q.d) % twoD;
+  if (m < B0) m += twoD;
+  return qOf(m - q.d, q.d);
+}
+/** A terminating decimal as an exact rational. */
+function qOfDecimal(v: Decimal): Q {
+  const [n, d] = v.toFraction();
+  return qOf(BigInt(n.toFixed(0)), BigInt(d.toFixed(0)));
+}
+/** Largest numerator or denominator a π coefficient keeps (a coefficient past it stays a ball). */
+const Q_LIMIT = BigInt("1000000000000000000000000");
+
+type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: Q; key?: number };
 type Ball = { re: Comp; im: Comp; key?: number };
 
 class BallFail extends Error {
@@ -84,6 +122,144 @@ const WORD_I = "111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E";
 const WORD_PI = "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E";
 const WORD_IPI = "111111E1EEEE11E1E1EEE";
 const WORD_MAX = WORD_PI.length;
+
+/**
+ * The compiler's words for the arithmetic operations, with holes x and y: lib/eml/export.ts
+ * APP_WORDS (and APP_SUB_WORD for x − y), which scripts/lean-bridge-check.ts pins token for
+ * token to the Lean lists in formal/lean/Eml/AppOps.lean and AppSub.lean. Check 181 pins this
+ * copy to export.ts. Lean proves, for finite operands a, b (the theorem names):
+ *   add a + b (add_correct), sub a − b (appSub_correct), sq a² (sq_correct),
+ *   sqrt the principal a^(1/2) (sqrt_correct),
+ *   mulTwo a·2, divTwo a/2, twoMul 2·a (mulTwo_correct, divTwo_correct, twoMul_correct),
+ *   each exactly, so a part that is 0 is +0; and mul a·b, div a/b for b ≠ 0, neg −a,
+ *   inv 1/a for a ≠ 0 up to the sign of a zero (mul_correct, div_correct, neg_correct,
+ *   inv_correct). Lean's log is the upper bank, so √(−2) = i√2. The 7-token ln word is left to
+ * its gates: they already carry the log keys the product rules read.
+ */
+export const OP_WORDS: Readonly<Record<string, string>> = {
+  sub: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
+  add: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
+  mul: "1111xEE1EEyE1EE1E",
+  div: "111yEE1EE1xE1EE1E",
+  neg: "111111111E1EEEE11EEEE1EExE1EE1E",
+  sq: "1111111111EEE1EE11EE1EEEE1EE11xE1EEE1EE1E1E",
+  inv: "111xEE1EE11E1EE1E",
+  sqrt: "111111111EEE1EE11EE1EEEE1EE111xE1EEE1EE1E1E",
+  mulTwo: "1111xEE1EE111111EEE1EE11EE1EEE1EE1E",
+  divTwo: "111111111EEE1EE11EE1EEEE1EE1xE1EE1E",
+  twoMul: "1111111111EEE1EE11EE1EEEE1EExE1EE1E",
+};
+
+/**
+ * Structural ids: two subtrees get the same id exactly when they are the same tree (the id of
+ * an eml node is interned from its children's ids). No hashing, so no collisions. A word's
+ * hole-free subtrees carry their id, and matching compares ids instead of walking them.
+ */
+const sidTable = new Map<string, number>();
+const sidOf = new WeakMap<Node, number>();
+function internSid(a: number, b: number): number {
+  const k = `${a},${b}`;
+  let id = sidTable.get(k);
+  if (id === undefined) {
+    id = sidTable.size + 2;
+    sidTable.set(k, id);
+  }
+  return id;
+}
+/** The structural id of a pure subtree (only `one` leaves), or 0 when it holds another leaf. */
+function nodeSid(n: Node): number {
+  const known = sidOf.get(n);
+  if (known !== undefined) return known;
+  const stack: Node[] = [n];
+  while (stack.length) {
+    const m = stack[stack.length - 1] as Node;
+    if (sidOf.has(m)) {
+      stack.pop();
+      continue;
+    }
+    if (m.type === "one") {
+      sidOf.set(m, 1);
+      stack.pop();
+    } else if (m.type !== "eml") {
+      sidOf.set(m, 0);
+      stack.pop();
+    } else {
+      const sa = sidOf.get(m.a);
+      const sb = sidOf.get(m.b);
+      if (sa === undefined) stack.push(m.a);
+      else if (sb === undefined) stack.push(m.b);
+      else {
+        sidOf.set(m, sa === 0 || sb === 0 ? 0 : internSid(sa, sb));
+        stack.pop();
+      }
+    }
+  }
+  return sidOf.get(n) as number;
+}
+
+type Tmpl = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: Tmpl; b: Tmpl; sid: number };
+function tmplOf(word: string): Tmpl {
+  const st: Tmpl[] = [];
+  for (const c of word) {
+    if (c === "1") st.push({ k: "1" });
+    else if (c === "x" || c === "y") st.push({ k: c });
+    else {
+      const b = st.pop() as Tmpl;
+      const a = st.pop() as Tmpl;
+      const sa = a.k === "1" ? 1 : a.k === "E" ? a.sid : 0;
+      const sb = b.k === "1" ? 1 : b.k === "E" ? b.sid : 0;
+      st.push({ k: "E", a, b, sid: sa === 0 || sb === 0 ? 0 : internSid(sa, sb) });
+    }
+  }
+  return st[0] as Tmpl;
+}
+const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
+/** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
+function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
+  if (n.type !== "eml") return null;
+  for (const [op, t] of OP_TMPLS) {
+    const bind: { x?: Node; y?: Node } = {};
+    const go = (u: Tmpl, m: Node): boolean => {
+      if (u.k === "x" || u.k === "y") {
+        const prev = bind[u.k];
+        if (prev) return prev === m;
+        bind[u.k] = m;
+        return true;
+      }
+      if (u.k === "1") return m.type === "one";
+      if (m.type !== "eml") return false;
+      // A hole-free part of the word: equal exactly when the structural ids are equal.
+      if (u.sid !== 0) return nodeSid(m) === u.sid;
+      return go(u.a, m.a) && go(u.b, m.b);
+    };
+    if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
+  }
+  return null;
+}
+
+/** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
+export const LEAD_SHORTCUT = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
+
+/**
+ * The remainder a series shortcut leaves on node n, as an absolute radius, or null when the
+ * builder recorded none the ball can use (that circuit is refused, see ball-report.ts).
+ *
+ * - `seriesErrorExp` e: the builder's exponent of the dropped term, carried through sums,
+ *   products and quotients and onto any node a fold left in its place. Each site sets it
+ *   from ⌈3·log10|z|⌉ (odd functions: the tail is under |z|³/3·1/(1−|z|²) < 10^e) or 2d+2
+ *   (exp−1, ln(1+x), √(1+x)−1 at |x| < 10^d: the tail is under |x|² < 10^(2d+2)). The ball
+ *   adds 10^(e+1).
+ * - The leading-term shortcut: the node is its own argument x, |x| ≤ 10^(−241), and every
+ *   odd series the library shortcuts this way has coefficients at most 1/3, so the tail
+ *   is under |x|³. The ball adds (|x|+r)³ from its own enclosure.
+ */
+function remainderOf(n: Node): { exp?: number; cube?: boolean } | null {
+  const e = seriesErrorExp(n);
+  const note = seriesShortcutText(n);
+  if (e !== undefined) return { exp: e, ...(note === LEAD_SHORTCUT ? { cube: true } : {}) };
+  if (note === LEAD_SHORTCUT) return { cube: true };
+  return null;
+}
 
 // Directed rounding clones for radii (upper bounds) and denominators (lower bounds).
 const DU = Decimal.clone({ precision: 20, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
@@ -270,9 +446,10 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number } = {},
+  budget: { maxNodes?: number; deadline?: number; words?: boolean } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
+  const useWords = budget.words !== false;
   let sawLn0 = false;
   const deadline = budget.deadline ?? 0;
   const P = Math.max(precision, 40);
@@ -383,9 +560,12 @@ export function engineEnclose(
     return { re, im, key };
   };
 
-  const fromQ = (q: number): Comp => {
-    if (q === 0) return ZERO;
-    const v = pi.mul(q);
+  /** q·π. The center is π at P digits times n/d, within a relative 10^(2−P). */
+  const fromQ = (q: Q): Comp => {
+    if (q.n === B0) return ZERO;
+    const big = (x: bigint) => (x < B0 ? -x : x) > Q_LIMIT;
+    const v = pi.mul(q.n.toString()).div(q.d.toString());
+    if (big(q.n) || big(q.d)) return { v, r: up(v).mul(tenU), exact: false };
     return { v, r: up(v).mul(tenU), exact: false, q };
   };
 
@@ -402,9 +582,9 @@ export function engineEnclose(
       const v = a.v.sub(b.v);
       return v.isNeg() === a.v.isNeg() ? a : { v, r: zeroU, exact: true };
     }
-    const qa = a.q ?? (isExactZero(a) ? 0 : undefined);
-    const qb = b.q ?? (isExactZero(b) ? 0 : undefined);
-    if (qa !== undefined && qb !== undefined) return fromQ(qa - qb);
+    const qa = a.q ?? (isExactZero(a) ? Q0 : undefined);
+    const qb = b.q ?? (isExactZero(b) ? Q0 : undefined);
+    if (qa !== undefined && qb !== undefined) return fromQ(qSub(qa, qb));
     if (isExactZero(b)) return a;
     if (isExactZero(a)) {
       const kb = compKey(b);
@@ -450,7 +630,7 @@ export function engineEnclose(
 
   const negComp = (c: Comp): Comp => {
     const k = compKey(c);
-    return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: c.q === 0 ? 0 : -c.q } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
+    return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: qNeg(c.q) } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
   };
   /** a + b as a − (−b); the negation is exact, signed zeros follow IEEE (−0 + −0 = −0). */
   const addBall = (a: Ball, b: Ball): Ball => subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
@@ -458,8 +638,8 @@ export function engineEnclose(
   /** cos and sin of an exact angle on an axis (0, ±1, signed zeros as exact mode snaps them), or null. */
   const axisTrig = (theta: Comp): { c: Decimal; s: Decimal } | null => {
     if (isExactZero(theta)) return { c: new B(1), s: theta.v };
-    if (theta.q === undefined || !Number.isInteger(theta.q * 2)) return null;
-    const k = (((theta.q * 2) % 4) + 4) % 4;
+    if (theta.q === undefined || (B2 * theta.q.n) % theta.q.d !== B0) return null;
+    const k = Number(((((B2 * theta.q.n) / theta.q.d) % BigInt(4)) + BigInt(4)) % BigInt(4));
     return { c: new B(k === 0 ? 1 : k === 2 ? -1 : 0), s: new B(k === 1 ? 1 : k === 3 ? -1 : 0) };
   };
 
@@ -477,7 +657,7 @@ export function engineEnclose(
   const principal = (x: Ball): boolean => {
     if (!x.re.v.isFinite()) return false;
     if (isExactZero(x.im)) return true;
-    if (x.im.q !== undefined) return x.im.q >= -1 && x.im.q < 1;
+    if (x.im.q !== undefined) return -x.im.q.d <= x.im.q.n && x.im.q.n < x.im.q.d;
     // |Im X| + r < π, the sum rounded up at P + 12 digits (a 20-digit π refused π − 10^(−120)).
     return upWide(x.im.v.abs(), x.im.r).lt(piLowD);
   };
@@ -503,10 +683,60 @@ export function engineEnclose(
   const exactProductOf = (k: number): Ball | null => {
     const combo = combos[k];
     if (!combo || combo.size === 0) return null;
-    // Cheap test first: every atom a log of an exact point, every power small.
+    // One atom (coefficient 1) may be the log of any finite nonzero ball Z, the rest logs of
+    // exact real points rₖ: then the value is Z·R with R = Π rₖ^cₖ, part by part. A π
+    // coefficient scales exactly ((q·R)·π), an exact 0 stays exact, a ball widens by |R|.
+    let free: Ball | null = null;
+    let allReal = true;
     for (const [aId, c] of combo) {
       const y = lnAtomArg.get(aId);
-      if (!y || Math.abs(c) > 8 || !exactPoint(y)) return null;
+      if (!y || Math.abs(c) > 8) return null;
+      const pt = exactPoint(y);
+      if (pt && isExactZero(y.im)) continue;
+      if (pt) {
+        allReal = false;
+        continue;
+      }
+      if (free || c !== 1 || !roundTrips(y)) return null;
+      free = y;
+    }
+    if (free) {
+      if (!allReal) return null;
+      let r = QONE;
+      for (const [aId, c] of combo) {
+        const y = lnAtomArg.get(aId) as Ball;
+        if (y === free) continue;
+        const rk = qOfDecimal(y.re.v);
+        for (let j = 0; j < Math.abs(c); j += 1) r = c > 0 ? qMul(r, rk) : qMul(r, qOf(rk.d, rk.n));
+      }
+      if (r.n === B0) return null;
+      const rNeg = r.n < B0;
+      const absR = up(new DU(r.n.toString()).div(new DU(r.d.toString())));
+      const scale = (c: Comp): Comp | null => {
+        if (!c.v.isFinite() || !c.r.isFinite()) return null;
+        if (c.q !== undefined) {
+          const qc = fromQ(qMul(c.q, r));
+          return qc.q !== undefined ? qc : null;
+        }
+        if (isExactZero(c)) return signedZero(c.v.isNeg() !== rNeg);
+        const v = c.v.mul(r.n.toString()).div(r.d.toString());
+        if (c.exact) {
+          const W = productClone(P);
+          const t = new W(c.v).mul(r.n.toString());
+          const exactV = t.div(r.d.toString());
+          if (exactV.mul(r.d.toString()).eq(t) && exactV.sd() <= P) return { v: new B(exactV), r: zeroU, exact: true };
+        }
+        // Two roundings (the product and the quotient), each under one ulp of the result.
+        return { v, r: c.r.mul(absR).add(ulp(v).mul(2)), exact: false };
+      };
+      const re = scale(free.re);
+      const im = scale(free.im);
+      if (!re || !im) return null;
+      // Only the parts the scaling makes exact are worth taking; the caller keeps its own
+      // ball (and that ball's part keys, which later cancellations read) for the rest.
+      const sharp = (c: Comp) => c.exact || c.q !== undefined;
+      if (!sharp(re) && !sharp(im)) return null;
+      return { re, im, upgrade: true } as unknown as Ball;
     }
     const W = productClone(P);
     let nr = new W(1);
@@ -545,14 +775,27 @@ export function engineEnclose(
   const expBalls = (x: Ball): Ball[] => {
     if (x.re.v.isNaN() || x.im.v.isNaN() || !x.im.v.isFinite()) fail("indeterminate");
     if (x.key !== undefined) {
-      // exp(ln(Y)) is Y.
       const y = lnArg.get(x.key);
       if (y && roundTrips(y)) return [y];
-      // exp(Σ cₖ·ln Aₖ) with integer cₖ is Π Aₖ^cₖ on every branch, since exp(ln A) = A.
       const eKey = atom(`E${x.key}`);
       if (!expArg.has(eKey)) expArg.set(eKey, x);
+      // exp(Σ cₖ·ln Aₖ) with integer cₖ is Π Aₖ^cₖ on every branch, since exp(ln A) = A.
       const product = exactProduct(x.key);
-      if (product) return [product];
+      if (product && !(product as Ball & { upgrade?: boolean }).upgrade) return [product];
+      if (product) {
+        // Z·R: the generic exp, with each part the scaling made exact put in its place.
+        const raw = expBallsRaw(x);
+        if (raw.length !== 1) return raw;
+        const g = raw[0] as Ball;
+        const sharp = (c: Comp) => c.exact || c.q !== undefined;
+        return [{ re: sharp(product.re) ? product.re : g.re, im: sharp(product.im) ? product.im : g.im, ...(g.key !== undefined ? { key: g.key } : {}) }];
+      }
+    }
+    return expBallsRaw(x);
+  };
+
+  const expBallsRaw = (x: Ball): Ball[] => {
+    if (x.key !== undefined) {
       // exp(ln(A) − ln(B)) is A / B for exact π-multiples and exact ±1, ±2, ±i.
       const combo = combos[x.key];
       if (combo && combo.size === 2) {
@@ -570,18 +813,15 @@ export function engineEnclose(
             if (!expArg.has(key)) expArg.set(key, x);
             if (isExactZero(a.re) && a.im.q !== undefined) {
               if (isExactZero(b.im) && b.re.exact && (b.re.v.abs().eq(1) || b.re.v.abs().eq(2))) {
-                const q = a.im.q / b.re.v.toNumber();
-                return [{ re: ZERO, im: fromQ(q), key }];
+                return [{ re: ZERO, im: fromQ(qMul(a.im.q, qOf(B1, BigInt(b.re.v.toNumber())))), key }];
               }
               if (isExactZero(b.re) && b.im.exact && b.im.v.abs().eq(1)) {
-                const q = a.im.q * b.im.v.toNumber();
-                return [{ re: fromQ(q), im: ZERO, key }];
+                return [{ re: fromQ(qMul(a.im.q, qOf(BigInt(b.im.v.toNumber())))), im: ZERO, key }];
               }
             }
             if (isExactZero(a.im) && a.re.q !== undefined) {
               if (isExactZero(b.im) && b.re.exact && (b.re.v.abs().eq(1) || b.re.v.abs().eq(2))) {
-                const q = a.re.q / b.re.v.toNumber();
-                return [{ re: fromQ(q), im: ZERO, key }];
+                return [{ re: fromQ(qMul(a.re.q, qOf(B1, BigInt(b.re.v.toNumber())))), im: ZERO, key }];
               }
             }
           }
@@ -693,25 +933,24 @@ export function engineEnclose(
       const x = expArg.get(y.key);
       if (x && x.re.v.isFinite()) {
         if (principal(x)) return [isExactZero(x.re) && x.re.v.isNeg() ? { ...x, re: ZERO, key: undefined } : x];
-        if (x.im.q !== undefined && Number.isInteger(x.im.q * 2)) {
-          let q = (((x.im.q + 1) % 2) + 2) % 2 - 1;
-          if (Object.is(q, -0)) q = 0;
+        // ln(exp(a + iqπ)) = a + i·wrap(q)·π for every exact rational q (exp has period 2πi).
+        if (x.im.q !== undefined) {
           const re = isExactZero(x.re) && x.re.v.isNeg() ? ZERO : x.re;
-          return [{ re, im: fromQ(q), key }];
+          return [{ re, im: fromQ(qWrap(x.im.q)), key }];
         }
       }
     }
-    if (isInf(y.im) && isExactZero(y.re)) return [{ re: infinite(false), im: fromQ(y.im.v.isNeg() ? -0.5 : 0.5), key }];
+    if (isInf(y.im) && isExactZero(y.re)) return [{ re: infinite(false), im: fromQ(y.im.v.isNeg() ? qNeg(QHALF) : QHALF), key }];
     if (isInf(y.re) && isExactZero(y.im)) {
       // ln(+∞) is +∞; ln(−∞ ± 0i) is +∞ − iπ, on the cut.
-      return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(-1) : signedZero(y.im.v.isNeg()), key }];
+      return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
     }
     if (!y.re.v.isFinite() || !y.im.v.isFinite()) fail();
     if (zeroVector(y)) sawLn0 = true;
-    if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(-1) : signedZero(y.im.v.isNeg()), key }];
+    if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
     if (isExactZero(y.im) && y.re.exact && y.re.v.eq(1)) return [{ re: ZERO, im: signedZero(y.im.v.isNeg()), key }];
-    if (isExactZero(y.im) && y.re.exact && y.re.v.eq(-1)) return [{ re: ZERO, im: fromQ(-1), key }];
-    if (isExactZero(y.re) && y.im.exact && y.im.v.abs().eq(1)) return [{ re: ZERO, im: fromQ(y.im.v.isNeg() ? -0.5 : 0.5), key }];
+    if (isExactZero(y.im) && y.re.exact && y.re.v.eq(-1)) return [{ re: ZERO, im: fromQ(qNeg(QONE)), key }];
+    if (isExactZero(y.re) && y.im.exact && y.im.v.abs().eq(1)) return [{ re: ZERO, im: fromQ(y.im.v.isNeg() ? qNeg(QHALF) : QHALF), key }];
     // Exact center-vs-radius comparisons (never v ± r under ROUND_HALF_UP).
     const reStrictlyPos = y.re.v.gt(y.re.r);
     const reStrictlyNeg = y.re.v.isNeg() && y.re.v.abs().gt(y.re.r);
@@ -733,11 +972,11 @@ export function engineEnclose(
     const ims: Comp[] = [];
     if (isExactZero(y.im)) {
       if (reStrictlyPos) ims.push(signedZero(y.im.v.isNeg()));
-      else if (reStrictlyNeg) ims.push(fromQ(-1));
+      else if (reStrictlyNeg) ims.push(fromQ(qNeg(QONE)));
       else fail();
     } else if (isExactZero(y.re)) {
-      if (imStrictlyPos) ims.push(fromQ(0.5));
-      else if (imStrictlyNeg) ims.push(fromQ(-0.5));
+      if (imStrictlyPos) ims.push(fromQ(QHALF));
+      else if (imStrictlyNeg) ims.push(fromQ(qNeg(QHALF)));
       else fail();
     } else if (reLoLeZero && imContainsZero) {
       // The rectangle meets the negative real axis, where Arg jumps from π to −π.
@@ -789,7 +1028,7 @@ export function engineEnclose(
     if (a.key !== undefined && a.key === b.key) return a;
     const part = (x: Comp, y: Comp): Comp | null => {
       if (x.exact && y.exact) return x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg() ? x : null;
-      if (x.q !== undefined && x.q === y.q) return x;
+      if (x.q !== undefined && y.q !== undefined && qEq(x.q, y.q)) return x;
       if (!x.v.isFinite() || !y.v.isFinite()) return null;
       // Midpoint of the two centers, with radius enclosing both intervals on DU.
       const v = x.v.add(y.v).div(2);
@@ -853,7 +1092,153 @@ export function engineEnclose(
     return ball;
   };
 
+  // ---- Direct ball arithmetic for a recognized operation word (OP_WORDS). ----
+  const finiteBall = (x: Ball) => x.re.v.isFinite() && x.im.v.isFinite() && x.re.r.isFinite() && x.im.r.isFinite();
+  const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
+  /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
+  const mulPart = (x: Comp, y: Comp): Comp => {
+    if (isExactZero(x) || isExactZero(y)) return ZERO;
+    // A π coefficient times an exact rational stays a π coefficient.
+    const exactRat = (c: Comp) => c.exact && c.q === undefined && c.v.isFinite();
+    if (x.q !== undefined && exactRat(y)) return fromQ(qMul(x.q, qOfDecimal(y.v)));
+    if (y.q !== undefined && exactRat(x)) return fromQ(qMul(y.q, qOfDecimal(x.v)));
+    const v = x.v.mul(y.v);
+    if (x.exact && y.exact && x.q === undefined && y.q === undefined) {
+      const W = productClone(P);
+      const t = new W(x.v).mul(new W(y.v));
+      if (t.sd() <= P) return { v: new B(t), r: zeroU, exact: true };
+    }
+    return { v, r: up(x.v).mul(y.r).add(up(y.v).mul(x.r)).add(x.r.mul(y.r)).add(ulp(v)), exact: false };
+  };
+  /** a − b of two parts, without their keys (a product's part keys are not the factors'). */
+  const plainSub = (a: Comp, b: Comp): Comp => subComp({ v: a.v, r: a.r, exact: a.exact, ...(a.q !== undefined ? { q: a.q } : {}) }, { v: b.v, r: b.r, exact: b.exact, ...(b.q !== undefined ? { q: b.q } : {}) });
+  const mulBall = (x: Ball, y: Ball): Ball => ({
+    re: plainSub(mulPart(x.re, y.re), mulPart(x.im, y.im)),
+    im: plainSub(mulPart(x.re, y.im), negComp(mulPart(x.im, y.re))),
+  });
+  /** p / m for a real ball m that excludes 0: |p/m − p₀/m₀| ≤ (rp + |p₀/m₀|·rm) / (|m₀| − rm). */
+  const divReal = (p: Comp, m: Comp): Comp | null => {
+    if (!m.v.abs().gt(m.r)) return null;
+    if (isExactZero(p)) return ZERO;
+    // A π coefficient over an exact rational stays a π coefficient.
+    if (p.q !== undefined && m.exact && m.q === undefined) {
+      const mq = qOfDecimal(m.v);
+      return fromQ(qMul(p.q, qOf(mq.d, mq.n)));
+    }
+    const v = p.v.div(m.v);
+    if (p.exact && m.exact && p.q === undefined && m.q === undefined) {
+      const W = productClone(P);
+      const t = new W(p.v).div(new W(m.v));
+      if (t.mul(new W(m.v)).eq(new W(p.v)) && t.sd() <= P) return { v: new B(t), r: zeroU, exact: true };
+    }
+    const low = dn(m.v).sub(new DU(m.r));
+    if (!low.gt(0)) return null;
+    return { v, r: p.r.add(up(v).mul(m.r)).div(low).add(ulp(v).mul(2)), exact: false };
+  };
+  const divBall = (x: Ball, y: Ball): Ball | null => {
+    // x / y = x·conj(y) / |y|².
+    const num = mulBall(x, { re: y.re, im: negComp(y.im) });
+    const m2 = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    const re = divReal(num.re, m2);
+    const im = divReal(num.im, m2);
+    return re && im ? { re, im } : null;
+  };
+  const halfComp = (c: Comp): Comp => {
+    if (c.q !== undefined) return fromQ(qMul(c.q, QHALF));
+    if (isExactZero(c)) return c;
+    const v = c.v.div(2);
+    if (c.exact && v.sd() <= P) return { v, r: zeroU, exact: true };
+    return { v, r: c.r.div(2).add(ulp(v)), exact: false };
+  };
+  /** The principal log on Lean's upper bank: an exact negative real gets +iπ, not the gate's −iπ. */
+  const lnUpper = (x: Ball): Ball[] =>
+    lnBalls(x).map((l) => {
+      // Same value as the gate's log except on the negative real axis, so it keeps that key there.
+      if (isExactZero(x.im) && x.re.v.isNeg() && l.im.q !== undefined && l.im.q.n === -l.im.q.d) {
+        return { re: l.re, im: fromQ(QONE), ...(x.key !== undefined ? { key: atom(`NU${x.key}`) } : {}) };
+      }
+      return l;
+    });
+  /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+    if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
+    const x = xs[0] as Ball;
+    const y = ys ? (ys[0] as Ball) : undefined;
+    if (!finiteBall(x) || negZeroPart(x) || (y && (!finiteBall(y) || negZeroPart(y)))) return null;
+    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
+    // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
+    // decision that depends on the sign has to hold for both.
+    const bothSigns = (b: Ball | null): Ball[] | null => {
+      if (!b) return null;
+      const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
+      const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
+      const out: Ball[] = [];
+      for (const re of res) for (const im of ims) out.push({ re, im });
+      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
+      return out;
+    };
+    switch (op) {
+      case "add":
+        return y ? [plusZero(addBall(x, y))] : null;
+      case "sub":
+        return y ? [plusZero(subBall(x, y))] : null;
+      case "mulTwo":
+      case "twoMul":
+        return [plusZero(addBall(x, x))];
+      case "divTwo":
+        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
+      case "sq":
+        return [plusZero(mulBall(x, x))];
+      case "mul":
+        return y ? bothSigns(mulBall(x, y)) : null;
+      case "div":
+        return y ? bothSigns(divBall(x, y)) : null;
+      case "inv":
+        return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
+      case "neg":
+        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "sqrt": {
+        if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
+        const out: Ball[] = [];
+        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZero(e));
+        return out;
+      }
+      default:
+        return null;
+    }
+  };
+
   const memo = new Map<Node, Ball[]>();
+  /** Nodes recognized as an operation word, with their operands. */
+  const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
+  const opFallback = new Set<Node>();
+  /**
+   * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
+   * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
+   * sinh(x) − x must not cancel because the shortcut made sinh(x) the node x.
+   */
+  const put = (n: Node, balls: Ball[]): void => {
+    const rem = remainderOf(n);
+    if (!rem) {
+      memo.set(n, balls);
+      return;
+    }
+    const widen = (c: Comp, extra: Decimal): Comp => {
+      if (!c.v.isFinite()) return c;
+      return { v: c.v, r: c.r.add(extra), exact: false };
+    };
+    memo.set(
+      n,
+      balls.map((b) => {
+        let extra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
+        if (rem.cube) {
+          const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
+          extra = extra.add(m.mul(m).mul(m));
+        }
+        return { re: widen(b.re, extra), im: widen(b.im, extra), key: atom(`W${n.id}`) };
+      }),
+    );
+  };
   /** The RPN word of each small pure subtree, for the recognized words above. */
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
@@ -875,7 +1260,7 @@ export function engineEnclose(
       // A marked exact integer: the gates (or `int:` leaf) under it only carry it.
       const big = isMarkedExactInt(n) ? provenInteger(n) : undefined;
       const beside = n.type === "eml" ? besideSumOf(n) : undefined;
-      if (big !== undefined) memo.set(n, [leaf(big.toString(), 0)]);
+      if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
       else if (beside) {
         // A huge integer kept beside a small term: the gates hold only the integer.
         const h = memo.get(beside.huge);
@@ -890,10 +1275,10 @@ export function engineEnclose(
         const out2: Ball[] = [];
         for (const x of h) for (const y of w) out2.push(beside.op === "add" ? addBall(x, y) : subBall(x, y));
         if (out2.length > MAX_BRANCHES) fail();
-        memo.set(n, out2);
+        put(n, out2);
       }
       else if (n.type === "one") {
-        memo.set(n, [leaf(1, 0)]);
+        put(n, [leaf(1, 0)]);
         words.set(n, "1");
       }
       else if (n.type === "input") {
@@ -901,18 +1286,41 @@ export function engineEnclose(
         const { re: ire, im: iim } = n.value;
         // The literal inf is the exact real point +∞ (or −∞) with an exact zero imaginary part (rule 7).
         if (!Number.isNaN(ire) && !Number.isFinite(ire) && iim === 0) {
-          memo.set(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
+          put(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
         } else if (!Number.isFinite(ire) || !Number.isFinite(iim)) fail("structural:placeholder");
-        else memo.set(n, [leaf(ire, iim)]);
+        else put(n, [leaf(ire, iim)]);
       }
       else if (n.type === "var") {
         const v = env[n.name];
         if (!v) return { ok: false, reason: "missingVar" };
-        memo.set(n, [leaf(v.re.toString(), v.im.toString())]);
+        put(n, [leaf(v.re.toString(), v.im.toString())]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
-        stack.push({ n: n.b, seen: false });
-        stack.push({ n: n.a, seen: false });
+        // A recognized word needs only its operands; its own gates are not walked.
+        const op = useWords ? matchOp(n) : null;
+        if (op) {
+          ops.set(n, op);
+          if (op.y) stack.push({ n: op.y, seen: false });
+          stack.push({ n: op.x, seen: false });
+        } else {
+          stack.push({ n: n.b, seen: false });
+          stack.push({ n: n.a, seen: false });
+        }
+      } else if (ops.has(n) && !opFallback.has(n)) {
+        const op = ops.get(n) as { op: string; x: Node; y?: Node };
+        const xs = memo.get(op.x);
+        const ys = op.y ? memo.get(op.y) : undefined;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
+          const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
+          put(n, keyed);
+        } else {
+          // Not decidable directly: walk the word's own gates.
+          opFallback.add(n);
+          stack.push({ n, seen: true });
+          stack.push({ n: n.b, seen: false });
+          stack.push({ n: n.a, seen: false });
+        }
       } else {
         const a = memo.get(n.a);
         const b = memo.get(n.b);
@@ -921,16 +1329,16 @@ export function engineEnclose(
         const wb = words.get(n.b);
         const word = wa !== undefined && wb !== undefined && wa.length + wb.length + 1 <= WORD_MAX ? wa + wb + "E" : undefined;
         if (word !== undefined) words.set(n, word);
-        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(1), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(1), key: atom("Aimag:1/1") } : null;
+        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : null;
         if (known) {
-          memo.set(n, [known]);
+          put(n, [known]);
           continue;
         }
         const res = gate(a, b);
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }
-        memo.set(n, res);
+        put(n, res);
       }
     }
     out = memo.get(root);

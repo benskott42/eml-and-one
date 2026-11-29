@@ -13,9 +13,9 @@
  * and nothing turns a ball near 0 or near an integer into that point.
  */
 import Decimal from "decimal.js";
-import { engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
+import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
-import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified } from "./facts";
+import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, seriesErrorExp, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -33,7 +33,8 @@ export function structuralRefusal(root: Node): string | null {
     if (seen.has(n)) continue;
     seen.add(n);
     if (isMarkedExactInt(n)) continue;
-    if (isSeriesShortcut(n)) return "series-shortcut";
+    // A shortcut whose remainder the ball can bound is widened by it (ball-engine.ts remainderOf).
+    if (isSeriesShortcut(n) && seriesErrorExp(n) === undefined && seriesShortcutText(n) !== LEAD_SHORTCUT) return "series-shortcut";
     if (isUnverified(n)) return "unverified";
     if (isExactUnsure(n)) return "exact-unsure";
     if (n.type === "eml") {
@@ -76,6 +77,9 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   if (comps.every((c) => c.exact && c.v.eq(first.v) && c.v.isNeg() === first.v.isNeg() && !c.v.isNaN())) {
     return { kind: "exact", v: first.v };
   }
+  // Every candidate an exact 0, with signs that differ (a word Lean proves only up to the sign
+  // of a zero): the part is the number 0. Its sign is not claimed.
+  if (comps.every((c) => c.exact && c.v.isZero())) return { kind: "exact", v: new Decimal(0) };
   if (comps.some((c) => c.v.isNaN() || !c.v.isFinite() || !c.r.isFinite())) return { kind: "loose" };
   const Lo = X.clone({ rounding: Decimal.ROUND_FLOOR });
   const Hi = X.clone({ rounding: Decimal.ROUND_CEIL });
@@ -134,25 +138,30 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
   let ln0 = false;
   let reason = "undecided";
-  for (let step = 0; step < BALL_LADDER.length; step += 1) {
-    const P = BALL_LADDER[step] as number;
-    const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline });
-    if (!enc.ok) {
-      reason = enc.reason;
-      if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
-      continue;
+  // Two sound enclosures of the same circuit: with the operation words applied directly
+  // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
+  // need. Each certificate is proved on its own, so the first one that decides is printed.
+  for (const words of [true, false]) {
+    for (let step = 0; step < BALL_LADDER.length; step += 1) {
+      const P = BALL_LADDER[step] as number;
+      const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline, words });
+      if (!enc.ok) {
+        reason = enc.reason;
+        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        continue;
+      }
+      ln0 = ln0 || enc.ln0;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (decided === "more") {
+        reason = "loose";
+        continue;
+      }
+      if (decided === "refuse") {
+        reason = "undecided";
+        break;
+      }
+      return ballSingular({ ...decided, touchedLn0: ln0 });
     }
-    ln0 = ln0 || enc.ln0;
-    const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
-    if (decided === "more") {
-      reason = "loose";
-      continue;
-    }
-    if (decided === "refuse") {
-      reason = "undecided";
-      break;
-    }
-    return ballSingular({ ...decided, touchedLn0: ln0 });
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);
