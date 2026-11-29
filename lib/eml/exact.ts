@@ -1601,16 +1601,21 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
         }
         // The residue is not 0. Certify the center the enclosure proved, not a
         // second reading rounded back to the working precision.
-        const out: ExactReport = {
-          ...report,
-          value: proved.value,
-          digits: prec,
-          singular: null,
-          touchedLn0: false,
-          nearCut: false,
-        };
-        ballProved.add(out);
-        return out;
+        // Fewer than 12 digits is a short rounding of a lost square, not a
+        // certificate: ln(cosh(10^(−130))−1) pinned −599 at 264 digits (truth
+        // −599.365…). Raise until 12 digits are inside the radius, or refuse.
+        if (proved.digits >= 12) {
+          const out: ExactReport = {
+            ...report,
+            value: proved.value,
+            digits: prec,
+            singular: null,
+            touchedLn0: false,
+            nearCut: false,
+          };
+          ballProved.add(out);
+          return out;
+        }
       }
       if (proved === null) return certifyZero(report);
     } else if (enclosed.reason !== "fail" && enclosed.reason !== "overflow" && enclosed.reason !== "ln-unconverged") {
