@@ -77,6 +77,9 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   if (comps.every((c) => c.exact && c.v.eq(first.v) && c.v.isNeg() === first.v.isNeg() && !c.v.isNaN())) {
     return { kind: "exact", v: first.v };
   }
+  // Every candidate an exact 0, with signs that differ (a word Lean proves only up to the sign
+  // of a zero): the part is the number 0. Its sign is not claimed.
+  if (comps.every((c) => c.exact && c.v.isZero())) return { kind: "exact", v: new Decimal(0) };
   if (comps.some((c) => c.v.isNaN() || !c.v.isFinite() || !c.r.isFinite())) return { kind: "loose" };
   const Lo = X.clone({ rounding: Decimal.ROUND_FLOOR });
   const Hi = X.clone({ rounding: Decimal.ROUND_CEIL });

@@ -123,6 +123,67 @@ const WORD_PI = "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE111
 const WORD_IPI = "111111E1EEEE11E1E1EEE";
 const WORD_MAX = WORD_PI.length;
 
+/**
+ * The compiler's words for the arithmetic operations, with holes x and y: lib/eml/export.ts
+ * APP_WORDS (and APP_SUB_WORD for x − y), which scripts/lean-bridge-check.ts pins token for
+ * token to the Lean lists in formal/lean/Eml/AppOps.lean and AppSub.lean. Check 181 pins this
+ * copy to export.ts. Lean proves, for finite operands a, b (the theorem names):
+ *   add a + b (add_correct), sub a − b (appSub_correct), sq a² (sq_correct),
+ *   sqrt the principal a^(1/2) (sqrt_correct),
+ *   mulTwo a·2, divTwo a/2, twoMul 2·a (mulTwo_correct, divTwo_correct, twoMul_correct),
+ *   each exactly, so a part that is 0 is +0; and mul a·b, div a/b for b ≠ 0, neg −a,
+ *   inv 1/a for a ≠ 0 up to the sign of a zero (mul_correct, div_correct, neg_correct,
+ *   inv_correct). Lean's log is the upper bank, so √(−2) = i√2. The 7-token ln word is left to
+ * its gates: they already carry the log keys the product rules read.
+ */
+export const OP_WORDS: Readonly<Record<string, string>> = {
+  sub: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
+  add: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
+  mul: "1111xEE1EEyE1EE1E",
+  div: "111yEE1EE1xE1EE1E",
+  neg: "111111111E1EEEE11EEEE1EExE1EE1E",
+  sq: "1111111111EEE1EE11EE1EEEE1EE11xE1EEE1EE1E1E",
+  inv: "111xEE1EE11E1EE1E",
+  sqrt: "111111111EEE1EE11EE1EEEE1EE111xE1EEE1EE1E1E",
+  mulTwo: "1111xEE1EE111111EEE1EE11EE1EEE1EE1E",
+  divTwo: "111111111EEE1EE11EE1EEEE1EE1xE1EE1E",
+  twoMul: "1111111111EEE1EE11EE1EEEE1EExE1EE1E",
+};
+
+type Tmpl = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: Tmpl; b: Tmpl };
+function tmplOf(word: string): Tmpl {
+  const st: Tmpl[] = [];
+  for (const c of word) {
+    if (c === "1") st.push({ k: "1" });
+    else if (c === "x" || c === "y") st.push({ k: c });
+    else {
+      const b = st.pop() as Tmpl;
+      const a = st.pop() as Tmpl;
+      st.push({ k: "E", a, b });
+    }
+  }
+  return st[0] as Tmpl;
+}
+const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
+/** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
+function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
+  for (const [op, t] of OP_TMPLS) {
+    const bind: { x?: Node; y?: Node } = {};
+    const go = (u: Tmpl, m: Node): boolean => {
+      if (u.k === "x" || u.k === "y") {
+        const prev = bind[u.k];
+        if (prev) return prev === m;
+        bind[u.k] = m;
+        return true;
+      }
+      if (u.k === "1") return m.type === "one";
+      return m.type === "eml" && go(u.a, m.a) && go(u.b, m.b);
+    };
+    if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
+  }
+  return null;
+}
+
 /** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
 export const LEAD_SHORTCUT = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
 
@@ -977,7 +1038,126 @@ export function engineEnclose(
     return ball;
   };
 
+  // ---- Direct ball arithmetic for a recognized operation word (OP_WORDS). ----
+  const finiteBall = (x: Ball) => x.re.v.isFinite() && x.im.v.isFinite() && x.re.r.isFinite() && x.im.r.isFinite();
+  const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
+  /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
+  const mulPart = (x: Comp, y: Comp): Comp => {
+    if (isExactZero(x) || isExactZero(y)) return ZERO;
+    // A π coefficient times an exact rational stays a π coefficient.
+    const exactRat = (c: Comp) => c.exact && c.q === undefined && c.v.isFinite();
+    if (x.q !== undefined && exactRat(y)) return fromQ(qMul(x.q, qOfDecimal(y.v)));
+    if (y.q !== undefined && exactRat(x)) return fromQ(qMul(y.q, qOfDecimal(x.v)));
+    const v = x.v.mul(y.v);
+    if (x.exact && y.exact && x.q === undefined && y.q === undefined) {
+      const W = productClone(P);
+      const t = new W(x.v).mul(new W(y.v));
+      if (t.sd() <= P) return { v: new B(t), r: zeroU, exact: true };
+    }
+    return { v, r: up(x.v).mul(y.r).add(up(y.v).mul(x.r)).add(x.r.mul(y.r)).add(ulp(v)), exact: false };
+  };
+  /** a − b of two parts, without their keys (a product's part keys are not the factors'). */
+  const plainSub = (a: Comp, b: Comp): Comp => subComp({ v: a.v, r: a.r, exact: a.exact, ...(a.q !== undefined ? { q: a.q } : {}) }, { v: b.v, r: b.r, exact: b.exact, ...(b.q !== undefined ? { q: b.q } : {}) });
+  const mulBall = (x: Ball, y: Ball): Ball => ({
+    re: plainSub(mulPart(x.re, y.re), mulPart(x.im, y.im)),
+    im: plainSub(mulPart(x.re, y.im), negComp(mulPart(x.im, y.re))),
+  });
+  /** p / m for a real ball m that excludes 0: |p/m − p₀/m₀| ≤ (rp + |p₀/m₀|·rm) / (|m₀| − rm). */
+  const divReal = (p: Comp, m: Comp): Comp | null => {
+    if (!m.v.abs().gt(m.r)) return null;
+    if (isExactZero(p)) return ZERO;
+    // A π coefficient over an exact rational stays a π coefficient.
+    if (p.q !== undefined && m.exact && m.q === undefined) {
+      const mq = qOfDecimal(m.v);
+      return fromQ(qMul(p.q, qOf(mq.d, mq.n)));
+    }
+    const v = p.v.div(m.v);
+    if (p.exact && m.exact && p.q === undefined && m.q === undefined) {
+      const W = productClone(P);
+      const t = new W(p.v).div(new W(m.v));
+      if (t.mul(new W(m.v)).eq(new W(p.v)) && t.sd() <= P) return { v: new B(t), r: zeroU, exact: true };
+    }
+    const low = dn(m.v).sub(new DU(m.r));
+    if (!low.gt(0)) return null;
+    return { v, r: p.r.add(up(v).mul(m.r)).div(low).add(ulp(v).mul(2)), exact: false };
+  };
+  const divBall = (x: Ball, y: Ball): Ball | null => {
+    // x / y = x·conj(y) / |y|².
+    const num = mulBall(x, { re: y.re, im: negComp(y.im) });
+    const m2 = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    const re = divReal(num.re, m2);
+    const im = divReal(num.im, m2);
+    return re && im ? { re, im } : null;
+  };
+  const halfComp = (c: Comp): Comp => {
+    if (c.q !== undefined) return fromQ(qMul(c.q, QHALF));
+    if (isExactZero(c)) return c;
+    const v = c.v.div(2);
+    if (c.exact && v.sd() <= P) return { v, r: zeroU, exact: true };
+    return { v, r: c.r.div(2).add(ulp(v)), exact: false };
+  };
+  /** The principal log on Lean's upper bank: an exact negative real gets +iπ, not the gate's −iπ. */
+  const lnUpper = (x: Ball): Ball[] =>
+    lnBalls(x).map((l) => {
+      // Same value as the gate's log except on the negative real axis, so it keeps that key there.
+      if (isExactZero(x.im) && x.re.v.isNeg() && l.im.q !== undefined && l.im.q.n === -l.im.q.d) {
+        return { re: l.re, im: fromQ(QONE), ...(x.key !== undefined ? { key: atom(`NU${x.key}`) } : {}) };
+      }
+      return l;
+    });
+  /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+    if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
+    const x = xs[0] as Ball;
+    const y = ys ? (ys[0] as Ball) : undefined;
+    if (!finiteBall(x) || negZeroPart(x) || (y && (!finiteBall(y) || negZeroPart(y)))) return null;
+    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
+    // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
+    // decision that depends on the sign has to hold for both.
+    const bothSigns = (b: Ball | null): Ball[] | null => {
+      if (!b) return null;
+      const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
+      const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
+      const out: Ball[] = [];
+      for (const re of res) for (const im of ims) out.push({ re, im });
+      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
+      return out;
+    };
+    switch (op) {
+      case "add":
+        return y ? [plusZero(addBall(x, y))] : null;
+      case "sub":
+        return y ? [plusZero(subBall(x, y))] : null;
+      case "mulTwo":
+      case "twoMul":
+        return [plusZero(addBall(x, x))];
+      case "divTwo":
+        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
+      case "sq":
+        return [plusZero(mulBall(x, x))];
+      case "mul":
+        return y ? bothSigns(mulBall(x, y)) : null;
+      case "div":
+        return y ? bothSigns(divBall(x, y)) : null;
+      case "inv":
+        return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
+      case "neg":
+        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "sqrt": {
+        if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
+        const out: Ball[] = [];
+        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZero(e));
+        return out;
+      }
+      default:
+        return null;
+    }
+  };
+
   const memo = new Map<Node, Ball[]>();
+  /** Nodes recognized as an operation word, with their operands. */
+  const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
+  const opFallback = new Set<Node>();
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -1062,8 +1242,31 @@ export function engineEnclose(
         put(n, [leaf(v.re.toString(), v.im.toString())]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
-        stack.push({ n: n.b, seen: false });
-        stack.push({ n: n.a, seen: false });
+        // A recognized word needs only its operands; its own gates are not walked.
+        const op = matchOp(n);
+        if (op) {
+          ops.set(n, op);
+          if (op.y) stack.push({ n: op.y, seen: false });
+          stack.push({ n: op.x, seen: false });
+        } else {
+          stack.push({ n: n.b, seen: false });
+          stack.push({ n: n.a, seen: false });
+        }
+      } else if (ops.has(n) && !opFallback.has(n)) {
+        const op = ops.get(n) as { op: string; x: Node; y?: Node };
+        const xs = memo.get(op.x);
+        const ys = op.y ? memo.get(op.y) : undefined;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
+          const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
+          put(n, keyed);
+        } else {
+          // Not decidable directly: walk the word's own gates.
+          opFallback.add(n);
+          stack.push({ n, seen: true });
+          stack.push({ n: n.b, seen: false });
+          stack.push({ n: n.a, seen: false });
+        }
       } else {
         const a = memo.get(n.a);
         const b = memo.get(n.b);
