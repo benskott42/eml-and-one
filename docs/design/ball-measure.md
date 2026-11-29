@@ -190,15 +190,16 @@ Rounds, all corpora:
 | 1 | stage 0 alone | 0 (1 false alarm: a true bound) | 1,094 | 953 / 11,715 (heavy load, today ran beside it) |
 | 2 | i, π, iπ words; bounds from 240 digits | 1 (the log10 bound, fixed) | 448 | 183 / 7,441 |
 | 3 | inf literal; working-precision strip; exact sums; leaf keys | 0 | 222 | 181 / 6,407 |
+| 4 | exact products and quotients of exact points | 0 | 224 (fail 111, timeouts 18) | 221 / 8,350 |
 
 ### The remaining refusal gap (222 rows), by class
 
 | Class | Rows | Examples (today's value, all correct) | Closes with |
 | --- | --- | --- | --- |
-| Enclosure fail: a log of a rectangle that contains 0 | 120 | `acos(3*pi/2)`, `acosh(-i)`, `acosh(pi/4)^0.5`, `atanh(tanh(-i))` | Mostly acos/acosh lowerings. A step that is exactly 1 (or 0) comes from a product or quotient, which the ball keeps as a ball. Next rule: exact products and quotients of exact points (rule 9's `q·x` and `x/q` rows), the multiplicative analogue of the leaf-key rule. |
+| Enclosure fail: a log of a rectangle that contains 0 | 120 (111 after round 4) | `acos(3*pi/2)`, `acosh(-i)`, `acosh(pi/4)^0.5`, `atanh(tanh(-i))` | Mostly acos/acosh lowerings. Round 4's exact products closed 9. In the rest (traced on `acosh(pi/6)`), the ln of a negative real whose imaginary part is a ball around 0, not an exact 0, straddles the cut. Its two candidates lose their keys, and a later cancellation the circuit means to be exactly 0 can no longer be proved. That imaginary part is an angle that should be an exact multiple of π: π comes in as `q = 1`, but `pi/6` and `i·pi/6` go through the product path, which does not carry `q`. Next rule: carry `q` through a product or quotient by an exact rational, so exp(i·qπ) stays on the axis table (rule 9, `exp(q·iπ)`). |
 | Series shortcut | 76 | `sin(1e-320)`, `sinh(1e-240)`, `tanh(1e-400)`, `atanh(exp(-1000))`, `cos(sinh(exp(-300)))` | B1/B2: the library records (function, argument, kept terms) on the shortcut node, and the ball adds the signed tail of `ball-soundness.md` §5. Until then the structural refusal stays. |
 | Undecided: candidates differ, or loose at 480 | 14 | `asin(0.3^0.5)`, `asin(tanh(e))`, `(-5-10^(-300)*i)^0.5` | B4. An asin lowering whose log meets the cut, and a point 10^(−300) below the cut, which needs more than 480 digits. |
-| Timed out (15 s, under load) | 7 | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
+| Timed out (15 s, under load) | 7 (18 in round 4) | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
 | Unverified mark | 5 | `asinh(exp(-1000))`, `acos(exp(-1000))` | Builder marks. Same remedy as the shortcuts. |
 
 ### Recommendation: when the default can switch

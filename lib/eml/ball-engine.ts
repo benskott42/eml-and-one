@@ -195,6 +195,16 @@ function cosSinSmallL(r: Decimal, L: Decimal.Constructor, epsL: Decimal): { c: D
 }
 
 const wideCache = new Map<number, { W: Decimal.Constructor; halfPi: Decimal }>();
+const productClones = new Map<number, Decimal.Constructor>();
+/** A clone wide enough that the products exactProduct keeps are exact. */
+function productClone(P: number): Decimal.Constructor {
+  let W = productClones.get(P);
+  if (!W) {
+    W = Decimal.clone({ precision: 4 * P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    productClones.set(P, W);
+  }
+  return W;
+}
 
 function cosSinL(theta: Decimal, ctx: PrecCtx): { c: Decimal; s: Decimal } {
   const { L, epsL } = ctx;
@@ -483,10 +493,22 @@ export function engineEnclose(
    * points (rule 9's q·x and x/q rows, by value rather than by word): Π Aₖ^cₖ. Null when an
    * atom is anything else, a power is large, or the quotient does not terminate in P digits.
    */
+  const productMemo = new Map<number, Ball | null>();
   const exactProduct = (k: number): Ball | null => {
+    if (productMemo.has(k)) return productMemo.get(k) as Ball | null;
+    const got = exactProductOf(k);
+    productMemo.set(k, got);
+    return got;
+  };
+  const exactProductOf = (k: number): Ball | null => {
     const combo = combos[k];
     if (!combo || combo.size === 0) return null;
-    const W = Decimal.clone({ precision: 4 * P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    // Cheap test first: every atom a log of an exact point, every power small.
+    for (const [aId, c] of combo) {
+      const y = lnAtomArg.get(aId);
+      if (!y || Math.abs(c) > 8 || !exactPoint(y)) return null;
+    }
+    const W = productClone(P);
     let nr = new W(1);
     let ni = new W(0);
     let dr = new W(1);
