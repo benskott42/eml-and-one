@@ -11,6 +11,8 @@ import {
 import { certifyRpnForLean, certifyRpnForLeanExt } from "@/lib/eml/leanCert";
 import { type Node } from "@/lib/eml/node";
 import { pressPreviewForNode } from "@/lib/eml/presses";
+import { nodeFromCompact } from "@/lib/eml/programs";
+import { describeStructure } from "@/lib/eml/structure";
 import { deriveProof } from "@/lib/eml/proof";
 import { Fold } from "./widgets";
 
@@ -68,6 +70,15 @@ function CircuitInspectorBody({ node }: { node: Node | null }) {
   }, [node, pureBits]);
 
   const proof = useMemo(() => (node ? deriveProof(node, 24) : null), [node]);
+  // A readable formula for any size of circuit: the tree below stops at K 63.
+  const structure = useMemo(() => {
+    if (!node) return null;
+    try {
+      return describeStructure(node, { build: nodeFromCompact, maxLength: 1200 });
+    } catch {
+      return null;
+    }
+  }, [node]);
 
   const maxStep = trace ? trace.length - 1 : 0;
   const [step, setStep] = useState(maxStep);
@@ -193,6 +204,12 @@ function CircuitInspectorBody({ node }: { node: Node | null }) {
       ) : (
         <p className="ti-inspector-note">Formula export is available for circuits up to 120 expanded nodes.</p>
       )}
+
+      {structure ? (
+        <p className="ti-inspector-note ti-structure">
+          <strong>Structure</strong> {structure}
+        </p>
+      ) : null}
 
       {proof && proof.steps.length > 0 ? (
         <div className="ti-proof">

@@ -93,6 +93,29 @@ With variable operands the compiler emits a single stored word for most operator
 - `*_correct_toC'` (`Eml.ToCClean`, `Eml.ToCAdd`, `Eml.ToCSqrt`) reads an operand up to the sign of zero. The only `≠ −0` hypotheses left are the exact forms of `twoMul` and `divTwo` (`twoMul_correct_toC`, `divTwo_correct_toC`; their `valueOf` forms `twoMul_correct_toC'` and `divTwo_correct_toC'` have none) and the infinite-output cases (`ln`, `inv`, division by `0`, `pow` at `0`). `exp_correct_toC` accepts `−0`.
 - Composed from those words with `Tok.subst`: `sigma_correct`, `sinh_correct'`, `cosh_correct'`, `artanh_correct`, `arcosh_correct`, `sin_correct`, `cos_correct`, `tan_correct`, `tanh_correct`, and `arctan_correct`. `sinh_correct'` and `cosh_correct'` hold for every `a`. `i` is `dirCI_eq_I` (`exp(iπ/2)`). `arctan_correct` is the word's formula, which differs from `Complex.arctan` on `{iy : y < −1}`. `arccos_value_eq_ext` and `extEmlArccos_eq_word` derive `hsum`, so the arccos value is the `InverseTrig` formula. The compiled token words for `arcsin`, `arsinh`, and `arccos` are not linked; an `arccos` word goes through `Tok.subst`, not a flat token list.
 
+### Long words from proved words ([`Eml/AppWords.lean`](Eml/AppWords.lean))
+
+`Computes x y w v` says the word `w` evaluates to `v`; `Computes.subst` turns a proved template (`mulToks`, `sqrtToks`, the `x − y` word, …) with proved operands into a proved word, through `evalTok_subst`. The builders `mulW`, `sqrtW`, `addW`, `subW`, `lnW`, … build the compiler's words this way, so a word of 300,000 tokens is proved from a one-line expression and the kernel never evaluates a long list. A `@[csimp]` lemma runs `Tok.subst` as a `flatMap` in compiled code, and `toksString` prints a word, for the bridge's `#eval`.
+
+### `avg`, `hypot`, `log(b, x)`, `abs` ([`Eml/AppMore.lean`](Eml/AppMore.lean))
+
+`avg_correct` (`(x + y)·½`, 699 tokens: `(a + b)/2` up to the sign of zero), `hypot_correct` (`√(x·x + y·y)`, 921: exactly the principal `(a² + b²)^(1/2)` for all inputs; `hypot_real_correct`: `√(x² + y²)` on reals), `logBase_correct` (`ln x / ln y`, 29: `log a / log b` for `a, b ≠ 0`, `log b ≠ 0`), and `abs_correct` / `abs_real_correct` (`√(x·x)`, 59: the principal `√(a·a)` everywhere, **`|x|` on reals**). `|z|` of a complex `z` is not an EML function: it is analytic nowhere, and a word is analytic away from its cuts, so the calculator's `abs`, `min` and `max` refuse a value with a proved imaginary part.
+
+### `arcsin`, `arccos`, `arsinh` ([`Eml/AppAsin.lean`](Eml/AppAsin.lean))
+
+For a variable the compiler builds `S = √(1 − x)·√(1 + x)` (with `1 − x = (−1)·(x − 1)` and the short `x ∓ 1` words `eml(ln x, e^{±1})`), `z = Log(i·x + S) + 10i` (the unscaled rotation), `σ = √(z·z)/z`, and `arcsin x = (−i·σ)·Log(σ·(i·x) + S)`: 24,503 tokens. `arccos x = π/2 − arcsin x` is 319,227 tokens (the `x − y` word repeats its operand) and `arsinh x = −i·arcsin(i·x)` is 38,197, all built with `Eml.AppWords`.
+
+- `asin_correct`: **for every complex `a`** the circuit is `−i·Log(i·a + √(1 − a)·√(1 + a))` (Kahan's principal arcsin), up to the sign of zero. `σ` is `±1` (`cpow_half_mul_self_of_im_pos`); when it is `−1` the circuit takes `Log` of the reciprocal, the same value because `Re S ≥ 0` (`re_kahanS_nonneg`, `log_eq_neg_log_of_mul_eq_one`). `√(−0) = 0` at `a = 1` (`dirEmlSqrt_negZero`).
+- `sin_asin_value`: it inverts `sin` everywhere. `asin_real_correct`: **on `[−1, 1]` it is `Real.arcsin`**. `asin_real_gt_one`: for real `x > 1` it is `π/2 − i·log(x + √(x² − 1))`, the value from below the cut (mpmath's).
+- `acos_correct`, `cos_acos_value`, `acos_real_correct` (**`Real.arccos` on `[−1, 1]`**), with the `π` word `exp(ln(ln(iπ)) − ln i)` (`dirCPi_eq`).
+- `asinh_correct`: `Log(a + √(1 − i·a)·√(1 + i·a))` for every `a`, `sinh_asinh_value`, and `asinh_real_correct`: **`Real.arsinh` on reals**.
+
+### `min`, `max` for reals ([`Eml/AppMinMax.lean`](Eml/AppMinMax.lean))
+
+`min x y = ((x + y) − √((x − y)²))·½` (16,681 tokens) and `max` with `+` (16,771): `min_real_correct`, `max_real_correct`, **`min x y` and `max x y` on reals**, up to the sign of zero.
+
+The five long words are pinned by length and hash in `lib/eml/appLongWords.ts` (check 115); the bridge writes the compiler's words out and Lean compares the lists it builds with them, token for token.
+
 ### Proof-carrying certificates ([`Eml/Cert.lean`](Eml/Cert.lean), [`Eml/CertSym.lean`](Eml/CertSym.lean), [`Eml/CertBox.lean`](Eml/CertBox.lean), [`Eml/CertExt.lean`](Eml/CertExt.lean))
 
 `Eml.Cert.certify : List Bool → Option Sym` evaluates a constant program symbolically, and `certify_sound` (proved once) gives both `evalRpn (1 : ℂ) eml bits [] = some [s.denote]` and the same finite value in `EmlExt`, with every `ln` argument proved nonzero. A circuit is then certified by `certify_sound (by decide)`, with no per-circuit proof.

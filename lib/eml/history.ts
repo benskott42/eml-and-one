@@ -50,6 +50,13 @@ export function modeRequest<T extends string>(current: T, next: T, busy: boolean
 export const FLOAT_DIFFERS = "float differs from exact";
 
 /**
+ * Float mode keeps its reading when exact refuses, finite or ∞, because the
+ * float can still be right: ln(sqrt(1e-940) − 1e-470) is −∞. It can also be
+ * rounding residue, so the reading is never shown without this line.
+ */
+export const FLOAT_UNVERIFIED = "exact couldn't verify · float may be wrong";
+
+/**
  * Exact mode never keeps a previous result up. Computing and cancel both
  * replace it. A finished value is the only number the screen may show.
  */

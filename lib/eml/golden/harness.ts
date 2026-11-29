@@ -58,8 +58,6 @@ const BUGS: Record<string, string> = {
   "exp(ln(1e-400))-1e-400": "residue-stable: certified −5×10^−801, true value is 0",
   "1e-400*1.5/1.5-1e-400": "residue-stable: certified −5×10^−801, true value is 0",
   "1e-400/2*2-1e-400": "residue-stable: certified −5×10^−801, true value is 0",
-  "inf+1": "inf-finite: −∞i, singular:uses ln 0 = −∞",
-  "ln(0)-1": "inf-finite: −∞i, singular:uses ln 0 = −∞",
   "ln(0)+i": "inf-finite: −∞i, singular:uses ln 0 = −∞",
   "(inf*i)/2": "inf-finite: ∞, singular:uses ln 0 = −∞",
   "ln(ln(0)*i)": "inf-finite: ∞, singular:uses ln 0 = −∞",

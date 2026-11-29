@@ -64,19 +64,22 @@ export function failure(err: unknown): string {
 }
 
 function isOneAndE(token: string): boolean {
-  return token === "1" || token === "E" || token === "x" || token === "y";
+  return token === "1" || token === "E" || token === "x" || token === "y" || token === "z";
 }
 
-/** Nested eml text whose leaves are only 1, x, and y — no repaired numbers. */
+/** Nested eml text whose leaves are only 1, x, y, and z — no repaired numbers. */
 function pureDescribe(text: string): boolean {
   const leaves = text.split(/eml|[(),\s]+/).filter(Boolean);
-  return leaves.length > 0 && leaves.every((leaf) => leaf === "1" || leaf === "x" || leaf === "y");
+  return leaves.length > 0 && leaves.every((leaf) => leaf === "1" || leaf === "x" || leaf === "y" || leaf === "z");
 }
 
 function programText(node: Node): string | null {
   if (node.type !== "eml") return null;
   const stats = circuitStats(node);
-  const summary = `K ${stats.rpnLength} · ${stats.dagGates} shared · depth ${stats.depth}`;
+  // K is the press count (RPN length). Other tools count leaves or gates, so give those too:
+  // a tree of K presses has (K + 1)/2 leaves and (K − 1)/2 gates, and "distinct" counts shared gates once.
+  const gates = (stats.rpnLength - BigInt(1)) / BigInt(2);
+  const summary = `K ${stats.rpnLength} · ${gates + BigInt(1)} leaves · ${gates} gates, ${stats.dagGates} distinct · depth ${stats.depth}`;
   if (stats.dagGates <= 12 && stats.depth <= 10 && stats.rpnLength <= BigInt(48)) {
     const tokens = rpnTokens(node, 48);
     // The word is written as on the keys, 11E: the same spelling the program field takes.
@@ -91,7 +94,7 @@ function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entr
   if (node.type === "one") {
     return { value: { re: 1, im: 0 }, text: "1", singular: null, mode, touchedLn0: false, overflowed: false, underflowed: false, nearCut: false, pendingExact: false, unverified: false, notice: null };
   }
-  if (mode === "exact") {
+  const pending = () => {
     const blank = exactScreen("computing");
     return {
       value: { re: Number.NaN, im: Number.NaN },
@@ -106,9 +109,13 @@ function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entr
       unverified: false,
       notice: null,
     };
-  }
+  };
+  if (mode === "exact") return pending();
   try {
     const report = evaluateReport(node, env, { maxNodes: 80_000 });
+    // An arcosh on its cut needs the exact engine for its bank. The screen loads
+    // that engine lazily, so the exact worker fills this float row instead.
+    if (report.needsExact) return pending();
     if (report.unverified) {
       return {
         value: { re: Number.NaN, im: Number.NaN },
@@ -240,6 +247,12 @@ export function programDigits(node: Node): string | null {
 
 export function isUnverifiedEntry(item: Entry): boolean {
   return item.unverified === true || item.notice?.split(" · ").includes("couldn't verify") === true;
+}
+
+/** A float row showing a reading that exact refused to certify. FLOAT_UNVERIFIED flags it. */
+export function floatUnreliable(item: Entry): boolean {
+  if (item.mode !== "float" || item.pendingExact || item.cancelled || !isUnverifiedEntry(item)) return false;
+  return item.text !== "—" && !(Number.isNaN(item.value.re) && Number.isNaN(item.value.im));
 }
 
 /** Exact reduced fraction `= n/d` for non-terminating rationals (e.g. 1/3 -> `= 1/3`), or null. */
@@ -389,7 +402,7 @@ export function entry(
   return item;
 }
 
-export function valuesOf(xText: string, yText: string): Record<string, C> {
+export function valuesOf(xText: string, yText: string, zText?: string): Record<string, C> {
   const bound: Record<string, C> = {};
   try {
     bound.x = evaluateReport(readScalar(xText, "x")).value;
@@ -400,6 +413,13 @@ export function valuesOf(xText: string, yText: string): Record<string, C> {
     bound.y = evaluateReport(readScalar(yText, "y")).value;
   } catch {
     /* the field is not a value yet */
+  }
+  if (zText !== undefined) {
+    try {
+      bound.z = evaluateReport(readScalar(zText, "z")).value;
+    } catch {
+      /* the field is not a value yet */
+    }
   }
   return bound;
 }

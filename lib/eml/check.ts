@@ -77,6 +77,8 @@ function isSelected(base: string, id: number | string | undefined): boolean {
 async function runAllChecks(): Promise<void> {
   let failed = 0;
   const recordedTimings: Record<string, number> = {};
+  // Ids key shard assignment and check-shards.json, so two blocks must not share one.
+  const idOwner = new Map<string, string>();
   const ctx: CheckContext = {
     fail(message: string, ...details: unknown[]) {
       failed += 1;
@@ -105,6 +107,14 @@ async function runAllChecks(): Promise<void> {
       for (const checkMod of list) {
         if (!checkMod || typeof checkMod.run !== "function") continue;
         const id = checkMod.id;
+        if (id !== undefined) {
+          const owner = idOwner.get(String(id));
+          if (owner && owner !== base) {
+            failed += 1;
+            console.log(`FAIL check id ${id} is used by ${owner} and ${base}`);
+          }
+          idOwner.set(String(id), base);
+        }
         if (!isSelected(base, id)) continue;
         const t0 = performance.now();
         await checkMod.run(ctx);

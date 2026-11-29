@@ -27,6 +27,9 @@ import {
 import {
   builtHugeAngle,
   tAvg,
+  tAbsReal,
+  tMaxReal,
+  tMinReal,
   constantWord,
   tDiv,
   tE,
@@ -35,6 +38,13 @@ import {
   tLn,
   tLogBase,
   tMul,
+  productOf,
+  isZeroExponent,
+  nonRealFactor,
+  positiveRealFactor,
+  lowerImagFactor,
+  realFactor,
+  unitImagFactor,
   tPi,
   tPow,
   tSqrt,
@@ -45,10 +55,10 @@ import {
   userNeg,
   unaryBuilders,
 } from "./library";
-import { mayBeInfinite, naiveSub } from "./lowering";
+import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { isExactUnsure, isUnverified, markExactUnsure, markUnverified } from "./facts";
+import { type Gaussian, gaussianArith, gaussianPow, isExactUnsure, isUnverified, learn, markExactUnsure, markProvenReal, markUnverified } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -62,7 +72,7 @@ const UNARY_ALIAS: Record<string, string> = {
   sigmoid: "sigma",
 };
 
-const UNARY: Record<string, (t: Node) => Node> = { ...unaryBuilders, log: tLn };
+const UNARY: Record<string, (t: Node) => Node> = { ...unaryBuilders, log: tLn, abs: tAbsReal };
 for (const [alias, canon] of Object.entries(UNARY_ALIAS)) {
   const build = unaryBuilders[canon];
   if (build) UNARY[alias] = build;
@@ -72,6 +82,8 @@ const binaryCalls = {
   hypot: { node: tHypot, ref: chypot },
   avg: { node: tAvg, ref: cavg },
   pow: { node: tPow, ref: cpow },
+  min: { node: tMinReal, ref: (a: C, b: C) => (a.im === 0 && b.im === 0 ? c(Math.min(a.re, b.re)) : c(NaN)) },
+  max: { node: tMaxReal, ref: (a: C, b: C) => (a.im === 0 && b.im === 0 ? c(Math.max(a.re, b.re)) : c(NaN)) },
   log: {
     node: tLogBase,
     ref: (base: C, value: C) => cdiv(clogPrincipal(value), clogPrincipal(base)),
@@ -235,9 +247,9 @@ function toRpn(tokens: Tok[]): Out[] {
         continue;
       }
       if (name === "pi" || name === "e" || name === "i") out.push({ k: "const", name });
-      else if (name === "x" || name === "y") out.push({ k: "var", name });
+      else if (name === "x" || name === "y" || name === "z") out.push({ k: "var", name });
       else if (knownCall(name)) throw new EmlError(`Write ${name} with parentheses, as ${name}(1).`);
-      else throw new EmlError(`Unknown name “${tok.text}”. Use x, y, pi, e, i, or inf.`);
+      else throw new EmlError(`Unknown name “${tok.text}”. Use x, y, z, pi, e, i, or inf.`);
       wantValue = false;
       continue;
     }
@@ -342,6 +354,94 @@ type Ast =
   | { k: "pre"; name: "neg" | "sqrt"; arg: Ast }
   | { k: "call"; name: string; args: Ast[] };
 
+/**
+ * Leaves the user wrote as a number, pi, or e, with their float value. A variable
+ * and i are not in it. Only these leaves start a realness proof.
+ */
+const realLeaf = new WeakMap<Ast, number>();
+/** Literals written as a whole number. 2.0000000000000000001 rounds to the float 2 and is not one. */
+const integerLeaf = new WeakSet<Ast>();
+
+function integerLiteral(ast: Ast): boolean {
+  if (ast.k === "pre" && ast.name === "neg") return integerLiteral(ast.arg);
+  return integerLeaf.has(ast);
+}
+
+/** Real for every real argument. tan at a pole is ∞, not a complex value. */
+const REAL_ON_REALS = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "arsinh", "sqr", "inv", "half", "minus", "sigma"]);
+
+/** The float value of a literal, possibly negated. Null for anything else. */
+function literalValue(ast: Ast): number | null {
+  if (ast.k === "n") return realLeaf.get(ast) ?? null;
+  if (ast.k === "pre" && ast.name === "neg") {
+    const inner = literalValue(ast.arg);
+    return inner === null ? null : -inner;
+  }
+  return null;
+}
+
+type AstReal = { real: boolean; tan: boolean };
+const astReal = new WeakMap<Ast, AstReal>();
+
+function astChildren(ast: Ast): Ast[] {
+  if (ast.k === "n") return [];
+  if (ast.k === "+" || ast.k === "*" || ast.k === "call") return ast.args;
+  if (ast.k === "bin") return [ast.args[0], ast.args[1]];
+  return [ast.arg];
+}
+
+/**
+ * Whether the expression is a real number for certain, and whether it holds a tan.
+ * Real literals, π and e, + − × ÷, powers by a whole-number literal, and functions
+ * that keep the reals. ln, sqrt, arccos, arcsin, arcosh and artanh count only on a
+ * literal well inside their real domain, with a margin far wider than the literal's
+ * float rounding. Anything else is not proven, which is not a claim that it is
+ * complex. Bottom-up and iterative: a sum of many terms is a deep spine.
+ */
+function realAst(root: Ast): AstReal {
+  const stack: { ast: Ast; seen: boolean }[] = [{ ast: root, seen: false }];
+  while (stack.length) {
+    const frame = stack.pop();
+    if (!frame) break;
+    const { ast } = frame;
+    if (astReal.has(ast)) continue;
+    const kids = astChildren(ast);
+    if (!frame.seen) {
+      stack.push({ ast, seen: true });
+      for (const kid of kids) if (!astReal.has(kid)) stack.push({ ast: kid, seen: false });
+      continue;
+    }
+    const of = (kid: Ast | undefined): AstReal => (kid ? (astReal.get(kid) ?? { real: false, tan: false }) : { real: false, tan: false });
+    const tan = kids.some((kid) => of(kid).tan) || (ast.k === "call" && (UNARY_ALIAS[ast.name] ?? ast.name) === "tan");
+    astReal.set(ast, { real: realHere(ast, kids, (kid) => of(kid).real), tan });
+  }
+  return astReal.get(root) ?? { real: false, tan: false };
+}
+
+function realHere(ast: Ast, kids: Ast[], real: (kid: Ast) => boolean): boolean {
+  if (ast.k === "n") return realLeaf.has(ast);
+  if (ast.k === "+" || ast.k === "*") return kids.every(real);
+  if (ast.k === "bin") {
+    if (ast.name === "^") return real(ast.args[0]) && integerLiteral(ast.args[1]);
+    return real(ast.args[0]) && real(ast.args[1]);
+  }
+  if (ast.k === "pre") {
+    if (ast.name === "neg") return real(ast.arg);
+    const x = literalValue(ast.arg);
+    return x !== null && x > 1e-300;
+  }
+  const arg = ast.args[0];
+  if (ast.args.length !== 1 || !arg) return false;
+  const name = UNARY_ALIAS[ast.name] ?? ast.name;
+  if (REAL_ON_REALS.has(name)) return real(arg);
+  const x = literalValue(arg);
+  if (x === null || !Number.isFinite(x)) return false;
+  if (name === "ln" || name === "log" || name === "sqrt") return x > 1e-300;
+  if (name === "arccos" || name === "arcsin" || name === "artanh") return Math.abs(x) < 0.999;
+  if (name === "arcosh") return x > 1.001;
+  return false;
+}
+
 function balanced(op: "+" | "*", nodes: Node[]): Node {
   if (nodes.length === 1) {
     const only = nodes[0];
@@ -415,8 +515,127 @@ function builtOn(root: Node, part: Node): boolean {
  * recorded value (library.ts constantWord): pi*i is the K 21 word, 2*pi*i K 31.
  */
 function foldAst(ast: Ast): Node {
-  return constantWord(foldAstBuild(ast));
+  const node = constantWord(foldAstBuild(ast));
+  // tan of a real is real, and so is any real expression built on it. Exact mode
+  // reads that off the node: the exp form near a pole leaves a stray imaginary
+  // part whose sign picks a branch (atanh(tan(π/2 + 10^(−30))) took −π/2·i).
+  // A sum rebuilds the tan's gates, so tan(…) + 1 carries its own mark.
+  const guarded = guardComplexZero(ast, node);
+  const known = realAst(ast);
+  if (known.real && known.tan) markProvenReal(guarded);
+  return guarded;
 }
+
+/**
+ * A zero the user built from a non-real factor, such as i·0, (i·0)/1 or (i·0)^1.
+ * Its imaginary part is a signed zero the circuit does not track, and IEEE
+ * complex arithmetic moves that sign into the real part: c·(0 ± 0i) is −0 or +0
+ * for c < 0. The library sees only the shared 0 leaf, so the parser keeps the mark.
+ */
+const complexZeros = new WeakSet<Ast>();
+
+/** Calls whose value at ±0 ± 0i does not depend on the imaginary zero's sign, beyond the zero itself. */
+const ZERO_SAFE_CALLS = new Set(["sin", "cos", "tan", "sinh", "cosh", "tanh", "exp", "arcsin", "arccos", "arctan", "arsinh", "artanh", "sigma"]);
+
+/** The operands foldAstBuild folded for this node, flattened the same way. */
+function operandsOf(ast: Ast): Ast[] {
+  if (ast.k === "n") return [];
+  if (ast.k === "pre") return [ast.arg];
+  if (ast.k === "+" && holdsNegatedGroup(ast)) return ast.args;
+  if (ast.k === "+" || ast.k === "*") {
+    const flat: Ast[] = [];
+    const pending: Ast[] = [ast];
+    while (pending.length) {
+      const item = pending.pop();
+      if (!item) break;
+      if (item.k === ast.k) {
+        for (let i = item.args.length - 1; i >= 0; i -= 1) {
+          const child = item.args[i];
+          if (child) pending.push(child);
+        }
+      } else flat.push(item);
+    }
+    return flat;
+  }
+  return ast.args;
+}
+
+/**
+ * Refuse a signed zero whose sign would depend on an untracked imaginary zero,
+ * and mark the zeros that carry one. Exact mode must not certify a sign that
+ * another grouping or another complex algorithm gives the other way:
+ * ((cos(2)·i)+0)·0, cos(2)·((i·0)/1) and (0·cos(2))/i are refused.
+ */
+function guardComplexZero(ast: Ast, out: Node): Node {
+  foldedNodes.set(ast, out);
+  if (ast.k === "n") return out;
+  const args = operandsOf(ast);
+  const parts = args.map((arg) => foldedNodes.get(arg)).filter((node): node is Node => node !== undefined);
+  if (parts.length !== args.length || isUnverified(out) || isExactUnsure(out)) return out;
+  const tainted = args.map((arg) => complexZeros.has(arg));
+  const zero = (node: Node) => certifiedZeroSign(node);
+  const outZero = zero(out) !== null;
+  const anyTainted = tainted.some(Boolean);
+  const refuse = (node: Node) => markUnverified(node);
+  if (ast.k === "*") {
+    const touched = anyTainted || parts.some((part) => nonRealFactor(part));
+    // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
+    const hasZero = outZero || parts.some((part) => zero(part) !== null);
+    if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
+    // +0 times positive reals and at most one ±i is +0 in every grouping and algorithm.
+    // A marked zero times −i is not: −i is −0 − i, and −0 − (±0) is either zero.
+    let units = 0;
+    const plain = parts.every((part, k) => {
+      const z = zero(part);
+      if (z !== null) return z === 1;
+      const unit = unitImagFactor(part);
+      if (unit !== 0) {
+        units += 1;
+        return units <= 1 && (unit === 1 || !tainted.some((t, j) => t && j !== k));
+      }
+      // A pure imaginary below the axis, such as 1/i or cos(2)·i, beside an unmarked +0.
+      if (lowerImagFactor(part)) {
+        units += 1;
+        return units <= 1 && !anyTainted;
+      }
+      return positiveRealFactor(part);
+    });
+    if (!plain) return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    complexZeros.add(ast);
+    return out;
+  }
+  if (ast.k === "bin" && ast.name === "/") {
+    const [a, b] = parts as [Node, Node];
+    // Dividing by a zero that carries an imaginary sign: the infinity's direction is not tracked.
+    if (tainted[1]) return refuse(rawDiv(a, b));
+    if (zero(a) === null || mayBeInfinite(b)) return out;
+    // A denominator not certified real can carry a signed zero part: 0/(−i) is −0 or +0 by algorithm.
+    if (!tainted[0] && (b.type === "var" || realFactor(b))) return out;
+    // +0 over i is +0, and a marked +0 over a positive real is +0. Anything else
+    // depends on the imaginary zero or on the division algorithm: (−0)/i and 0/(−i).
+    // The quotient word printed 0/i as −0, so the +0 leaf is returned here.
+    const overI = zero(a) === 1 && !tainted[0] && unitImagFactor(b) === 1;
+    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b));
+    complexZeros.add(ast);
+    return overI ? tZero() : out;
+  }
+  if (!anyTainted) return out;
+  if (ast.k === "bin" && ast.name === "^") {
+    // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
+    if (outZero) complexZeros.add(ast);
+    else if (!tainted[0]) return out;
+    else if (!isZeroExponent(parts[1] as Node) && zero(parts[1] as Node) === null) return refuse(rawMul(ONE, out));
+    return out;
+  }
+  // ln(+0 ± 0i) is −∞ ± 0i either way; ln(−0 ± 0i) is −∞ ± πi.
+  const lnOfPlusZero = (ast.k === "call" && (ast.name === "ln" || ast.name === "log") && parts.length === 1 && zero(parts[0] as Node) === 1);
+  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero) return refuse(rawMul(ONE, out));
+  if (outZero) complexZeros.add(ast);
+  return out;
+}
+
+/** The node each folded subexpression produced, for the parent's complex-zero guard. */
+const foldedNodes = new WeakMap<Ast, Node>();
 
 function foldAstBuild(ast: Ast): Node {
   if (ast.k === "n") return ast.node;
@@ -441,7 +660,7 @@ function foldAstBuild(ast: Ast): Node {
       } else flat.push(item);
     }
     const parts = flat.map(foldAst);
-    return refuseFrom(parts, balanced(ast.k, parts));
+    return refuseFrom(parts, ast.k === "*" ? productOf(parts) : balanced("+", parts));
   }
   if (ast.k === "pre") {
     const arg = foldAst(ast.arg);
@@ -456,7 +675,10 @@ function foldAstBuild(ast: Ast): Node {
   const pair = [left, right];
   if (ast.name === "-") return refuseFrom(pair, userSub(left, right));
   if (ast.name === "/") return refuseFrom(pair, tDiv(left, right));
-  return refuseFrom(pair, tPow(left, right));
+  // x^0 is 1 even when the exponent's sign was refused. refuseFrom would drop that 1.
+  const powered = tPow(left, right);
+  if (isZeroExponent(right)) return powered;
+  return refuseFrom(pair, powered);
 }
 
 export function compileExpression(source: string, variables: Record<string, Node>): Node {
@@ -487,13 +709,23 @@ function compileNested(source: string, variables: Record<string, Node>): Node {
 
 function compileParsed(source: string, variables: Record<string, Node>): Node {
   const stack: Ast[] = [];
+  // Exact values of the leaves the user wrote: a number literal, or i.
+  const leaves = new WeakMap<Ast, Gaussian>();
   for (const item of toRpn(tokenize(source))) {
     if (item.k === "num") {
-      stack.push({ k: "n", node: literalNode(item.text) });
+      const leaf: Ast = { k: "n", node: literalNode(item.text) };
+      const g = literalGaussian(item.text);
+      if (g) leaves.set(leaf, g);
+      realLeaf.set(leaf, Number(item.text));
+      if (/^\d+$/.test(item.text.trim())) integerLeaf.add(leaf);
+      stack.push(leaf);
       continue;
     }
     if (item.k === "const") {
-      stack.push({ k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() });
+      const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
+      if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+      if (item.name !== "i") realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
+      stack.push(leaf);
       continue;
     }
     if (item.k === "var") {
@@ -522,7 +754,80 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   }
   const root = stack.pop();
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
-  return foldAst(root);
+  const node = foldAst(root);
+  const exact = complexGaussian(root, leaves);
+  if (exact) learn(node, { gaussian: exact });
+  return node;
+}
+
+/** A literal as an exact rational: 10, 2.5, 1e-3. */
+function literalGaussian(text: string): Gaussian | null {
+  const m = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text.trim());
+  if (!m || !(m[1] || m[2])) return null;
+  const frac = m[2] ?? "";
+  const exp = Number(m[3] ?? "0") - frac.length;
+  if (!Number.isInteger(exp) || Math.abs(exp) > 1200) return null;
+  const digits = BigInt(`${m[1]}${frac}` || "0");
+  const ten = BigInt(10) ** BigInt(Math.abs(exp));
+  const re = exp >= 0 ? { n: digits * ten, d: BigInt(1) } : { n: digits, d: ten };
+  return { re, im: { n: BigInt(0), d: BigInt(1) } };
+}
+
+/**
+ * The exact value of an expression the user wrote with i, numbers, +, −, ·, /
+ * and integer powers, such as (10^200 + i)/(10^200 − i) − 1. The exact pass
+ * reads x − 1 near 1 and can lose the square under the linear term; this is
+ * the value it is compared with (gaussianReport in exact.ts). A real
+ * expression has its rational and decimal facts and gets none.
+ */
+function complexGaussian(root: Ast, leaves: WeakMap<Ast, Gaussian>): Gaussian | null {
+  let complex = false;
+  const pending: Ast[] = [root];
+  while (pending.length) {
+    const ast = pending.pop();
+    if (!ast) continue;
+    if (ast.k === "n") {
+      const g = leaves.get(ast);
+      if (g && g.im.n !== BigInt(0)) complex = true;
+    } else if (ast.k === "pre") pending.push(ast.arg);
+    else pending.push(...ast.args);
+  }
+  if (!complex) return null;
+  const walk = (ast: Ast): Gaussian | null => {
+    if (ast.k === "n") return leaves.get(ast) ?? null;
+    if (ast.k === "+" || ast.k === "*") {
+      let acc: Gaussian | null = null;
+      for (const arg of ast.args) {
+        const part = walk(arg);
+        if (!part) return null;
+        acc = acc ? gaussianArith(ast.k === "+" ? "add" : "mul", acc, part) : part;
+        if (!acc) return null;
+      }
+      return acc;
+    }
+    if (ast.k === "pre") {
+      if (ast.name !== "neg") return null;
+      const arg = walk(ast.arg);
+      return arg ? { re: { n: -arg.re.n, d: arg.re.d }, im: { n: -arg.im.n, d: arg.im.d } } : null;
+    }
+    if (ast.k === "call") return null;
+    const left = walk(ast.args[0]);
+    const right = left ? walk(ast.args[1]) : null;
+    if (!left || !right) return null;
+    if (ast.name === "-") return gaussianArith("sub", left, right);
+    if (ast.name === "/") return gaussianArith("div", left, right);
+    // Only an integer power is exact here.
+    if (right.im.n !== BigInt(0) || right.re.d !== BigInt(1)) return null;
+    const p = right.re.n;
+    if (p > BigInt(4000) || p < BigInt(-4000)) return null;
+    return gaussianPow(left, p);
+  };
+  try {
+    return walk(root);
+  } catch (err) {
+    if (err instanceof RangeError) return null;
+    throw err;
+  }
 }
 
 const REF_UNARY: Record<string, (z: C) => C> = {
@@ -546,6 +851,7 @@ const REF_UNARY: Record<string, (z: C) => C> = {
   arcosh: cacosh,
   artanh: catanh,
   sigma: (z) => cdiv(c(1), cadd(c(1), cexp(cneg(z)))),
+  abs: (z) => (z.im === 0 ? c(Math.abs(z.re)) : c(NaN)),
 };
 
 function applyRef(name: string, args: C[]): C {

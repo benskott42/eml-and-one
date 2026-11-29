@@ -16,10 +16,12 @@ import {
 } from "@/lib/eml/library";
 import { EmlError, type Node, circuitStats } from "@/lib/eml/node";
 import { compileExpression } from "@/lib/eml/parse";
+import { opNoteText } from "@/lib/eml/opNotes";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 
 export const INITIAL_X = "0.5";
 export const INITIAL_Y = "2";
+export const INITIAL_Z = "3";
 
 /** Key id to text. */
 export type KeyTable = Record<string, string>;
@@ -31,8 +33,8 @@ export type KeyTables = {
   expansions: KeyTable;
 };
 
-/** The x or y field. Its own errors name the field: "Enter an expression." read as the box below. */
-export function readScalar(text: string, field: "x" | "y"): Node {
+/** The x, y or z field. Its own errors name the field: "Enter an expression." read as the box below. */
+export function readScalar(text: string, field: "x" | "y" | "z"): Node {
   const trimmed = text.trim();
   if (!trimmed) throw new EmlError(`Give ${field} a value.`);
   try {
@@ -115,16 +117,21 @@ export function keyExpansions(): KeyTable {
       table[key.id] = "Shortcut for the 1 and EML keys.";
     }
   }
+  // Each operator key also says what Lean proves about its circuit and the shortest known word.
+  const withNote = (id: string, text: string) => {
+    const note = opNoteText(id);
+    return note ? `${text} ${note}` : text;
+  };
   for (const key of UNARY_KEYS) {
     try {
-      table[key.id] = shortcutTitle(unaryNode(key.id), key.label);
+      table[key.id] = withNote(key.id, shortcutTitle(unaryNode(key.id), key.label));
     } catch {
       table[key.id] = "Shortcut for the 1 and EML keys.";
     }
   }
   for (const key of BINARY_KEYS) {
     try {
-      table[key.id] = shortcutTitle(binaryNode(key.id), key.hint);
+      table[key.id] = withNote(key.id, shortcutTitle(binaryNode(key.id), key.hint));
     } catch {
       table[key.id] = key.hint;
     }

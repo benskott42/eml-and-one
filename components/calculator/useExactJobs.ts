@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useRef } from "react";
 import { type C } from "@/lib/eml/complex";
 import { beyondFloatBound } from "@/lib/eml/float-bound";
+import { formatC } from "@/lib/eml/format";
 import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
 import { type Entry, failure, isUnverifiedEntry } from "@/components/calculator/entry";
-import { type ExactEngine, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
+import { type ExactEngine, exactEngineName, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
 import type { CalcAction, CalcState } from "@/components/calculator/reducer";
 
 type Ref<T> = { current: T };
@@ -92,17 +93,7 @@ export function useExactJobs({
       const exact = { re: payload.re, im: payload.im };
       if (job.kind === "compare") {
         if (payload.unverified) {
-          // A refused infinity still has a float reading (the log of a rounding
-          // residue). Exact mode shows "—"; float mode must not keep that reading.
-          if (payload.exactInfRe || payload.exactInfIm) {
-            publishWatch(job.watch, {
-              ...current,
-              unverified: true,
-              text: "—",
-              value: { re: Number.NaN, im: Number.NaN },
-            });
-            return;
-          }
+          // The float reading stays, finite or ∞, under FLOAT_UNVERIFIED (see floatUnreliable).
           publishWatch(job.watch, { ...current, unverified: true });
           return;
         }
@@ -115,11 +106,14 @@ export function useExactJobs({
         return;
       }
       if (!current.pendingExact) return;
+      // A float row waits here when its arcosh needed exact for the bank. It
+      // shows the exact value rounded to float, in float's format.
+      const floatRow = current.mode === "float" && Number.isFinite(exact.re) && Number.isFinite(exact.im) && !payload.underflowedExact && !payload.overflowedExact;
       publishWatch(job.watch, {
         ...current,
         pendingExact: false,
         value: exact,
-        text: payload.text,
+        text: floatRow ? formatC(exact) : payload.text,
         singular: payload.singular,
         touchedLn0: payload.touchedLn0,
         nearCut: payload.nearCut === true,
@@ -164,16 +158,16 @@ export function useExactJobs({
   }, []);
 
   useEffect(() => {
-    const run = ({ exactOverflowsFloat, exactReport, exactToFloat, exactUnderflowsFloat, formatExact }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
+    const run = ({ ballExactReport, exactOverflowsFloat, exactReport, exactToFloat, exactUnderflowsFloat, reportText }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
       if (!exactJobs.current.has(request)) return;
       try {
         const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
-        const report = exactReport(target, bound, { maxNodes: 80_000 });
+        const report = exactEngineName() === "ball" ? ballExactReport(target, bound, { maxNodes: 80_000 }) : exactReport(target, bound, { maxNodes: 80_000 });
         const exact = exactToFloat(report.value);
         const exactInfRe = !report.value.re.isFinite() && !report.value.re.isNaN() ? (report.value.re.isNeg() ? -1 : 1) : 0;
         const exactInfIm = !report.value.im.isFinite() && !report.value.im.isNaN() ? (report.value.im.isNeg() ? -1 : 1) : 0;
         finishExact(request, {
-          text: formatExact(report.value),
+          text: reportText(report),
           re: exact.re,
           im: exact.im,
           singular: report.singular,
@@ -343,7 +337,7 @@ export function useExactJobs({
         envNodes = {};
         for (const [name, varNode] of Object.entries(boundNodes)) envNodes[name] = packCircuit(varNode);
       }
-      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes });
+      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes, engine: exactEngineName() });
     }
     startFillWorker.current = () => {
       if (!exactWorkers.current.fill && !workersBrokenRef.current) ensure("fill");

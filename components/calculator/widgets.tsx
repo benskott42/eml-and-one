@@ -60,7 +60,7 @@ export function PressLine({ node }: { node: Node | null }) {
             {metrics ? ` · max stack ${metrics.maxStack}` : ""}
           </span>
         ) : null}
-        {view.usesVariables ? <span>x and y stay in the string</span> : null}
+        {view.usesVariables ? <span>the variables stay in the string</span> : null}
         {binInfo ? (
           <button
             type="button"
@@ -95,7 +95,7 @@ export function PressLine({ node }: { node: Node | null }) {
   );
 }
 
-/** Press bits as the key word: 0 is the EML key, written E. x and y stay. */
+/** Press bits as the key word: 0 is the EML key, written E. x, y and z stay. */
 function pressWord(bits: string): string {
   return bits.replace(/0/g, "E");
 }

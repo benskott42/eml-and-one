@@ -12,10 +12,10 @@ import {
   type Node,
   isPure,
   precisionMessage,
-  registerArcoshSign,
+  registerArcoshExact,
   trigArg,
 } from "./node";
-import { besideSumOf, decadeOf, dependsOnUnverified, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
@@ -751,6 +751,8 @@ function asZ(value: C | Z): Z {
   return z(value.re, value.im);
 }
 
+export { ballExactReport } from "./ball-report";
+
 export type ExactReport = {
   value: Z;
   singular: string | null;
@@ -795,7 +797,23 @@ export type ExactReport = {
   rangeLost?: boolean;
   /** True when a finite exp underflowed decimal.js minE to 0. */
   underflowLost?: boolean;
+  /** Set by the ball engine (lib/eml/ball-report.ts): which engine decided this report. */
+  engine?: "ball";
+  /** Display text decided by the engine. When present it replaces formatExact(value). */
+  text?: string;
+  /**
+   * Ball engine: a part whose ball contains 0 and is not an exact point. The value
+   * holds 0 there, but the claim is only |part| < 10^(−N). Never an exact 0.
+   */
+  zeroBound?: { re?: number; im?: number };
+  /** Ball engine: why it refused (structural mark, last enclosure failure, or an undecided part). */
+  ballReason?: string;
 };
+
+/** The text a report shows: the engine's own when it set one. */
+export function reportText(report: ExactReport): string {
+  return report.text ?? formatExact(report.value);
+}
 
 type Work = { all: number; re: number; im: number; hits: CancelHit[] };
 
@@ -846,6 +864,64 @@ function zZero(v: Z): boolean {
 
 function zFinite(v: Z): boolean {
   return v.re.isFinite() && v.im.isFinite();
+}
+
+/**
+ * A pole re-read certifies a part when it is the same size as its sibling, or
+ * when this re-read itself produced an exact 0. A zero that merely showed up
+ * (one part of a cancelled sum) was not established. A lost square dozens of
+ * decades below the quotient was not either.
+ */
+function poleRereadHolds(r: ExactReport, fromPoleReread: boolean): boolean {
+  const { re, im } = r.value;
+  if (!re.isFinite() || !im.isFinite()) return false;
+  // A cancelled sum can show an exact 0 beside a stray
+  // (tan(π/2 − 10^(−130)) + tan(−π/2 + 10^(−130)) is not −3×10^(−120) i).
+  // That 0 was not established. The pole re-read was, and so was a root that
+  // is itself the pole: tan(acos(10^(−30))) is 10^30, imag exactly 0.
+  if (re.isZero() || im.isZero()) return fromPoleReread || r.singular === SINGULAR_POLE;
+  if (Math.abs(re.e - im.e) <= 8) return true;
+  const digits = r.digits ?? D.precision;
+  if ((r.absorb2 ?? 0) > digits - 12) return false;
+  const big = Math.max(re.e, im.e);
+  const small = Math.min(re.e, im.e);
+  // The square of the reciprocal sits near −2·big. That part was not established.
+  return small > -2 * big + 4;
+}
+
+/**
+ * A finite value the parser proved real (facts.ts real) has an imaginary part of
+ * exactly 0. Whatever the gates left there is rounding.
+ */
+function provenRealValue(v: Z): Z {
+  if (!zFinite(v) || v.im.isZero()) return v;
+  return { re: v.re, im: ZERO };
+}
+
+/** True when some tan below `root` has its argument on a quarter-turn pole. */
+function nearPoleBelow(root: Node): boolean {
+  const seen = new Set<Node>();
+  const stack: Node[] = [root];
+  const half = Math.PI / 2;
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    const note = precisionNoteOf(node);
+    if (note?.kind === "pole") {
+      try {
+        const arg = floatEvaluate(note.arg);
+        if (Number.isFinite(arg.re) && Math.abs(arg.im) <= 1) {
+          const n = Math.round(arg.re / half);
+          if (n % 2 !== 0 && Math.abs(arg.re - n * half) < 1e-6) return true;
+        }
+      } catch (err) {
+        rethrowBudget(err);
+      }
+    }
+    if (node.type === "eml") stack.push(node.a, node.b);
+  }
+  return false;
 }
 
 /**
@@ -1107,6 +1183,12 @@ function residueMoved(before: Decimal, after: Decimal): boolean {
   if (before.isZero() && after.isZero()) return false;
   if (before.isZero() || after.isZero()) return true;
   return after.sub(before).abs().gt(before.abs().mul("1e-6"));
+}
+
+/** Either part of a finite reading moved between two precisions. */
+function readingMoved(before: ExactReport, after: ExactReport): boolean {
+  if (!zFinite(before.value) || !zFinite(after.value)) return false;
+  return residueMoved(before.value.re, after.value.re) || residueMoved(before.value.im, after.value.im);
 }
 
 /**
@@ -1453,9 +1535,14 @@ function provedByBalls(
  * rounding residue can hold still while its logarithm is a finite number.
  */
 function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport | null {
-  if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN() || report.sawLead) return null;
+  if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return null;
   const gap = report.lossGap ?? 0;
   const digits = report.digits ?? D.precision;
+  // A series shortcut drops terms past its cap, so sin(x) − x can be exactly 0 in the
+  // circuit while the true value is −x³/6. A vanished result there is refused (see
+  // exactReport), and so is the ln 0 it feeds: ln(sin(10^(−100)) − 10^(−100)) is
+  // −691.7 + iπ, not −∞. No precision raise recovers a dropped term.
+  if (report.sawLead) return report.touchedLn0 && gap > digits - 24 ? certifyZero(report) : null;
   if (!(gap > digits - 24)) return null;
   let prec = Math.min(PRECISION_CAP, Math.max(digits, gap + 48));
   for (let hop = 0; hop < 8; hop += 1) {
@@ -1626,7 +1713,32 @@ function nestedTrigTooLarge(root: Node, env: Record<string, C | Z>): boolean {
  * dropped it for sitting more than 160 decades under its sibling. Read the square
  * when it fits in 480 digits. When it does not, that vanished component is not certified.
  * Multiplying by ±i swaps the parts, so either component can be the one that cancelled.
+ * A pure real is re-read the same way. When the square fits, the recovered
+ * imaginary part is kept; when one comes back and cannot be kept, the pure
+ * real is not certified. A real circuit with no imaginary leaf, such as
+ * (10^300+2)^(−1), has no square to recover.
  */
+function hasImagLeaf(root: Node, env: Record<string, C | Z>): boolean {
+  for (const value of Object.values(env)) {
+    const im = value.im;
+    if (typeof im === "number" ? im !== 0 : !im.isZero()) return true;
+  }
+  const seen = new Set<Node>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n || seen.has(n)) continue;
+    seen.add(n);
+    if (n.type === "input" && n.value.im !== 0) return true;
+    if (factsOf(n).imaginaryUnit !== undefined) return true;
+    const note = precisionNoteOf(n);
+    if (note?.kind === "add") stack.push(note.left, note.right);
+    else if (note) stack.push(note.arg);
+    if (n.type === "eml" && n.a && n.b) stack.push(n.a, n.b);
+  }
+  return false;
+}
+
 function settleCrossedSquare(root: Node, env: Record<string, C | Z>, budget: EvalBudget, out: ExactReport): ExactReport | null {
   if (out.sawLead || out.unverified || agreesWithInteger(root, out.value)) return null;
   const v = out.value;
@@ -1635,10 +1747,8 @@ function settleCrossedSquare(root: Node, env: Record<string, C | Z>, budget: Eva
   const work = out.workExp;
   // work 0 is a value that did not cancel, such as sin(−10^(−400)). x − 1 cancels near 1.
   if (work === undefined || !Number.isFinite(work) || work <= 0 || work > 12) return null;
-  const kept = v.re.isZero() ? v.im : v.re;
-  // A pure real from a magnitude inside float range is the leading term, as in (10^300+2)^(−1).
-  // The swapped square is a 10^400 circuit, past float range.
-  if (!v.re.isZero() && passState.firstBig <= 308) return null;
+  const lostRe = v.re.isZero();
+  const kept = lostRe ? v.im : v.re;
   const square = -2 * kept.e;
   if (square <= 24) return null;
   const near = (gap: number) => gap > 24 && Math.abs(gap - square) <= 16;
@@ -1647,8 +1757,15 @@ function settleCrossedSquare(root: Node, env: Record<string, C | Z>, budget: Eva
   const survHit = near(out.surviveLoss ?? 0);
   if (!absorbHit && !survHit) return null;
   const digits = out.digits ?? D.precision;
-  if (absorbHit && square + 48 > PRECISION_CAP) return { ...out, unverified: true };
+  if (absorbHit && square + 48 > PRECISION_CAP) {
+    // Inside float range a real circuit's absorb gap is the next real term, not a lost imaginary.
+    if (!lostRe && passState.firstBig <= 308 && !hasImagLeaf(root, env)) return null;
+    return { ...out, unverified: true };
+  }
   const need = Math.min(PRECISION_CAP, Math.max(digits, square + 48));
+  // A square read with fewer than 36 digits to spare is not resolved to 12:
+  // 10^233/(10^233+i) − 1 kept 14 at 480 and printed −9.9999999998×10^−467.
+  if (square + 36 > need) return { ...out, unverified: true };
   let again: ExactReport;
   try {
     again = atPrecision(need, root, env, budget, false);
@@ -1656,12 +1773,17 @@ function settleCrossedSquare(root: Node, env: Record<string, C | Z>, budget: Eva
     return { ...out, unverified: true };
   }
   if (again.unverified) return again;
-  const real = again.value.re;
-  if (residueMoved(v.im, again.value.im) || !real.isFinite() || real.isZero() || Math.abs(real.e + square) > 8) {
+  const lost = lostRe ? again.value.re : again.value.im;
+  const keptNow = lostRe ? again.value.im : again.value.re;
+  const keptBefore = lostRe ? v.im : v.re;
+  if (residueMoved(keptBefore, keptNow) || !lost.isFinite() || lost.isZero() || Math.abs(lost.e + square) > 8) {
     if (absorbHit && square > (again.digits ?? need) - 24) return { ...out, unverified: true };
+    // An imaginary part came back. Certifying the pure real would drop it.
+    if (!lostRe && lost.isFinite() && !lost.isZero()) return { ...out, unverified: true };
     return null;
   }
-  const room = Math.min(PRECISION_CAP, Math.max(need + 24, (again.workRe ?? 0) - real.e + 36));
+  const lostWork = lostRe ? (again.workRe ?? 0) : (again.workIm ?? 0);
+  const room = Math.min(PRECISION_CAP, Math.max(need + 24, lostWork - lost.e + 36));
   if (room > need) {
     let check: ExactReport;
     try {
@@ -1836,6 +1958,56 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
   return refuse();
 }
 
+/**
+ * A root built by add, sub, mul and div from Gaussian rationals, such as
+ * (10^n + i)/(10^n − i) − 1, has an exact value recorded with it. The passes
+ * read x − 1 near 1, so a square under the linear term can be dropped, read
+ * with too few digits, or past 480 digits refused: (10^233)/(10^233 + i) − 1
+ * printed −9.9999999998×10^−467 for −1×10^−466. Print the recorded value
+ * when the pass agrees with it wherever both carry a part: each part that is
+ * nonzero in both matches to 10^−6, at least one does, and a part the record
+ * has as 0 is under 10^−6 of the pass's other part. A wrong branch in the
+ * circuit moves a part far more than that. A pass with no finite part to
+ * compare keeps its own verdict.
+ */
+function gaussianReport(root: Node, env: Record<string, C | Z>, out: ExactReport): ExactReport {
+  if (Object.keys(env).length > 0) return out;
+  const g = exactGaussianOf(root);
+  if (!g) return out;
+  const v = out.value;
+  if (!v.re.isFinite() || !v.im.isFinite()) return out;
+  // An exact 0 keeps the sign of zero the pass gave it.
+  if (g.re.n === BigInt(0) && g.im.n === BigInt(0)) return out;
+  const part = (q: { n: bigint; d: bigint }, got: Decimal): Decimal => (q.n === BigInt(0) ? (got.isZero() ? got : new D(0)) : new D(q.n.toString()).div(q.d.toString()));
+  const want: Z = { re: part(g.re, v.re), im: part(g.im, v.im) };
+  let anchored = false;
+  // A pass that vanished agrees with a value below its own resolution:
+  // (10^300+i)·(10^300−i)/10^600 − 1 is 10^−600, and 480 digits read 0 + 0i.
+  if (v.re.isZero() && v.im.isZero()) {
+    const digits = out.digits ?? D.precision;
+    const scales = [out.workExp, out.workRe, out.workIm, 0].filter((w): w is number => w !== undefined && Number.isFinite(w));
+    const floor = Math.max(...scales) - digits + 12;
+    const top = Math.max(...[want.re, want.im].filter((x) => !x.isZero()).map((x) => x.e));
+    if (top >= floor) return out;
+    anchored = true;
+  }
+  for (const name of ["re", "im"] as const) {
+    const got = v[name];
+    const exact = want[name];
+    const other = v[name === "re" ? "im" : "re"];
+    if (got.isZero()) continue;
+    if (exact.isZero()) {
+      if (other.isZero() || got.abs().gt(other.abs().mul("1e-6"))) return out;
+      continue;
+    }
+    if (got.sub(exact).abs().gt(exact.abs().mul("1e-6"))) return out;
+    anchored = true;
+  }
+  if (!anchored) return out;
+  if (!out.unverified && formatExact(want) === formatExact(v)) return out;
+  return { ...out, value: want, digits: D.precision, singular: null, nearCut: false, unverified: false };
+}
+
 export function exactReport(
   root: Node,
   env: Record<string, C | Z> = {},
@@ -1843,6 +2015,11 @@ export function exactReport(
   pass = 0,
 ): ExactReport {
   if (pass !== 0) return exactReportCore(root, env, budget, pass);
+  return gaussianReport(root, env, exactReportTop(root, env, budget));
+}
+
+function exactReportTop(root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport {
+  const pass = 0;
   passState.firstTinyParts = { re: 0, im: 0 };
   passState.firstBig = Number.NEGATIVE_INFINITY;
   const out = exactReportCore(root, env, budget, pass);
@@ -1873,7 +2050,30 @@ export function exactReport(
   if (refusedResult(root, env, budget, out)) return { ...out, unverified: true };
   const squared = squaredTinyPart(root, env, budget, out);
   if (squared.unverified) return squared;
-  return holdDustBand(settleCrossedSquare(root, env, budget, squared) ?? squared, root, env, budget);
+  const settled = holdDustBand(settleCrossedSquare(root, env, budget, squared) ?? squared, root, env, budget);
+  return underResolved(settled) ? { ...settled, unverified: true } : settled;
+}
+
+/**
+ * A pure part that a factor of i moved from the other channel. ((10^233+sqrt(−1))·
+ * (10^233−sqrt(−1))/10^466 − 1)·i read 1×10^−466 at 480 digits out of x − 1 on
+ * the real channel, 11 good digits, and printed 1.0000000001×10^−466 i: the
+ * imaginary channel, where it landed, recorded no cancellation. Without the
+ * factor the same value is refused. Measured against the other channel's
+ * scale, fewer than 24 digits to spare is not a certificate.
+ */
+function underResolved(out: ExactReport): boolean {
+  if (out.unverified || out.sawLead) return false;
+  const v = out.value;
+  if (!v.re.isFinite() || !v.im.isFinite() || v.re.isZero() === v.im.isZero()) return false;
+  const name = v.re.isZero() ? "im" : "re";
+  const own = name === "re" ? out.workRe : out.workIm;
+  const other = name === "re" ? out.workIm : out.workRe;
+  // The part's own channel cancelled: its own checks already judged it.
+  if (own !== undefined && Number.isFinite(own) && own >= 1) return false;
+  if (other === undefined || !Number.isFinite(other) || other < 1) return false;
+  const digits = out.digits ?? D.precision;
+  return digits - (other - v[name].e) < 24;
 }
 
 /**
@@ -1968,6 +2168,9 @@ function squaredTinyPart(root: Node, env: Record<string, C | Z>, budget: EvalBud
   const dependent = usable;
   const floor = Math.min(low, passState.firstTinyParts.re, passState.firstTinyParts.im);
   const need = -2 * floor + 48;
+  // The pass already had room for that square (a near-pole tan re-read at gap+precision).
+  // The zero component is the one that reading produced, not a part still to be found.
+  if ((out.digits ?? D.precision) >= need) return out;
   const first = Math.min(PRECISION_CAP - 24, Math.max(D.precision + 24, need));
   // A reading that fits the square and shows no part settles it: the part is 0.
   // One that cannot fit it (past 480 digits) refuses when the probe saw the part.
@@ -1992,7 +2195,27 @@ function squaredTinyPart(root: Node, env: Record<string, C | Z>, budget: EvalBud
     return dependent ? { ...out, unverified: true } : out;
   }
   // A part that appears and then moves is rounding, and the result is not certified.
-  if (b.unverified || residueMoved(a.value[which], b.value[which]) || residueMoved(a.value[other], b.value[other])) return { ...out, unverified: true };
+  if (b.unverified || residueMoved(a.value[which], b.value[which]) || residueMoved(a.value[other], b.value[other])) {
+    // A part that keeps falling, and already sits more than the working precision below
+    // its sibling, is not a component: tan(acos(10^(−100))) left ~10^(−247) beside 10^100.
+    const sib = a.value[other];
+    const part = a.value[which];
+    const next = b.value[which];
+    if (
+      !b.unverified &&
+      part.isFinite() &&
+      next.isFinite() &&
+      sib.isFinite() &&
+      !sib.isZero() &&
+      !part.isZero() &&
+      part.e < sib.e - D.precision &&
+      next.e < part.e &&
+      !residueMoved(a.value[other], b.value[other])
+    ) {
+      return out;
+    }
+    return { ...out, unverified: true };
+  }
   return { ...out, value: a.value, digits: a.digits };
 }
 
@@ -2059,13 +2282,59 @@ function exactReportCore(
     }
   }
   passState.lossGap = 0;
-  const report = exactReportOnce(root, env, budget);
+  let report = exactReportOnce(root, env, budget);
   if (pass === 0) {
     passState.firstTinyParts = { re: passState.tinyRe, im: passState.tinyIm };
     passState.firstBig = passState.biggest;
   }
   // Pass 3 is a raised pass whose caller judges a tiny part itself, so it is not scrubbed.
   if (pass !== 0) return pass === 3 ? report : present(report);
+  // A pole re-read is accepted only when both parts are certified: exact 0, or the
+  // same size as its sibling. A later hop may clear a lost square (tan(acos(10^(−120)))).
+  // A square that is still there (tan(−π/2 − 10^(−126)) is 10^126, not 3×10^(−253) i)
+  // is refused. The whole value goes out through release.
+  let fromPoleReread = false;
+  // A tan under a sum or a negation is not the root, and its re-read still
+  // owns both parts. −tan(−π/2 − 10^(−64)) is that case.
+  const below = nearPoleBelow(root);
+  const release = (r: ExactReport): ExactReport => {
+    if (r.unverified || !zFinite(r.value) || poleRereadHolds(r, fromPoleReread)) return r;
+    // The re-read, a later hop that starts from a finite near-pole value
+    // (tan(−π/2 − 10^(−64)) is already finite at 120 digits), and the same
+    // re-read under a parent, must not certify a stray part. A zero on a
+    // cancelled sum was not established; a zero the re-read or the pole
+    // itself produced stays.
+    // tan(−π/2 − 10^(−64)) + 1 rebuilds the sum, so the pole note is gone on
+    // the app and on the wire. The read already sits at the 480-digit cap and
+    // the lost square is still both parts (10^64 − 10^(−353) i). A square that
+    // was absorbed on the way up, as in (10^400 + i)/7, is a real value.
+    // tan(π/2 + 10^(−64)) + 1 has no such square and stays.
+    const pastCapSquare =
+      (r.digits ?? 0) >= PRECISION_CAP &&
+      !r.value.re.isZero() &&
+      !r.value.im.isZero() &&
+      (r.absorb2 ?? 0) + 48 > PRECISION_CAP;
+    if (fromPoleReread || r.singular === SINGULAR_POLE || below || pastCapSquare) return certifyZero(r);
+    return r;
+  };
+  // cosSin snaps an angle within 10^(−(P−8)) of a quarter turn onto that axis, so a genuine
+  // offset smaller than the tolerance becomes a pole: tan(acos(10^(−120))) was NaN, and the
+  // value is 10^120. Read again where the tracked tiny fits. A true pole has no such tiny.
+  if (!zFinite(report.value) && report.singular === SINGULAR_POLE) {
+    const need = demandedTinyDigits(root, env);
+    const digits = report.digits ?? D.precision;
+    if (need > digits && need <= PRECISION_CAP) {
+      try {
+        const again = atPrecision(need, root, env, budget);
+        if (zFinite(again.value) && !again.unverified) {
+          fromPoleReread = true;
+          report = again;
+        }
+      } catch (err) {
+        rethrowBudget(err);
+      }
+    }
+  }
   // A nonzero real term was absorbed into a larger real value inside a gate, and
   // either the result is at or below that absorbed term's scale, or a cancellation
   // uncovered it. Raise precision so the absorbed term is kept, or refuse past cap.
@@ -2084,15 +2353,41 @@ function exactReportCore(
   // A second-order term (x^2/2 of exp, t^2/2 of cos) matters when the result vanished or sits at its
   // scale. A smaller one beside a larger result (sqrt(1 + 1e-130) - 1 - 0.5e-130, sin(2/exp(200)),
   // where the tiny angle is cancellation noise) is hundreds of digits below it and is left alone.
+  // A series shortcut is not an exemption once a later cancellation can amplify that lost square
+  // into a visible component: tan(acos(10^(−100))) is 10^100, and the lost square left a certified −i.
   const secondOrderGap = (r: ExactReport): number => {
     const gap = r.absorb2 ?? 0;
     const digits = r.digits ?? D.precision;
     if (gap <= digits - 12) return 0;
-    if (r.sawLead || agreesWithInteger(root, r.value)) return 0;
+    if (agreesWithInteger(root, r.value)) return 0;
+    const amplified = (r.surviveLoss ?? 0) > 8 || (r.lossGap ?? 0) > 8 || r.absorbExposed === true;
+    if (r.sawLead && !amplified) return 0;
     if (vanished(r.value)) return gap;
     const top = exponentCeil(r.value);
     if (Number.isFinite(top) && top <= 24 - gap) return gap;
-    return 0;
+    // A cancellation can leave exactly that dropped term, and a later factor scales it up:
+    // 10^300·(exp(10^(−250)) − 1 − 10^(−250)) is 10^300·x²/2 = 5×10^(−201), and its
+    // 5×10^(−185) sat far above 10^(−501). When the pass cancelled, the term matters.
+    // Only when the lifted cancellation reaches down to the dropped term (lift gap 469 beside
+    // the term's 501): cos(10^(−300)) (lift 300, term 601) and ((1 + 10^(−130)) − 1) + i/2
+    // (lift 130, term 519) keep their values.
+    if (gap > PRECISION_CAP - 48 && (r.surviveLoss ?? 0) > 8 && (r.liftGap ?? 0) >= gap - 48) return gap;
+    // A small result is the square itself (or noise under it) and stays. A large one can be
+    // the near-pole quotient, where dividing by the lost square leaves a spurious component.
+    // A gap far past twice that magnitude is a deeper term, already below the quotient.
+    if (!amplified || !Number.isFinite(top) || top < 0) return 0;
+    if (gap > 2 * top + digits + 24) return 0;
+    // The square does not fit under the cap. A component still sitting beside the
+    // quotient is the lost term and is not certified; a component that already
+    // cleared is the real value (tan(acos(10^(−120))) at the second reading).
+    // Two parts of one magnitude are the value, not a square beside a quotient:
+    // tanh(acosh(−10^(−130)) + 10^(−130)) is 5×10^129 − 5×10^129 i.
+    if (gap + 48 > PRECISION_CAP) {
+      if (r.value.re.isZero() !== r.value.im.isZero()) return 0;
+      if (!r.value.re.isZero() && Math.abs(r.value.re.e - r.value.im.e) <= 8) return 0;
+      return gap;
+    }
+    return gap;
   };
   const absorbedGap = (r: ExactReport): number => Math.max(firstOrderGap(r), secondOrderGap(r));
   const absorbedMatters = (r: ExactReport): boolean => absorbedGap(r) > 0;
@@ -2178,9 +2473,22 @@ function exactReportCore(
         if (full > rd) {
           const wider = atPrecision(full, root, env, budget);
           if (!wider.unverified) {
+            const before = revealed;
             const widerNonzeroResidue = residueParts(wider).some((name) => !wider.value[name].isZero());
             revealed = widerNonzeroResidue ? settleResidue(wider, root, env, budget) : wider;
             if (revealed.unverified) return revealed;
+            // Two readings of a deep cancellation must agree. 10^60·(exp(10^(−200)) − 1 − 10^(−200))
+            // read 10^(−213) at 273 digits and 10^(−260) at 320 (truth 5×10^(−341)): rounding
+            // noise times 10^60 at each precision. Raise until two readings agree, or refuse.
+            let prev = before;
+            for (let hop = 0; hop < 6 && readingMoved(prev, revealed); hop += 1) {
+              const at = revealed.digits ?? full;
+              if (at >= PRECISION_CAP) return certifyZero(revealed);
+              prev = revealed;
+              revealed = atPrecision(Math.min(PRECISION_CAP, at + 48), root, env, budget);
+              if (revealed.unverified) return revealed;
+            }
+            if (readingMoved(prev, revealed)) return certifyZero(revealed);
           }
         }
       }
@@ -2192,7 +2500,7 @@ function exactReportCore(
         if (raised.unverified) return raised;
         revealed = raised;
       }
-      return preferExactInfinity(confirmDust(present(revealed), root, env, budget), root, env, budget);
+      return release(preferExactInfinity(confirmDust(present(revealed), root, env, budget), root, env, budget));
     }
     if (lostGapOf(report) > D.precision + 4) {
       const abNeed = lostGapOf(report) + 48;
@@ -2203,9 +2511,9 @@ function exactReportCore(
       const nonzeroResidue = residueParts(again).some((name) => !again.value[name].isZero());
       const revealed = nonzeroResidue ? settleResidue(again, root, env, budget) : again;
       if (revealed.unverified) return revealed;
-      return preferExactInfinity(confirmDust(present(revealed), root, env, budget), root, env, budget);
+      return release(preferExactInfinity(confirmDust(present(revealed), root, env, budget), root, env, budget));
     }
-    return present(report);
+    return release(present(report));
   }
   let initial = report;
   // A dust-band snap read as ln 0 is an infinity the pass did not prove. The
@@ -2220,8 +2528,14 @@ function exactReportCore(
   }
   let settled = initial;
   if (hiddenComponent(initial.value)) {
-    const digits = Math.min(PRECISION_CAP, Math.max(Math.max(initial.value.re.e, initial.value.im.e) + 48, (initial.digits ?? D.precision) + 32));
-    if (digits > (initial.digits ?? D.precision)) settled = atPrecision(digits, root, env, budget);
+    const have = initial.digits ?? D.precision;
+    const cover = Math.max(initial.value.re.e, initial.value.im.e) + 48;
+    // A pass that already covered the missing component (the near-pole re-read) is not
+    // bumped by another 32 digits: that re-opened a square the higher pass had resolved.
+    if (cover > have) {
+      const digits = Math.min(PRECISION_CAP, Math.max(cover, have + 32));
+      if (digits > have) settled = atPrecision(digits, root, env, budget);
+    }
   }
   if (settled.unverified) return settled;
   // A log just off the negative real axis lost its side (see passState.cutGap). Read again where
@@ -2254,7 +2568,7 @@ function exactReportCore(
         return certifyZero(first);
       }
       if (second.unverified || hidden.some((name) => residueMoved(first.value[name], second.value[name]))) return certifyZero(first);
-      return first;
+      return release(first);
     }
   }
   // A lifted tiny sum keeps (precision − gap) digits, and the work tally does not see it:
@@ -2299,15 +2613,28 @@ function exactReportCore(
         }
       }
     } else if (sl > 8 && digits - sl < D.precision - 12 && digits < PRECISION_CAP) {
-      const target = Math.min(PRECISION_CAP, sl + D.precision);
+      // A lifted cancellation can lose more than any one gate: (exp(x) − 1) − x for
+      // x = 10^(−200) loses 200 digits in each of two gates, and 10^60 times it read
+      // 10^(−260) at 320 digits (truth 5×10^(−341)). The lift gap sees the total.
+      const target = Math.min(PRECISION_CAP, Math.max(sl, settled.liftGap ?? 0) + D.precision);
       if (target > digits) {
         const raised = atPrecision(target, root, env, budget);
-        if (!raised.unverified) settled = raised;
+        if (!raised.unverified) {
+          const moved = residueMoved(settled.value.re, raised.value.re) || residueMoved(settled.value.im, raised.value.im);
+          if (moved) {
+            if (target >= PRECISION_CAP) return certifyZero(raised);
+            const check = atPrecision(Math.min(PRECISION_CAP, target + 48), root, env, budget);
+            if (check.unverified || residueMoved(raised.value.re, check.value.re) || residueMoved(raised.value.im, check.value.im)) {
+              return certifyZero(raised);
+            }
+            settled = check;
+          } else settled = raised;
+        }
       }
     }
   }
   const besideTiny = recoverTinyPart(settled, root, env, budget);
-  if (besideTiny) return preferExactInfinity(besideTiny, root, env, budget);
+  if (besideTiny) return release(preferExactInfinity(besideTiny, root, env, budget));
   // ln(−2 − 10^(−p) i) collapses onto the cut once p passes the working
   // precision, and the composed log then certifies +π. The point is still
   // below the axis. Raise precision until the known power is visible, or
@@ -2324,7 +2651,7 @@ function exactReportCore(
   const shown = confirmDust(present(settled), root, env, budget);
   // Two agreeing precisions can both print ln(noise) of an exact cancellation.
   // The enclosure is what decides, including a cancellation of only a few digits.
-  return preferExactInfinity(shown, root, env, budget);
+  return release(preferExactInfinity(shown, root, env, budget));
 }
 
 /**
@@ -2488,7 +2815,8 @@ function exactReportOnce(
       const w = memo.get(beside.other);
       if (!h || !w) throw new EmlError("Could not evaluate this circuit.");
       const op = beside.op === "add" ? (x: Decimal, y: Decimal) => x.add(y) : (x: Decimal, y: Decimal) => x.sub(y);
-      const value = lifted({ re: op(h.re, w.re), im: op(h.im, w.im) }, h, w);
+      const summed = lifted({ re: op(h.re, w.re), im: op(h.im, w.im) }, h, w);
+      const value = isProvenReal(n) ? provenRealValue(summed) : summed;
       // A real part rounded away beside the integer is recorded like any other gate's.
       const outerAbsorbRe = passState.absorbRe;
       const outerAbsorbReTerm = passState.absorbReTerm;
@@ -2557,7 +2885,8 @@ function exactReportOnce(
     // already be cached. The cache entry is the exp formula. Recompute so an
     // infinite argument stays undefined instead of that cached infinity.
     const angle = trigArg(n);
-    const hit = nocache || angle ? undefined : cache.get(n);
+    // A node proven real is read again too: a value cached before the mark kept its stray part.
+    const hit = nocache || angle || isProvenReal(n) ? undefined : cache.get(n);
     if (hit) {
       memo.set(n, hit.value);
       noteSeen(hit.value);
@@ -2665,11 +2994,21 @@ function exactReportOnce(
         if (hidden.gap > passState.absorb2) passState.absorb2 = hidden.gap;
       }
     }
-    const value = lifted(
+    const gated = lifted(
       angleInfinite ? { re: NAN, im: NAN } : exactEml(turn, b, aNoisy, bNoisy, cutImOf.get(n.a) === true, cutImOf.get(n.b) === true),
       a,
       b,
     );
+    // tan of a real is real. Near a pole the exp form divides by 1 + e^(2iz), whose
+    // real part is the square of the offset, and that square's rounding comes out
+    // as an imaginary part with no sign of its own: atanh(tan(π/2 + 10^(−30)))
+    // was −π/2·i, and the value is +π/2·i. An angle this pass holds with an exact 0
+    // imaginary part turned e^(2iz) on the unit circle, so the gates' imaginary
+    // part is that rounding and nothing else. The parser's proof covers a node
+    // whose tan gates were rebuilt without the note (tan(…) + 1).
+    const realTan =
+      !!angleValue && precisionNoteOf(n)?.kind === "pole" && angleValue.re.isFinite() && angleValue.im.isZero();
+    const value = !angleInfinite && (realTan || isProvenReal(n)) ? provenRealValue(gated) : gated;
     const subCutIm = !angleInfinite && passState.gateCutIm;
     cutImOf.set(n, subCutIm);
     const subRangeLost = passState.rangeLost || rangeLostOf.get(n.a) === true || rangeLostOf.get(n.b) === true;
@@ -2984,21 +3323,18 @@ function restorePass(saved: PassState): void {
 }
 
 /**
- * Upper bank for an arcosh argument whose float imaginary part is −0.
- * A negative exact imaginary part, including −0, is the lower bank.
- * An unverified non-negative part is unknown. Restores the exact pass so a
- * float evaluation can ask during another exact report.
+ * The exact value of an arcosh gate whose float argument sits on the cut,
+ * rounded to float. Float noise can pick either bank, or the other root,
+ * so float evaluation takes this instead. Null when exact refuses. Restores
+ * the exact pass so a float evaluation can ask during another exact report.
  */
-export function exactArcoshUpper(node: Node): boolean | null {
+export function exactArcoshFloat(node: Node, env: Record<string, C>): C | null {
   const saved = snapshotPass();
   const prec = D.precision;
   try {
-    const ex = exactReport(node, {}, { maxNodes: 80_000 });
-    const im = ex.value.im;
-    if (!im.isFinite()) return null;
-    if (im.isNeg()) return false;
-    if (ex.unverified) return null;
-    return true;
+    const ex = exactReport(node, env, { maxNodes: 80_000 });
+    if (ex.unverified || !ex.value.re.isFinite() || !ex.value.im.isFinite()) return null;
+    return exactToFloat(ex.value);
   } catch {
     return null;
   } finally {
@@ -3007,7 +3343,7 @@ export function exactArcoshUpper(node: Node): boolean | null {
   }
 }
 
-registerArcoshSign(exactArcoshUpper);
+registerArcoshExact(exactArcoshFloat);
 
 // beyondFloatBound lives in ./float-bound so the screen can load it without decimal.js.
 export { beyondFloatBound } from "./float-bound";

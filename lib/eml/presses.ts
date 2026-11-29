@@ -20,7 +20,7 @@ export type PressPreview = {
 export function encodePressToken(token: string): string | null {
   if (token === "1") return "1";
   if (token === "E") return "0";
-  if (token === "x" || token === "y") return token;
+  if (token === "x" || token === "y" || token === "z") return token;
   return null;
 }
 
@@ -45,7 +45,7 @@ export function previewPresses(full: string, presses = BigInt(full.length), limi
     preview: truncated ? `${body}…` : body,
     presses,
     truncated,
-    usesVariables: /[xy]/.test(full),
+    usesVariables: /[xyz]/.test(full),
     copyable: BigInt(full.length) === presses,
   };
 }

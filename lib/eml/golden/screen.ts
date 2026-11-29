@@ -6,7 +6,7 @@ import { beyondFloatBound } from "../float-bound";
 import { formatC } from "../format";
 import { seriesShortcutNote } from "../library";
 import { evaluateReport, type Node } from "../node";
-import { exactToFloat, exactUnderflowsFloat, formatExact, type ExactReport } from "../exact";
+import { exactToFloat, exactUnderflowsFloat, reportText, type ExactReport } from "../exact";
 import { pressPreviewForNode } from "../presses";
 import { reportNode } from "../packed-eval";
 
@@ -27,12 +27,14 @@ export function screenOf(node: Node, report: ExactReport, maxNodes: number): Scr
     exactText = "—";
     exactNotes.push("couldn't verify");
   } else if (report.singular !== null) {
-    exactText = formatExact(report.value).replace(/\u200b/g, "");
+    exactText = reportText(report).replace(/\u200b/g, "");
     exactNotes.push(`singular:${report.singular}`);
   } else {
-    exactText = formatExact(report.value).replace(/\u200b/g, "");
+    exactText = reportText(report).replace(/\u200b/g, "");
     exactNotes.push("certified");
   }
+  if (report.zeroBound?.re !== undefined) exactNotes.push(`re:0-to-${report.zeroBound.re}-digits`);
+  if (report.zeroBound?.im !== undefined) exactNotes.push(`im:0-to-${report.zeroBound.im}-digits`);
   if (report.touchedLn0) exactNotes.push("ln0");
   if (report.nearCut) exactNotes.push("near-cut");
   if (seriesShortcutNote(node)) exactNotes.push("series-shortcut");

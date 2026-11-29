@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_SUB_WORD, APP_WORDS, LEAN_VERIFIED_THEOREMS, nodeToLean4Snippet, variableRpnFromNode } from "../lib/eml/export";
+import { APP_LONG_WORDS } from "../lib/eml/appLongWords";
+import { cyrb53 } from "../lib/eml/hash";
 import { certifyRpnForLean, certifyRpnForLeanExt, rpnToLeanBits } from "../lib/eml/leanCert";
 import { E, ONE, V, nodeFromRpn } from "../lib/eml/node";
 import { compileExpression } from "../lib/eml/parse";
@@ -128,6 +130,35 @@ for (const [name, { source, word }] of Object.entries(APP_WORDS)) {
   const proof = word.length > 1000 ? "by decide" : "rfl";
   lines.push(`example : Eml.AppOps.${name}Toks = [${word.split("").map((ch) => tokenName[ch]).join(", ")}] := ${proof}`);
 }
+// The long words (Eml.AppAsin, Eml.AppMinMax): too long for `decide`, so Lean builds each
+// list from proved words and `#eval` compares it with the compiler's word, written out here.
+const longDir = path.join(leanDir, ".lake", "app-long");
+fs.mkdirSync(longDir, { recursive: true });
+for (const [name, long] of Object.entries(APP_LONG_WORDS)) {
+  const compiled = variableRpnFromNode(compileExpression(long.source, { x: V("x"), y: V("y") }), 1_000_000);
+  if (!compiled || compiled.length !== long.length || cyrb53(compiled) !== long.hash) {
+    throw new Error(`The compiler's ${long.source} circuit (K ${compiled?.length ?? "?"}) is not APP_LONG_WORDS.${name}.`);
+  }
+  const file = path.join(longDir, `${name}.txt`);
+  fs.writeFileSync(file, compiled, "utf8");
+  const rel = path.relative(leanDir, file).split(path.sep).join("/");
+  lines.push("#eval show IO Unit from do");
+  lines.push(`  let want ← IO.FS.readFile "${rel}"`);
+  lines.push(`  unless Eml.AppOps.toksString ${long.lean} == want do`);
+  lines.push(`    throw <| IO.userError "${long.lean} is not the compiler's ${long.source} circuit"`);
+}
+for (const thm of [
+  "Eml.AppOps.avg_correct",
+  "Eml.AppOps.hypot_real_correct",
+  "Eml.AppOps.logBase_correct",
+  "Eml.AppOps.abs_real_correct",
+  "Eml.AppAsin.asin_correct",
+  "Eml.AppAsin.asin_real_correct",
+  "Eml.AppAsin.acos_real_correct",
+  "Eml.AppAsin.asinh_real_correct",
+  "Eml.AppMinMax.min_real_correct",
+  "Eml.AppMinMax.max_real_correct",
+]) lines.push(`#check @${thm}`);
 lines.push("#check @Eml.AppOps.add_correct");
 lines.push("#check @Eml.AppOps.mul_correct");
 lines.push("");
