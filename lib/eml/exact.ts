@@ -1459,7 +1459,17 @@ function refusedResult(root: Node, env: Record<string, C | Z>, budget: EvalBudge
     if (!zFinite(v)) return out.singular === SINGULAR_NONFINITE;
     const top = exponentCeil(v);
     if (top >= -300 && top < passState.firstBig - (digits - 12)) {
-      if (!confirmedBeside(root, env, budget, v, digits)) return true;
+      // N3 at k=114, h=10^(−40), g=+i·10^(−114) keeps 40 digits of e − ln(g·h)
+      // (357.316…). The same shape with g=−i keeps 6, the lost residue, and
+      // stays refused. Confirm stability 48 digits away when relying on surviveLoss.
+      const stableSurvive = (): boolean => {
+        if ((out.surviveLoss ?? 0) < 12) return false;
+        const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
+        if (checkDigits === digits || checkDigits < D.precision) return false;
+        const other = atPrecision(checkDigits, root, env, budget, false);
+        return !other.unverified && zFinite(other.value) && exactClose(other.value, v.re, v.im, 12);
+      };
+      if (!stableSurvive() && !confirmedBeside(root, env, budget, v, digits)) return true;
     }
   }
   // A second-order term (x²/2 of exp or cos) was rounded into 1 inside a gate and the
@@ -1575,14 +1585,27 @@ function provedByBalls(
  */
 function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport | null {
   if (zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return null;
-  const gap = report.lossGap ?? 0;
+  const loss = report.lossGap ?? 0;
   const digits = report.digits ?? D.precision;
   // A series shortcut drops terms past its cap, so sin(x) − x can be exactly 0 in the
   // circuit while the true value is −x³/6. A vanished result there is refused (see
   // exactReport), and so is the ln 0 it feeds: ln(sin(10^(−100)) − 10^(−100)) is
   // −691.7 + iπ, not −∞. No precision raise recovers a dropped term.
-  if (report.sawLead) return report.touchedLn0 && gap > digits - 24 ? certifyZero(report) : null;
+  if (report.sawLead) return report.touchedLn0 && loss > digits - 24 ? certifyZero(report) : null;
+  // A bound g whose square was absorbed never sets lossGap: E(1, E(−10^(−120), E(1, 1)))
+  // certifies ∞ (truth 279.028… + πi). The absorbed square is the same snap.
+  // A loss gap still refuses when the enclosure fails. An absorb2-only snap must
+  // not: E(1, exp(10^(−114))−1) is ∞ on the first pass and a finite after the
+  // raise, and refusing here skips that raise.
+  const bound = Object.keys(env).length > 0;
+  const lossOpens = loss > digits - 24;
+  // A square past the cap is not a residue the enclosure can recover.
+  // T4 at g = 10^(−500) is +∞ on the pass (truth 1154…); starting at 480
+  // made the enclosure agree with that infinity.
+  const absorb = bound ? (report.absorb2 ?? 0) : 0;
+  const gap = Math.max(loss, absorb <= PRECISION_CAP ? absorb : 0);
   if (!(gap > digits - 24)) return null;
+  const unproved = (): ExactReport | null => (lossOpens ? certifyZero(report) : null);
   let prec = Math.min(PRECISION_CAP, Math.max(digits, gap + 48));
   for (let hop = 0; hop < 8; hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
@@ -1590,7 +1613,7 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
       enclosed = ballEnclose(root, env, prec, budget);
     } catch (err) {
       rethrowBudget(err);
-      return certifyZero(report);
+      return unproved();
     }
     if (enclosed.ok) {
       const proved = provedByBalls(enclosed.balls);
@@ -1599,6 +1622,9 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
           // The snap is the proved infinity. Keep that report so the screen shows
           // it, and so the ordinary refusal rules still apply. A later precision
           // hop must not replace it: this return is that guard.
+          // An absorb2-only infinity is not that proof: the raise may still
+          // recover the finite (T1 at g = 10^(−114)).
+          if (!lossOpens) return null;
           const same =
             report.value.re.isFinite() === proved.value.re.isFinite() &&
             report.value.im.isFinite() === proved.value.im.isFinite() &&
@@ -1608,20 +1634,25 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
         }
         // The residue is not 0. Certify the center the enclosure proved, not a
         // second reading rounded back to the working precision.
-        const out: ExactReport = {
-          ...report,
-          value: proved.value,
-          digits: prec,
-          singular: null,
-          touchedLn0: false,
-          nearCut: false,
-        };
-        ballProved.add(out);
-        return out;
+        // Fewer than 12 digits is a short rounding of a lost square, not a
+        // certificate: ln(cosh(10^(−130))−1) pinned −599 at 264 digits (truth
+        // −599.365…). Raise until 12 digits are inside the radius, or refuse.
+        if (proved.digits >= 12) {
+          const out: ExactReport = {
+            ...report,
+            value: proved.value,
+            digits: prec,
+            singular: null,
+            touchedLn0: false,
+            nearCut: false,
+          };
+          ballProved.add(out);
+          return out;
+        }
       }
-      if (proved === null) return certifyZero(report);
+      if (proved === null) return unproved();
     } else if (enclosed.reason !== "fail" && enclosed.reason !== "overflow" && enclosed.reason !== "ln-unconverged") {
-      return certifyZero(report);
+      return unproved();
     }
     const next = Math.min(PRECISION_CAP, prec + 48);
     if (next <= prec) break;
@@ -1630,8 +1661,22 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
   // The enclosure never proved this infinity. exp(g)−1−g is g²/2; when that
   // square is past the working precision the ball fails at every hop and the
   // pass's ln 0 is not a proof. Refuse. An identity the enclosure does prove
-  // returned above, as an exact infinity.
-  return certifyZero(report);
+  // returned above, as an exact infinity. An absorb2-only miss leaves the
+  // raise in charge.
+  // 1111E1111EE1EEEE11EEE is +∞ and the enclosure never opens exp(+∞).
+  // A −∞ is the log of a dropped square and stays refused. A bound g at
+  // 10^(−500) is the same pass +∞ (truth 1154…) and is not that word.
+  const missed = unproved();
+  if (
+    missed &&
+    Object.keys(env).length === 0 &&
+    (report.absorb2 ?? 0) === 0 &&
+    (report.absorbRe ?? 0) === 0 &&
+    report.value.im.isZero() &&
+    !report.value.re.isFinite() &&
+    !report.value.re.isNeg()
+  ) return report;
+  return missed;
 }
 
 /**
@@ -1928,16 +1973,38 @@ function proveRefusedFinite(report: ExactReport, root: Node, env: Record<string,
  * refusal. An enclosure that proves an exact infinity replaces the finite.
  */
 function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z>, budget: EvalBudget): ExactReport {
-  if (report.unverified || report.sawLead || report.touchedLn0 !== true) return report;
+  if (report.unverified || report.sawLead) return report;
+  // T4 at g = 10^(−114) + 10^(−114)i certifies 265.213 − π/2 i and never touches
+  // ln 0, so the touchedLn0 gate used to skip it (truth 264.866 − π/4 i). A bound
+  // variable with a lost square is that dust band. T8 is the same square under a
+  // magnitude of 3, below the 20 cutoff. If the enclosure cannot pin it, keep the
+  // pass: a correct bound row must not become a refusal.
+  const boundDust = report.touchedLn0 !== true && Object.keys(env).length > 0;
+  if (report.touchedLn0 !== true && !boundDust) return report;
   if (!zFinite(report.value) || report.value.re.isNaN() || report.value.im.isNaN()) return report;
   const magnitude = D.max(report.value.re.abs(), report.value.im.abs());
-  if (magnitude.lt(20)) return report;
+  if (!boundDust && magnitude.lt(20)) return report;
   const digits = report.digits ?? D.precision;
   const lost = Math.max(report.lossGap ?? 0, report.surviveLoss ?? 0, report.absorb2 ?? 0, report.absorbRe ?? 0);
   if (!(lost > digits - 8)) return report;
-  const refuse = (): ExactReport => ({ ...report, unverified: true });
-  let prec = Math.min(PRECISION_CAP, Math.max(digits, D.precision));
-  for (let hop = 0; hop < 2; hop += 1) {
+  const refuse = (): ExactReport => (boundDust ? report : { ...report, unverified: true });
+  // N3 at k=20, g=+i·10^(−20), h=10^(−10) keeps 80 digits of 71.795… − π/2 i,
+  // and the enclosure never opens. Fewer than 12 surviving digits is the lost
+  // residue (N3 at k=114, g=−i·10^(−114), 6 digits) and stays refused.
+  // Never trust an unclosed dust band when a reading 48 digits away moves:
+  // ln of rounding noise shifts by ~110.5 across a 48-digit step, whereas a
+  // resolved value (k=130/150/170 at 480 vs 432, or N3 at 120 vs 168) agrees.
+  const unfinished = (): ExactReport => {
+    if (boundDust || (report.surviveLoss ?? 0) < 12) return refuse();
+    const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
+    if (checkDigits === digits || checkDigits < D.precision) return refuse();
+    const other = atPrecision(checkDigits, root, env, budget, false);
+    if (other.unverified || !zFinite(other.value)) return refuse();
+    if (!exactClose(other.value, report.value.re, report.value.im, 12)) return refuse();
+    return report;
+  };
+  let prec = boundDust ? Math.min(PRECISION_CAP, Math.max(digits, lost + 48)) : Math.min(PRECISION_CAP, Math.max(digits, D.precision));
+  for (let hop = 0; hop < (boundDust ? 6 : 2); hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
     try {
       enclosed = ballEnclose(root, env, prec, budget);
@@ -1990,11 +2057,14 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
     } else if (enclosed.reason !== "fail" && enclosed.reason !== "overflow" && enclosed.reason !== "ln-unconverged") {
       return refuse();
     }
-    const next = Math.min(PRECISION_CAP, prec + 48);
-    if (next <= prec) return refuse();
+    // T1 at g = i·10^(−200) is −460.517… + π/2 i, and the square sits near
+    // digit 401. Two hops of 48 from 120 never reach it. Jump once.
+    const jumped = !boundDust && hop === 0 && lost > prec + 48 ? lost : prec + 48;
+    const next = Math.min(PRECISION_CAP, jumped);
+    if (next <= prec) return unfinished();
     prec = next;
   }
-  return refuse();
+  return unfinished();
 }
 
 /**
@@ -2544,10 +2614,23 @@ function exactReportCore(
     }
     // A small result is the square itself (or noise under it) and stays. A large one can be
     // the near-pole quotient, where dividing by the lost square leaves a spurious component.
-    // A gap far past twice that magnitude is a deeper term, already below the quotient.
+    // A gap far past twice that magnitude is a deeper term, already below the quotient,
+    // only when that is a proof the dropped term cannot move the printed digits.
+    // ln(-(ln(1+10^(−130))−10^(−130))) sits on the cut: the pass logged the residue
+    // (−867 + πi), not the dropped square (truth −599.365). Raise while a square
+    // still fits under the cap, or refuse.
     if (!amplified || !Number.isFinite(top) || top < 0) return 0;
     if (r.absorb2Exposed === true && (top < 8 || gap > 2 * top + digits + 24)) return gap;
-    if (gap > 2 * top + digits + 24) return 0;
+    if (gap > 2 * top + digits + 24) {
+      // The value sits on the cut, so the magnitude is the log of a residue.
+      // ln(-(ln(1+10^(−130))−10^(−130))) was −867 + πi (truth −599.365).
+      // A later hop's digits pass the loss gap and the same test used to stop:
+      // ln(-(ln(1+10^(−150))−10^(−150))) is still −960 + πi at 271 digits
+      // (loss gap 151; truth −691.469). Raise up to the cap; at the cap,
+      // holdDustBand checks the enclosure and ±48-digit stability.
+      if (r.nearCut === true) return digits < PRECISION_CAP ? Math.min(gap, PRECISION_CAP - 49) : 0;
+      return 0;
+    }
     // The square does not fit under the cap. A component still sitting beside the
     // quotient is the lost term and is not certified; a component that already
     // cleared is the real value (tan(acos(10^(−120))) at the second reading).
