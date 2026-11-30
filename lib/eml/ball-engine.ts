@@ -962,6 +962,26 @@ export function engineEnclose(
       // ln(+∞) is +∞; ln(−∞ ± 0i) is +∞ − iπ, on the cut.
       return [{ re: infinite(false), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
     }
+    // (b1), dirLowerLog: ln of an exact real ±∞ and any finite imaginary ball ψ.
+    // ln(+∞ + iψ) = +∞ + i·0. ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ < 0.
+    // The side tests are strict (center against the upward radius). A −∞ whose ψ is on
+    // neither side is π against −π and is refused. A +∞ in that case carries both zero
+    // signs, because the limit's imaginary part is 0 for every finite ψ. Exact ±0
+    // imaginary parts stay on the branch above. Two candidates are two values, so
+    // neither keeps the key.
+    if (isInf(y.re) && y.re.exact && y.im.v.isFinite() && y.im.r.isFinite()) {
+      const reOut = infinite(false);
+      const imStrictlyPos = y.im.v.gt(y.im.r);
+      const imStrictlyNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
+      if (y.re.v.isNeg()) {
+        if (imStrictlyPos) return [{ re: reOut, im: fromQ(QONE), key }];
+        if (imStrictlyNeg) return [{ re: reOut, im: fromQ(qNeg(QONE)), key }];
+        fail();
+      }
+      if (imStrictlyPos) return [{ re: reOut, im: signedZero(false), key }];
+      if (imStrictlyNeg) return [{ re: reOut, im: signedZero(true), key }];
+      return [{ re: reOut, im: signedZero(false) }, { re: reOut, im: signedZero(true) }];
+    }
     if (!y.re.v.isFinite() || !y.im.v.isFinite()) fail();
     if (zeroVector(y)) sawLn0 = true;
     if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
@@ -1178,6 +1198,47 @@ export function engineEnclose(
     });
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
   const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+    // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
+    // directed infinity succeeds they rebuild the magnitude and can drop the product's
+    // sign. The word is the operation: × and √ of an exact real infinity are the limit,
+    // for every candidate. A pair the limit does not decide falls through to the gates.
+    const exactRealInf = (b: Ball) => isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg();
+    const infTimesFinite = (inf: Ball, fin: Ball): Ball | null => {
+      if (!exactRealInf(inf)) return null;
+      if (!fin.re.v.isFinite() || !fin.im.v.isFinite() || !fin.re.r.isFinite() || !fin.im.r.isFinite()) return null;
+      if (isExactZero(fin.re) && isExactZero(fin.im)) return null;
+      const comp = (c: Comp): Comp | null => {
+        if (isExactZero(c)) return signedZero(false);
+        const neg = c.v.isNeg() && c.v.abs().gt(c.r);
+        if (!neg && !c.v.gt(c.r)) return null;
+        return infinite(inf.re.v.isNeg() !== neg);
+      };
+      const re = comp(fin.re);
+      const im = comp(fin.im);
+      return re && im ? { re, im } : null;
+    };
+    if (op === "mul" && ys && xs.length > 0 && ys.length > 0) {
+      const hits: Ball[] = [];
+      let decided = true;
+      for (const a of xs) {
+        for (const b of ys) {
+          const hit =
+            exactRealInf(a) && exactRealInf(b)
+              ? { re: infinite(a.re.v.isNeg() !== b.re.v.isNeg()), im: signedZero(false) }
+              : infTimesFinite(a, b) ?? infTimesFinite(b, a);
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (!decided) break;
+      }
+      if (decided) return hits;
+    }
+    if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
+      return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
+    }
     if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
     const x = xs[0] as Ball;
     const y = ys ? (ys[0] as Ball) : undefined;
