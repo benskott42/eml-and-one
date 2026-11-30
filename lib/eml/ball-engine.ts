@@ -1627,9 +1627,10 @@ export function engineEnclose(
           const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
           extra = extra.add(m.mul(m).mul(m));
         }
-        // A real leading-term shortcut (sinh, artanh, arcsin of a real) or proven real op stays real:
+        // A real leading-term shortcut (sinh, artanh, arcsin, or tinyRealArgument of a real) or proven real op stays real:
         // the dropped tail is real, so an exact 0 imag is not widened into a bound.
-        const keepIm = keepRealIm || (seriesShortcutText(n) === "series shortcut: the leading term z, for a small |z|" && isExactZero(b.im));
+        const shortcutNote = seriesShortcutText(n);
+        const keepIm = keepRealIm || ((shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT) && isExactZero(b.im));
         return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), key: atom(`W${n.id}`) };
       });
     }

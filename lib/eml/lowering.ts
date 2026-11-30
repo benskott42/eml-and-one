@@ -449,6 +449,32 @@ function combine(a: Node, b: Node, op: "add" | "sub" | "mul" | "div"): CombinedR
     const product = ivMul(ra, rb);
     if (product !== UNKNOWN && (ia === undefined || ib === undefined)) return { range: product };
   }
+  if (
+    op === "div" &&
+    ra.re &&
+    ra.im &&
+    rb.re &&
+    rb.im &&
+    rb.im.lo === 0 &&
+    rb.im.hi === 0 &&
+    (rb.re.lo > 0 || rb.re.hi < 0) &&
+    (Math.abs(rb.re.lo) < 1e-160 || Math.abs(rb.re.hi) > 1e154)
+  ) {
+    const divIv = (num: Iv, den: Iv): Iv | null => {
+      if (num.lo === 0 && num.hi === 0) return { lo: 0, hi: 0 };
+      const qs = [num.lo / den.lo, num.lo / den.hi, num.hi / den.lo, num.hi / den.hi];
+      if (qs.some((q) => !Number.isFinite(q))) return null;
+      const lo = Math.min(...qs);
+      const hi = Math.max(...qs);
+      const iv = widen(lo, hi);
+      if (!iv) return null;
+      const under = qs.some((q) => q === 0);
+      return under ? pad(iv, Number.MIN_VALUE) : iv;
+    };
+    const re = divIv(ra.re, rb.re);
+    const im = divIv(ra.im, rb.re);
+    if (re && im) return { range: { re, im } };
+  }
   if (ra.im && rb.im && ra.re && rb.re && op !== "mul" && op !== "div") {
     const sign = op === "sub" ? -1 : 1;
     const re = ivAdd(ra.re, rb.re, sign);

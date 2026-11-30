@@ -18,6 +18,7 @@ import {
 import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
+import { engineEnclose } from "./ball-engine";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
 import type { ExactParts } from "./exact-parts";
 
@@ -1158,11 +1159,45 @@ function recoverTinyPart(report: ExactReport, root: Node, env: Record<string, C 
   if (hinted <= D.precision) return null;
   if (hinted > PRECISION_CAP) return null;
   const readAt = Math.min(PRECISION_CAP, Math.max(hinted, digits));
+  // When a tiny leaf far below working precision triggers a high-precision probe
+  // (e.g. acos(atan(exp(800))) or acos((2*exp(-300))/(1e-320)^1)), an operation-word
+  // ball enclosure at readAt digits is much faster than re-evaluating hundreds of
+  // EML gates. If it already proves |part| < residueFloor (and contains 0), the
+  // part is guaranteed to be below the noise floor at readAt digits.
+  if (leafHint > D.precision && absorbed === 0 && readAt > 200) {
+    const reportWork = which === "re" ? report.workRe : report.workIm;
+    const floor = reportWork !== undefined && Number.isFinite(reportWork)
+      ? residueFloor(reportWork, readAt)
+      : new D(10).pow(-(readAt - 12));
+    try {
+      const enc = engineEnclose(root, env, readAt, { maxNodes: budget.maxNodes, deadline: budget.deadline, words: true });
+      if (
+        enc.ok &&
+        enc.balls.length > 0 &&
+        enc.balls.every((b) => {
+          const c = b[which];
+          return c.v.isFinite() && c.r.isFinite() && !c.r.isNeg() && c.v.abs().lte(c.r) && c.v.abs().add(c.r).lt(floor);
+        })
+      ) {
+        return null;
+      }
+    } catch (err) {
+      rethrowBudget(err);
+    }
+  }
   let first: ExactReport;
   let second: ExactReport;
   try {
     first = atPrecision(readAt, root, env, budget, false);
     if (first.unverified || first.value[which].isZero()) return null;
+    // A part under the noise of the terms that cancelled at that precision is a
+    // rounding residue even when it holds still: sin(−10^(−400)) leaves ~10^(−801) i.
+    // An absorbed angle alone is not a cancellation: (10^300 + 2i)^(−1) rotates its
+    // −2×10^(−600) i out of −π + 2.9×10^(−303), under a work tally of size 1.
+    // Check before taking the second reading so pure rounding dust does not pay for
+    // an extra near-cap pass (e.g. acos(atan(exp(800))) and acos(2*exp(-300)/1e-320)).
+    const work = which === "re" ? first.workRe : first.workIm;
+    if (leafHint > D.precision && work !== undefined && Number.isFinite(work) && first.value[which].abs().lt(residueFloor(work, first.digits ?? readAt))) return null;
     // The second reading is where the part sits 24 digits above the noise of the
     // terms the gates worked at. A term they absorbed holds still until it fits:
     // sin(2/exp(300)) kept −5.3×10^(−261) i at 179 and 203 digits, and it is 0.
@@ -1173,12 +1208,6 @@ function recoverTinyPart(report: ExactReport, root: Node, env: Record<string, C 
     rethrowBudget(err);
     return null;
   }
-  // A part under the noise of the terms that cancelled at that precision is a
-  // rounding residue even when it holds still: sin(−10^(−400)) leaves ~10^(−801) i.
-  // An absorbed angle alone is not a cancellation: (10^300 + 2i)^(−1) rotates its
-  // −2×10^(−600) i out of −π + 2.9×10^(−303), under a work tally of size 1.
-  const work = which === "re" ? first.workRe : first.workIm;
-  if (leafHint > D.precision && work !== undefined && Number.isFinite(work) && first.value[which].abs().lt(residueFloor(work, first.digits ?? readAt))) return null;
   // A part that moves with the precision is dust, and the scrubbed value stands.
   if (second.unverified || residueMoved(first.value[which], second.value[which])) return null;
   return first;
