@@ -5,7 +5,7 @@
  */
 import type { C } from "./complex";
 import { ballExactReport } from "./ball-report";
-import { exactReport, type ExactReport } from "./exact";
+import { exactReport, type ExactReport, type Z } from "./exact";
 import { isolateCircuit, substitute, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
@@ -19,7 +19,7 @@ export function defaultExactEngine(): ExactEngineName {
 }
 
 /** The report from the chosen engine. */
-export function engineReport(target: Node, env: Record<string, C> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
+export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
   return engine === "ball" ? ballExactReport(target, env, budget) : exactReport(target, env, budget);
 }
 
@@ -31,7 +31,7 @@ export type PackedEnvNodes = Record<string, { tokens: Wire[]; root: number }>;
 export function reportNode(
   node: Node,
   maxNodes = WORKER_NODE_BUDGET,
-  env: Record<string, C> = {},
+  env: Record<string, C | Z> = {},
   envNodes?: Record<string, Node>,
   engine: ExactEngineName = defaultExactEngine(),
 ): ExactReport {
@@ -43,7 +43,7 @@ export function reportUnpacked(
   tokens: Wire[],
   root: number,
   maxNodes = WORKER_NODE_BUDGET,
-  env: Record<string, C> = {},
+  env: Record<string, C | Z> = {},
   envNodes?: PackedEnvNodes,
   engine: ExactEngineName = defaultExactEngine(),
 ): { node: Node; report: ExactReport } {
