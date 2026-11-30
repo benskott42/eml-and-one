@@ -196,9 +196,21 @@ Rounds, all corpora:
 | 7 | series shortcuts as remainder balls; the leading-term fold fix | 0 | 143 (shortcut 35, fail 78) | 188 / 5,024 |
 | 8 | the compiler's operation words applied directly (Lean-proved) | 0 | 128 (fail 16, timeouts 54) | 535 / 8,826 |
 | 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
-| 10 | merged helpers on `9c60a31` (speed, series remainders, per-part display), ids 183/184/185 | 0 | 57 (fail 37, undecided 14, series 6) | 38 / 125 |
+| 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
 
-Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), rescored at `297394dc` on head `2e911dac`. Ball genuine wrong is 0. The oracle flags `ln(-0)` and `ln((-0))` only; `(ln(0)*i)^3` and `((i*(-inf)))^3` print `∞i`, the same as today. Today's one wrong certificate is still `ln(exp(1e-200)-1-1e-200)`. That rescore used eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
+Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. Ball genuine wrong is 0. The only oracle-flagged ball rows are the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate is still `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
+
+### Shadow run (AC-8)
+
+One run of both engines over golden, fuzz and open, the same run as the round-10 listing above. `defaultExactEngine()` still returns `"point"`.
+
+| | |
+| --- | --- |
+| Ball genuine wrong | 0 (only the four artifacts above are oracle-flagged) |
+| Ball refuses, today right | 40, 1.2% of 3,275 |
+| Ball certifies, today refuses | 129 |
+| Today median / p95 ms | 27 / 2,748 |
+| Ball median / p95 ms | 37 / 128 |
 
 ### The remaining refusal gap, by class
 

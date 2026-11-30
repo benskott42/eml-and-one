@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { besideSumOf, builtSubOf, builtSumOf, isMarkedExactInt, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
-import { EmlLimitError, type Node } from "./node";
+import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -1112,6 +1112,7 @@ export function engineEnclose(
 
   // ---- Direct ball arithmetic for a recognized operation word (OP_WORDS). ----
   const finiteBall = (x: Ball) => x.re.v.isFinite() && x.im.v.isFinite() && x.re.r.isFinite() && x.im.r.isFinite();
+  const nonFiniteBall = (b: Ball) => !finiteBall(b);
   const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
   /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
   const mulPart = (x: Comp, y: Comp): Comp => {
@@ -1300,6 +1301,27 @@ export function engineEnclose(
     return out;
   };
   const put = (n: Node, raw: Ball[]): void => {
+    // A domain add or sub whose magnitude is unknown is a rotation (lowering's
+    // rotSub). Its lemmas need finite operands: an infinite one comes out with
+    // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
+    // unknown-magnitude sum, and only when both operand nodes were stored.
+    // Subtraction has no add note. subOfExp also drops an operand whose root
+    // gate is E 1, so that node is never stored and the note cannot see it.
+    if (n.type === "eml") {
+      const arms: { left: Node; right: Node }[] = [];
+      const noted = precisionNoteOf(n);
+      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push(noted);
+      const sum = builtSumOf(n);
+      if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
+      const sub = builtSubOf(n);
+      if (sub && sub.left !== n && sub.right !== n) arms.push(sub);
+      for (const arm of arms) {
+        const left = memo.get(arm.left);
+        const right = memo.get(arm.right);
+        if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
+        if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
+      }
+    }
     const balls = hullSeries(n, raw);
     const rem = remainderOf(n);
     if (!rem) {
@@ -1380,6 +1402,9 @@ export function engineEnclose(
           continue;
         }
         const adding = builtSumOf(n) !== undefined;
+        // addBall and subBall need finite operands. An infinite one is refused,
+        // not handed to the rotation, which certifies the wrong sign.
+        if (left.some(nonFiniteBall) || right.some(nonFiniteBall)) fail("nonfinite");
         const out2: Ball[] = [];
         for (const x of left) for (const y of right) out2.push(adding ? addBall(x, y) : subBall(x, y));
         if (out2.length === 0 || out2.length > MAX_BRANCHES) fail();
@@ -1417,7 +1442,12 @@ export function engineEnclose(
       else if (n.type === "var") {
         const v = env[n.name];
         if (!v) return { ok: false, reason: "missingVar" };
-        put(n, [leaf(v.re.toString(), v.im.toString())]);
+        // (−0).toString() is "0", so a bound −0 was read as +0 and ln(−0) lost +iπ.
+        const part = (p: Decimal | number): Decimal.Value => {
+          if (typeof p === "number") return Object.is(p, -0) ? -0 : p;
+          return p.isZero() && p.isNeg() ? -0 : p;
+        };
+        put(n, [leaf(part(v.re), part(v.im))]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
@@ -1439,6 +1469,11 @@ export function engineEnclose(
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          // The signed enclosure's add and sub lemmas need finite operands. An
+          // infinite operand must not reach this word's rotation gates: they
+          // certify the wrong sign (ln(0) + a tiny prints +∞).
+          const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
+          if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
