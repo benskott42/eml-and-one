@@ -333,6 +333,8 @@ type PassState = {
   underflowLost: boolean;
   /** True when the last exactEml call's imaginary part came from the lower-cut convention on the negative real axis. */
   gateCutIm: boolean;
+  /** True when the last exactEml call cancelled two nonzero values to 0 (not 0 - ln(1)). */
+  gateCancelZero: boolean;
   /** Most negative exponent of a nonzero finite value computed in this pass. */
   tiniest: number;
   /**
@@ -376,6 +378,7 @@ function freshPassState(): PassState {
     rangeLost: false,
     underflowLost: false,
     gateCutIm: false,
+    gateCancelZero: false,
     tiniest: 0,
     tinyRe: 0,
     tinyIm: 0,
@@ -592,6 +595,7 @@ function sameInfinity(left: Decimal, right: Decimal): boolean {
 
 function exactEml(x: Z, y: Z, leftNoise = false, rightNoise = false, leftCutIm = false, rightCutIm = false): Z {
   passState.gateCutIm = false;
+  passState.gateCancelZero = false;
   if (x.re.isNaN() || x.im.isNaN() || y.re.isNaN() || y.im.isNaN()) return { re: NAN, im: NAN };
   const a = expZ(x);
   const b = lnEml(y);
@@ -599,6 +603,7 @@ function exactEml(x: Z, y: Z, leftNoise = false, rightNoise = false, leftCutIm =
   if (sameInfinity(a.re, b.re) || sameInfinity(a.im, b.im)) return { re: NAN, im: NAN };
   const re = cancelled(a.re.sub(b.re), a.re, b.re, "re");
   const im = cancelled(a.im.sub(b.im), a.im, b.im, "im");
+  if (re.isZero() && im.isZero() && a.im.isZero() && a.re.abs().eq(1) && !zZero(b)) passState.gateCancelZero = true;
   // ln(1 + dust) ≈ dust when y ≈ 1 had cancellation noise, and exp(re) ≈ dust when x had noise.
   const bNoisy = rightNoise || (y.re.isFinite() && y.re.sub(1).abs().lte(new D(10).pow(-(D.precision - 4))));
   noteAbsorbRe(a.re, b.re, re, leftNoise, bNoisy);
@@ -854,7 +859,7 @@ function componentProd(part: "re" | "im", value: Decimal, hits: CancelHit[]): nu
   return best;
 }
 /** `loss`, `passState.tiniest` and `lead` are the subtree's share of the pass state, restored on a hit. */
-type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; absorb2Exposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean };
+type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; absorb2Exposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean; cancelZero: boolean };
 /** Var-free subcircuits, by working precision. A rebuilt circuit is new nodes, so it misses this map. */
 const pureCache = new Map<number, WeakMap<Node, Cached>>();
 const hasVarOf = new WeakMap<Node, boolean>();
@@ -2519,7 +2524,6 @@ function exactReportCore(
     if (r.sawLead && !amplified) return 0;
     const top = exponentCeil(r.value);
     if (vanished(r.value)) return gap;
-    if (r.absorb2Exposed === true && (!Number.isFinite(top) || top < 8 || gap > 2 * top + digits + 24)) return gap;
     if (Number.isFinite(top) && top <= 24 - gap) return gap;
     // A cancellation can leave exactly that dropped term, and a later factor scales it up:
     // 10^300·(exp(10^(−250)) − 1 − 10^(−250)) is 10^300·x²/2 = 5×10^(−201), and its
@@ -2542,6 +2546,7 @@ function exactReportCore(
     // the near-pole quotient, where dividing by the lost square leaves a spurious component.
     // A gap far past twice that magnitude is a deeper term, already below the quotient.
     if (!amplified || !Number.isFinite(top) || top < 0) return 0;
+    if (r.absorb2Exposed === true && (top < 8 || gap > 2 * top + digits + 24)) return gap;
     if (gap > 2 * top + digits + 24) return 0;
     // The square does not fit under the cap. A component still sitting beside the
     // quotient is the lost term and is not certified; a component that already
@@ -2881,6 +2886,7 @@ function exactReportOnce(
   const rangeLostOf = new Map<Node, boolean>();
   const underflowLostOf = new Map<Node, boolean>();
   const cutImOf = new Map<Node, boolean>();
+  const cancelZeroOf = new Map<Node, boolean>();
   const tinyOf = new Map<Node, number>();
   const tinyPartsOf = new Map<Node, TinyParts>();
   const leadOf = new Map<Node, boolean>();
@@ -3085,6 +3091,7 @@ function exactReportOnce(
       if (hit.underflowLost) passState.underflowLost = true;
       underflowLostOf.set(n, hit.underflowLost);
       cutImOf.set(n, hit.cutIm);
+      cancelZeroOf.set(n, hit.cancelZero);
       if (hit.tiniest < passState.tiniest) passState.tiniest = hit.tiniest;
       if (hit.tinyParts.re < passState.tinyRe) passState.tinyRe = hit.tinyParts.re;
       if (hit.tinyParts.im < passState.tinyIm) passState.tinyIm = hit.tinyParts.im;
@@ -3182,6 +3189,8 @@ function exactReportOnce(
     const value = !angleInfinite && (realTan || isProvenReal(n)) ? provenRealValue(gated) : gated;
     const subCutIm = !angleInfinite && passState.gateCutIm;
     cutImOf.set(n, subCutIm);
+    const subCancelZero = !angleInfinite && n.a.type !== "one" && passState.gateCancelZero;
+    cancelZeroOf.set(n, subCancelZero);
     const subRangeLost = passState.rangeLost || rangeLostOf.get(n.a) === true || rangeLostOf.get(n.b) === true;
     passState.rangeLost = outerRangeLost || subRangeLost;
     rangeLostOf.set(n, subRangeLost);
@@ -3204,7 +3213,7 @@ function exactReportOnce(
     const ownAbsorbExposed = zZero(value) && Math.max(absorbReOf.get(n.a) ?? 0, absorbReOf.get(n.b) ?? 0) > D.precision + 1;
     const subAbsorbExposed = ownAbsorbExposed || absorbExposedOf.get(n.a) === true || absorbExposedOf.get(n.b) === true;
     if (subAbsorbExposed) absorbExposed = true;
-    const ownAbsorb2Exposed = zZero(b) && (absorb2Of.get(n.b) ?? 0) > D.precision - 12;
+    const ownAbsorb2Exposed = zZero(b) && cancelZeroOf.get(n.b) === true && (absorb2Of.get(n.b) ?? 0) > D.precision - 12;
     const subAbsorb2Exposed = ownAbsorb2Exposed || absorb2ExposedOf.get(n.a) === true || absorb2ExposedOf.get(n.b) === true;
     if (subAbsorb2Exposed) absorb2Exposed = true;
     const subAbsorb2 = Math.max(passState.absorb2, absorb2Of.get(n.a) ?? 0, absorb2Of.get(n.b) ?? 0);
@@ -3268,7 +3277,7 @@ function exactReportOnce(
     const varA = n.a.type === "var" || hasVarOf.get(n.a) === true;
     const varB = n.b.type === "var" || hasVarOf.get(n.b) === true;
     hasVarOf.set(n, varA || varB);
-    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, absorb2Exposed: subAbsorb2Exposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm });
+    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, absorb2Exposed: subAbsorb2Exposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm, cancelZero: subCancelZero });
   }
 
   const out = memo.get(root);
