@@ -242,7 +242,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // operands already have several candidates does too. Those gates log −0 and
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
-  // after both ordinary enclosures refuse, so a row they decide is unchanged.
+  // after both normal enclosures refuse, so a row they decide is unchanged.
   if (performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;

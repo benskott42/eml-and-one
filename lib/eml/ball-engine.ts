@@ -1177,10 +1177,11 @@ export function engineEnclose(
       }
       return l;
     });
-  // `signed` is the third enclosure. It carries an exact −0 through add, sub and mul
-  // (the gate walk of those words logs −0 and the power-of-ten lift overflows) and
-  // applies the word to every pair of operand candidates. The ordinary enclosures
-  // do not, so a row they already decide is unchanged.
+  // `signed` is the third enclosure. It runs only after both normal enclosures
+  // refuse. It carries an exact −0 through add, sub and mul (the gate walk of
+  // those words logs −0 and the power-of-ten lift overflows) and applies the word
+  // to every pair of operand candidates. The normal enclosures do not, so a row
+  // they already decide is unchanged.
   const carryZero = budget.signed === true;
   const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
     if (!finiteBall(x) || (y && !finiteBall(y))) return null;
