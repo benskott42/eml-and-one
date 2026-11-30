@@ -97,8 +97,8 @@ function envKey(env: Record<string, BallValue>): string {
     .join(";");
 }
 
-function cachedEnclose(root: Node, env: Record<string, BallValue>, envText: string, facts: string, P: number, budget: { maxNodes?: number; deadline: number; words: boolean }): BallEncloseResult {
-  const key = `${P}|${budget.words ? "w" : "g"}|${budget.maxNodes ?? ""}|${envText}|${facts}`;
+function cachedEnclose(root: Node, env: Record<string, BallValue>, envText: string, facts: string, P: number, budget: { maxNodes?: number; deadline: number; words: boolean; signed?: boolean }): BallEncloseResult {
+  const key = `${P}|${budget.words ? "w" : "g"}|${budget.signed ? "z" : ""}|${budget.maxNodes ?? ""}|${envText}|${facts}`;
   let byKey = encCache.get(root);
   const hit = byKey?.get(key);
   if (hit) return hit;
@@ -220,6 +220,33 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
+      if (!enc.ok) {
+        reason = enc.reason;
+        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        continue;
+      }
+      ln0 = ln0 || enc.ln0;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (decided === "more") {
+        reason = "loose";
+        continue;
+      }
+      if (decided === "refuse") {
+        reason = "undecided";
+        break;
+      }
+      return ballSingular({ ...decided, touchedLn0: ln0 });
+    }
+  }
+  // The ordinary word walk sends an exact −0 to the gates, and a word whose
+  // operands already have several candidates does too. Those gates log −0 and
+  // overflow, or stop at the branch cap, so the row refuses. This third enclosure
+  // is the same words with −0 carried and every candidate paired. It runs only
+  // after both normal enclosures refuse, so a row they decide is unchanged.
+  if (performance.now() <= deadline) {
+    for (let step = first; step < BALL_LADDER.length; step += 1) {
+      const P = BALL_LADDER[step] as number;
+      const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
       if (!enc.ok) {
         reason = enc.reason;
         if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
