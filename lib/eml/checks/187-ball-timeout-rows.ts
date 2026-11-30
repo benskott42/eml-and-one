@@ -1,0 +1,170 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import Decimal from "decimal.js";
+import { ballExactReport } from "../ball-report";
+import { partsText, type ExactPart, type ExactParts } from "../exact-parts";
+import { reportText, type ExactReport } from "../exact";
+import { EmlLimitError } from "../node";
+import { compileExpression } from "../parse";
+import { packCircuit, unpackCircuit } from "../wire";
+import type { CheckModule } from "./_types";
+
+/**
+ * AC-6. The 29 round-9 timeout rows, at the 15 s deadline. Timeouts are 0:
+ * a row that throws is a failure. Twenty rows certify with the text pinned
+ * below. Nine are accepted refusals (Ben, 2026-11-29 7:02 PM ET: make them
+ * refusals and test at the end). A later rule may certify one of the nine;
+ * that certificate is accepted only when every displayed digit matches the
+ * oracle value in 187-ball-timeout-oracle.json, and a bound contains the
+ * true part. An exact 0 is accepted only for a true 0. A wrong certificate
+ * fails. Nothing here drops a log bank or snaps a part to 0.
+ *
+ * The oracle file is tools/fuzz/oracle.py (eval_mp) at 2,500 digits, kept to
+ * 40 significant digits. That covers the screen's twelve places and a bound
+ * through 480 digits.
+ *
+ * The nine, and the rule that closed each one. "none" until a rule certifies it.
+ *
+ * | source | refuses because | closed by |
+ * | --- | --- | --- |
+ * | acos(sqrt((pi/6))) | both log banks, θ and π−θ | none |
+ * | tanh(sqrt(tan((e)))) | log rectangle contains 0; the gate walk also exceeds the branch cap | none |
+ * | acos(tanh((3))) | both log banks, θ and π−θ | none |
+ * | acos(tanh((pi/2))) | both log banks, θ and π−θ | none |
+ * | acosh(asinh(acosh((1e-50)))) | both enclosures exceed the branch cap | none |
+ * | acosh(tan((0.2))) | both log banks, ±1.366671702818i | none |
+ * | acosh(tan((2))) | both log banks, all four signs of ±1.41774970591 ± πi | none |
+ * | acos(atanh((0.5))) | both log banks, θ and π−θ | none |
+ * | ((10^(-130))+acosh(asinh((0.1)))) | both log banks, ±1.470795661217i; 10^(−130) sits inside the real radius | none |
+ */
+const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
+  ["acos(((((0.5)+(10^400)))^(-1)))", "1.570796326795 + (0 to 473 digits)i"],
+  ["acosh(tan((i)))", "0.70239670713 + 1.570796326795i"],
+  ["acos(acosh((0)))", "1.570796326795 − 1.233403117511i"],
+  ["(sqrt((10^(-130)))/sin((exp(-1000))))", "1.970071114017×10^369"],
+  ["((((3*pi/2))^(3))+acos((i)))", "106.216980122807 − 0.88137358702i"],
+  ["((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))", "0.999948053256 + (0 to 123 digits)i"],
+  ["((-0)+(10^(-236)+10^(-236)*i))", "1×10^−236 + 1×10^−236i"],
+  ["acos(asinh((-i)))", "1.570796326795 + 1.233403117511i"],
+  ["acos((sin((1.5))/((0.2)*(1.5))))", "(0 to 229 digits) + 1.87119065369i"],
+  ["acos(acos((3)))", "1.570796326795 − 1.332204825507i"],
+  ["(((pi/2)+(i))+acos((pi/3)))", "1.570796326795 + 1.306042108613i"],
+  ["acos(((pi/4)*(-i)))", "1.570796326795 + 0.721225488727i"],
+  ["acos((-i))", "1.570796326795 + 0.88137358702i"],
+  ["((acos((-i)))^(0))", "1"],
+  ["acos(acosh((1e-50)))", "1.570796326795 − 1.233403117511i"],
+  ["(((tanh((3)))^(-1))+acosh(((-1)+(1.5))))", "1.004969823314 + 1.047197551197i"],
+  ["(((ln((e)))^(1))-(acos((i))/atanh((1))))", "1"],
+  ["acos((i))", "1.570796326795 − 0.88137358702i"],
+  ["((exp(-1000))-(-0))", "5.075958897549×10^−435"],
+  ["atanh(((-5-10^(-300)*i)*(1)))", "−0.202732554054 − 1.570796326795i"],
+];
+
+const REFUSALS: ReadonlyArray<{ source: string; because: string }> = [
+  { source: "acos(sqrt((pi/6)))", because: "both log banks, θ and π−θ" },
+  { source: "tanh(sqrt(tan((e))))", because: "log rectangle contains 0; the gate walk also exceeds the branch cap" },
+  { source: "acos(tanh((3)))", because: "both log banks, θ and π−θ" },
+  { source: "acos(tanh((pi/2)))", because: "both log banks, θ and π−θ" },
+  { source: "acosh(asinh(acosh((1e-50))))", because: "both enclosures exceed the branch cap" },
+  { source: "acosh(tan((0.2)))", because: "both log banks, ±1.366671702818i" },
+  { source: "acosh(tan((2)))", because: "both log banks, all four signs of ±1.41774970591 ± πi" },
+  { source: "acos(atanh((0.5)))", because: "both log banks, θ and π−θ" },
+  { source: "((10^(-130))+acosh(asinh((0.1))))", because: "both log banks, ±1.470795661217i; 10^(−130) sits inside the real radius" },
+];
+
+const DEADLINE_MS = 15_000;
+// The screen's rounding (ball-report.ts magText), on a clone so this check
+// does not change the engine's precision.
+const D = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+
+function plain(abs: Decimal, places: number): string {
+  return abs.toFixed(places, Decimal.ROUND_HALF_UP).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+function magText(abs: Decimal): string {
+  if (abs.lt("1e16") && abs.gte("1e-6")) return plain(abs, 12);
+  return abs.toExponential(12, Decimal.ROUND_HALF_UP).replace(/\.?0+e/, "e").replace("e+", "×10^").replace("e-", "×10^−");
+}
+
+function digitsMatch(text: string, truth: Decimal): boolean {
+  if (!truth.isFinite()) return false;
+  const neg = text.startsWith("−");
+  const body = neg ? text.slice(1) : text;
+  if (truth.isZero()) return body === "0";
+  if (truth.isNeg() !== neg) return false;
+  const abs = truth.abs();
+  if (magText(abs) === body) return true;
+  if (!body.includes("×") && body.includes(".")) {
+    const places = (body.split(".")[1] ?? "").length;
+    if (places > 12 && plain(abs, places) === body) return true;
+  }
+  return false;
+}
+
+function partMatches(part: ExactPart, truth: Decimal): boolean {
+  if (part.kind === "bound") return truth.abs().lt(new D(10).pow(-part.n));
+  if (part.kind === "exact" && (part.text === "0" || part.text === "−0")) return truth.abs().lte("1e-1000");
+  if (part.kind === "exact" && (part.text === "∞" || part.text === "−∞")) return !truth.isFinite() && truth.isNeg() === part.text.startsWith("−");
+  return digitsMatch(part.text, truth);
+}
+
+type Oracle = { re: string; im: string };
+
+function certificateOk(parts: ExactParts | undefined, oracle: Oracle | undefined): boolean {
+  if (!parts || !oracle) return false;
+  return partMatches(parts.re, new D(oracle.re)) && partMatches(parts.im, new D(oracle.im));
+}
+
+function evaluate(source: string, wire: boolean): ExactReport {
+  const built = compileExpression(source, {});
+  const packed = wire ? packCircuit(built) : null;
+  const target = packed ? unpackCircuit(packed.tokens, packed.root) : built;
+  return ballExactReport(target, {}, { maxNodes: 80_000, deadline: performance.now() + DEADLINE_MS });
+}
+
+const checkModule: CheckModule = {
+  id: 187,
+  weight: 25000,
+  run(ctx) {
+    const oracle = JSON.parse(readFileSync(path.join(__dirname, "187-ball-timeout-oracle.json"), "utf8")) as Record<string, Oracle>;
+    const seen = new Set<string>();
+    const check = (source: string, where: string, pinned: string | null): void => {
+      if (!oracle[source]) {
+        ctx.fail(`FAIL ball-timeout ${source}: no oracle value`);
+        return;
+      }
+      let rep: ExactReport;
+      try {
+        rep = evaluate(source, where === "wire");
+      } catch (err) {
+        if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${source}: timed out`);
+        else throw err;
+        return;
+      }
+      const got = rep.unverified ? null : reportText(rep);
+      if (got !== null && (got === "0" || got === "−0")) ctx.fail(`FAIL ball-timeout ${where} ${source}: an exact 0`);
+      if (pinned !== null) {
+        if (got !== pinned) ctx.fail(`FAIL ball-timeout ${where} ${source}: got ${got ?? "refused"} want ${pinned}`);
+        if (got !== null && !certificateOk(rep.parts, oracle[source])) ctx.fail(`FAIL ball-timeout ${where} ${source}: pinned text does not match the oracle`);
+        if (rep.parts && partsText(rep.parts) !== got) ctx.fail(`FAIL ball-timeout ${where} ${source}: text is not partsText`);
+        return;
+      }
+      // An accepted refusal. A certificate is kept only when it matches the oracle.
+      if (got === null) return;
+      if (!certificateOk(rep.parts, oracle[source])) ctx.fail(`FAIL ball-timeout ${where} ${source}: wrong certificate ${got}`);
+    };
+    for (const [source, text] of CERTIFIED) {
+      seen.add(source);
+      check(source, "app", text);
+      check(source, "wire", text);
+    }
+    for (const { source } of REFUSALS) {
+      seen.add(source);
+      check(source, "app", null);
+      check(source, "wire", null);
+    }
+    if (seen.size !== 29) ctx.fail(`FAIL ball-timeout: ${seen.size} rows, want 29`);
+  },
+};
+
+export default checkModule;
