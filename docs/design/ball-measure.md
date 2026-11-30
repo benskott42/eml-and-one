@@ -254,6 +254,21 @@ Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball
 3. **Display for bounds.** Done for the opt-in. The report carries each part (`parts`: digits, an exact point, or a bound; `lib/eml/exact-parts.ts`), the worker posts the same `exactPayload` the in-process fallback builds, and the screen shows a bound beside digits in its place in the sum: `tan(pi/3)` is `1.732050807569 + (0 to 232 digits)i`, `sinh(-i)` is `(0 to 236 digits) − 0.841470984808i`. The note adds `|Im| < 10^−232, not proved 0`, the inspector lists each part with a Copy value button, and a float reading inside the bound is not flagged as differing. §6(b)'s README rewording ships with the default switch.
 4. **Speed.** The ball's median is about twice today's, because a real result whose imaginary part is a ball pays a 240-digit pass, but its p95 is lower. That is acceptable for the worker. The 480 pass on acos/acosh words is where the §5 cache pays.
 
+### Round 11 (2026-11-30, `main` @ `2f4d5ae`, pre-flip gate)
+
+Full 3,275-row pre-flip gate (`golden` 203 + `fuzz` 3,000 + `open` 72) immediately prior to switching `defaultExactEngine()` to `"ball"` in `v1.1.0`:
+
+| | |
+| --- | --- |
+| Ball genuine wrong | **0** (only the 4 known mpmath oracle artifacts: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`) |
+| Ball refuses, today right | **2** / 3,275 (0.06%): `((inf)-(ln(0)))` and `(((i)+(pi/2))/((inf)-(ln(0))))` (closed post-v1.1.0 in check 200) |
+| Ball certifies, today refuses | **143** |
+| Ball timeouts (15 s) | **0** |
+| Today median / p95 ms | 49 / 5,133 |
+| Ball median / p95 ms | **41 / 140** |
+
+The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`).
+
 ### Reproduce
 
 ```sh

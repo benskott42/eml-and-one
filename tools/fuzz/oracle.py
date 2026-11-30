@@ -39,6 +39,21 @@ ENV = {
 
 
 NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_])")
+WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
+RE_BOUND_RE = re.compile(r"^\(0 to (\d+) digits\)\s+")
+IM_BOUND_RE = re.compile(r"\(0 to (\d+) digits\)i$")
+
+
+def parse_bounds(exact: str):
+    """Return (re_bound, im_bound) digit counts if `exact` contains `0 to N digits` ball bounds."""
+    s = exact.strip()
+    m = WHOLE_BOUND_RE.match(s)
+    if m:
+        n = int(m.group(1))
+        return n, n
+    m_re = RE_BOUND_RE.search(s)
+    m_im = IM_BOUND_RE.search(s)
+    return (int(m_re.group(1)) if m_re else None, int(m_im.group(1)) if m_im else None)
 
 
 def eval_mp(source: str):
@@ -67,21 +82,35 @@ def main():
             got = mp.mpc(mp.mpf(row["re"]), mp.mpf(row["im"]))
             checked += 1
             scale = max(abs(want), mp.mpf("1e-300"))
-            err = abs(got - want) / scale
-            if err > mp.mpf("1e-10"):
-                wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"rel_err={mp.nstr(err, 4)}"))
-                continue
+            re_bound, im_bound = parse_bounds(row.get("exact", ""))
+            if re_bound is None and im_bound is None:
+                err = abs(got - want) / scale
+                if err > mp.mpf("1e-10"):
+                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"rel_err={mp.nstr(err, 4)}"))
+                    continue
             # Each part on its own. The whole-value test above cannot see a dropped tiny
             # part: -5 against -5 - 1e-236 i passes it. A certified exact 0 is wrong when
             # the true part is above the engine's 480-digit cap relative to the value;
-            # a nonzero part must carry its own digits.
-            for name, g, w in (("re", got.real, want.real), ("im", got.imag, want.imag)):
-                if g == 0:
+            # a nonzero part must carry its own digits; a `0 to N digits` bound claims
+            # only |part| < 10^(-N).
+            for name, g, w, bound in (
+                ("re", got.real, want.real, re_bound),
+                ("im", got.imag, want.imag, im_bound),
+            ):
+                if bound is not None:
+                    limit = mp.mpf(10) ** (-bound)
+                    if not (abs(w) < limit):
+                        wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"{name} bound 1e-{bound} violated by {mp.nstr(w, 6)}"))
+                        break
+                elif g == 0:
                     if abs(w) > scale * mp.mpf("1e-470"):
                         wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"dropped {name} part {mp.nstr(w, 6)}"))
                         break
                 elif w != 0 and abs(g - w) / abs(w) > mp.mpf("1e-10"):
                     wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"{name} part rel_err={mp.nstr(abs(g - w) / abs(w), 4)}"))
+                    break
+                elif w == 0 and abs(g) > scale * mp.mpf("1e-10"):
+                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"spurious {name} part {mp.nstr(g, 6)}"))
                     break
         except Exception:
             skipped += 1

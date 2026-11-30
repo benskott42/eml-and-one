@@ -985,7 +985,7 @@ function buildSub(a: Node, b: Node, kFrom: Node = b): Node {
   const range = subRange(a, b);
   const rb = rangeOf(b);
   if (provenInteger(b) === BigInt(0)) return a;
-  if (isNegInf(rb)) return finish(naiveSub(a, b), range);
+  if (isNegInf(rb) || poleSignOf(b) !== null) return finish(naiveSub(a, b), range);
   const tiny = scaledTinySub(a, b);
   if (tiny) return tiny;
 

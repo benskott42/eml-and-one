@@ -221,6 +221,19 @@ function tmplOf(word: string): Tmpl {
   return st[0] as Tmpl;
 }
 const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
+/** The short 11-token subtraction word `eml(ln x, exp y)` (lowering's naiveSub), not a rotation. */
+const NAIVE_SUB_TMPL: Tmpl = tmplOf("11xE1EEy1EE");
+function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x") return m === x;
+    if (u.k === "y") return m === y;
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  return go(NAIVE_SUB_TMPL, n);
+}
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   if (n.type !== "eml") return null;
@@ -1433,7 +1446,9 @@ export function engineEnclose(
       const sum = builtSumOf(n);
       if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
       const sub = builtSubOf(n);
-      if (sub && sub.left !== n && sub.right !== n) arms.push(sub);
+      // naiveSub (eml(ln x, exp y)) is not a rotation: its gate walk handles
+      // exact real ±∞ operands directly (same-sign infinities fail inside gate()).
+      if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push(sub);
       for (const arm of arms) {
         const left = memo.get(arm.left);
         const right = memo.get(arm.right);

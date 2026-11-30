@@ -1,6 +1,7 @@
+import { ballExactReport } from "./ball-report";
 import { cexp, clogPrincipal, csub, eml, type C } from "./complex";
 import { ballVerdict, enclose } from "./enclose";
-import { type Z, exactClose, exactReport, exactValueAt, valueMatchesTarget } from "./exact";
+import { type Z, exactClose, exactValueAt, valueMatchesTarget } from "./exact";
 import { E, ONE, type Node, SINGULAR_LN0, evaluate, evaluateReport, expUnderflows } from "./node";
 
 /**
@@ -100,7 +101,7 @@ export function acceptsConstantProgram(node: Node, targetRe: number, targetIm: n
   // and a ball or a 280-digit compare reads it as exactly −iπ. Exact mode raises
   // its precision for the 10^(−306) part it passes through and certifies that part,
   // so a component the target has as 0 must be certified 0 as well.
-  const report = exactReport(node);
+  const report = ballExactReport(node);
   if (report.unverified === true) return false;
   if (targetRe === 0 && !report.value.re.isZero()) return false;
   if (targetIm === 0 && !report.value.im.isZero()) return false;
