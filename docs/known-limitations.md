@@ -39,6 +39,27 @@ A fuzz of about 7,800 expressions against mpmath on 2026-11-25, plus an addition
 
 Of the expressions that became refused under the stricter absorbed-term checks, all 10 — `10^(−500) + 10^400`, `hypot(10^400, 10^400)`, `hypot(10^(−400), 10^400)`, `avg(10^(−400), 10^400)`, `hypot(exp(700), 10^350)`, `arsinh(exp(−1000) + 2)`, `arctan(exp(−800)) − π/2`, `cosh(0.7 − 10^(−400))`, `(exp(−300) + 10^(−20) + 10^(−400)) − exp(−300)`, and `exp(3.5×10^(−479)) − 1` — are now certified again (via the ball enclosure and the extended leading-term series shortcut with exact-decimal decade tracking; cancellations exposing the dropped x² term and power spellings past the cap such as `exp(3.5·10^(−479)) − 1` stay refused). A refusal is not a wrong answer.
 
+## Default engine, 2026-11-30
+
+The default-engine correctness cut stops a lost square from being certified as a short or wrong value. The round is `docs/design/default-engine-round1-listing.txt`, measured at `191fc2ad`.
+
+What that cut fixes:
+
+- A lost-square logarithm prints at least 12 significant digits or stays unverified. `ln(exp(1e-200)-1-1e-200)` was `−921.7272` and is now `−921.727184378178`. Check 190.
+- A deeper-term gap on the cut raises instead of certifying the residue plus πi, including `ln(-(ln(1+10^(−150))−10^(−150)))` and the three sqrt squares at `10^(−125)`, `10^(−140)`, and `10^(−150)`. Check 191.
+- The 22 tiny-set bound-variable wrongs (T4, T8, T9, T10) no longer certify a wrong value. On the 792-row grid, certified-wrong is 0. Check 192.
+- Twenty-eight listed refusals of a correct value certify again: 18 N3 rows, T1 and T3 at `±i·10^(−200)` and `±i·10^(−300)`, and the words `1111E1111EE1EEEE11EEE` and `1111E1EE11111EE1EEEEE` (certified ∞). N3 at k=114 with g=`−i` (both h) and at k=120 with g=`−i`, h=`10^(−40)` stay refused, because that refused value is wrong. Check 193.
+
+What stays open:
+
+- Out 1. The #139 signed-zero refusals stay refused: `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, and the family `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`.
+- Out 2. `ln(0*(-1))` / `ln(-0)`. The four oracle artifacts stay: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`.
+- Out 3. Ball-engine work, `exact-ball.ts`, the default flip, `golden-ball.txt`, and `EML_ENGINE`.
+- Out 4. The `droppedComponent` rigor gap (`exactClose` at 12 digits of scale). No live repro in this round.
+- Out 5. Other refusals of correct values: the tiny set's remaining refused-correct rows (T2, T5e, T5x, T6e, T7, T10 at k ≥ 300, and the 0 / −0 rows), the refused near-pole rows, `ln(exp(10^(−240))−1−10^(−240))`, and `(10^n+i)*(10^n−i)/10^(2n)−1` for n = 160…220.
+- Out 6. The Gaussian-rational record is not tightened. For a pure expression the parser records as a Gaussian rational, exact mode certifies that parse-tree value when the circuit's own pass agrees to 1 part in 10^6 on every part both of them carry, at least one part anchors the comparison, and a recorded 0 is within 1 part in 10^6 of the pass's other part. A pass of 0+0i agrees only when the rational sits below the pass's own resolution. A bound variable is not rewritten. Agreement at 1e-6 is the whole contract.
+- Out 7. Float-mode display, the `x²` word, Lean, research-ideas, new corpus rows, performance, `WIRE_VERSION`, and a version bump.
+
 ## Circuits and search
 
 - Rebuilding a circuit from its press string preserves low-precision, pole, and large-angle flags across `isolateCircuit` clears and fresh browser sessions via the persisted structural precision-note registry in `lib/eml/node.ts` (`localStorage`). A brand-new device with an empty storage that loads an uncompiled raw press string sees only the gates.

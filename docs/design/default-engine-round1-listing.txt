@@ -1,0 +1,60 @@
+Round 1, default engine and ball engine, after the correctness fixes.
+Engine measured: 191fc2ad34c3239415a636d9fade7a50c9819f5f.
+Ball compared with the merged #141 head c83d0b1152e85a91c1a78c282025435460efe95c. Ball text, status, reason, and zero-bound are identical on all 3,275 rows.
+Corpus: golden 203, fuzz seeds 1–4 × 750 = 3000, open 72. Total 3275, none missing.
+Oracle: tools/ball-measure/scoreboard.py (2,500-digit mpmath, compare.py cert_check).
+Run: measure.ts --ball engine. Shard count: 10 (golden, open, and 8 fuzz shards of 375). Four processes at a time on 4 CPUs. The 16-way tools/ball-measure/run-engine.sh oversubscribed this machine and manufactured timeouts on the round-10 run, so it was not used; the harness and the corpora are the same.
+JSON: docs/design/default-engine-round1.json. Regenerating the table: python3 tools/ball-measure/scoreboard.py docs/design/default-engine-round1.json --list
+
+Default engine: genuine wrong 0. Refusals (unverified): 313. Singular values shown: 290. Certified: 2670. Two fuzz rows still hit the 15 s deadline, the same two as the round-10 measure: acos(atan((exp(800)))) and acos((((2)*(exp(-300)))/(((1e-320))^(1)))).
+Ball engine: genuine wrong 0. Refusals: 365. Certified: 2910.
+The only oracle flags are the two literal −0 rows, ln(-0) and ln((-0)). (ln(0)*i)^3 and ((((i)*(-inf)))^(3)) are in the run and print ∞i. No row that round 10 certified or showed as singular lost its value.
+
+Old texts are the round-10 measure of 2e911dace718e51461345fa4533795456859d7c8, whose exact.ts is the #141 engine. 26 rows changed. Each new shown value passes cert_check. None is a golden-file row whose stored golden line changed.
+
+- `tan(pi/2+10^(-30))` (open): unverified → `−1×10^30`
+- `tan(pi/2-10^(-30))` (open): unverified → `1×10^30`
+- `tan(pi/2+10^(-200))` (open): unverified → `−1×10^200`
+- `tan(pi/2+10^(-20)*i)` (open): unverified → `1×10^20i`
+- `ln(exp(1e-200)-1-1e-200)` (open): `−921.7272` → `−921.727184378178`
+- `asin(atanh(((10^(-500))-(10^(-240)))))` (fuzz): unverified → `−1×10^−240`
+- `((-0)-((10^(-240))-(-0)))` (fuzz): unverified → `−1×10^−240`
+- `asinh(acos((exp(800))))` (fuzz): unverified → `7.378624577117 + 1.570796326795i`
+- `(((1e-320)*(exp(800)))*acosh(acosh((1e-50))))` (fuzz): unverified → `3.362718896747×10^27 + 4.282579163341×10^27i`
+- `ln(((1e-320)-asin((exp(800)))))` (fuzz): unverified → `6.685479710824 + 1.57275811992i`
+- `atanh(tan(((10^400)*(exp(-1000)))))` (fuzz): unverified → `5.075958897549×10^−35`
+- `asin(((1e-50)/(1e-320)))` (fuzz): unverified → `1.570796326795 − 622.391122288952i`
+- `(((10^(-236)+10^(-236)*i)-(-5-10^(-300)*i))+atanh((1-10^(-200))))` (fuzz): timed out → `235.605082889685 + 1×10^−236i`
+- `tan(asin((1+10^(-16))))` (fuzz): unverified → `−70710678.118654757743i`
+- `asin(((-1)/(10^(-236)+10^(-236)*i)))` (fuzz): unverified → `−0.785398163397 + 543.756655536875i`
+- `(((-5-10^(-300)*i)-(10^(-100)*i))-atanh((-1-10^(-120)*i)))` (fuzz): unverified → `133.501679169923 + 0.785398163397i`
+- `(((-1)*atan((2)))-acos(((exp(-1000))/(10^(-400)))))` (fuzz): unverified → `−2.677945044589`
+- `asin(((10^(-400))/(10^(-130))))` (fuzz): unverified → `1×10^−270`
+- `((inf)/(pi))` (fuzz): unverified → `∞`
+- `(((inf)/(pi/3))*atan((pi/2)))` (fuzz): unverified → `∞`
+- `atanh((-1+10^(-120)*i))` (fuzz): unverified → `−138.501679169923 + 0.785398163397i`
+- `acos((((10^(-100)*i))^(-1)))` (fuzz): unverified → `1.570796326795 + 230.951656479965i`
+- `((inf)/((pi/3)*(pi/4)))` (fuzz): unverified → `∞`
+- `(acos((0.5))/(acosh((10^400))/atanh((0.1))))` (fuzz): unverified → `0.000113993525`
+- `(((pi)*(inf))/(pi/2))` (fuzz): unverified → `∞`
+- `atan((exp(800)))` (fuzz): unverified → `1.570796326795`
+
+Four rows printed no value on either measure. Round 10 hit the deadline; this run returned unverified:
+
+- `sinh(((10^300)-(10^(-500))))`
+- `(((ln((-0)))^(3))/(((10^(-240))+(-1))+((1e-50)+(10^(-130)))))`
+- `atanh(atanh((exp(800))))`
+- `((((-0))^(-1))+atanh((pi)))`
+
+| Corpus | Rows | Ball wrong | (literal −0, by hand) | Today wrong | …ball fixes | Ball refuses, today right | Ball certifies, today refuses | Today median / p95 ms | Ball median / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 0 | 0 | 0 | 0 | 1 | 6 | 315 / 4045 | 67 / 153 |
+| fuzz | 3000 | 0 | 1 | 0 | 0 | 39 | 89 | 26 / 2707 | 38 / 136 |
+| open | 72 | 0 | 1 | 0 | 0 | 0 | 11 | 123 / 6959 | 62 / 165 |
+| all | 3275 | 0 | 2 | 0 | 0 | 40 | 106 | 30 / 3096 | 39 / 145 |
+
+Ball wrong:
+- `ln((-0))` (fuzz): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+- `ln(-0)` (open): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+
+Today wrong:

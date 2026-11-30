@@ -253,15 +253,16 @@ const checkModule: CheckModule = {
         }
       }
     }
-    // The enclosure never opens on these two identities, so the infinity is not certified.
+    // These two pure K10 identities are +∞ with no absorbed terms (pinned in check 193).
     for (const word of probeWords("w10new.txt")) {
       const { app, wire } = bothPaths(word);
       for (const [name, report] of [
         ["app", app],
         ["wire", wire],
       ] as const) {
-        if (report.unverified !== true) {
-          ctx.fail("FAIL unopened word", name, formatExact(report.value), word.slice(0, 32));
+        const text = formatExact(report.value).replace(/\u200b/g, "");
+        if (report.unverified === true || text !== "∞") {
+          ctx.fail("FAIL unopened word", name, text, word.slice(0, 32));
         }
       }
     }
