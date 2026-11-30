@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.1.1 — 2026-11-30
+
+- **Fixed `acos(x)` branch-cut sign for real $x < -1$** (PR #153): removed a double-negation in `ball-inv.ts` (`cutValue`) that flipped the imaginary sign of `acos(-2)` and `acos(sqrt(1e-320) + (exp(-300) - 10^300))` (caught by a 3,000-expression multi-seed mpmath fuzz sweep on `v1.1.0`).
+- **Closed the final 2 / 3,275 ball refusal gap rows** (PR #153): `inf - ln(0)` (`∞`), `(i + pi/2)/(inf - ln(0))` (`0`), `ln(0) - inf` (`−∞`), and `-inf - inf` (`−∞`) now certify on both app and wire while same-sign infinities and indeterminate sums stay refused (check 200), bringing the 3,275-row corpus refusal gap to **0 / 3,275**.
+- **Fuzz oracle & golf tooling** (PR #153): taught `tools/fuzz/oracle.py` to verify `0 to N digits` ball bounds against 2,500-digit mpmath, migrated `lib/eml/golf.ts` watched-constant confirmation to `ballExactReport`, and recorded the Round-11 scoreboard in `docs/design/ball-measure.md`.
+
 ## 1.1.0 — 2026-11-30
 
 - **Ball-arithmetic exact engine is now the default** (PRs #141, #146, #147, #149): exact mode, the exact worker, golden snapshots, and the nightly fuzz harness now run the ball engine by default. On the 3,275-row round-11 corpus against 2,500-digit mpmath: **0 genuine wrong certificates**, 2/3,275 (0.06%) refused-but-today-right, 143 newly certified rows that the legacy engine refused, and 41 ms median / 140 ms p95 latency (**36.7× faster p95**, 0 timeouts). The legacy point engine remains available as an opt-out via `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
