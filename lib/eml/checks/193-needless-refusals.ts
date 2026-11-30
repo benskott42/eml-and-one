@@ -62,7 +62,7 @@ function t3(): Node {
 function evaluate(node: Node, env: Record<string, ReturnType<typeof exactParts>>, wire: boolean): ExactReport {
   if (!wire) return isolateCircuit(() => exactReport(node, env));
   const packed = packCircuit(node);
-  return isolateCircuit(() => reportUnpacked(packed.tokens, packed.root, 80_000, env).report);
+  return isolateCircuit(() => reportUnpacked(packed.tokens, packed.root, 80_000, env, undefined, "point").report);
 }
 
 function matches(report: ExactReport, truth: Ref): boolean {

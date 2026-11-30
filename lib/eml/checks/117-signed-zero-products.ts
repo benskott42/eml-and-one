@@ -97,7 +97,7 @@ const checkModule: CheckModule = {
 
     const atan = compileExpression("(atan(-3))*0", {});
     const packed = packCircuit(atan);
-    const wire = reportUnpacked(packed.tokens, packed.root).report;
+    const wire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
     const wireText = wire.unverified ? "unverified" : formatExact(wire.value);
     if (wireText !== "−0" || wire.singular !== null) {
       ctx.fail("FAIL atan zero wire", wireText, wire.singular);
@@ -135,7 +135,7 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root);
+      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
       if (!app.floatUnverified || !app.exactUnverified || wireFloat.unverified !== true || wireExact.unverified !== true) {
@@ -182,7 +182,7 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root);
+      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
       const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
@@ -197,7 +197,7 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root);
+      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
       const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);

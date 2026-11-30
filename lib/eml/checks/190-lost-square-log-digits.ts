@@ -46,7 +46,7 @@ function shown(source: string, wire: boolean): string | null {
   const node = compileExpression(source, {});
   const packed = wire ? packCircuit(node) : null;
   const report = packed
-    ? reportUnpacked(packed.tokens, packed.root, 80_000).report
+    ? reportUnpacked(packed.tokens, packed.root, 80_000, undefined, undefined, "point").report
     : exactReport(node, {}, { maxNodes: 80_000 });
   if (report.unverified) return null;
   return formatExact(report.value).replace(/\u200b/g, "");

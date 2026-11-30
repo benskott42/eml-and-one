@@ -82,7 +82,7 @@ function bothPaths(word: string): { app: ExactReport; wire: ExactReport } {
   const app = isolateCircuit(() => exactReport(nodeFromRpn(word.split(""))));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(nodeFromRpn(word.split("")));
-    return reportUnpacked(packed.tokens, packed.root).report;
+    return reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
   });
   return { app, wire };
 }
@@ -91,7 +91,7 @@ function bothExpr(source: string): { app: ExactReport; wire: ExactReport } {
   const app = isolateCircuit(() => exactReport(compileExpression(source, {})));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(compileExpression(source, {}));
-    return reportUnpacked(packed.tokens, packed.root).report;
+    return reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
   });
   return { app, wire };
 }

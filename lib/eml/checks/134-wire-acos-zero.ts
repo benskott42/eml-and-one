@@ -20,7 +20,7 @@ function report(source: string): { app: string; wire: string; appNote: string | 
   const { node } = compileSubmission(source, "", "");
   const app = exactReport(node, {}, { maxNodes: 80_000 });
   const packed = packCircuit(node);
-  const wire = reportUnpacked(packed.tokens, packed.root).report;
+  const wire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
   return {
     app: app.unverified ? "unverified" : formatExact(app.value),
     wire: wire.unverified ? "unverified" : formatExact(wire.value),

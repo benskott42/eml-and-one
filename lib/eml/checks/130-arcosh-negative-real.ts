@@ -57,7 +57,7 @@ const checkModule: CheckModule = {
         continue;
       }
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root);
+      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       if (wired.report.unverified) {
         ctx.fail(`FAIL arcosh wire ${source} exact unverified`);
         continue;
@@ -82,7 +82,7 @@ const checkModule: CheckModule = {
         continue;
       }
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root);
+      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       if (wired.report.unverified) {
         ctx.fail(`FAIL arcosh wire ${source} exact unverified`);
         continue;
@@ -103,7 +103,7 @@ const checkModule: CheckModule = {
     for (const source of infinite) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root);
+      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const rows = [
         ["app float", evaluateReport(node).unverified],
         ["app exact", exactReport(node).unverified],
