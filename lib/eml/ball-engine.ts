@@ -1301,14 +1301,26 @@ export function engineEnclose(
     return out;
   };
   const put = (n: Node, raw: Ball[]): void => {
-    // An unknown-magnitude sum is a rotation (lowering's domainAdd). Its add and
-    // sub lemmas need finite operands. ln(0)+1 is that rotation, and the gates
-    // certify −∞i. Refuse instead of storing the ball.
-    const noted = n.type === "eml" ? precisionNoteOf(n) : undefined;
-    if (noted?.kind === "add" && noted.left !== n && noted.right !== n) {
-      const left = memo.get(noted.left);
-      const right = memo.get(noted.right);
-      if (left && right && (left.some(nonFiniteBall) || right.some(nonFiniteBall))) fail("nonfinite");
+    // A domain add or sub whose magnitude is unknown is a rotation (lowering's
+    // rotSub). Its lemmas need finite operands: an infinite one comes out with
+    // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
+    // unknown-magnitude sum, and only when both operand nodes were stored.
+    // Subtraction has no add note. subOfExp also drops an operand whose root
+    // gate is E 1, so that node is never stored and the note cannot see it.
+    if (n.type === "eml") {
+      const arms: { left: Node; right: Node }[] = [];
+      const noted = precisionNoteOf(n);
+      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push(noted);
+      const sum = builtSumOf(n);
+      if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
+      const sub = builtSubOf(n);
+      if (sub && sub.left !== n && sub.right !== n) arms.push(sub);
+      for (const arm of arms) {
+        const left = memo.get(arm.left);
+        const right = memo.get(arm.right);
+        if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
+        if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
+      }
     }
     const balls = hullSeries(n, raw);
     const rem = remainderOf(n);
