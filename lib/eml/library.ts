@@ -192,6 +192,13 @@ function expGates(t: Node): Node {
   const known = knownValue(t);
   if (known && known.re === Infinity && imagZero(known)) return noteNonfinite(node, 1);
   if (known && known.re < 0 && !Number.isFinite(known.re)) return node;
+  if (known && Number.isFinite(known.re) && imagZero(known) && known.re < -709) {
+    noteRealSign(node, 1);
+    const decade = Math.floor(known.re / Math.LN10);
+    if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
+    else if (Number.isFinite(decade)) noteLostTiny(node);
+    return node;
+  }
   if (known && Number.isFinite(known.re) && known.re > 709 && Math.abs(known.im) < 1e-6) return noteOverflow(node);
   if (isNonfiniteNode(t) && !(known && known.re < 0)) return noteNonfinite(node, 1);
   return node;
@@ -2144,11 +2151,13 @@ export function tArcsin(t: Node): Node {
   const side = provenImagSign(t);
   const lower = side === 1 || (side === 0 && !!re && re.hi < 0);
   // Asymptotic ±i(ln 2 + ln(∓iz)) drops O(1/z²); only switch once 1/z² is past 120 digits (|z| > 10^65).
-  if (side !== null && minMagnitude(t) > 1e65) {
+  const minMag = minMagnitude(t);
+  if (side !== null && minMag > 1e65) {
     const asym = lower
       ? tMul(tI(), tAdd(tLn(tTwo()), tLn(tMul(tNeg(tI()), t))))
       : tMul(tNeg(tI()), tAdd(tLn(tTwo()), tLn(tMul(tI(), t))));
-    return noteFn(markSeries(asym, "series shortcut: large-argument asymptotic"), "asin", t);
+    const err = Math.ceil(-2 * Math.log10(minMag));
+    return noteFn(markSeriesError(markSeries(asym, "series shortcut: large-argument asymptotic"), err), "asin", t);
   }
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
   const it = tMul(tI(), t);
@@ -2210,9 +2219,25 @@ export function tArctan(t: Node): Node {
             : 0);
   if (imUnit === 1) return tMul(tI(), tNeg(tLn(tZero())));
   if (imUnit === -1) return tMul(tI(), tLn(tZero()));
+  // Exact reflection for huge real arguments: atan(x) = sgn(x)·π/2 − atan(1/x).
+  // Threshold 10^242 (exp(560) > 10^243) keeps 1/x below SERIES_ODD (−241), so
+  // atan(1/x) uses tinyRealArgument with a wire-carried seriesErrorExp and avoids
+  // near-cut cancellation in −i·artanh(ix) for huge real x such as exp(800).
+  const range = rangeOf(t);
+  if (range.re && range.im && range.im.lo === 0 && range.im.hi === 0 && (range.re.lo > 1e242 || range.re.hi < -1e242)) {
+    const sign = range.re.lo > 1e242 ? 1 : -1;
+    const halfPi = sign > 0 ? tHalfOf(tPi()) : tNeg(tHalfOf(tPi()));
+    return noteFn(noteRealArctan(tSub(halfPi, tArctan(tInv(t))), t), "atan", t);
+  }
+  const expArg = tf.builtFrom?.expArg;
+  if (expArg && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t) && provenImagSign(expArg) === 0) {
+    const ur = realBounds(expArg);
+    if (ur && Number.isFinite(ur.lo) && Number.isFinite(ur.hi) && ur.lo > 560) {
+      return noteFn(noteRealArctan(tSub(tHalfOf(tPi()), tArctan(tExp(tNeg(expArg)))), t), "atan", t);
+    }
+  }
   // A pure imaginary iy with |y| > 1 is i·artanh(y) on this cut.
   // artanh(−2) = −artanh(2), so arctan(−2i) = −π/2 − (artanh 2) i.
-  const range = rangeOf(t);
   if (range.re && range.im && Math.abs(range.re.lo) < 1e-6 && Math.abs(range.re.hi) < 1e-6 && (range.im.lo > 1 || range.im.hi < -1)) {
     return noteFn(tMul(tI(), tArtanh(tMul(tNeg(tI()), t))), "atan", t);
   }
