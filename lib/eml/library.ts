@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -172,7 +172,7 @@ export function tExp(t: Node): Node {
 
 /** exp as its gate, with no value recognized. The tan pole is built from these gates. */
 function expGates(t: Node): Node {
-  const node = noteExp(E(t, ONE), t);
+  const node = noteFn(noteExp(E(t, ONE), t), "exp", t);
   // A crude series-shortcut error of magnitude >= 10^(-14) in the exponent
   // multiplies exp(t) by exp(±10^err), contaminating its 12 displayed digits.
   const argErr = maxSeriesErrorExp(t);
@@ -235,8 +235,8 @@ export function tLn(t: Node): Node {
   const logged = markMaybeInfinite(node, t);
   const argRange = rangeOf(t).re;
   const lip = argRange && argRange.lo > 0 ? 1 / argRange.lo : 0;
-  if (!(lip > 0) || !Number.isFinite(lip)) return logged;
-  return noteRealImage(logged, t, Math.log, lip, "negative");
+  if (!(lip > 0) || !Number.isFinite(lip)) return noteFn(logged, "ln", t);
+  return noteFn(noteRealImage(logged, t, Math.log, lip, "negative"), "ln", t);
 }
 
 export const tE = memo(() => tagReal(programNode("e"), Math.E));
@@ -267,6 +267,17 @@ const POLY_NOTE = "series shortcut: odd powers kept until the remainder is past 
 const SMALL_NOTE = "series shortcut: the leading term z, for a small |z|";
 function markSeries(node: Node, note: string): Node {
   return markSeriesShortcut(node, note);
+}
+
+/**
+ * Record that `node` is the library's circuit for f(arg) (or x^y). Skips a node that
+ * is the argument itself: a small-z shortcut returns its argument, and stamping f on
+ * that node would make every other use of it decide as f. Skips leaves. A recognized
+ * constant (0, π/2, ±1, ln 0) is not passed here.
+ */
+function noteFn(node: Node, fn: MeaningFn, arg: Node, y?: Node): Node {
+  if (node === arg || node === y || node.type !== "eml") return node;
+  return noteMeaning(node, fn, arg, y);
 }
 
 /** The note for a result whose circuit used a series shortcut. Null when it did not. */
@@ -363,7 +374,7 @@ function cosMinusOne(a: Node, b: Node): Node | null {
   if (count === 1) {
     const halfSquare = tHalfOf(tMul(arg, arg));
     const series = sign > 0 ? rawMul(tNeg(ONE), halfSquare) : halfSquare;
-    return markSeries(noteDecade(series, scale * 2), "series shortcut: −x²/2, for |x| ≤ 10^(−241)");
+    return noteSeriesMeaning(markSeries(noteDecade(series, scale * 2), "series shortcut: −x²/2, for |x| ≤ 10^(−241)"), sign > 0 ? "cosm1" : "negcosm1", arg);
   }
   let power = rawMul(arg, arg);
   let acc: Node | null = null;
@@ -382,10 +393,11 @@ function cosMinusOne(a: Node, b: Node): Node | null {
   if (!acc) return null;
   // The powers and the lift are not the expression's cancellation.
   // cos(x)−1 leads with −x²/2. 1−cos leads with the opposite sign.
-  return markSeries(
+  const out = markSeries(
     noteTinyReal(shieldLift(acc, [arg]), scale * 2, sign > 0),
     "series shortcut: even powers kept until the remainder is past the 480-digit cap",
   );
+  return noteSeriesMeaning(out, sign > 0 ? "cosm1" : "negcosm1", arg);
 }
 
 /** The circuit is chosen from the structural range of a and b. */
@@ -1316,10 +1328,57 @@ function propagateMulSeriesError(out: Node, a: Node, b: Node): Node {
   return out;
 }
 
+/** Operands of a quotient word, so a series-error check can read them after the float magnitude underflows. */
+const divOperands = new WeakMap<Node, { num: Node; den: Node }>();
+
+/**
+ * |node| > 10^exp, from a finite magnitude or from ln of a known decade.
+ * A float of ln(10^(−320)) is −∞; the exact modulus is still about 737.
+ */
+function provenAbsAtLeast(node: Node, exp: number, depth: number): boolean {
+  if (depth > 8) return false;
+  const direct = magnitudeExp(node);
+  // ceil(log10|z|) >= exp + 1 means |z| > 10^exp.
+  if (direct !== null && direct > exp) return true;
+  const arg = factsOf(node).builtFrom?.lnArg;
+  if (arg) {
+    const d = decadeOf(arg);
+    if (d !== undefined && d <= -2) {
+      // |x| < 10^(d+1), so |ln x| > −(d+1)·ln 10.
+      const minAbs = -(d + 1) * Math.LN10;
+      if (minAbs > 10 ** exp) return true;
+    } else if (d !== undefined && d >= 1) {
+      const minAbs = d * Math.LN10;
+      if (minAbs >= 10 ** exp) return true;
+    }
+  }
+  const div = divOperands.get(node);
+  if (div && provenAbsAtLeast(div.num, exp + 1, depth + 1) && provenAbsAtMost(div.den, 0, depth + 1)) return true;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (neg) return provenAbsAtLeast(neg, exp, depth + 1);
+  return false;
+}
+
+/** |node| ≤ 10^exp. */
+function provenAbsAtMost(node: Node, exp: number, depth: number): boolean {
+  if (depth > 8) return false;
+  const direct = magnitudeExp(node);
+  if (direct !== null && direct <= exp) return true;
+  const d = decadeOf(node);
+  if (d !== undefined && d < exp) return true;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (neg) return provenAbsAtMost(neg, exp, depth + 1);
+  return false;
+}
+
 function propagateDivSeriesError(out: Node, a: Node, b: Node): Node {
   const errA = maxSeriesErrorExp(a);
   if (errA !== undefined) {
-    const expB = magnitudeExp(b);
+    let expB = magnitudeExp(b);
+    // Float64 turns ln(10^(−320))/(10^(−130)−0.5) into ∞/finite. The modulus is
+    // finite and at least 1, so the dropped term does not grow. Leave it on the
+    // numerator; copying a refusal here made the whole quotient unverified.
+    if (expB === null && provenAbsAtLeast(b, 0, 0)) expB = 0;
     if (expB === null) markUnverified(out);
     else if (expB < 0) markSeriesError(out, errA - expB);
   }
@@ -1381,7 +1440,9 @@ function tDivBuild(a: Node, b: Node): Node {
   if (u && v && moderateExponent(u) && moderateExponent(v)) return tExp(tSub(u, v));
   const quotient = integerQuotient(a, b);
   if (quotient) return propagateDivSeriesError(quotient, a, b);
-  return propagateDivSeriesError(derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b), a, b);
+  const divided = derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b);
+  divOperands.set(divided, { num: a, den: b });
+  return propagateDivSeriesError(divided, a, b);
 }
 
 /** A proven integer exponent, including negatives. A float that is not integral is not one. */
@@ -1440,12 +1501,22 @@ function notePositiveImage(node: Node, arg: Node, fn: (x: number) => number, lip
   if (y > slack && y - slack > 0) positiveReals.add(node);
 }
 
+/** A base whose value is finite, including a past-cap real known only by its decade. */
+function finitePowerBase(a: Node): boolean {
+  if (directionOf(a) || isNonfiniteNode(a) || realInfinitySign(a) !== null) return false;
+  if (provenFinite(a)) return true;
+  if (isUnverified(a) || isExactUnsure(a) || dependsOnUnverified(a)) return false;
+  return decadeOf(a) !== undefined;
+}
+
 export function tPow(a: Node, b: Node): Node {
   // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
   // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
   // An infinite base (ln(0)^0) keeps the word and stays undefined.
   // −0 is that zero too: IEEE pow(0, −0) is 1, and 0^−0 printed undefined.
-  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && provenFinite(a)) return recognized(ONE);
+  // A past-cap power of ten has a decade and no float range, so provenFinite
+  // missed it and (tan(atan(10^(−400))))^0 stayed the power word.
+  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && finitePowerBase(a)) return recognized(ONE);
   // (−0)^b. A positive odd integer keeps −0; every other positive real exponent is +0.
   // A negative odd integer of −0 is −∞; every other negative real exponent is +∞.
   // The power word evaluates exp(b·ln(−0)) and loses the sign, so (−0)^(−1) printed +∞.
@@ -1476,7 +1547,7 @@ export function tPow(a: Node, b: Node): Node {
     const exp = integerExponent(b);
     if (exp !== null && exp > BigInt(0)) return rememberDirection(dir.magnitude, dir.quarter * Number(exp % BigInt(4)));
     if (exp !== null && exp < BigInt(0)) return tZero();
-    return markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b })));
+    return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
   }
   // (±i)^n is 1, i, −1 or −i. The power word leaves a residue: i^2 + 1 said "couldn't verify".
   const unit = factsOf(a).imaginaryUnit;
@@ -1501,7 +1572,7 @@ export function tPow(a: Node, b: Node): Node {
       }
     }
   }
-  const node = applyProgram("pow", { x: a, y: b });
+  const node = noteFn(applyProgram("pow", { x: a, y: b }), "pow", a, b);
   const errB = maxSeriesErrorExp(b);
   if (errB !== undefined && errB >= -14) return markUnverified(node);
   const errA = maxSeriesErrorExp(a);
@@ -1574,8 +1645,8 @@ export function tSqrt(t: Node): Node {
   // An unverified −0 is not that leaf: returning it would certify the sign.
   if (v && Object.is(v.re, -0) && imagZero(v) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return negativeZero();
   // sqrt of an imaginary infinity is off the axis. The square-root word prints a real infinity.
-  if (oddDirection(t)) return markUnverified(applyProgram("sqrt", { x: t }));
-  const node = applyProgram("sqrt", { x: t });
+  if (oddDirection(t)) return noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
+  const node = noteFn(applyProgram("sqrt", { x: t }), "sqrt", t);
   // Exact rational square root: sqrt(p^2 / q^2) = p / q, and sqrt(-1) = +i.
   const rq = exactRationalOf(t);
   if (rq && rq.n >= BigInt(0)) {
@@ -1642,12 +1713,12 @@ export function tSinh(t: Node): Node {
   }
   // exp(t)/2 · (1 − exp(−2t)). Subtracting the real 1 keeps exp(t) out of the exponent.
   const em2 = tExp(tNeg(tAdd(t, t)));
-  return tHalfOf(tMul(tExp(t), tSub(ONE, em2)));
+  return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, em2))), "sinh", t);
 }
 
 export function tCosh(t: Node): Node {
   const em2 = tExp(tNeg(tAdd(t, t)));
-  return tHalfOf(tMul(tExp(t), tSub(ONE, tNeg(em2))));
+  return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, tNeg(em2)))), "cosh", t);
 }
 
 export function tTanh(t: Node): Node {
@@ -1665,10 +1736,10 @@ export function tTanh(t: Node): Node {
   }
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, TANH_ODD, SERIES_WIDE);
+  const series = oddSeries(t, TANH_ODD, SERIES_WIDE, "tanh");
   if (series) {
     notePositiveImage(series, t, Math.tanh, 1);
-    return series;
+    return noteFn(series, "tanh", t);
   }
   // (e^{2t} − 1) / (e^{2t} + 1). The +1 is a subtraction of −1, so the huge term is not exponentiated again.
   const e2 = tExp(tAdd(t, t));
@@ -1680,7 +1751,7 @@ export function tTanh(t: Node): Node {
   const known = knownValue(t) ?? floatOrNull(t);
   const built = known && !Number.isNaN(known.re) && Math.abs(known.re) > 100 ? markExactUnsure(out) : out;
   notePositiveImage(built, t, Math.tanh, 1);
-  return built;
+  return noteFn(built, "tanh", t);
 }
 
 /** The float value of a subtree, or null when it cannot be evaluated. */
@@ -1778,7 +1849,7 @@ function retainSum(acc: Node, term: Node, leadDecade: number, subtract: boolean)
  * x plus the next odd powers. The leading term alone is only past the cap for
  * |x| ≤ 10^(−241). This is an accelerator: a zero that comes out of it is not certified.
  */
-function oddSeries(t: Node, corrections: SignedRatio[], limit: number): Node | null {
+function oddSeries(t: Node, corrections: SignedRatio[], limit: number, fn: "sin" | "tan" | "tanh" | "arctan"): Node | null {
   const scale = tinyScale(t, limit);
   if (scale === null || scale <= SERIES_ODD) return null;
   const count = termCount(scale, corrections.length + 1);
@@ -1793,7 +1864,9 @@ function oddSeries(t: Node, corrections: SignedRatio[], limit: number): Node | n
     acc = retainSum(acc, term, scale, coeff.sign < 0);
   }
   // Coefficients and the lift are not the expression's cancellation. The argument is.
-  return markSeries(noteTinyReal(shieldLift(acc, [t]), scale, realIsNegative(t)), POLY_NOTE);
+  // The ball reads f(t) from this record, not the truncated circuit (ball-series.ts).
+  const out = noteSeriesMeaning(markSeries(noteTinyReal(shieldLift(acc, [t]), scale, realIsNegative(t)), POLY_NOTE), fn, t);
+  return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
 
 /** sin x = x − x³/6 + x⁵/120 − x⁷/5040 + … */
@@ -1852,11 +1925,11 @@ export function tSin(t: Node): Node {
   if (special) return special;
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, SIN_ODD, SERIES_POLY);
+  const series = oddSeries(t, SIN_ODD, SERIES_POLY, "sin");
   if (series) return series;
   const it = tMul(tI(), t);
   const num = tSub(tExp(it), tExp(tNeg(it)));
-  return noteRealImage(flagAngle(tDiv(num, tMul(tTwo(), tI())), t, false), t, Math.sin, 1);
+  return noteFn(noteRealImage(flagAngle(tDiv(num, tMul(tTwo(), tI())), t, false), t, Math.sin, 1), "sin", t);
 }
 
 export function tCos(t: Node): Node {
@@ -1870,7 +1943,7 @@ export function tCos(t: Node): Node {
   const it = tMul(tI(), t);
   const node = flagAngle(tHalfOf(tAdd(tExp(it), tExp(tNeg(it)))), t, false);
   noteBuiltFrom(node, { cosArg: t });
-  return noteRealImage(node, t, Math.cos, 1);
+  return noteFn(noteRealImage(node, t, Math.cos, 1), "cos", t);
 }
 
 export function tTan(t: Node): Node {
@@ -1883,7 +1956,7 @@ export function tTan(t: Node): Node {
   if (twelfths !== null && twelfths % 12 === 9) return recognized(tMinusOne());
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, TAN_ODD, SERIES_WIDE);
+  const series = oddSeries(t, TAN_ODD, SERIES_WIDE, "tan");
   if (series) return series;
   // tan(z) = −i tanh(i z), and tanh(w) = 1 − 2/(exp(2w)+1).
   // A large positive exponent overflows to +∞ and the quotient vanishes,
@@ -1894,10 +1967,10 @@ export function tTan(t: Node): Node {
   const grown = isSymbolicTanPole(t) ? expGates(tMul(tTwo(), w)) : tExp(tMul(tTwo(), w));
   const tanh = tSub(ONE, tDiv(tTwo(), tAdd(grown, ONE)));
   const built = flagAngle(tMul(tNeg(tI()), tanh), t, true);
-  if (!isSymbolicTanPole(t)) return noteTanImage(built, t);
+  if (!isSymbolicTanPole(t)) return noteFn(noteTanImage(built, t), "tan", t);
   // Those gates are a large finite, so tan(π/2) − tan(π/2) would be 0.
   // Dividing by 0 makes this pole a real infinity. The difference is then ∞ − ∞.
-  return markInfiniteSource(flagAngle(rawDiv(built, tZero()), t, true));
+  return noteFn(markInfiniteSource(flagAngle(rawDiv(built, tZero()), t, true)), "tan", t);
 }
 
 /**
@@ -2053,7 +2126,19 @@ export function tArcsin(t: Node): Node {
       if (isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) return markUnverified(E(t, ONE));
       return recognized(series);
     }
-    return box < 1e-60 ? markUnverified(series) : markSeries(series, SMALL_NOTE);
+    // Below 10^(−60) the polynomial keeps few terms beside x. Its dropped tail is still bounded:
+    // arcsin's coefficients are at most 1, so after `terms` terms it is under
+    // 2·|z|^(2·terms+3) for |z| ≤ box < 10^(−60). Record that (with two decades of slack for the
+    // float box) instead of refusing; a box that underflowed to 0 bounds nothing and stays refused.
+    // At or above 10^(−60) the polynomial is arcsin(t): record that so the ball hulls the circuit
+    // with the Taylor enclosure (ball-series.ts).
+    if (!(box > 0)) return markUnverified(series);
+    if (box < 1e-60) {
+      const terms = Math.max(2, Math.min(16, Math.ceil(62 / Math.max(4, -Math.log10(box)))));
+      const err = Math.ceil((2 * terms + 3) * Math.log10(box) + Math.log10(2)) + 2;
+      return noteFn(markSeriesError(markSeries(series, SMALL_NOTE), err), "asin", t);
+    }
+    return noteFn(noteSeriesMeaning(markSeries(series, SMALL_NOTE), "arcsin", t), "asin", t);
   }
   const re = realBounds(t);
   const side = provenImagSign(t);
@@ -2063,23 +2148,23 @@ export function tArcsin(t: Node): Node {
     const asym = lower
       ? tMul(tI(), tAdd(tLn(tTwo()), tLn(tMul(tNeg(tI()), t))))
       : tMul(tNeg(tI()), tAdd(tLn(tTwo()), tLn(tMul(tI(), t))));
-    return markSeries(asym, "series shortcut: large-argument asymptotic");
+    return noteFn(markSeries(asym, "series shortcut: large-argument asymptotic"), "asin", t);
   }
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
   const it = tMul(tI(), t);
   const upper = side === -1 || (side === 0 && !!re && re.lo >= 0);
-  if (lower) return noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2);
-  if (upper) return noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2);
+  if (lower) return noteFn(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t);
+  if (upper) return noteFn(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t);
   const lnP = tLn(tAdd(it, rad));
   const z = tAdd(lnP, tMul(integerNode(10), tI()));
   const sigma = tDiv(tSqrt(tSqr(z)), z);
-  return noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2);
+  return noteFn(noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2), "asin", t);
 }
 
 /** −i·Log(z + i·√(1 − z)·√(1 + z)), for z next to 1, where it does not cancel. */
 function arccosNearOne(t: Node): Node {
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
-  return tMul(tNeg(tI()), tLn(tAdd(t, tMul(tI(), rad))));
+  return noteFn(tMul(tNeg(tI()), tLn(tAdd(t, tMul(tI(), rad)))), "acos", t);
 }
 
 export function tArccos(t: Node): Node {
@@ -2092,9 +2177,9 @@ export function tArccos(t: Node): Node {
   // which is Log 1 = 0 there. Near −1, arccos z = π − arccos(−z).
   const known = tightValue(t);
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
-  if (known && imagZero(known) && known.re === -1) return tSub(tPi(), arccosNearOne(tNeg(t)));
+  if (known && imagZero(known) && known.re === -1) return noteFn(tSub(tPi(), arccosNearOne(tNeg(t))), "acos", t);
   // acos = π/2 − asin, so a real x > 1 has positive imaginary part.
-  return noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2);
+  return noteFn(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t);
 }
 
 export function tArctan(t: Node): Node {
@@ -2107,7 +2192,7 @@ export function tArctan(t: Node): Node {
   if (zero) return zero;
   const small = tinyRealArgument(t);
   if (small) return small;
-  const series = oddSeries(t, ARCTAN_ODD, SERIES_WIDE);
+  const series = oddSeries(t, ARCTAN_ODD, SERIES_WIDE, "arctan");
   if (series) return series;
   // arctan has its poles at ±i, where it is ±∞i: arctan(iy) = i·artanh(y) and y → 1.
   // −i·artanh(i·i) did not see i·i as −1, so the infinity lost its quarter turn and
@@ -2129,13 +2214,13 @@ export function tArctan(t: Node): Node {
   // artanh(−2) = −artanh(2), so arctan(−2i) = −π/2 − (artanh 2) i.
   const range = rangeOf(t);
   if (range.re && range.im && Math.abs(range.re.lo) < 1e-6 && Math.abs(range.re.hi) < 1e-6 && (range.im.lo > 1 || range.im.hi < -1)) {
-    return tMul(tI(), tArtanh(tMul(tNeg(tI()), t)));
+    return noteFn(tMul(tI(), tArtanh(tMul(tNeg(tI()), t))), "atan", t);
   }
   // arctan z = −i·artanh(iz), which holds on both cuts because tArtanhClosed is
   // mpmath's atanh. Bypass tArtanh's < 1e-6 linear shortcut here: tArctan already
   // handled tiny arguments via tinyRealArgument / oddSeries above, so 1e-20 < |z| < 1e-6
   // stays on the exact closed form instead of dropping z³/3.
-  return noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t))), t);
+  return noteFn(noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t))), t), "atan", t);
 }
 
 function asinhBox(t: Node): number | null {
@@ -2178,7 +2263,7 @@ export function tArsinh(t: Node): Node {
   }
   const node = tMul(tNeg(tI()), tArcsin(tMul(tI(), t)));
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
-  return node;
+  return noteFn(node, "asinh", t);
 }
 
 /** ∞ aimed along the real axis, quarter turn 0 (+∞) or 2 (−∞), including a typed ±inf. */
@@ -2223,14 +2308,14 @@ function tArtanhClosed(t: Node): Node {
   const unit = provenInteger(t);
   if (unit === BigInt(1)) return tNeg(tLn(tZero()));
   if (unit === BigInt(-1)) return tLn(tZero());
-  if (known && imagZero(known) && known.re > 1) return artanhAboveOne(t);
-  if (known && imagZero(known) && known.re < -1) return tNeg(artanhAboveOne(tNeg(t)));
+  if (known && imagZero(known) && known.re > 1) return noteFn(artanhAboveOne(t), "atanh", t);
+  if (known && imagZero(known) && known.re < -1) return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
   // Log(√(1+z) / √(1−z)) with the principal √ and Log. It equals ½(ln(1+z) − ln(1−z))
   // (DLMF 4.37.24, mpmath's atanh) exactly: half a difference of two Args in (−π, π]
   // stays inside (−π, π), so no 2πi is lost. ½·Log((1+z)/(1−z)) put a real above 1 on
   // the other bank (+iπ/2) whenever the range table had no point for it, so
   // atanh(1.694^3) was +iπ/2 while atanh(4.861) was −iπ/2, both certified.
-  return tLn(tDiv(tSqrt(tAdd(ONE, t)), tSqrt(tSub(ONE, t))));
+  return noteFn(tLn(tDiv(tSqrt(tAdd(ONE, t)), tSqrt(tSub(ONE, t)))), "atanh", t);
 }
 
 export function tArtanh(t: Node): Node {

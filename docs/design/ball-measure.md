@@ -144,7 +144,7 @@ python tools/ball-measure/compare.py out/*.json --flags out/flags.json --pure ou
 
 ## The flagged ball engine (2026-11-29)
 
-Branch `claude/ball-engine`, base `fixes/open-items` at `861573b`. The engine is `lib/eml/ball-engine.ts` (the enclosure) and `lib/eml/ball-report.ts` (`ballExactReport`, which returns the `ExactReport` shape). `EML_ENGINE=ball` selects it in `reportNode` and `reportUnpacked`, so the checks, the golden harness and the wire child can run it. The worker request carries `engine`, and the screen asks for it with `?engine=ball` (remembered in localStorage, cleared with `?engine=point`). The default is still today's engine.
+Branch `claude/ball-engine`, base `fixes/open-items` at `861573b`. The engine is `lib/eml/ball-engine.ts` (the enclosure) and `lib/eml/ball-report.ts` (`ballExactReport`, which returns the `ExactReport` shape). `EML_ENGINE=ball` selects it in `reportNode` and `reportUnpacked`, so the checks, the golden harness and the wire child can run it. The worker request carries `engine`. On the screen the "Ball engine" switch beside the mode buttons selects it, per viewer in localStorage, default off; `?engine=ball` and `?engine=point` set the same switch. The default is still today's engine.
 
 What the engine does, against `exact-ball.ts`, which today's engine still uses unchanged as a tie-breaker:
 
@@ -191,24 +191,67 @@ Rounds, all corpora:
 | 2 | i, π, iπ words; bounds from 240 digits | 1 (the log10 bound, fixed) | 448 | 183 / 7,441 |
 | 3 | inf literal; working-precision strip; exact sums; leaf keys | 0 | 222 | 181 / 6,407 |
 | 4 | exact products and quotients of exact points | 0 | 224 (fail 111, timeouts 18) | 221 / 8,350 |
+| 5 | exact rational π coefficients; exp(ln Z + Σ cₖ ln rₖ) = Z·R | 0 | 204 (fail 93) | 212 / 5,997 |
+| 6 | Z·R only sharpens parts of the generic exp (its part keys survive) | 0 | 179 (fail 72) | 204 / 5,794 |
+| 7 | series shortcuts as remainder balls; the leading-term fold fix | 0 | 143 (shortcut 35, fail 78) | 188 / 5,024 |
+| 8 | the compiler's operation words applied directly (Lean-proved) | 0 | 128 (fail 16, timeouts 54) | 535 / 8,826 |
+| 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
+| 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
 
-### The remaining refusal gap (222 rows), by class
+Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. Ball genuine wrong is 0. The only oracle-flagged ball rows are the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate is still `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
+
+### Shadow run (AC-8)
+
+One run of both engines over golden, fuzz and open, the same run as the round-10 listing above. `defaultExactEngine()` still returns `"point"`.
+
+| | |
+| --- | --- |
+| Ball genuine wrong | 0 (only the four artifacts above are oracle-flagged) |
+| Ball refuses, today right | 40, 1.2% of 3,275 |
+| Ball certifies, today refuses | 129 |
+| Today median / p95 ms | 27 / 2,748 |
+| Ball median / p95 ms | 37 / 128 |
+
+### The remaining refusal gap, by class
+
+Counts are from round 3, with round 6 in parentheses where it differs. Round 6's total is 179 rows (5.5%): series shortcut 76, enclosure fail 72, timed out 13, undecided 13, unverified 5. Round 6's wrong-certificate count is still 0; the oracle flags the same four artifacts listed above.
 
 | Class | Rows | Examples (today's value, all correct) | Closes with |
 | --- | --- | --- | --- |
-| Enclosure fail: a log of a rectangle that contains 0 | 120 (111 after round 4) | `acos(3*pi/2)`, `acosh(-i)`, `acosh(pi/4)^0.5`, `atanh(tanh(-i))` | Mostly acos/acosh lowerings. Round 4's exact products closed 9. In the rest (traced on `acosh(pi/6)`), the ln of a negative real whose imaginary part is a ball around 0, not an exact 0, straddles the cut. Its two candidates lose their keys, and a later cancellation the circuit means to be exactly 0 can no longer be proved. That imaginary part is an angle that should be an exact multiple of π: π comes in as `q = 1`, but `pi/6` and `i·pi/6` go through the product path, which does not carry `q`. Next rule: carry `q` through a product or quotient by an exact rational, so exp(i·qπ) stays on the axis table (rule 9, `exp(q·iπ)`). |
-| Series shortcut | 76 | `sin(1e-320)`, `sinh(1e-240)`, `tanh(1e-400)`, `atanh(exp(-1000))`, `cos(sinh(exp(-300)))` | B1/B2: the library records (function, argument, kept terms) on the shortcut node, and the ball adds the signed tail of `ball-soundness.md` §5. Until then the structural refusal stays. |
-| Undecided: candidates differ, or loose at 480 | 14 | `asin(0.3^0.5)`, `asin(tanh(e))`, `(-5-10^(-300)*i)^0.5` | B4. An asin lowering whose log meets the cut, and a point 10^(−300) below the cut, which needs more than 480 digits. |
-| Timed out (15 s, under load) | 7 (18 in round 4) | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
-| Unverified mark | 5 | `asinh(exp(-1000))`, `acos(exp(-1000))` | Builder marks. Same remedy as the shortcuts. |
+| Enclosure fail: a log of a rectangle that contains 0 | 120 (11 in round 9) | `acos(3*pi/2)`, `acosh(-i)`, `acosh(pi/4)^0.5`, `atanh(tanh(-i))` | Mostly acos/acosh lowerings. Round 4's exact products closed 9. In the rest (traced on `acosh(pi/6)`), the ln of a negative real whose imaginary part is a ball around 0, not an exact 0, straddles the cut. Its two candidates lose their keys, and a later cancellation the circuit means to be exactly 0 can no longer be proved. That imaginary part is an angle that should be an exact multiple of π: π comes in as `q = 1`, but `pi/6` and `i·pi/6` go through the product path, which does not carry `q`. Rounds 5 and 6 carry `q` (now an exact rational) and exact zeros through exp(ln Z + Σ cₖ ln rₖ) = Z·R. That is how sqrt of a negative real lowers, so `acosh(pi/6)`, `acos(3*pi/2)` and `acosh(0.1)` now certify. Still open: `acosh(-i)`, `atanh(tanh(-i))`, `cos((-1)^0.5)`, `acosh(asinh(pi))`. Traced on `acosh(-i)`: one gate's imaginary part is π/2 only through a transcendental identity (an arctangent sum), which keys cannot see. Its cos is then a ball around 0, and a later ln fails. The failing gates sit inside the arithmetic words (add, sub, mul, div, sqrt), which route through ln 0 and exp(±∞).
+
+Rounds 8 and 9 recognize those words by shape and apply the operation directly to the operands' balls; the words' own gates are not walked. The words are `APP_WORDS` and `APP_SUB_WORD` from `lib/eml/export.ts`, which `scripts/lean-bridge-check.ts` pins token for token to the Lean lists. Lean proves what each computes for finite operands, in `AppOps.lean` and `AppSub.lean`:
+
+- add, sub, sq, sqrt (principal), mulTwo, divTwo and twoMul are exact.
+- mul, div (divisor ≠ 0), neg and inv (operand ≠ 0) are exact up to the sign of a zero, so an exact-0 part is carried as both +0 and −0.
+- ln is left to its gates, whose keys the product rules read.
+
+Matching uses interned structural ids, so it is exact and costs O(1) on each word's hole-free subtrees. Some circuits still need the keys the gate walk builds inside the words, so the report tries that walk second. The class went from 78 to 11. |
+| Series shortcut | 76 (35) | `sin(1e-320)`, `sinh(1e-240)`, `tanh(1e-400)`, `atanh(exp(-1000))`, `cos(sinh(exp(-300)))` | Round 7 reads the builder's `seriesErrorExp` as a remainder. The builder carries it through sums, products, quotients and folds, and each site sets it from ⌈3·log10|z|⌉ (odd series, tail under \|z\|³/3·1/(1−\|z\|²)) or 2d+2 (exp−1, ln(1+x), √(1+x)−1). A node with that mark is widened by 10^(e+1) and gets a fresh key. The leading-term shortcut (\|x\| ≤ 10^(−241), the node is its own argument) widens by \|x\|³. Still refused: POLY, WIDE, cos−1, the arcsin polynomial, and the large-argument asymptotic, which carry no bound. While doing this I found a builder hole in both engines: `(sin(1e-300)+1)-(1e-300+1)`, and the same with tan and atan, folded to a literal 0 and printed an exact 0 for −1.67×10^−901. `84467fa` records the leading-term tail on the shortcut, so the fold keeps it; check 182 covers this. |
+| Undecided: candidates differ, or loose at 480 | 14 (13) | `asin(0.3^0.5)`, `asin(tanh(e))`, `(-5-10^(-300)*i)^0.5` | B4. An asin lowering whose log meets the cut, and a point 10^(−300) below the cut, which needs more than 480 digits. Traced on `asin(tanh(0.5))` (round 9): a real part that is exactly 0 by construction is already a ball several gates up (node 255, a generic gate). Through a product with iπ (node 263), it leaves an imaginary ball around 0 on −109.8, so the log takes both banks and the result has candidates ±0.48. Closing it means finding the first gate that loses that exact 0 in each lowering (tanh, asin), and giving that gate's shape a rule. |
+| Timed out (15 s, under load) | 7 (29 in round 9: two enclosures on a refusal) | acos/acosh words | The §5 cache, and the speed of the 480 pass. |
+| Unverified mark | 5 (7 in round 9) | `asinh(exp(-1000))`, `acos(exp(-1000))` | Builder marks: arcsin of \|z\| < 10^(−60) (asinh and acos go through it). The commit after round 9 records the dropped tail of `arcsinSeries` (under 2·\|z\|^(2·terms+3)) as a series error instead; check 183 covers it. Probes: `asinh(exp(-1000))`, `asinh(1e-240)`, `asinh(1e-290)`, `acos(exp(-1000))` and the `acos(10^-236·(1+i))` product now certify with today's values. Not yet scored in a full round. |
+
+### Per-part display (round 7, 2026-11-29)
+
+Branch `claude/ball-display-dc7847` on round 6. No engine change: the report now carries each part (`parts`), the text puts a bound beside digits in its place in the sum, the worker and the in-process fallback post one `exactPayload`, and the screen has the switch. Same corpus and oracle; 16 processes in parallel.
+
+| Corpus | Rows | Ball wrong | Ball refuses, today right | Ball certifies, today refuses | One part digits, other "0 to N digits" | Whole value "0 to N digits" |
+| --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 0 (1 artifact) | 8 | 31 | 9 | 0 |
+| fuzz | 3000 | 0 (2 artifacts) | 171 | 117 | 250 | 7 |
+| open | 72 | 0 (1 artifact) | 0 | 10 | 10 | 0 |
+| all | 3275 | **0** | 179 | 158 | **269** (186 real results with an imaginary bound, 83 imaginary results with a real bound) | 7 |
+
+The four flagged rows are the oracle artifacts listed under round 3 (`ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`). No bound missed its true part, and no bound printed as a bare 0. The 269 rows are the one-part-zero class (118 under the as-is ball, more now that rounds 2–6 decide more rows): a whole-value rule would refuse every one of them, and before this round their text dropped the bound part, so `sinh(-i)` read as a bare imaginary number.
 
 ### Recommendation: when the default can switch
 
 Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball`) and as a CI shadow. Over 3,275 expressions it made **0 wrong certificates** and fixed today's one wrong value. Today's engine on this base also made 0 genuine wrong certificates here, since `fixes/open-items` closed the earlier three. Switch the default when all of these hold:
 
-1. **The gap is closed or listed.** The ball refuses 222 rows today certifies correctly (6.8%). The two classes above that are design work, exact products and quotients and series remainders, cover 196 of them. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
+1. **The gap is closed or listed.** After round 9 the ball refuses 95 rows today certifies correctly (2.9%): series shortcuts with no bound 35, timeouts 29, undecided 13, enclosure fails 11, unverified 7. The ball also certifies 142 rows today refuses. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
 2. **Shadow in CI.** Run `EML_ENGINE=ball` over the golden harness, in process and `--wire`, with check 180 (open items) and check 181 (design rows) as gates. Then run the fuzz scoreboard each release, with 0 ball wrong certificates as the bar.
-3. **Display for bounds.** The UI shows a whole-bound value as "0 to N digits", but for one bound part beside digits (the imaginary part of `tan(pi/3)`) it shows only the digits, and the note lives in `exactNotes` / `zeroBound`. §6(b)'s UI and README rewording ships with the switch.
+3. **Display for bounds.** Done for the opt-in. The report carries each part (`parts`: digits, an exact point, or a bound; `lib/eml/exact-parts.ts`), the worker posts the same `exactPayload` the in-process fallback builds, and the screen shows a bound beside digits in its place in the sum: `tan(pi/3)` is `1.732050807569 + (0 to 232 digits)i`, `sinh(-i)` is `(0 to 236 digits) − 0.841470984808i`. The note adds `|Im| < 10^−232, not proved 0`, the inspector lists each part with a Copy value button, and a float reading inside the bound is not flagged as differing. §6(b)'s README rewording ships with the default switch.
 4. **Speed.** The ball's median is about twice today's, because a real result whose imaginary part is a ball pays a 240-digit pass, but its p95 is lower. That is acceptable for the worker. The 480 pass on acos/acosh words is where the §5 cache pays.
 
 ### Reproduce

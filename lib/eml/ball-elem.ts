@@ -1,0 +1,434 @@
+import Decimal from "decimal.js";
+
+/**
+ * Elementary functions for the ball engine's centers, in binary fixed point on
+ * bigint (docs/design/ball-engine.md §5, speed). decimal.js's exp and atan cost
+ * most of a ball walk at 120–500 digits; these are the same functions at a
+ * fraction of the cost.
+ *
+ * Only the centers come from here. The engine's radii charge each center a
+ * rounding allowance (exp: 8 ulps of its magnitude, ln: one ulp plus 10^(2−P),
+ * cos/sin: 10^(2−P), atan2: 4·10^(2−P)), and every function below is accurate
+ * to far less: the result, before its final rounding to the caller's
+ * constructor, is within 2^(−T) relative (exp) or absolute (ln, cos, sin, atan2,
+ * with ln also relative past 1) of the true value, where T is the constructor's
+ * precision plus 4 digits, in bits. The bound for each function is derived in
+ * its comment, and check 182 compares every function with decimal.js at a wider
+ * precision. Arguments outside the ranges handled here return null, and the
+ * caller uses decimal.js as before.
+ *
+ * Fixed point: a bigint X stands for X / 2^W. Each truncating operation (a
+ * product shifted right, a quotient) is off by less than one unit 2^(−W).
+ */
+
+const LOG2_10 = 3.321928094887362;
+const B0 = BigInt(0);
+const B1 = BigInt(1);
+const B2 = BigInt(2);
+
+const bigAbs = (x: bigint): bigint => (x < B0 ? -x : x);
+
+const pow10Cache = new Map<number, bigint>();
+function pow10(n: number): bigint {
+  let p = pow10Cache.get(n);
+  if (p === undefined) {
+    p = BigInt(10) ** BigInt(n);
+    if (pow10Cache.size > 4096) pow10Cache.clear();
+    pow10Cache.set(n, p);
+  }
+  return p;
+}
+
+/** The coefficient and power of ten of a finite Decimal: |x| = c · 10^k. */
+function coeffOf(x: Decimal): { c: bigint; k: number } {
+  const d = (x as unknown as { d: number[] }).d;
+  let s = String(d[0]);
+  for (let i = 1; i < d.length; i += 1) s += String(10_000_000 + (d[i] as number)).slice(1);
+  return { c: BigInt(s), k: x.e - s.length + 1 };
+}
+
+/** x · 2^W · 10^shift, truncated toward 0 (error under one unit). */
+function toFixed(x: Decimal, W: number, shift = 0): bigint {
+  if (x.isZero()) return B0;
+  const { c, k: k0 } = coeffOf(x);
+  const k = k0 + shift;
+  let m = k >= 0 ? (c * pow10(k)) << BigInt(W) : (c << BigInt(W)) / pow10(-k);
+  if (x.isNeg()) m = -m;
+  return m;
+}
+
+/** X / 2^W as a Decimal of constructor C, times 10^tenExp, rounded once to C's precision. */
+function fromFixed(X: bigint, W: number, C: Decimal.Constructor, tenExp = 0): Decimal {
+  if (X === B0) return new C(0);
+  const neg = X < B0;
+  const a = neg ? -X : X;
+  // a / 2^W has about (bits − W)·log10 2 integer digits; keep precision + 4 significant digits.
+  const intDigits = Math.floor((a.toString(2).length - W) / LOG2_10);
+  const D = C.precision + 4 - intDigits;
+  const N = D >= 0 ? (a * pow10(D)) >> BigInt(W) : (a >> BigInt(W)) / pow10(-D);
+  // One rounding: the digits of N are already within one unit of a, a unit far below C's last place.
+  return new C(`${neg ? "-" : ""}${N.toString()}e${tenExp - D}`).toSignificantDigits(C.precision);
+}
+
+/** Working bits for constructor precision p: T = p + 4 digits, plus `guard` bits. */
+function bitsFor(p: number, guard: number): number {
+  return Math.ceil((p + 4) * LOG2_10) + guard;
+}
+
+/** floor(sqrt(n)) for n ≥ 0. */
+export function isqrt(n: bigint): bigint {
+  if (n < B2) return n;
+  const bits = n.toString(2).length;
+  // A start above sqrt(n), from the top bits: n < (top + 1)·2^shift, so
+  // sqrt(n) < sqrt(top + 1)·2^(shift/2); the float sqrt is padded well past its rounding.
+  // Newton from above decreases to floor(sqrt(n)).
+  let shift = Math.max(0, bits - 100);
+  if (shift % 2) shift += 1;
+  const top = Number(n >> BigInt(shift)) + 1;
+  let x = (BigInt(Math.ceil(Math.sqrt(top) * (1 + 1e-12))) + B1) << BigInt(shift / 2);
+  for (;;) {
+    const y = (x + n / x) >> B1;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+
+// ---- constants, cached per working width (rounded up to 64 bits) ----
+
+const constCache = new Map<number, { ln2: bigint; ln10: bigint; pi: bigint }>();
+
+/**
+ * 2·atanh(1/n)·2^W: Σ 2/((2i+1)·n^(2i+1)). Each power is one floor division of the
+ * previous (≤ 1 unit), each term one more: the sum is within 2·(terms + 1) units.
+ */
+function atanhInv(n: number, W: number): bigint {
+  const N = BigInt(n);
+  const N2 = N * N;
+  let p = (B1 << BigInt(W)) / N;
+  let sum = B0;
+  for (let i = 1; p !== B0; i += 2) {
+    sum += p / BigInt(i);
+    p /= N2;
+  }
+  return sum * B2;
+}
+
+/** atan(1/n)·2^W: Σ (−1)^i/((2i+1)·n^(2i+1)), within 2·(terms + 1) units. */
+function atanInv(n: number, W: number): bigint {
+  const N = BigInt(n);
+  const N2 = N * N;
+  let p = (B1 << BigInt(W)) / N;
+  let sum = B0;
+  let sign = true;
+  for (let i = 1; p !== B0; i += 2) {
+    sum += sign ? p / BigInt(i) : -(p / BigInt(i));
+    sign = !sign;
+    p /= N2;
+  }
+  return sum;
+}
+
+/**
+ * ln 2, ln 10 and π at W bits, each within 2 units. They are computed at W + 32 bits,
+ * where the series' errors (under 2^12 units for any width used here, times the small
+ * multipliers 3 and 16) stay below 2^20 units, then shifted down (one more unit).
+ */
+function constants(Wneed: number): { ln2: bigint; ln10: bigint; pi: bigint; W: number } {
+  const W = Math.ceil(Wneed / 64) * 64;
+  let c = constCache.get(W);
+  if (!c) {
+    const G = W + 32;
+    const ln2G = atanhInv(3, G);
+    const ln10G = ln2G * BigInt(3) + atanhInv(9, G);
+    const piG = atanInv(5, G) * BigInt(16) - atanInv(239, G) * BigInt(4);
+    const sh = BigInt(32);
+    c = { ln2: ln2G >> sh, ln10: ln10G >> sh, pi: piG >> sh };
+    if (constCache.size > 64) constCache.clear();
+    constCache.set(W, c);
+  }
+  return { ...c, W };
+}
+
+/** A constant at exactly W bits from one cached at Wc ≥ W bits (one more unit). */
+const narrow = (v: bigint, Wc: number, W: number): bigint => (Wc === W ? v : v >> BigInt(Wc - W));
+
+// ---- exp ----
+
+const EXP_HALVINGS = 16;
+/** Largest |x| handled here; past it decimal.js decides overflow and underflow as before. */
+const EXP_MAX_ARG = 1e12;
+
+/**
+ * e^x as a Decimal of constructor C, within 2^(−T) relative before the final rounding,
+ * or null outside |x| ≤ 10^12.
+ *
+ * x = k·ln 10 + r with k = round(x / ln 10), so e^x = 10^k · e^r and |r| ≤ 1.16. Then
+ * e^r = (e^(r/2^s))^(2^s), s = 16, with e^t by its Taylor series. Error, in units of
+ * 2^(−W), W = T + bits(|k|) + 40:
+ *   - r: x within 1 unit, k·ln 10 within 2|k| + 1 units, so δr ≤ 2|k| + 3. It enters
+ *     e^r as a relative error of about δr·2^(−W) ≤ 2^(bits(k) + 2 − W).
+ *   - t = r / 2^s: 1 unit. Taylor: each term one product and one division (2 units),
+ *     at most 80 terms, and the tail below 1 unit: under 200 units, relative to
+ *     e^t ≥ 1/2, so 400 units relative.
+ *   - Each squaring doubles the relative error and adds 1 unit / y ≤ 4 units relative
+ *     (y ≥ e^(−1.17) > 1/4). After s squarings: 2^s·(400 + 4) units relative.
+ * The sum is under 2^(s + 9) + 2^(bits(k) + 2) ≤ 2^(bits(k) + 26) units, i.e. 2^(−T − 14).
+ */
+export function fastExp(x: Decimal, C: Decimal.Constructor): Decimal | null {
+  if (!x.isFinite()) return null;
+  if (x.isZero()) return new C(1);
+  if (x.abs().gt(EXP_MAX_ARG)) return null;
+  const kGuess = Math.round(x.toNumber() / Math.LN10);
+  const kBits = Math.ceil(Math.log2(Math.abs(kGuess) + 2));
+  const W = bitsFor(C.precision, kBits + 40);
+  const consts = constants(W);
+  const ln10 = narrow(consts.ln10, consts.W, W);
+  const X = toFixed(x, W);
+  // k = round(X / ln10) from the fixed values (any integer k near x/ln10 is valid).
+  const kBig = (X * B2 + (X < B0 ? -ln10 : ln10)) / (ln10 * B2);
+  const r = X - kBig * ln10;
+  const s = BigInt(EXP_HALVINGS);
+  const one = B1 << BigInt(W);
+  const t = r >> s; // arithmetic shift: floor, within 1 unit
+  let term = one;
+  let sum = one;
+  for (let n = 1; n < 200; n += 1) {
+    term = (term * t) >> BigInt(W);
+    term /= BigInt(n);
+    if (term === B0) break;
+    sum += term;
+  }
+  for (let j = 0; j < EXP_HALVINGS; j += 1) sum = (sum * sum) >> BigInt(W);
+  const k = Number(kBig);
+  if (!Number.isSafeInteger(k)) return null;
+  return fromFixed(sum, W, C, k);
+}
+
+// ---- ln ----
+
+const LN_ROOTS = 20;
+
+/**
+ * ln h for finite h > 0, as a Decimal of constructor C, within 2^(−T)·max(1, |ln h|)
+ * before the final rounding, or null for h ≤ 0 or non-finite.
+ *
+ * h = m·10^e with m in [1, 10), m = 2^j·y with y in [1, 2), and
+ * ln h = e·ln 10 + j·ln 2 + 2^q · 2·atanh((u − 1)/(u + 1)) with u = y^(1/2^q), q = 20.
+ * Error, in units of 2^(−W), W = T + bits(|e|) + q + 24:
+ *   - e·ln 10 + j·ln 2: 2|e| + 6 units.
+ *   - y: 1 unit (a shift of the fixed m). Each root is a floor (1 unit) of a value
+ *     whose ln is later scaled by the remaining 2^i: root i's unit is worth at most
+ *     2^i units of ln y, so all roots together are under 2^(q + 1).
+ *   - the quotient (1 unit, its argument under 2^(−q)) and the series (under 2 units
+ *     per term, about 30 terms), scaled by 2^(q + 1): under 2^(q + 8).
+ * The sum is under 2^(q + 9) + 2^(bits(e) + 2) units, i.e. 2^(−T − 14) absolute.
+ */
+export function fastLn(h: Decimal, C: Decimal.Constructor): Decimal | null {
+  if (!h.isFinite() || h.lte(0)) return null;
+  const e = h.e;
+  const eBits = Math.ceil(Math.log2(Math.abs(e) + 2));
+  const W = bitsFor(C.precision, eBits + LN_ROOTS + 24);
+  const consts = constants(W);
+  const ln2 = narrow(consts.ln2, consts.W, W);
+  const ln10 = narrow(consts.ln10, consts.W, W);
+  const one = B1 << BigInt(W);
+  let m = toFixed(h, W, -e); // in [1, 10) · 2^W
+  let j = 0;
+  while (m >= one << B1) {
+    m >>= B1;
+    j += 1;
+  }
+  let y = m;
+  const sh = BigInt(W);
+  for (let i = 0; i < LN_ROOTS; i += 1) y = isqrt(y << sh);
+  const u = ((y - one) << sh) / (y + one);
+  const u2 = (u * u) >> sh;
+  let p = u;
+  let sum = B0;
+  for (let n = 1; p !== B0 && n < 4000; n += 2) {
+    sum += p / BigInt(n);
+    p = (p * u2) >> sh;
+  }
+  const lnY = (sum * B2) << BigInt(LN_ROOTS);
+  const total = BigInt(e) * ln10 + BigInt(j) * ln2 + lnY;
+  return fromFixed(total, W, C);
+}
+
+// ---- cos and sin ----
+
+const TRIG_HALVINGS = 10;
+/** Largest angle exponent handled here (|θ| < 10^(TRIG_MAX_E + 1)); past it decimal.js as before. */
+const TRIG_MAX_E = 600;
+
+/**
+ * cos t and sin t at W bits for |t| ≤ π/4 + 1 unit, each within 2^(2s + 10) units.
+ * Taylor at t / 2^s (each term 2 units, about 60 terms, both series under 2^8 units),
+ * then s double-angle steps: errors e' ≤ 2(|c| + |s|)·e + 3 ≤ 3e + 3, so after s steps
+ * under 3^s·(2^8 + 3) < 2^(1.6s + 9) units.
+ */
+function cosSinFixed(t: bigint, W: number): { c: bigint; s: bigint } {
+  const sh = BigInt(W);
+  const one = B1 << sh;
+  const h = t >> BigInt(TRIG_HALVINGS);
+  const h2 = (h * h) >> sh;
+  let c = one;
+  let s = h;
+  let ct = one;
+  let st = h;
+  for (let n = 1; n < 400 && (ct !== B0 || st !== B0); n += 1) {
+    ct = -((ct * h2) >> sh) / BigInt((2 * n - 1) * (2 * n));
+    st = -((st * h2) >> sh) / BigInt(2 * n * (2 * n + 1));
+    c += ct;
+    s += st;
+  }
+  for (let j = 0; j < TRIG_HALVINGS; j += 1) {
+    const c2 = (c * c - s * s) >> sh;
+    const s2 = (c * s * B2) >> sh;
+    c = c2;
+    s = s2;
+  }
+  return { c, s };
+}
+
+/** The angle's quadrant reduction at W bits: θ = q·π/2 + r, |r| ≤ π/4 + 1 unit. */
+function reduceAngle(T: bigint, halfPi: bigint): { r: bigint; q: number } {
+  const qBig = (T * B2 + (T < B0 ? -halfPi : halfPi)) / (halfPi * B2);
+  const r = T - qBig * halfPi;
+  const q = Number(((qBig % BigInt(4)) + BigInt(4)) % BigInt(4));
+  return { r, q };
+}
+
+/**
+ * cos θ and sin θ as Decimals of constructor C, each within 2^(−T) absolute before the
+ * final rounding, or null when θ is 0 or |θ| ≥ 10^601.
+ *
+ * θ = q·π/2 + r at W = T + bits(θ) + 2·10 + 32 bits: π/2 within 2 units, times |q| ≤
+ * 2^bits(θ), so r is within 2^(bits(θ) + 2) units; with cosSinFixed's 2^(2s + 10) the
+ * total is under 2^(bits(θ) + 31) units, i.e. 2^(−T − 1) absolute even before W's
+ * extra bits are counted. The quadrant swaps and negates exactly.
+ */
+export function fastCosSin(theta: Decimal, C: Decimal.Constructor): { c: Decimal; s: Decimal } | null {
+  if (!theta.isFinite() || theta.isZero() || theta.e > TRIG_MAX_E) return null;
+  const thetaBits = Math.max(1, Math.ceil((theta.e + 1) * LOG2_10) + 1);
+  const W = bitsFor(C.precision, thetaBits + 2 * TRIG_HALVINGS + 32);
+  const consts = constants(W);
+  const halfPi = narrow(consts.pi, consts.W, W) >> B1;
+  const T = toFixed(theta, W);
+  const { r, q } = reduceAngle(T, halfPi);
+  const { c, s } = cosSinFixed(r, W);
+  const [cq, sq] = q === 0 ? [c, s] : q === 1 ? [-s, c] : q === 2 ? [-c, -s] : [s, -c];
+  return { c: fromFixed(cq, W, C), s: fromFixed(sq, W, C) };
+}
+
+// ---- atan2 ----
+
+const S20 = Decimal.clone({ precision: 20, rounding: Decimal.ROUND_HALF_EVEN, minE: -9e15, maxE: 9e15 });
+
+/** The double d exactly, at W bits (d is m·2^ex with an integer m below 2^53). */
+function doubleToFixed(d: number, W: number): bigint {
+  if (d === 0) return B0;
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, d);
+  const hi = buf.getUint32(0);
+  const lo = buf.getUint32(4);
+  const expBits = (hi >>> 20) & 0x7ff;
+  let mant = (BigInt(hi & 0xfffff) << BigInt(32)) | BigInt(lo);
+  let ex: number;
+  if (expBits === 0) ex = -1074;
+  else {
+    mant |= B1 << BigInt(52);
+    ex = expBits - 1075;
+  }
+  const shift = W + ex;
+  let v = shift >= 0 ? mant << BigInt(shift) : mant >> BigInt(-shift);
+  if (d < 0) v = -v;
+  return v;
+}
+
+/**
+ * atan2(y, x) as a Decimal of constructor C, within 2^(−T) absolute before the final
+ * rounding, or null when a part is 0 or not finite, or the float seed is unusable.
+ *
+ * Both parts are scaled by the same power of ten so the larger is in [1, 10) (the angle
+ * does not change). θ₀ = Math.atan2 of their doubles, exactly at W bits, and
+ * tan(θ − θ₀) = (Y cos θ₀ − X sin θ₀)/(X cos θ₀ + Y sin θ₀) exactly, since
+ * Y = |z| sin θ and X = |z| cos θ. With |θ − θ₀| under 2^(−30) (checked), θ − θ₀ is the
+ * principal atan of that quotient, by its odd series. Error, in units, W = T + 48:
+ *   - X, Y: 1 unit each; cos θ₀, sin θ₀: 2^(2s + 10 + 2) units (as fastCosSin, θ₀ < 4).
+ *   - numerator and denominator: under 2·10·(2^32 + 1) + 4 units, |X|,|Y| < 10; the
+ *     denominator is |z|·cos(θ − θ₀) ≥ 0.99, so the quotient is within 2^37 units.
+ *   - the series: each term 3 units, a handful of terms.
+ * θ is within 2^38 units, i.e. 2^(−T − 10) absolute. A result whose sign does not match
+ * y's (a seed on the wrong side of the cut) returns null.
+ */
+export function fastAtan2(y: Decimal, x: Decimal, C: Decimal.Constructor): Decimal | null {
+  if (!y.isFinite() || !x.isFinite() || y.isZero() || x.isZero()) return null;
+  const top = Math.max(y.e, x.e);
+  // A part far below the other (under 10^(−280) of it) seeds as a zero of its own sign:
+  // the seed is then 0, ±π/2 or ±π, and the correction below is that tiny ratio.
+  const seedOf = (v: Decimal): number => (v.e - top < -280 ? (v.isNeg() ? -0 : 0) : new S20(v).times(`1e${-top}`).toNumber());
+  const ys = seedOf(y);
+  const xs = seedOf(x);
+  if (!Number.isFinite(ys) || !Number.isFinite(xs)) return null;
+  // y negligible beside a positive x: atan(y/x) = (y/x)·(1 − (y/x)²/3 + …), and
+  // |y/x| < 10^(y.e − x.e + 1), so y/x is within a relative (y/x)² < 10^(−precision − 10).
+  if (!x.isNeg() && 2 * (y.e - x.e + 1) < -(C.precision + 10)) return new C(y).div(new C(x));
+  const seed = Math.atan2(ys, xs);
+  const W = bitsFor(C.precision, 48);
+  const consts = constants(W + 4 + 2 * TRIG_HALVINGS);
+  const sh = BigInt(W);
+  const Y = toFixed(y, W, -top);
+  const X = toFixed(x, W, -top);
+  const th0 = doubleToFixed(seed, W);
+  // cos θ₀, sin θ₀ at W bits: reduce by π/2 as fastCosSin does (θ₀ within [−π, π]).
+  const halfPi = narrow(consts.pi, consts.W, W) >> B1;
+  const { r, q } = reduceAngle(th0, halfPi);
+  const cs = cosSinFixed(r, W);
+  const [c, s] = q === 0 ? [cs.c, cs.s] : q === 1 ? [-cs.s, cs.c] : q === 2 ? [-cs.c, -cs.s] : [cs.s, -cs.c];
+  const num = (Y * c - X * s) >> sh;
+  const den = (X * c + Y * s) >> sh;
+  if (den <= B0) return null;
+  const t = (num << sh) / den;
+  // |t| < 2^(−30): the seed is good to far better than that unless something degenerated.
+  if (bigAbs(t) > B1 << BigInt(W - 30)) return null;
+  const t2 = (t * t) >> sh;
+  let p = t;
+  let sum = B0;
+  let sign = true;
+  for (let n = 1; p !== B0 && n < 400; n += 2) {
+    sum += sign ? p / BigInt(n) : -(p / BigInt(n));
+    sign = !sign;
+    p = (p * t2) >> sh;
+  }
+  const theta = th0 + sum;
+  if (theta === B0 || theta < B0 !== y.isNeg()) return null;
+  return fromFixed(theta, W, C);
+}
+
+// ---- memo ----
+
+/**
+ * Results by constructor, function and argument. The functions above and decimal.js's
+ * are deterministic in (argument, constructor precision and rounding), and Decimals are
+ * immutable, so a repeat returns the same value the computation would. The key keeps
+ * the sign (−0) and every digit.
+ */
+const MEMO_LIMIT = 16384;
+const memoByCtor = new WeakMap<Decimal.Constructor, Map<string, unknown>>();
+
+const argKey = (x: Decimal): string => (x.isNeg() ? "-" : "+") + x.abs().toString();
+
+export function memoElem<T>(C: Decimal.Constructor, tag: string, args: Decimal[], compute: () => T): T {
+  let m = memoByCtor.get(C);
+  if (!m) {
+    m = new Map();
+    memoByCtor.set(C, m);
+  }
+  let key = tag;
+  for (const a of args) key += "|" + argKey(a) + "@" + (a.constructor as Decimal.Constructor).precision;
+  if (m.has(key)) return m.get(key) as T;
+  const v = compute();
+  if (m.size >= MEMO_LIMIT) m.clear();
+  m.set(key, v);
+  return v;
+}

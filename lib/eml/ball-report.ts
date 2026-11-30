@@ -13,9 +13,10 @@
  * and nothing turns a ball near 0 or near an integer into that point.
  */
 import Decimal from "decimal.js";
-import { engineEnclose, type BallCompOut, type BallOut, type BallValue } from "./ball-engine";
+import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
-import { besideSumOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified } from "./facts";
+import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
+import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -25,24 +26,90 @@ const BOUND_PRECISION = 240;
 
 /** A circuit the builder replaced by something that is not its value. The ball has no remainder for it. */
 export function structuralRefusal(root: Node): string | null {
-  if (dependsOnUnverified(root)) return "unverified";
+  return scanCircuit(root).refusal;
+}
+
+type Scan = {
+  refusal: string | null;
+  /** The node facts the walk reads (marked integers, beside-sums, series remainders), as text: part of the cache key. */
+  facts: string;
+  /** The precision a known decade asks for (design §2, `decades`): a hint, not a certificate. */
+  need: number;
+};
+
+function scanCircuit(root: Node): Scan {
+  if (dependsOnUnverified(root)) return { refusal: "unverified", facts: "", need: 0 };
   const seen = new Set<Node>();
   const stack: Node[] = [root];
+  const facts: string[] = [];
+  let need = 0;
+  const no = (refusal: string): Scan => ({ refusal, facts: "", need });
   while (stack.length) {
     const n = stack.pop() as Node;
     if (seen.has(n)) continue;
     seen.add(n);
-    if (isMarkedExactInt(n)) continue;
-    if (isSeriesShortcut(n)) return "series-shortcut";
-    if (isUnverified(n)) return "unverified";
-    if (isExactUnsure(n)) return "exact-unsure";
+    const decade = decadeOf(n);
+    // Today's walk's rule: a known 10^(−k) past the first pass's reach asks for k + 48 digits.
+    if (decade !== undefined && decade < -(BALL_LADDER[0] - 24)) need = Math.max(need, -decade + 48);
+    const errExp = seriesErrorExp(n);
+    const note = seriesShortcutText(n);
+    if (errExp !== undefined || note !== undefined) facts.push(`S${n.id}:${errExp ?? ""}:${note ?? ""}`);
+    if (isMarkedExactInt(n)) {
+      facts.push(`M${n.id}:${provenInteger(n)}`);
+      continue;
+    }
+    // A shortcut whose remainder the ball can bound is widened by it (ball-engine.ts remainderOf).
+    // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
+    const meanings = seriesMeaningsOf(n);
+    for (const m of meanings) {
+      facts.push(`F${n.id}:${m.fn}:${m.arg.id}`);
+      stack.push(m.arg);
+    }
+    if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
+    if (isUnverified(n)) return no("unverified");
+    if (isExactUnsure(n)) return no("exact-unsure");
     if (n.type === "eml") {
       const beside = besideSumOf(n);
-      if (beside) stack.push(beside.huge, beside.other);
-      else stack.push(n.a, n.b);
+      if (beside) {
+        facts.push(`B${n.id}:${beside.op}:${beside.huge.id}:${beside.other.id}`);
+        stack.push(beside.huge, beside.other);
+      } else stack.push(n.a, n.b);
     }
   }
-  return null;
+  return { refusal: null, facts: facts.sort().join(";"), need };
+}
+
+/**
+ * The ball cache (design §5): an enclosure by root, precision, enclosure kind (operation
+ * words or the plain gate walk), variable bindings, the node facts the walk reads, and the
+ * node budget. The walk is a function of exactly these (node ids name its D and W atoms,
+ * and they belong to the root's own nodes), so a hit is the ball the walk would build.
+ * A timeout is thrown, never stored.
+ */
+const CACHE_PER_ROOT = 16;
+const encCache = new WeakMap<Node, Map<string, BallEncloseResult>>();
+
+function envKey(env: Record<string, BallValue>): string {
+  const part = (v: Decimal | number) => (typeof v === "number" ? (Object.is(v, -0) ? "-0" : String(v)) : (v.isNeg() ? "-" : "+") + v.abs().toString());
+  return Object.keys(env)
+    .sort()
+    .map((k) => `${k}=${part((env[k] as BallValue).re)},${part((env[k] as BallValue).im)}`)
+    .join(";");
+}
+
+function cachedEnclose(root: Node, env: Record<string, BallValue>, envText: string, facts: string, P: number, budget: { maxNodes?: number; deadline: number; words: boolean; signed?: boolean }): BallEncloseResult {
+  const key = `${P}|${budget.words ? "w" : "g"}|${budget.signed ? "z" : ""}|${budget.maxNodes ?? ""}|${envText}|${facts}`;
+  let byKey = encCache.get(root);
+  const hit = byKey?.get(key);
+  if (hit) return hit;
+  const enc = engineEnclose(root, env, P, budget);
+  if (!byKey) {
+    byKey = new Map();
+    encCache.set(root, byKey);
+  }
+  if (byKey.size >= CACHE_PER_ROOT) byKey.clear();
+  byKey.set(key, enc);
+  return enc;
 }
 
 type Part =
@@ -76,6 +143,9 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   if (comps.every((c) => c.exact && c.v.eq(first.v) && c.v.isNeg() === first.v.isNeg() && !c.v.isNaN())) {
     return { kind: "exact", v: first.v };
   }
+  // Every candidate an exact 0, with signs that differ (a word Lean proves only up to the sign
+  // of a zero): the part is the number 0. Its sign is not claimed.
+  if (comps.every((c) => c.exact && c.v.isZero())) return { kind: "exact", v: new Decimal(0) };
   if (comps.some((c) => c.v.isNaN() || !c.v.isFinite() || !c.r.isFinite())) return { kind: "loose" };
   const Lo = X.clone({ rounding: Decimal.ROUND_FLOOR });
   const Hi = X.clone({ rounding: Decimal.ROUND_CEIL });
@@ -127,32 +197,73 @@ function refused(ln0: boolean, reason: string): ExactReport {
   return { value: { re: new Decimal(NaN), im: new Decimal(NaN) }, singular: null, touchedLn0: ln0, unverified: true, engine: "ball", text: "—", ballReason: reason };
 }
 
-/** ExactReport from balls alone. Same shape as exactReport; `text` is the display, `zeroBound` the labelled parts. */
+/**
+ * ExactReport from balls alone. Same shape as exactReport; `text` is the display, `parts`
+ * the per-part decision (lib/eml/exact-parts.ts), `zeroBound` the labelled parts. At a
+ * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
+ */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
-  const structural = structuralRefusal(root);
-  if (structural) return refused(false, `structural:${structural}`);
+  const scan = scanCircuit(root);
+  if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
+  const envText = envKey(env);
+  // A known decade starts each loop at the first rung that reaches it (the cap at most),
+  // so 10^(−400) does not pay for 120 and 240 first.
+  let first = BALL_LADDER.findIndex((p) => p >= scan.need);
+  if (first < 0) first = BALL_LADDER.length - 1;
   let ln0 = false;
   let reason = "undecided";
-  for (let step = 0; step < BALL_LADDER.length; step += 1) {
-    const P = BALL_LADDER[step] as number;
-    const enc = engineEnclose(root, env, P, { maxNodes: budget.maxNodes, deadline });
-    if (!enc.ok) {
-      reason = enc.reason;
-      if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
-      continue;
+  // Two sound enclosures of the same circuit: with the operation words applied directly
+  // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
+  // need. Each certificate is proved on its own, so the first one that decides is printed.
+  for (const words of [true, false]) {
+    for (let step = first; step < BALL_LADDER.length; step += 1) {
+      const P = BALL_LADDER[step] as number;
+      const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
+      if (!enc.ok) {
+        reason = enc.reason;
+        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        continue;
+      }
+      ln0 = ln0 || enc.ln0;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (decided === "more") {
+        reason = "loose";
+        continue;
+      }
+      if (decided === "refuse") {
+        reason = "undecided";
+        break;
+      }
+      return ballSingular({ ...decided, touchedLn0: ln0 });
     }
-    ln0 = ln0 || enc.ln0;
-    const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
-    if (decided === "more") {
-      reason = "loose";
-      continue;
+  }
+  // The ordinary word walk sends an exact −0 to the gates, and a word whose
+  // operands already have several candidates does too. Those gates log −0 and
+  // overflow, or stop at the branch cap, so the row refuses. This third enclosure
+  // is the same words with −0 carried and every candidate paired. It runs only
+  // after both normal enclosures refuse, so a row they decide is unchanged.
+  if (performance.now() <= deadline) {
+    for (let step = first; step < BALL_LADDER.length; step += 1) {
+      const P = BALL_LADDER[step] as number;
+      const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
+      if (!enc.ok) {
+        reason = enc.reason;
+        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        continue;
+      }
+      ln0 = ln0 || enc.ln0;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (decided === "more") {
+        reason = "loose";
+        continue;
+      }
+      if (decided === "refuse") {
+        reason = "undecided";
+        break;
+      }
+      return ballSingular({ ...decided, touchedLn0: ln0 });
     }
-    if (decided === "refuse") {
-      reason = "undecided";
-      break;
-    }
-    return ballSingular({ ...decided, touchedLn0: ln0 });
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);
@@ -170,44 +281,25 @@ function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, 
   const val = (p: Part): Decimal => (p.kind === "exact" ? p.v : p.kind === "digits" ? new Decimal(p.mid) : new Decimal(0));
   const value = { re: val(re), im: val(im) };
   const infinite = !value.re.isFinite() || !value.im.isFinite();
-  const zeroBound: { re?: number; im?: number } = {};
-  if (re.kind === "bound") zeroBound.re = re.n;
-  if (im.kind === "bound") zeroBound.im = im.n;
+  const parts: ExactParts = { re: wirePart(re), im: wirePart(im) };
+  const zeroBound = zeroBoundOf(parts);
   const digits = Math.min(re.kind === "digits" ? re.digits : P, im.kind === "digits" ? im.digits : P);
   return {
     value,
     singular: infinite ? SINGULAR_NONFINITE : null,
     engine: "ball",
-    text: textOf(re, im),
+    text: partsText(parts),
     digits,
-    ...(zeroBound.re !== undefined || zeroBound.im !== undefined ? { zeroBound } : {}),
+    parts,
+    ...(zeroBound ? { zeroBound } : {}),
   };
 }
 
-function partText(p: Part): string | null {
-  if (p.kind === "exact") return exactText(p.v);
-  if (p.kind === "digits") return p.text;
-  return null;
-}
-
-function textOf(re: Part, im: Part): string {
-  const r = partText(re);
-  const i = partText(im);
-  const isZeroText = (t: string | null) => t === null || t === "0" || t === "−0";
-  // A part that is only a bound never prints as a bare 0.
-  if ((r === null && isZeroText(i)) || (i === null && isZeroText(r))) {
-    const n = Math.min(re.kind === "bound" ? re.n : Infinity, im.kind === "bound" ? im.n : Infinity);
-    return `0 to ${n} digits`;
-  }
-  if (isZeroText(i)) return r === null ? "0" : r === "−0" && i === "0" ? "−0" : r;
-  const imag = (t: string) => {
-    const neg = t.startsWith("−");
-    const body = neg ? t.slice(1) : t;
-    return { neg, body: body === "1" ? "i" : body === "∞" ? "∞i" : `${body}i` };
-  };
-  const ii = imag(i as string);
-  if (isZeroText(r)) return `${ii.neg ? "−" : ""}${ii.body}`;
-  return `${r}${ii.neg ? " − " : " + "}${ii.body}`;
+function wirePart(p: Part): ExactPart {
+  if (p.kind === "exact") return { kind: "exact", text: exactText(p.v) };
+  if (p.kind === "digits") return { kind: "digits", text: p.text };
+  if (p.kind === "bound") return { kind: "bound", n: p.n };
+  throw new Error("a loose part is not a decision");
 }
 
 /** The singular text for an infinite result that passed through ln 0. */

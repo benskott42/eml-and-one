@@ -19,6 +19,7 @@ import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, i
 import { knownValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
+import type { ExactParts } from "./exact-parts";
 
 /**
  * Wide-exponent complex values for EML circuits.
@@ -806,6 +807,8 @@ export type ExactReport = {
    * holds 0 there, but the claim is only |part| < 10^(−N). Never an exact 0.
    */
   zeroBound?: { re?: number; im?: number };
+  /** Ball engine: each part's decision (digits, an exact point, or a bound). See lib/eml/exact-parts.ts. */
+  parts?: ExactParts;
   /** Ball engine: why it refused (structural mark, last enclosure failure, or an undecided part). */
   ballReason?: string;
 };
@@ -992,6 +995,39 @@ function demandedTinyDigits(root: Node, env: Record<string, C | Z>): number {
   return need;
 }
 
+/** Pass length for a value rounded back from a longer read. The coefficient can be
+ *  shorter than that read (the zeros between 5×10^99 and the following 1/6 count),
+ *  so the integer test cannot recover the length from sd(). */
+const raisedDigits = new WeakMap<Decimal, number>();
+
+function precisionOf(d: Decimal): number {
+  return Math.max(D.precision, d.sd(), raisedDigits.get(d) ?? 0);
+}
+
+/**
+ * Round a raised pass back to the working precision. A fraction that the longer
+ * pass resolved, and that still sits inside those 120 digits, is kept when it
+ * would otherwise fall in the last 24 and be printed as an integer.
+ * 10^300*(exp(10^(−100))−1−10^(−100)) is 5×10^99 + 1/6. One hundred and twenty
+ * digits keep the sixth, and the integer test then drops it.
+ */
+function roundRaised(part: Decimal, saved: number, digits: number, places: number): Decimal {
+  if (!part.isFinite()) return part;
+  const trimmed = Number.isFinite(places) && places >= 0 && part.e + places < saved ? part.toDecimalPlaces(places) : part;
+  let width = saved;
+  const gap = trimmed.sub(trimmed.round()).abs();
+  const resolved = gap.gt(0) && gap.isFinite() && !trimmed.isZero() && trimmed.abs().e - gap.e >= saved - 24 && trimmed.abs().e - gap.e < saved && trimmed.abs().e - gap.e < digits - 24;
+  if (resolved) width = Math.min(digits, trimmed.abs().e - gap.e + 26);
+  if (width > D.precision) D.set({ precision: width });
+  try {
+    const out = new D(trimmed.toSignificantDigits(width).toString());
+    if (resolved) raisedDigits.set(out, digits);
+    return out;
+  } finally {
+    if (D.precision !== saved) D.set({ precision: saved });
+  }
+}
+
 function atPrecision(digits: number, root: Node, env: Record<string, C | Z>, budget: EvalBudget, scrub = true): ExactReport {
   const saved = D.precision;
   D.set({ precision: digits });
@@ -1007,11 +1043,7 @@ function atPrecision(digits: number, root: Node, env: Record<string, C | Z>, bud
     // round kept that noise, so the screen revealed 2.000…0078i.
     const top = Math.max(...[report.value.re, report.value.im].filter((x) => x.isFinite() && !x.isZero()).map((x) => x.e), Number.NEGATIVE_INFINITY);
     const places = Number.isFinite(top) ? digits - 12 - top : Number.POSITIVE_INFINITY;
-    const round = (part: Decimal) => {
-      if (!part.isFinite()) return part;
-      const kept = Number.isFinite(places) && places >= 0 && part.e + places < saved ? part.toDecimalPlaces(places) : part;
-      return new D(kept.toSignificantDigits(saved).toString());
-    };
+    const round = (part: Decimal) => roundRaised(part, saved, digits, places);
     const value = { re: round(report.value.re), im: round(report.value.im) };
     return { ...report, digits, value: scrub ? scrubDust(value) : value };
   } finally {
@@ -2371,7 +2403,17 @@ function exactReportCore(
     // Only when the lifted cancellation reaches down to the dropped term (lift gap 469 beside
     // the term's 501): cos(10^(−300)) (lift 300, term 601) and ((1 + 10^(−130)) − 1) + i/2
     // (lift 130, term 519) keep their values.
-    if (gap > PRECISION_CAP - 48 && (r.surviveLoss ?? 0) > 8 && (r.liftGap ?? 0) >= gap - 48) return gap;
+    // The dropped square can sit under the cap and still be the result, once a
+    // later factor scales it up. 10^300*(exp(10^(−180))−1−10^(−180)) is
+    // 5×10^(−61); a pass near 300 digits certifies the cutoff 5×10^(−45).
+    // Raise while the square fits. The lift has to reach the term:
+    // cos(10^(−300)) (lift 300, term 601) and ((1+10^(−130))−1)+i/2
+    // (lift 130, term 519) do not, and keep their values. A gap far past twice
+    // the result stays a deeper term when it still fits under the cap.
+    if ((r.surviveLoss ?? 0) > 8 && (r.liftGap ?? 0) >= gap - 48 && Number.isFinite(top)) {
+      const deeper = top >= 0 && gap > 2 * top + digits + 24;
+      if (!(deeper && gap <= PRECISION_CAP - 48)) return gap;
+    }
     // A small result is the square itself (or noise under it) and stays. A large one can be
     // the near-pole quotient, where dividing by the lost square leaves a spurious component.
     // A gap far past twice that magnitude is a deeper term, already below the quotient.
@@ -3300,10 +3342,14 @@ function exactInteger(d: Decimal): boolean {
   if (d.abs().e >= D.precision) return d.sd() > d.abs().e && d.isInt();
   const gap = d.sub(d.round()).abs();
   if (gap.eq(0)) return true;
-  // The last 24 digits of a 120-digit run are construction dust.
-  // 1 − 10^(−72) and 1 − 10^(−80) sit well above that and stay visible.
+  // The last 24 digits of the pass that produced this value are construction dust.
+  // A raised pass records its length (see roundRaised): the 1/6 in
+  // 10^300*(exp(10^(−100))−1−10^(−100)) is real, and the 120-digit band
+  // (about 10^3 on a 10^99 value) was printing the integer.
+  // 1 − 10^(−72) and 1 − 10^(−80) sit well above either band and stay visible.
+  const kept = precisionOf(d);
   const scale = D.max(d.abs(), 1);
-  return gap.lte(scale.mul(new D(10).pow(-(D.precision - 24))));
+  return gap.lte(scale.mul(new D(10).pow(-(kept - 24))));
 }
 
 function snapshotPass(): PassState {
@@ -3348,13 +3394,85 @@ registerArcoshExact(exactArcoshFloat);
 // beyondFloatBound lives in ./float-bound so the screen can load it without decimal.js.
 export { beyondFloatBound } from "./float-bound";
 
+/**
+ * A pure real the 120-digit band would call an integer, whose fraction a longer
+ * pass resolved. Twelve fraction digits: 5×10^99 + 1/6 prints …000.166666666667.
+ * A complex component stays in scientific form. (10^108−i)·sin(atanh(−i)) is
+ * already 8.68670961486×10^107 i.
+ */
+function formatResolvedFraction(d: Decimal): string | null {
+  if (!d.isFinite() || d.isZero() || d.abs().lt("1e16")) return null;
+  const abs = d.abs();
+  const gap = abs.sub(abs.round()).abs();
+  const scale = D.max(abs, 1);
+  const kept = Math.max(precisionOf(d), precisionOf(abs));
+  const workingDust = scale.mul(new D(10).pow(-(D.precision - 24)));
+  const passDust = scale.mul(new D(10).pow(-(kept - 24)));
+  if (!gap.gt(passDust) || !gap.lte(workingDust)) return null;
+  const places = 12;
+  const saved = D.precision;
+  const need = Math.max(saved, abs.e + places + 2);
+  if (need > saved) D.set({ precision: need });
+  try {
+    const text = abs.toFixed(places).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    return (d.isNeg() ? "−" : "") + text;
+  } finally {
+    if (need > saved) D.set({ precision: saved });
+  }
+}
+
 /** Display an exact value. Each component is printed on its own; float tidy is not applied. */
 export function formatExact(v: Z): string {
   if (v.re.isZero() && v.im.isZero()) return v.re.isNeg() || v.im.isNeg() ? "−0" : "0";
   if (v.im.isZero() && exactInteger(v.re)) return formatFullInteger(v.re.round());
+  if (v.im.isZero()) {
+    const fraction = formatResolvedFraction(v.re);
+    if (fraction !== null) return fraction;
+  }
   if (v.re.isNaN() || v.im.isNaN()) return "undefined";
   if (v.im.isZero()) return formatDec(v.re);
   if (v.re.isZero()) return formatDecImag(v.im);
   const joiner = v.im.isNeg() ? " − " : " + ";
   return `${formatDec(v.re)}${joiner}${formatDecImag(v.im.abs())}`;
+}
+
+/**
+ * What the exact worker posts for a report, and what the screen's in-process fallback
+ * builds from the same report: one function, so both paths give the screen the same
+ * answer. A bound part travels as `parts`; its float `re`/`im` slot holds the report's
+ * 0 placeholder, which the screen reads only together with `parts`.
+ */
+export type ExactPayload = {
+  text: string;
+  re: number;
+  im: number;
+  singular: string | null;
+  touchedLn0: boolean;
+  nearCut: boolean;
+  underflowedExact: boolean;
+  overflowedExact: boolean;
+  exactInfRe: -1 | 0 | 1;
+  exactInfIm: -1 | 0 | 1;
+  unverified: boolean;
+  parts?: ExactParts;
+};
+
+export function exactPayload(report: ExactReport): ExactPayload {
+  const floated = exactToFloat(report.value);
+  const inf = (v: Decimal): -1 | 0 | 1 => (!v.isFinite() && !v.isNaN() ? (v.isNeg() ? -1 : 1) : 0);
+  const payload: ExactPayload = {
+    text: reportText(report),
+    re: floated.re,
+    im: floated.im,
+    singular: report.singular,
+    touchedLn0: report.touchedLn0,
+    nearCut: report.nearCut === true,
+    underflowedExact: exactUnderflowsFloat(report.value),
+    overflowedExact: exactOverflowsFloat(report.value),
+    exactInfRe: inf(report.value.re),
+    exactInfIm: inf(report.value.im),
+    unverified: report.unverified === true,
+  };
+  if (report.parts && !payload.unverified) payload.parts = { re: { ...report.parts.re }, im: { ...report.parts.im } };
+  return payload;
 }

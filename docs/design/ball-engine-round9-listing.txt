@@ -1,0 +1,121 @@
+| Corpus | Rows | Ball wrong | (literal −0, by hand) | Today wrong | …ball fixes | Ball refuses, today right | Ball certifies, today refuses | Today median / p95 ms | Ball median / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 1 | 0 | 1 | 0 | 9 | 11 | 1245 / 12971 | 1380 / 4888 |
+| fuzz | 3000 | 1 | 1 | 1 | 0 | 86 | 124 | 68 / 7368 | 242 / 6177 |
+| open | 72 | 0 | 1 | 1 | 1 | 0 | 7 | 372 / 14479 | 895 / 11972 |
+| all | 3275 | 2 | 2 | 3 | 1 | 95 | 142 | 80 / 8578 | 254 / 6519 |
+
+Ball wrong:
+- `((((i)*(-inf)))^(3))` (fuzz): ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln((-0))` (fuzz): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+- `(ln(0)*i)^3` (golden): ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln(-0)` (open): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+
+Today wrong:
+- `((((i)*(-inf)))^(3))`: today `∞i`, ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `(ln(0)*i)^3`: today `∞i`, ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln(exp(1e-200)-1-1e-200)`: today `−921.7272`, ball `−921.727184378178`, oracle (-921.727184378178 + 0.0j), rel_err=1.695e-8
+
+Ball refuses, today right:
+- `acos(((((0.5)+(10^400)))^(-1)))` (fuzz): today `1.570796326795`, ball error Error:Exact evaluation timed out.
+- `atanh((exp(-1000)))` (fuzz): today `5.075958897549×10^−435`, ball refused structural:series-shortcut
+- `acosh(tan((i)))` (fuzz): today `0.70239670713 + 1.570796326795i`, ball error Error:Exact evaluation timed out.
+- `acos(acosh((0)))` (fuzz): today `1.570796326795 − 1.233403117511i`, ball error Error:Exact evaluation timed out.
+- `(((exp(-300))*(-0))+tanh((10^(-130))))` (fuzz): today `1×10^−130`, ball refused structural:series-shortcut
+- `(sqrt((10^(-130)))/sin((exp(-1000))))` (fuzz): today `1.970071114017×10^369`, ball error Error:Exact evaluation timed out.
+- `(sin((10^(-240)))+acos((1e-50)))` (fuzz): today `1.570796326795`, ball refused structural:series-shortcut
+- `acos(sqrt((pi/6)))` (fuzz): today `0.761790617531`, ball error Error:Exact evaluation timed out.
+- `atan((1e-50))` (fuzz): today `1×10^−50`, ball refused structural:series-shortcut
+- `((((3*pi/2))^(3))+acos((i)))` (fuzz): today `106.216980122807 − 0.88137358702i`, ball error Error:Exact evaluation timed out.
+- `tanh(sqrt(tan((e))))` (fuzz): today `0.794257941333i`, ball error Error:Exact evaluation timed out.
+- `(sinh((exp(-1000)))-sin((10^(-130))))` (fuzz): today `−1×10^−130`, ball refused structural:series-shortcut
+- `(((atan((10^(-240)))/acosh((-1))))^(0.5))` (fuzz): today `3.989422804014×10^−121 − 3.989422804014×10^−121i`, ball refused structural:series-shortcut
+- `((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))` (fuzz): today `0.999948053256`, ball error Error:Exact evaluation timed out.
+- `((-0)+(10^(-236)+10^(-236)*i))` (fuzz): today `1×10^−236 + 1×10^−236i`, ball error Error:Exact evaluation timed out.
+- `(sin(sin((1e-320)))*asin((((10^300))^(1))))` (fuzz): today `1.570796326795×10^−320 − 6.914686750788×10^−318i`, ball refused structural:series-shortcut
+- `acos(tanh((3)))` (fuzz): today `0.099491985678`, ball error Error:Exact evaluation timed out.
+- `tanh((exp(-300)))` (fuzz): today `5.148200222412×10^−131`, ball refused structural:series-shortcut
+- `(((-0)-(10^(-100)*i))+cos((10^(-100)*i)))` (fuzz): today `1 − 1×10^−100i`, ball refused fail
+- `asin(exp((0)))` (fuzz): today `1.570796326795`, ball refused fail
+- `atan(acosh((-0)))` (fuzz): today `1.570796326795 + 0.752469267142i`, ball refused fail
+- `((((((10^300))^(0))-acos((1e-50))))^(2))` (fuzz): today `0.325808446683`, ball refused structural:series-shortcut
+- `acos(asinh((-i)))` (fuzz): today `1.570796326795 + 1.233403117511i`, ball error Error:Exact evaluation timed out.
+- `tan(tan((10^(-240))))` (fuzz): today `1×10^−240`, ball refused structural:series-shortcut
+- `tan(((10^(-130))-tan((-0))))` (fuzz): today `1×10^−130`, ball refused fail
+- `acos(tanh((pi/2)))` (fuzz): today `0.409920935826`, ball error Error:Exact evaluation timed out.
+- `acos((sin((1.5))/((0.2)*(1.5))))` (fuzz): today `1.87119065369i`, ball error Error:Exact evaluation timed out.
+- `acos(acos((3)))` (fuzz): today `1.570796326795 − 1.332204825507i`, ball error Error:Exact evaluation timed out.
+- `(((pi/2)+(i))+acos((pi/3)))` (fuzz): today `1.570796326795 + 1.306042108613i`, ball error Error:Exact evaluation timed out.
+- `acos(exp((ln(0))))` (fuzz): today `1.570796326795`, ball refused fail
+- `acos((exp(-1000)))` (fuzz): today `1.570796326795`, ball refused structural:unverified
+- `(((((-5-10^(-300)*i))^(1)))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `ln((cosh((2))-atan((10^(-240)))))` (fuzz): today `1.325002747358`, ball refused structural:series-shortcut
+- `acos(((pi/4)*(-i)))` (fuzz): today `1.570796326795 + 0.721225488727i`, ball error Error:Exact evaluation timed out.
+- `asin((((0.3))^(0.5)))` (fuzz): today `0.579639740364`, ball refused undecided
+- `((((((2))^(i)))^(i))-((asin((10^300)))^(2)))` (fuzz): today `478126.961214094376 + 2172.312909814943i`, ball refused structural:series-shortcut
+- `acos((-i))` (fuzz): today `1.570796326795 + 0.88137358702i`, ball error Error:Exact evaluation timed out.
+- `((-0)-((0)+(exp(-1000))))` (fuzz): today `−5.075958897549×10^−435`, ball refused fail
+- `atanh(((exp(-1000))/(exp(800))))` (fuzz): today `1.861798063065×10^−782`, ball refused structural:series-shortcut
+- `tan((10^(-130)))` (fuzz): today `1×10^−130`, ball refused structural:series-shortcut
+- `((acos((-i)))^(0))` (fuzz): today `1`, ball error Error:Exact evaluation timed out.
+- `acosh(asinh(acosh((1e-50))))` (fuzz): today `1.35435743412 + 1.052703862757i`, ball error Error:Exact evaluation timed out.
+- `tan((10^(-240)))` (fuzz): today `1×10^−240`, ball refused structural:series-shortcut
+- `((i)-((3*pi/2)/(ln(0))))` (fuzz): today `i`, ball refused fail
+- `((asin(((0.3)/(-1))))^(-1))` (fuzz): today `−3.281995764655`, ball refused undecided
+- `acosh(tan((0.2)))` (fuzz): today `1.366671702818i`, ball error Error:Exact evaluation timed out.
+- `asin(tanh((e)))` (fuzz): today `1.439011315964`, ball refused undecided
+- `asinh((exp(-1000)))` (fuzz): today `5.075958897549×10^−435`, ball refused structural:unverified
+- `asinh((10^(-240)))` (fuzz): today `1×10^−240`, ball refused structural:unverified
+- `atan((atanh((exp(-300)))+(1e-320)))` (fuzz): today `5.148200222412×10^−131`, ball refused structural:series-shortcut
+- `(((-5-10^(-300)*i))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `((-1)+cos(acos((-0))))` (fuzz): today `−1`, ball refused fail
+- `asin(ln((pi/2)))` (fuzz): today `0.468538421745`, ball refused undecided
+- `acos(acosh((1e-50)))` (fuzz): today `1.570796326795 − 1.233403117511i`, ball error Error:Exact evaluation timed out.
+- `asin((((0.2))^(1)))` (fuzz): today `0.20135792079`, ball refused undecided
+- `sin(((exp(-1000))+(exp(-300))))` (fuzz): today `5.148200222412×10^−131`, ball refused structural:series-shortcut
+- `atanh(tan((1)))` (fuzz): today `0.761726221781 − 1.570796326795i`, ball refused undecided
+- `asin(((pi)-(-i)))` (fuzz): today `1.248543032813 + 1.86711439316i`, ball refused fail
+- `(((tanh((3)))^(-1))+acosh(((-1)+(1.5))))` (fuzz): today `1.004969823314 + 1.047197551197i`, ball error Error:Exact evaluation timed out.
+- `tan(((10^(-240))+(-0)))` (fuzz): today `1×10^−240`, ball refused structural:series-shortcut
+- `tan(asinh((1e-50)))` (fuzz): today `1×10^−50`, ball refused structural:series-shortcut
+- `tanh((1e-50))` (fuzz): today `1×10^−50`, ball refused structural:series-shortcut
+- `tanh((1e-50))` (fuzz): today `1×10^−50`, ball refused structural:series-shortcut
+- `asin((((-1))^(-1)))` (fuzz): today `−1.570796326795`, ball refused undecided
+- `tanh((10^(-130)))` (fuzz): today `1×10^−130`, ball refused structural:series-shortcut
+- `asin(tanh((0.5)))` (fuzz): today `0.480381079134`, ball refused undecided
+- `sqrt(tan((3)))` (fuzz): today `0.377553364538i`, ball refused undecided
+- `exp(acos(asin((1e-50))))` (fuzz): today `4.810477380965`, ball refused structural:series-shortcut
+- `acosh(tan((2)))` (fuzz): today `1.41774970591 + 3.14159265359i`, ball error Error:Exact evaluation timed out.
+- `acos(atanh((0.5)))` (fuzz): today `0.989262662912`, ball error Error:Exact evaluation timed out.
+- `(acosh(((-1)+(exp(-300))))/acos(((-1)-(-0))))` (fuzz): today `0.99999999999999999999999999999999999999999999999999999999999999999677i`, ball refused fail
+- `(((ln((e)))^(1))-(acos((i))/atanh((1))))` (fuzz): today `1`, ball error Error:Exact evaluation timed out.
+- `acos((i))` (fuzz): today `1.570796326795 − 0.88137358702i`, ball error Error:Exact evaluation timed out.
+- `acos(((pi)/(pi)))` (fuzz): today `0`, ball refused fail
+- `tan((10^(-130)))` (fuzz): today `1×10^−130`, ball refused structural:series-shortcut
+- `((10^(-130))+acosh(asinh((0.1))))` (fuzz): today `1×10^−130 + 1.470795661217i`, ball error Error:Exact evaluation timed out.
+- `(acos((10^(-236)+10^(-236)*i))*(10^(-236)+10^(-236)*i))` (fuzz): today `1.570796326795×10^−236 + 1.570796326795×10^−236i`, ball refused structural:unverified
+- `((3)-tanh((exp(-300))))` (fuzz): today `3`, ball refused structural:series-shortcut
+- `(((-5-10^(-300)*i))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `(((tan((1e-320)))^(1))/(ln((1e-320))/((10^(-130))-(0.5))))` (fuzz): today `6.785851279738×10^−324`, ball refused structural:unverified
+- `((exp(-1000))-(-0))` (fuzz): today `5.075958897549×10^−435`, ball error Error:Exact evaluation timed out.
+- `atanh(((-5-10^(-300)*i)*(1)))` (fuzz): today `−0.202732554054 − 1.570796326795i`, ball error Error:Exact evaluation timed out.
+- `((10^(-130))-(atan((1e-50))*((-1)+(1e-320))))` (fuzz): today `1×10^−50`, ball refused structural:series-shortcut
+- `asinh(((10^(-240))*(1e-50)))` (fuzz): today `1×10^−290`, ball refused structural:unverified
+- `asinh(atanh((-i)))` (fuzz): today `−0.903339110767i`, ball refused undecided
+- `((tan(atan((10^(-400)))))^(0))` (fuzz): today `1`, ball refused structural:unverified
+- `tanh(3*10^(-45))-3*10^(-45)` (golden): today `−9×10^−135`, ball refused structural:series-shortcut
+- `arctan(10^(-45))-10^(-45)` (golden): today `−3.333333333333×10^−136`, ball refused structural:series-shortcut
+- `asinh(1e200)` (golden): today `461.210165779369`, ball refused structural:series-shortcut
+- `cos(10^(-50))-1` (golden): today `−5×10^−101`, ball refused structural:series-shortcut
+- `cos(3*10^(-50))-1` (golden): today `−4.5×10^−100`, ball refused structural:series-shortcut
+- `sin(1e-200)` (golden): today `1×10^−200`, ball refused structural:series-shortcut
+- `arcsin(1e-5)-1e-5` (golden): today `1.666666666742×10^−16`, ball refused structural:series-shortcut
+- `arctan(3*10^(-45))-3*10^(-45)` (golden): today `−9×10^−135`, ball refused structural:series-shortcut
+- `tan(10^(-40))` (golden): today `1×10^−40`, ball refused structural:series-shortcut
+
+Refusal reasons (ball refuses, today right):
+- structural:series-shortcut: 35
+- Error:Exact evaluation timed out.: 29
+- undecided: 13
+- fail: 11
+- structural:unverified: 7

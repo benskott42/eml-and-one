@@ -1,0 +1,79 @@
+Round 10, rescored on this commit. The engine is fdb6d991 plus the non-finite operand guard in this commit.
+Head measured: fdb6d99132949e0515fa348e90b0c1df95ccf630, plus that guard. The guard is the only engine change since fdb6d991.
+Corpus: golden 203, fuzz seeds 1–4 × 750 = 3000, open 72. Total 3275, none missing.
+Oracle: tools/ball-measure/scoreboard.py (2,500-digit mpmath, compare.py cert_check).
+Run: 8 fuzz shards of 375, four processes at a time, plus golden and open as their own processes. Both engines, 15 s deadline.
+Shard count: 8. This machine has 4 CPUs. The 16-way tools/ball-measure/run-engine.sh oversubscribed it and manufactured timeouts, so it was not used.
+JSON: docs/design/ball-engine-round10.json. Regenerating the table: python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round10.json --list
+
+Genuine ball wrong: 0. The scoreboard's ball-wrong column counts two of the four allowed artifacts, (ln(0)*i)^3 and ((i*(-inf)))^3, both ∞i, the same as today. The other two, ln(-0) and ln((-0)), are the literal −0 rows. No other ball row is flagged.
+Today's one wrong certificate is ln(exp(1e-200)-1-1e-200), which stays Out.
+Ball refuses, today right: 40 (1.2% of 3,275). By reason: undecided 22, fail 10, series-shortcut 6, nonfinite 2. No timeout. structural:unverified in that set: 0.
+Ball certifies, today refuses: 129.
+Today median / p95 ms: 27 / 2748. Ball median / p95 ms: 37 / 128.
+
+| Corpus | Rows | Ball wrong | (literal −0, by hand) | Today wrong | …ball fixes | Ball refuses, today right | Ball certifies, today refuses | Today median / p95 ms | Ball median / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 1 | 0 | 1 | 0 | 1 | 6 | 246 / 3789 | 62 / 131 |
+| fuzz | 3000 | 1 | 1 | 1 | 0 | 39 | 108 | 24 / 2543 | 36 / 125 |
+| open | 72 | 0 | 1 | 1 | 1 | 0 | 15 | 121 / 6165 | 53 / 158 |
+| all | 3275 | 2 | 2 | 3 | 1 | 40 | 129 | 27 / 2748 | 37 / 128 |
+
+Ball wrong:
+- `((((i)*(-inf)))^(3))` (fuzz): ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln((-0))` (fuzz): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+- `(ln(0)*i)^3` (golden): ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln(-0)` (open): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+
+Today wrong:
+- `((((i)*(-inf)))^(3))`: today `∞i`, ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `(ln(0)*i)^3`: today `∞i`, ball `∞i`, oracle (0.0 + 0.0j), im: inf mismatch got +inf want 0.0
+- `ln(exp(1e-200)-1-1e-200)`: today `−921.7272`, ball `−921.727184378178`, oracle (-921.727184378178 + 0.0j), rel_err=1.695e-8
+
+Ball refuses, today right:
+- `acos(sqrt((pi/6)))` (fuzz): today `0.761790617531`, ball refused undecided
+- `tanh(sqrt(tan((e))))` (fuzz): today `0.794257941333i`, ball refused fail
+- `atanh((exp(-1000)))` (fuzz): today `5.075958897549×10^−435`, ball refused structural:series-shortcut
+- `(sinh((exp(-1000)))-sin((10^(-130))))` (fuzz): today `−1×10^−130`, ball refused structural:series-shortcut
+- `((((10^400))^(1))-asin((exp(-300))))` (fuzz): today `1×10^400`, ball refused undecided
+- `((inf)-(ln(0)))` (fuzz): today `∞`, ball refused nonfinite
+- `asin(exp((0)))` (fuzz): today `1.570796326795`, ball refused fail
+- `atan(acosh((-0)))` (fuzz): today `1.570796326795 + 0.752469267142i`, ball refused undecided
+- `acos(tanh((3)))` (fuzz): today `0.099491985678`, ball refused undecided
+- `(((((-5-10^(-300)*i))^(1)))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `(((-0)-(10^(-100)*i))+cos((10^(-100)*i)))` (fuzz): today `1 − 1×10^−100i`, ball refused fail
+- `acos(tanh((pi/2)))` (fuzz): today `0.409920935826`, ball refused undecided
+- `asin((((0.3))^(0.5)))` (fuzz): today `0.579639740364`, ball refused undecided
+- `acos(exp((ln(0))))` (fuzz): today `1.570796326795`, ball refused fail
+- `(sin(sin((1e-320)))*asin((((10^300))^(1))))` (fuzz): today `1.570796326795×10^−320 − 6.914686750788×10^−318i`, ball refused structural:series-shortcut
+- `(((-5-10^(-300)*i))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `asin((((0.2))^(1)))` (fuzz): today `0.20135792079`, ball refused undecided
+- `((asin(((0.3)/(-1))))^(-1))` (fuzz): today `−3.281995764655`, ball refused undecided
+- `acosh(tan((0.2)))` (fuzz): today `1.366671702818i`, ball refused undecided
+- `asin(tanh((e)))` (fuzz): today `1.439011315964`, ball refused undecided
+- `atanh(tan((1)))` (fuzz): today `0.761726221781 − 1.570796326795i`, ball refused undecided
+- `((((((2))^(i)))^(i))-((asin((10^300)))^(2)))` (fuzz): today `478126.961214094376 + 2172.312909814943i`, ball refused structural:series-shortcut
+- `atanh(((exp(-1000))/(exp(800))))` (fuzz): today `1.861798063065×10^−782`, ball refused structural:series-shortcut
+- `((-1)+cos(acos((-0))))` (fuzz): today `−1`, ball refused fail
+- `acosh(asinh(acosh((1e-50))))` (fuzz): today `1.35435743412 + 1.052703862757i`, ball refused fail
+- `asin(ln((pi/2)))` (fuzz): today `0.468538421745`, ball refused undecided
+- `((i)-((3*pi/2)/(ln(0))))` (fuzz): today `i`, ball refused fail
+- `asin(((pi)-(-i)))` (fuzz): today `1.248543032813 + 1.86711439316i`, ball refused undecided
+- `(((-5-10^(-300)*i))^(0.5))` (fuzz): today `2.2360679775×10^−301 − 2.2360679775i`, ball refused undecided
+- `asin(tanh((0.5)))` (fuzz): today `0.480381079134`, ball refused undecided
+- `sqrt(tan((3)))` (fuzz): today `0.377553364538i`, ball refused undecided
+- `asinh(atanh((-i)))` (fuzz): today `−0.903339110767i`, ball refused undecided
+- `acosh(tan((2)))` (fuzz): today `1.41774970591 + 3.14159265359i`, ball refused undecided
+- `acos(atanh((0.5)))` (fuzz): today `0.989262662912`, ball refused undecided
+- `(acosh(((-1)+(exp(-300))))/acos(((-1)-(-0))))` (fuzz): today `0.99999999999999999999999999999999999999999999999999999999999999999677i`, ball refused fail
+- `asin((((-1))^(-1)))` (fuzz): today `−1.570796326795`, ball refused fail
+- `acos(((pi)/(pi)))` (fuzz): today `0`, ball refused fail
+- `((10^(-130))+acosh(asinh((0.1))))` (fuzz): today `1×10^−130 + 1.470795661217i`, ball refused undecided
+- `(((i)+(pi/2))/((inf)-(ln(0))))` (fuzz): today `0`, ball refused nonfinite
+- `asinh(1e200)` (golden): today `461.210165779369`, ball refused structural:series-shortcut
+
+Refusal reasons (ball refuses, today right):
+- undecided: 22
+- fail: 10
+- structural:series-shortcut: 6
+- nonfinite: 2

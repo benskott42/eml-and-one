@@ -14,6 +14,7 @@ import { pressPreviewForNode } from "@/lib/eml/presses";
 import { nodeFromCompact } from "@/lib/eml/programs";
 import { describeStructure } from "@/lib/eml/structure";
 import { deriveProof } from "@/lib/eml/proof";
+import { boundNote, partLine, partsText, type ExactParts } from "@/lib/eml/exact-parts";
 import { Fold } from "./widgets";
 
 const MAX_TRACE_K = 201;
@@ -25,7 +26,25 @@ function copyText(text: string, onDone: () => void) {
   void clip.writeText(text).then(onDone).catch(() => undefined);
 }
 
-function CircuitInspectorBody({ node }: { node: Node | null }) {
+/** The text "Copy value" puts on the clipboard: the screen's value, then what each bound proves. */
+export function exactPartsCopyText(parts: ExactParts): string {
+  const note = boundNote(parts);
+  return note ? `${partsText(parts)} (${note})` : partsText(parts);
+}
+
+function ExactPartsLine({ parts }: { parts: ExactParts }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <p className="ti-inspector-note ti-exact-parts">
+      <strong>Exact parts</strong> Re {partLine("Re", parts.re)} · Im {partLine("Im", parts.im)}{" "}
+      <button type="button" className="ti-chip" aria-label="Copy exact value" onClick={() => copyText(exactPartsCopyText(parts), () => setCopied(true))}>
+        {copied ? "Copied value" : "Copy value"}
+      </button>
+    </p>
+  );
+}
+
+function CircuitInspectorBody({ node, exactParts }: { node: Node | null; exactParts?: ExactParts }) {
   const view = useMemo(() => (node ? pressPreviewForNode(node) : null), [node]);
   const pureBits = view && !view.usesVariables && view.copyable ? view.full : null;
   const traceable = pureBits && pureBits.length <= MAX_TRACE_K ? pureBits : null;
@@ -136,6 +155,7 @@ function CircuitInspectorBody({ node }: { node: Node | null }) {
 
   return (
     <div className="ti-inspector">
+      {exactParts ? <ExactPartsLine key={partsText(exactParts)} parts={exactParts} /> : null}
       {exports && (exports.eml || exports.latex || exports.lean) ? (
         <div className="ti-manual-actions">
           {exports.eml ? (
@@ -362,10 +382,10 @@ function CircuitInspectorBody({ node }: { node: Node | null }) {
   );
 }
 
-export function CircuitInspector({ node }: { node: Node | null }) {
+export function CircuitInspector({ node, exactParts }: { node: Node | null; exactParts?: ExactParts }) {
   return (
     <Fold summary="Tree, Dyck path & step player">
-      <CircuitInspectorBody key={node?.id ?? 0} node={node} />
+      <CircuitInspectorBody key={node?.id ?? 0} node={node} exactParts={exactParts} />
     </Fold>
   );
 }

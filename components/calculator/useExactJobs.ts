@@ -3,6 +3,7 @@
 // both workers and their jobs, and writes finished rows back into the model.
 import { useCallback, useEffect, useRef } from "react";
 import { type C } from "@/lib/eml/complex";
+import { type ExactParts, readParts, zeroBoundOf } from "@/lib/eml/exact-parts";
 import { beyondFloatBound } from "@/lib/eml/float-bound";
 import { formatC } from "@/lib/eml/format";
 import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
@@ -27,6 +28,8 @@ type WorkerPayload =
       exactInfRe?: -1 | 0 | 1;
       exactInfIm?: -1 | 0 | 1;
       unverified?: boolean;
+      /** Ball engine: each part's decision. A bound part's re/im slot is a 0 placeholder. */
+      parts?: ExactParts;
     }
   | { error: string; isLimit?: boolean };
 
@@ -46,7 +49,8 @@ export function useExactJobs({
   const exactWorkers = useRef<Record<JobKind, Worker | null>>({ fill: null, compare: null });
   const workersBrokenRef = useRef(false);
   const inflight = useRef<Record<JobKind, Map<number, number>>>({ fill: new Map(), compare: new Map() });
-  const exactJobs = useRef(new Map<number, { watch: number; kind: JobKind; floated: C }>());
+  // Each job keeps the engine it was asked of, so the fallback and the worker run the same one.
+  const exactJobs = useRef(new Map<number, { watch: number; kind: JobKind; floated: C; engine: "point" | "ball" }>());
   const exactSerial = useRef(0);
   const startFillWorker = useRef<(() => void) | null>(null);
 
@@ -97,7 +101,8 @@ export function useExactJobs({
           publishWatch(job.watch, { ...current, unverified: true });
           return;
         }
-        if (!payload.underflowedExact && !payload.overflowedExact && !beyondFloatBound(job.floated, exact)) return;
+        const bounds = payload.parts ? zeroBoundOf(payload.parts) : undefined;
+        if (!payload.underflowedExact && !payload.overflowedExact && !beyondFloatBound(job.floated, exact, bounds)) return;
         publishWatch(job.watch, { ...current, floatDiffers: true, exactBeside: payload.text });
         return;
       }
@@ -119,6 +124,8 @@ export function useExactJobs({
         nearCut: payload.nearCut === true,
         exactInfRe: payload.exactInfRe,
         exactInfIm: payload.exactInfIm,
+        // A float row prints the float format, where a bound part would read as 0; it keeps no parts.
+        exactParts: floatRow ? undefined : payload.parts,
       });
     },
     [publishWatch, stateRef],
@@ -158,42 +165,30 @@ export function useExactJobs({
   }, []);
 
   useEffect(() => {
-    const run = ({ ballExactReport, exactOverflowsFloat, exactReport, exactToFloat, exactUnderflowsFloat, reportText }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
+    const run = ({ ballExactReport, exactPayload, exactReport }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes: Record<string, Node> | undefined, engine: "point" | "ball") => {
       if (!exactJobs.current.has(request)) return;
       try {
         const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
-        const report = exactEngineName() === "ball" ? ballExactReport(target, bound, { maxNodes: 80_000 }) : exactReport(target, bound, { maxNodes: 80_000 });
-        const exact = exactToFloat(report.value);
-        const exactInfRe = !report.value.re.isFinite() && !report.value.re.isNaN() ? (report.value.re.isNeg() ? -1 : 1) : 0;
-        const exactInfIm = !report.value.im.isFinite() && !report.value.im.isNaN() ? (report.value.im.isNeg() ? -1 : 1) : 0;
-        finishExact(request, {
-          text: reportText(report),
-          re: exact.re,
-          im: exact.im,
-          singular: report.singular,
-          touchedLn0: report.touchedLn0,
-          nearCut: report.nearCut === true,
-          underflowedExact: exactUnderflowsFloat(report.value),
-          overflowedExact: exactOverflowsFloat(report.value),
-          exactInfRe,
-          exactInfIm,
-          unverified: report.unverified === true,
-        });
+        const report = engine === "ball" ? ballExactReport(target, bound, { maxNodes: 80_000 }) : exactReport(target, bound, { maxNodes: 80_000 });
+        // The worker posts exactPayload of its report too, so both paths give the screen the same answer.
+        finishExact(request, exactPayload(report));
       } catch (err) {
         finishExact(request, { error: failure(err), isLimit: err instanceof EmlLimitError });
       }
     };
     const deliver = (request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
-      if (!exactJobs.current.has(request)) return;
+      const job = exactJobs.current.get(request);
+      if (!job) return;
+      const engine = job.engine;
       const loaded = loadedExactEngine();
       if (loaded) {
-        run(loaded, request, node, bound, boundNodes);
+        run(loaded, request, node, bound, boundNodes, engine);
         return;
       }
       loadExactEngine().then(
-        (engine) => {
+        (loadedEngine) => {
           if (!exactJobs.current.has(request)) return;
-          run(engine, request, node, bound, boundNodes);
+          run(loadedEngine, request, node, bound, boundNodes, engine);
         },
         (err: unknown) => {
           if (!exactJobs.current.has(request)) return;
@@ -215,6 +210,7 @@ export function useExactJobs({
       exactInfRe?: -1 | 0 | 1;
       exactInfIm?: -1 | 0 | 1;
       unverified?: boolean;
+      parts?: unknown;
       message?: string;
       isLimit?: boolean;
     }) => {
@@ -236,7 +232,9 @@ export function useExactJobs({
         overflowedExact: data.overflowedExact === true,
         exactInfRe: data.exactInfRe,
         exactInfIm: data.exactInfIm,
-        unverified: data.unverified === true,
+        // A per-part message that is not the shape exact-parts.ts writes is refused, not guessed.
+        unverified: data.unverified === true || (data.parts !== undefined && readParts(data.parts) === null),
+        parts: readParts(data.parts) ?? undefined,
       });
     };
     const onStack = (watch: number) => stack.some((item) => item.watch === watch);
@@ -321,7 +319,8 @@ export function useExactJobs({
       const kind: JobKind = fill ? "fill" : "compare";
       const bound = item.bound ?? {};
       const boundNodes = item.boundNodes;
-      exactJobs.current.set(request, { watch: item.watch, kind, floated: item.value });
+      const engine = exactEngineName();
+      exactJobs.current.set(request, { watch: item.watch, kind, floated: item.value, engine });
       inflight.current[kind].set(request, item.watch);
       const worker = ensure(kind);
       if (!worker) {
@@ -337,7 +336,7 @@ export function useExactJobs({
         envNodes = {};
         for (const [name, varNode] of Object.entries(boundNodes)) envNodes[name] = packCircuit(varNode);
       }
-      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes, engine: exactEngineName() });
+      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes, engine });
     }
     startFillWorker.current = () => {
       if (!exactWorkers.current.fill && !workersBrokenRef.current) ensure("fill");
