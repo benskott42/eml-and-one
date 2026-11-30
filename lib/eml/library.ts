@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1303,6 +1303,103 @@ function naiveIndeterminate(pole: Node): Node {
   return naiveSub(pole, pole);
 }
 
+const DIV_WORD = "111yEE1EE1xE1EE1E";
+const MUL_WORD = "1111xEE1EEyE1EE1E";
+
+function matchXY(node: Node, word: string): { x: Node; y: Node } | null {
+  type T = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: T; b: T };
+  const st: T[] = [];
+  for (const c of word) {
+    if (c === "1") st.push({ k: "1" });
+    else if (c === "x" || c === "y") st.push({ k: c });
+    else {
+      const b = st.pop();
+      const a = st.pop();
+      if (!a || !b) return null;
+      st.push({ k: "E", a, b });
+    }
+  }
+  const root = st[0];
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: T, m: Node): boolean => {
+    if (u.k === "1") return m.type === "one";
+    if (u.k === "x" || u.k === "y") {
+      if (bind[u.k] && bind[u.k] !== m) return false;
+      bind[u.k] = m;
+      return true;
+    }
+    return m.type === "eml" && go(u.a, m.a) && go(u.b, m.b);
+  };
+  if (!root || !go(root, node) || !bind.x || !bind.y) return null;
+  return { x: bind.x, y: bind.y };
+}
+
+/** An upper bound of log10|z| for a real whose float magnitude underflowed, or null. */
+function log10Hi(node: Node, depth: number): number | null {
+  if (depth > 6) return null;
+  const dec = decadeOf(node);
+  if (dec !== undefined) return dec + 1;
+  const expArg = factsOf(node).builtFrom?.expArg;
+  if (expArg) {
+    const k = knownValue(expArg);
+    if (k && k.im === 0 && Number.isFinite(k.re)) return k.re / Math.log(10) + 1e-6;
+  }
+  const known = knownValue(node);
+  if (known) {
+    const m = Math.hypot(known.re, known.im);
+    if (m > 0 && Number.isFinite(m)) return Math.log10(m) + 1e-6;
+  }
+  const div = matchXY(node, DIV_WORD);
+  if (div) {
+    const a = log10Hi(div.x, depth + 1);
+    const b = log10Lo(div.y, depth + 1);
+    if (a !== null && b !== null) return a - b;
+  }
+  const mul = matchXY(node, MUL_WORD);
+  if (mul) {
+    const a = log10Hi(mul.x, depth + 1);
+    const b = log10Hi(mul.y, depth + 1);
+    if (a !== null && b !== null) return a + b;
+  }
+  return null;
+}
+
+function log10Lo(node: Node, depth: number): number | null {
+  if (depth > 6) return null;
+  const dec = decadeOf(node);
+  if (dec !== undefined) return dec;
+  const expArg = factsOf(node).builtFrom?.expArg;
+  if (expArg) {
+    const k = knownValue(expArg);
+    if (k && k.im === 0 && Number.isFinite(k.re)) return k.re / Math.log(10) - 1e-6;
+  }
+  const known = knownValue(node);
+  if (known) {
+    const m = Math.hypot(known.re, known.im);
+    if (m > 0 && Number.isFinite(m)) return Math.log10(m) - 1e-6;
+  }
+  const div = matchXY(node, DIV_WORD);
+  if (div) {
+    const a = log10Lo(div.x, depth + 1);
+    const b = log10Hi(div.y, depth + 1);
+    if (a !== null && b !== null) return a - b;
+  }
+  const mul = matchXY(node, MUL_WORD);
+  if (mul) {
+    const a = log10Lo(mul.x, depth + 1);
+    const b = log10Lo(mul.y, depth + 1);
+    if (a !== null && b !== null) return a + b;
+  }
+  return null;
+}
+
+/** ceil(3·log10|z|) from a decimal magnitude, one decade loose, for a float that underflowed to 0. */
+function tinyTailExp(node: Node): number | null {
+  const hi = log10Hi(node, 0);
+  if (hi === null || !Number.isFinite(hi)) return null;
+  return Math.ceil(3 * hi) + 1;
+}
+
 function magnitudeExp(node: Node): number | null {
   const dec = decadeOf(node);
   if (dec !== undefined) return dec + 1;
@@ -1715,7 +1812,8 @@ export function tSinh(t: Node): Node {
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
   if (mag < 1e-6) {
     const out = markSeries(t, SMALL_NOTE);
-    if (mag > 0) markSeriesError(out, Math.ceil(3 * Math.log10(mag)));
+    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
+    if (err !== null) markSeriesError(out, err);
     return out;
   }
   // exp(t)/2 · (1 − exp(−2t)). Subtracting the real 1 keeps exp(t) out of the exponent.
@@ -2108,7 +2206,8 @@ export function tArcsin(t: Node): Node {
   const tiny = known ? Math.hypot(known.re, known.im) : Number.NaN;
   if (tiny > 0 && tiny < 1e-60) {
     const out = markSeries(t, SMALL_NOTE);
-    markSeriesError(out, Math.ceil(3 * Math.log10(tiny)));
+    const err = tiny > 0 ? Math.ceil(3 * Math.log10(tiny)) : tinyTailExp(t);
+    if (err !== null) markSeriesError(out, err);
     return out;
   }
   if (known && (known.im === 0 || Object.is(known.im, -0)) && (known.re === 1 || known.re === -1)) {
@@ -2156,24 +2255,23 @@ export function tArcsin(t: Node): Node {
     const asym = lower
       ? tMul(tI(), tAdd(tLn(tTwo()), tLn(tMul(tNeg(tI()), t))))
       : tMul(tNeg(tI()), tAdd(tLn(tTwo()), tLn(tMul(tI(), t))));
-    const err = Math.ceil(-2 * Math.log10(minMag));
-    return noteFn(markSeriesError(markSeries(asym, "series shortcut: large-argument asymptotic"), err), "asin", t);
+    return noteFn(noteSeriesMeaning(markSeries(asym, "series shortcut: large-argument asymptotic"), "asinAsym", t, lower ? "L" : "U"), "asin", t);
   }
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
   const it = tMul(tI(), t);
   const upper = side === -1 || (side === 0 && !!re && re.lo >= 0);
-  if (lower) return noteFn(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t);
-  if (upper) return noteFn(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t);
+  if (lower) return noteFn(noteInvMeaning(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t), "asin", t);
+  if (upper) return noteFn(noteInvMeaning(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t), "asin", t);
   const lnP = tLn(tAdd(it, rad));
   const z = tAdd(lnP, tMul(integerNode(10), tI()));
   const sigma = tDiv(tSqrt(tSqr(z)), z);
-  return noteFn(noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2), "asin", t);
+  return noteFn(noteInvMeaning(noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2), "asin", t), "asin", t);
 }
 
 /** −i·Log(z + i·√(1 − z)·√(1 + z)), for z next to 1, where it does not cancel. */
 function arccosNearOne(t: Node): Node {
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
-  return noteFn(tMul(tNeg(tI()), tLn(tAdd(t, tMul(tI(), rad)))), "acos", t);
+  return noteFn(noteInvMeaning(tMul(tNeg(tI()), tLn(tAdd(t, tMul(tI(), rad)))), "acos", t), "acos", t);
 }
 
 export function tArccos(t: Node): Node {
@@ -2188,7 +2286,7 @@ export function tArccos(t: Node): Node {
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
   if (known && imagZero(known) && known.re === -1) return noteFn(tSub(tPi(), arccosNearOne(tNeg(t))), "acos", t);
   // acos = π/2 − asin, so a real x > 1 has positive imaginary part.
-  return noteFn(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t);
+  return noteFn(noteInvMeaning(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t), "acos", t);
 }
 
 export function tArctan(t: Node): Node {
@@ -2239,13 +2337,13 @@ export function tArctan(t: Node): Node {
   // A pure imaginary iy with |y| > 1 is i·artanh(y) on this cut.
   // artanh(−2) = −artanh(2), so arctan(−2i) = −π/2 − (artanh 2) i.
   if (range.re && range.im && Math.abs(range.re.lo) < 1e-6 && Math.abs(range.re.hi) < 1e-6 && (range.im.lo > 1 || range.im.hi < -1)) {
-    return noteFn(tMul(tI(), tArtanh(tMul(tNeg(tI()), t))), "atan", t);
+    return noteFn(noteInvMeaning(tMul(tI(), tArtanh(tMul(tNeg(tI()), t))), "atan", t), "atan", t);
   }
   // arctan z = −i·artanh(iz), which holds on both cuts because tArtanhClosed is
   // mpmath's atanh. Bypass tArtanh's < 1e-6 linear shortcut here: tArctan already
   // handled tiny arguments via tinyRealArgument / oddSeries above, so 1e-20 < |z| < 1e-6
   // stays on the exact closed form instead of dropping z³/3.
-  return noteFn(noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t))), t), "atan", t);
+  return noteFn(noteInvMeaning(noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t))), t), "atan", t), "atan", t);
 }
 
 function asinhBox(t: Node): number | null {
@@ -2306,7 +2404,7 @@ export function tArcosh(t: Node): Node {
   const below = tSub(t, ONE);
   const above = tAdd(t, ONE);
   const rad = certifiedZeroSign(below) !== null || certifiedZeroSign(above) !== null ? tZero() : tMul(tSqrt(below), tSqrt(above));
-  const node = tLn(tAdd(t, rad));
+  const node = noteInvMeaning(tLn(tAdd(t, rad)), "acosh", t);
   // The float product can land just below the cut. Exact keeps this circuit.
   notePrecision(node, { kind: "arcosh", arg: t });
   // arcosh(−∞) is +∞ + πi and arcosh(+∞) is +∞. The circuit is ∞ − ∞ and was certified undefined.
@@ -2322,7 +2420,7 @@ export function tArcosh(t: Node): Node {
  */
 function artanhAboveOne(t: Node): Node {
   const ratio = tDiv(tAdd(t, ONE), tSub(t, ONE));
-  return tSub(tHalfOf(tLn(tAbs(ratio))), tMul(tI(), tHalfOf(tPi())));
+  return noteInvMeaning(tSub(tHalfOf(tLn(tAbs(ratio))), tMul(tI(), tHalfOf(tPi()))), "atanh", t);
 }
 
 function tArtanhClosed(t: Node): Node {
@@ -2340,7 +2438,7 @@ function tArtanhClosed(t: Node): Node {
   // stays inside (−π, π), so no 2πi is lost. ½·Log((1+z)/(1−z)) put a real above 1 on
   // the other bank (+iπ/2) whenever the range table had no point for it, so
   // atanh(1.694^3) was +iπ/2 while atanh(4.861) was −iπ/2, both certified.
-  return noteFn(tLn(tDiv(tSqrt(tAdd(ONE, t)), tSqrt(tSub(ONE, t)))), "atanh", t);
+  return noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, t)), tSqrt(tSub(ONE, t)))), "atanh", t), "atanh", t);
 }
 
 export function tArtanh(t: Node): Node {
@@ -2351,7 +2449,8 @@ export function tArtanh(t: Node): Node {
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
   if (mag < 1e-6) {
     const out = markSeries(t, SMALL_NOTE);
-    if (mag > 0) markSeriesError(out, Math.ceil(3 * Math.log10(mag)));
+    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
+    if (err !== null) markSeriesError(out, err);
     return out;
   }
   return tArtanhClosed(t);

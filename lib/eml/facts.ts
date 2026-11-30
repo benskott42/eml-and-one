@@ -1136,18 +1136,43 @@ export function exactGaussianOf(node: Node): Gaussian | null {
  * the ball takes the hull of the circuit and each of them. Not on the wire: there the
  * shortcut stays refused.
  */
-export type SeriesMeaning = { fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1"; arg: Node };
+export type SeriesMeaning = {
+  fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+  arg: Node;
+  /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
+  side?: "U" | "L";
+};
 const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
 
-export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node): Node {
+export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
   const list = seriesMeanings.get(node) ?? [];
-  if (!list.some((m) => m.fn === fn && m.arg === arg)) list.push({ fn, arg });
+  if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
   seriesMeanings.set(node, list);
   return node;
 }
 
 export function seriesMeaningsOf(node: Node): readonly SeriesMeaning[] {
   return seriesMeanings.get(node) ?? [];
+}
+
+/**
+ * An acos/asin/acosh/atanh/atan lowering is f(arg) (ball-inv.ts). The mark is not a
+ * builder fact the point engine reads. It crosses the wire as `inv` / `invA` so the
+ * ball worker encloses the same function. A hash-consed node keeps every meaning.
+ */
+export type InvFn = "asin" | "acos" | "acosh" | "atanh" | "atan";
+export type InvMeaning = { fn: InvFn; arg: Node };
+const invMeanings = new WeakMap<Node, InvMeaning[]>();
+
+export function noteInvMeaning(node: Node, fn: InvFn, arg: Node): Node {
+  const list = invMeanings.get(node) ?? [];
+  if (!list.some((m) => m.fn === fn && m.arg === arg)) list.push({ fn, arg });
+  invMeanings.set(node, list);
+  return node;
+}
+
+export function invMeaningsOf(node: Node): readonly InvMeaning[] {
+  return invMeanings.get(node) ?? [];
 }
 
 /**

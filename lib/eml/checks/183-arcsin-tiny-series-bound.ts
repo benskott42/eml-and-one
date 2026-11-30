@@ -16,10 +16,10 @@ const CERTIFIED: Array<[string, string, string]> = [
   ["asinh(exp(-1000))", "5.075958897549×10^−435", "5.075958897549×10^−435 + (0 to 2258 digits)i"],
   ["asinh(1e-240)", "1×10^−240", "1×10^−240 + (0 to 1675 digits)i"],
   ["asinh(1e-290)", "1×10^−290", "1×10^−290 + (0 to 762 digits)i"],
-  ["acos(exp(-1000))", "1.570796326795", "1.570796326795 + (0 to 235 digits)i"],
+  ["acos(exp(-1000))", "1.570796326795", "1.570796326795"],
   // The same rows in the round-9 spelling. asinh(10^(−240)) and asinh(10^(−290))
   // keep a different imaginary bound than the 1e-240 forms above; both match mpmath.
-  ["acos((exp(-1000)))", "1.570796326795", "1.570796326795 + (0 to 235 digits)i"],
+  ["acos((exp(-1000)))", "1.570796326795", "1.570796326795"],
   ["asinh((exp(-1000)))", "5.075958897549×10^−435", "5.075958897549×10^−435 + (0 to 2258 digits)i"],
   ["asinh((10^(-240)))", "1×10^−240", "1×10^−240 + (0 to 473 digits)i"],
   ["asinh(((10^(-240))*(1e-50)))", "1×10^−290", "1×10^−290 + (0 to 2025 digits)i"],
