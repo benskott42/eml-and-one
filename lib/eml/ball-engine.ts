@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
-import { besideSumOf, isMarkedExactInt, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { besideSumOf, builtSubOf, builtSumOf, isMarkedExactInt, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, type Node } from "./node";
 
 /**
@@ -11,10 +11,11 @@ import { EmlLimitError, type Node } from "./node";
  * builder-fact shortcuts removed:
  *
  * - No builder fact is an exact point (design §2, `int` row). The only facts
- *   read are the two that say what the circuit stands for: a marked exact
- *   integer (the gates or `int:` leaf under it are a lossy carrier) and a
- *   remembered beside-sum (the gates hold only the huge operand). Today's walk
- *   reads both the same way.
+ *   read are the ones that say what the circuit stands for: a marked exact
+ *   integer (the gates or `int:` leaf under it are a lossy carrier), a
+ *   remembered beside-sum (the gates hold only the huge operand), and a
+ *   two-scaled lift (the gates are (a·10^k ± b·10^k)/10^k; the value is a ± b).
+ *   Today's walk reads the integer and the beside-sum the same way.
  * - A circuit the builder replaced by something that is not its value is
  *   refused before any arithmetic: a series shortcut (no remainder ball yet,
  *   B1/B2), an unverified or exact-unsure node, a NaN placeholder, or a
@@ -463,7 +464,7 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number; words?: boolean } = {},
+  budget: { maxNodes?: number; deadline?: number; words?: boolean; signed?: boolean } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
   const useWords = budget.words !== false;
@@ -1176,12 +1177,15 @@ export function engineEnclose(
       }
       return l;
     });
-  /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
-    if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-    const x = xs[0] as Ball;
-    const y = ys ? (ys[0] as Ball) : undefined;
-    if (!finiteBall(x) || negZeroPart(x) || (y && (!finiteBall(y) || negZeroPart(y)))) return null;
+  // `signed` is the third enclosure. It carries an exact −0 through add, sub and mul
+  // (the gate walk of those words logs −0 and the power-of-ten lift overflows) and
+  // applies the word to every pair of operand candidates. The ordinary enclosures
+  // do not, so a row they already decide is unchanged.
+  const carryZero = budget.signed === true;
+  const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
+    if (!finiteBall(x) || (y && !finiteBall(y))) return null;
+    const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
+    if (signedPart && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
     const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
     // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
     // decision that depends on the sign has to hold for both.
@@ -1223,6 +1227,28 @@ export function engineEnclose(
       default:
         return null;
     }
+  };
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+    if (!carryZero) {
+      if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
+      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+    }
+    if (xs.length === 0 || (ys && ys.length === 0)) return null;
+    const out: Ball[] = [];
+    const take = (part: Ball[] | null): boolean => {
+      if (!part) return false;
+      for (const b of part) {
+        out.push(b);
+        if (out.length > MAX_BRANCHES) return false;
+      }
+      return true;
+    };
+    if (!ys) {
+      for (const x of xs) if (!take(directOne(op, x, undefined))) return null;
+      return out;
+    }
+    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y))) return null;
+    return out;
   };
 
   const memo = new Map<Node, Ball[]>();
@@ -1299,7 +1325,7 @@ export function engineEnclose(
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
   try {
-    const stack: { n: Node; seen: boolean; args?: boolean }[] = [{ n: root, seen: false }];
+    const stack: { n: Node; seen: boolean; args?: boolean; scaled?: boolean }[] = [{ n: root, seen: false }];
     let steps = 0;
     while (stack.length) {
       const frame = stack.pop();
@@ -1307,11 +1333,23 @@ export function engineEnclose(
       const n = frame.n;
       if (memo.has(n)) continue;
       // A series meaning's argument is not always under the circuit: evaluate it first.
-      const pending = seriesMeaningsOf(n).filter((m) => !memo.has(m.arg));
+      // A library meaning (facts.ts noteMeaning) is the same kind of fact, keyed by this
+      // node's structural id. Its arg is evaluated first so a later image rule can read
+      // the arg's balls in put. No image rule runs yet: the lookup does not change a ball.
+      // A marked integer or a beside-sum is decided without its gates, so pulling the arg
+      // would walk a subtree that shortcut skips.
+      const pending: Node[] = [];
+      for (const m of seriesMeaningsOf(n)) if (!memo.has(m.arg)) pending.push(m.arg);
+      if (!isMarkedExactInt(n) && !(n.type === "eml" && besideSumOf(n))) {
+        for (const m of meaningsOf(n)) {
+          if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
+          if (m.y && m.y !== n && !memo.has(m.y)) pending.push(m.y);
+        }
+      }
       if (pending.length) {
         if (frame.args) return { ok: false, reason: "missingChild" };
         stack.push({ n, seen: frame.seen, args: true });
-        for (const m of pending) stack.push({ n: m.arg, seen: false });
+        for (const arg of pending) stack.push({ n: arg, seen: false });
         continue;
       }
       if (++steps > maxNodes * 2) return { ok: false, reason: "maxNodes" };
@@ -1324,7 +1362,28 @@ export function engineEnclose(
       // A marked exact integer: the gates (or `int:` leaf) under it only carry it.
       const big = isMarkedExactInt(n) ? provenInteger(n) : undefined;
       const beside = n.type === "eml" ? besideSumOf(n) : undefined;
+      // A power-of-ten lift (lowering's scaledTiny / scaledTinySub). The gates are
+      // (a·10^k ± b·10^k)/10^k, and a −0 factor makes that walk log −0 and overflow.
+      // The node's value is the recorded sum or difference. The operands sit outside
+      // the shell, the same way a beside-sum's small term does.
+      const scaled = carryZero && isTwoScaled(n) ? (builtSumOf(n) ?? builtSubOf(n)) : undefined;
       if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
+      else if (scaled) {
+        const left = memo.get(scaled.left);
+        const right = memo.get(scaled.right);
+        if (!left || !right) {
+          if (frame.scaled) return { ok: false, reason: "missingChild" };
+          stack.push({ n, seen: frame.seen, scaled: true });
+          stack.push({ n: scaled.right, seen: false });
+          stack.push({ n: scaled.left, seen: false });
+          continue;
+        }
+        const adding = builtSumOf(n) !== undefined;
+        const out2: Ball[] = [];
+        for (const x of left) for (const y of right) out2.push(adding ? addBall(x, y) : subBall(x, y));
+        if (out2.length === 0 || out2.length > MAX_BRANCHES) fail();
+        put(n, out2);
+      }
       else if (beside) {
         // A huge integer kept beside a small term: the gates hold only the integer.
         const h = memo.get(beside.huge);
