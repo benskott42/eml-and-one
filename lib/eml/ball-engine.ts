@@ -633,9 +633,9 @@ export function engineEnclose(
   const subBall = (a: Ball, b: Ball): Ball => {
     const re = subComp(a.re, b.re);
     const im = subComp(a.im, b.im);
-    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return zeroBall(re, im);
-    // a − 0 is a itself, signed zeros included.
+    // a − 0 is a itself, signed zeros and key included.
     if (re === a.re && im === a.im) return a;
+    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return zeroBall(re, im);
     if (a.key !== undefined && b.key !== undefined) {
       const key = keyDiff(a.key, b.key);
       // Two finite values with one exact value subtract to an exact +0.
@@ -948,7 +948,8 @@ export function engineEnclose(
       // ln(exp(X)) is X when Im X lies in [−π, π). For any exact half-integer q·π,
       // ln(exp(a + i·qπ)) = a + i·wrapLower(q)·π with the exact same real part a.
       const x = expArg.get(y.key);
-      if (x && x.re.v.isFinite()) {
+      if (x && (x.re.v.isFinite() || (isInf(x.re) && x.re.v.isNeg()))) {
+        if (zeroVector(y)) sawLn0 = true;
         if (principal(x)) return [isExactZero(x.re) && x.re.v.isNeg() ? { ...x, re: ZERO, key: undefined } : x];
         // ln(exp(a + iqπ)) = a + i·wrap(q)·π for every exact rational q (exp has period 2πi).
         if (x.im.q !== undefined) {
