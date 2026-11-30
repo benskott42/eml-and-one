@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
@@ -979,6 +979,26 @@ export function engineEnclose(
       const zeros = psiExact ? [y.im.v.isNeg()] : psiPos ? [false] : psiNeg ? [true] : [false, true];
       return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key } : {}) }));
     }
+    // (b1), dirLowerLog: ln of an exact real ±∞ and any finite imaginary ball ψ.
+    // ln(+∞ + iψ) = +∞ + i·0. ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ < 0.
+    // The side tests are strict (center against the upward radius). A −∞ whose ψ is on
+    // neither side is π against −π and is refused. A +∞ in that case carries both zero
+    // signs, because the limit's imaginary part is 0 for every finite ψ. Exact ±0
+    // imaginary parts stay on the branch above. Two candidates are two values, so
+    // neither keeps the key.
+    if (isInf(y.re) && y.re.exact && y.im.v.isFinite() && y.im.r.isFinite()) {
+      const reOut = infinite(false);
+      const imStrictlyPos = y.im.v.gt(y.im.r);
+      const imStrictlyNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
+      if (y.re.v.isNeg()) {
+        if (imStrictlyPos) return [{ re: reOut, im: fromQ(QONE), key }];
+        if (imStrictlyNeg) return [{ re: reOut, im: fromQ(qNeg(QONE)), key }];
+        fail();
+      }
+      if (imStrictlyPos) return [{ re: reOut, im: signedZero(false), key }];
+      if (imStrictlyNeg) return [{ re: reOut, im: signedZero(true), key }];
+      return [{ re: reOut, im: signedZero(false) }, { re: reOut, im: signedZero(true) }];
+    }
     if (!y.re.v.isFinite() || !y.im.v.isFinite()) fail();
     if (zeroVector(y)) sawLn0 = true;
     if (zeroVector(y)) return [{ re: infinite(true), im: y.re.v.isNeg() ? fromQ(qNeg(QONE)) : signedZero(y.im.v.isNeg()), key }];
@@ -1252,7 +1272,49 @@ export function engineEnclose(
         return null;
     }
   };
+  /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
   const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+    // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
+    // directed infinity succeeds they rebuild the magnitude and can drop the product's
+    // sign. The word is the operation: × and √ of an exact real infinity are the limit,
+    // for every candidate. A pair the limit does not decide falls through to the gates.
+    const exactRealInf = (b: Ball) => isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg();
+    const infTimesFinite = (inf: Ball, fin: Ball): Ball | null => {
+      if (!exactRealInf(inf)) return null;
+      if (!fin.re.v.isFinite() || !fin.im.v.isFinite() || !fin.re.r.isFinite() || !fin.im.r.isFinite()) return null;
+      if (isExactZero(fin.re) && isExactZero(fin.im)) return null;
+      const comp = (c: Comp): Comp | null => {
+        if (isExactZero(c)) return signedZero(false);
+        const neg = c.v.isNeg() && c.v.abs().gt(c.r);
+        if (!neg && !c.v.gt(c.r)) return null;
+        return infinite(inf.re.v.isNeg() !== neg);
+      };
+      const re = comp(fin.re);
+      const im = comp(fin.im);
+      return re && im ? { re, im } : null;
+    };
+    if (op === "mul" && ys && xs.length > 0 && ys.length > 0) {
+      const hits: Ball[] = [];
+      let decided = true;
+      for (const a of xs) {
+        for (const b of ys) {
+          const hit =
+            exactRealInf(a) && exactRealInf(b)
+              ? { re: infinite(a.re.v.isNeg() !== b.re.v.isNeg()), im: signedZero(false) }
+              : infTimesFinite(a, b) ?? infTimesFinite(b, a);
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (!decided) break;
+      }
+      if (decided) return hits;
+    }
+    if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
+      return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
+    }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
       return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
@@ -1379,31 +1441,200 @@ export function engineEnclose(
         if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
       }
     }
-    const balls = hullSeries(n, raw);
-    const rem = remainderOf(n);
-    if (!rem) {
-      memo.set(n, balls);
-      return;
-    }
-    const widen = (c: Comp, extra: Decimal): Comp => {
-      if (!c.v.isFinite()) return c;
-      return { v: c.v, r: c.r.add(extra), exact: false };
+    const finiteComp = (c: Comp): boolean => c.v.isFinite() && c.r.isFinite();
+    const strictlyPos = (c: Comp): boolean => finiteComp(c) && c.v.gt(c.r);
+    const strictlyNeg = (c: Comp): boolean => finiteComp(c) && c.v.isNeg() && c.v.abs().gt(c.r);
+    const nonNeg = (c: Comp): boolean => isExactZero(c) || strictlyPos(c);
+    const absLeOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lte(oneU);
+    const absLtOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lt(oneU);
+    const containsZero = (c: Comp): boolean => finiteComp(c) && c.v.abs().lte(c.r);
+    const sameComp = (a: Comp, b: Comp): boolean =>
+      a.exact === b.exact && a.v.eq(b.v) && a.v.isNeg() === b.v.isNeg() && a.r.eq(b.r);
+    const dedupBalls = (list: Ball[]): Ball[] => {
+      if (list.length <= 1) return list;
+      const unique: Ball[] = [];
+      for (const b of list) {
+        const hit = unique.find((u) => sameComp(u.re, b.re) && sameComp(u.im, b.im));
+        if (!hit) unique.push(b);
+        else if (hit.key !== b.key) delete hit.key;
+      }
+      return unique;
     };
-    memo.set(
-      n,
-      balls.map((b) => {
+    /**
+     * Closed image rules (R, I, S, SR) on a library-built node's recorded meaning f(arg).
+     * Never snaps a ball to 0: exact 0 is emitted only when a theorem proves the exact
+     * part is 0 on the entire operand enclosure (and 0 already lies inside the ball).
+     */
+    const applyMeanings = (node: Node, list: Ball[]): Ball[] => {
+      const ms = meaningsOf(node);
+      if (ms.length === 0 || list.length === 0 || !list.every(finiteBall)) return list;
+      let cur = list;
+      let changed = false;
+      for (const m of ms) {
+        const argBalls = memo.get(m.arg);
+        if (!argBalls || argBalls.length === 0 || !argBalls.every(finiteBall)) continue;
+        const argReal = argBalls.every((a) => isExactZero(a.im));
+        const argRealAllNeg = argReal && argBalls.every((a) => a.im.v.isNeg());
+        const argImag = argBalls.every((a) => isExactZero(a.re));
+        const argImagAllNeg = argImag && argBalls.every((a) => a.re.v.isNeg());
+
+        // Rule S: principal-branch sign selection for inverse trig / hyperbolic functions.
+        const filterBy = (pred: (b: Ball) => boolean) => {
+          const kept = cur.filter(pred);
+          if (kept.length > 0 && kept.length < cur.length) {
+            cur = kept;
+            changed = true;
+          }
+        };
+        if (m.fn === "asin") {
+          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+          if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+          else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
+        } else if (m.fn === "asinh") {
+          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+          if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+          else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
+        } else if (m.fn === "atan" || m.fn === "atanh") {
+          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+          if (m.fn === "atanh" && argImag) {
+            if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+            else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
+          }
+        }
+
+        // Rule R (and SR when run after remainder widening): real-axis preservation (Im = 0).
+        let realOutput = false;
+        if (argReal && !argRealAllNeg) {
+          switch (m.fn) {
+            case "exp":
+            case "sin":
+            case "cos":
+            case "tan":
+            case "sinh":
+            case "cosh":
+            case "tanh":
+            case "atan":
+            case "asinh":
+              realOutput = true;
+              break;
+            case "ln":
+              realOutput = argBalls.every((a) => strictlyPos(a.re));
+              break;
+            case "sqrt":
+              realOutput = argBalls.every((a) => nonNeg(a.re));
+              break;
+            case "asin":
+            case "acos":
+              realOutput = argBalls.every((a) => absLeOne(a.re));
+              break;
+            case "atanh":
+              realOutput = argBalls.every((a) => absLtOne(a.re));
+              break;
+            case "pow": {
+              const yBalls = m.y ? memo.get(m.y) : undefined;
+              if (yBalls && yBalls.length > 0 && yBalls.every((y) => finiteBall(y) && isExactZero(y.im) && !y.im.v.isNeg()) && argBalls.every((a) => strictlyPos(a.re))) {
+                realOutput = true;
+              }
+              break;
+            }
+            default:
+              break;
+          }
+        } else if (argImag && (m.fn === "cos" || m.fn === "cosh")) {
+          realOutput = true;
+        }
+        if (realOutput) {
+          let updated = false;
+          const next = cur.map((b) => {
+            if (isExactZero(b.im) && !b.im.v.isNeg()) return b;
+            if (!containsZero(b.im)) return b;
+            updated = true;
+            return { re: b.re, im: ZERO, ...(b.key !== undefined ? { key: b.key } : {}) };
+          });
+          if (updated) {
+            cur = next;
+            changed = true;
+          }
+        }
+
+        // Rule I: imaginary-axis preservation (Re = 0).
+        let imagOutput = false;
+        if (argImag && !argImagAllNeg) {
+          switch (m.fn) {
+            case "sin":
+            case "sinh":
+            case "tan":
+            case "tanh":
+            case "asin":
+            case "atanh":
+              imagOutput = true;
+              break;
+            case "asinh":
+              imagOutput = argBalls.every((a) => absLeOne(a.im));
+              break;
+            case "atan":
+              imagOutput = argBalls.every((a) => absLtOne(a.im));
+              break;
+            default:
+              break;
+          }
+        } else if (argReal && m.fn === "sqrt" && argBalls.every((a) => strictlyNeg(a.re))) {
+          imagOutput = true;
+        }
+        if (imagOutput) {
+          let updated = false;
+          const next = cur.map((b) => {
+            if (isExactZero(b.re) && !b.re.v.isNeg()) return b;
+            if (!containsZero(b.re)) return b;
+            updated = true;
+            return { re: ZERO, im: b.im, ...(b.key !== undefined ? { key: b.key } : {}) };
+          });
+          if (updated) {
+            cur = next;
+            changed = true;
+          }
+        }
+      }
+      return changed ? dedupBalls(cur) : cur;
+    };
+    let balls = hullSeries(n, raw);
+    const rem = remainderOf(n);
+    if (rem) {
+      // A non-shortcut arithmetic word that inherited seriesErrorExp from exact-real operands
+      // keeps its exact-0 imaginary part: the operands already absorbed their real remainders.
+      const keepRealIm =
+        !isSeriesShortcut(n) &&
+        balls.every((b) => isExactZero(b.im)) &&
+        (() => {
+          const op = ops.get(n);
+          if (!op || opFallback.has(n)) return false;
+          const xs = memo.get(op.x);
+          const ys = op.y ? memo.get(op.y) : undefined;
+          if (!xs || xs.length === 0 || !xs.every((c) => finiteBall(c) && isExactZero(c.im))) return false;
+          if (op.y && (!ys || ys.length === 0 || !ys.every((c) => finiteBall(c) && isExactZero(c.im)))) return false;
+          return true;
+        })();
+      const widen = (c: Comp, extra: Decimal): Comp => {
+        if (!c.v.isFinite()) return c;
+        return { v: c.v, r: c.r.add(extra), exact: false };
+      };
+      balls = balls.map((b) => {
         let extra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
         if (rem.cube) {
           const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
           extra = extra.add(m.mul(m).mul(m));
         }
-        // A real leading-term shortcut (sinh, artanh, arcsin, or tinyRealArgument of a real) stays real:
+        // A real leading-term shortcut (sinh, artanh, arcsin, or tinyRealArgument of a real) or proven real op stays real:
         // the dropped tail is real, so an exact 0 imag is not widened into a bound.
         const shortcutNote = seriesShortcutText(n);
-        const keepIm = (shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT) && isExactZero(b.im);
+        const keepIm = keepRealIm || ((shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT) && isExactZero(b.im));
         return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), key: atom(`W${n.id}`) };
-      }),
-    );
+      });
+    }
+    memo.set(n, applyMeanings(n, balls));
   };
   const fromInv = (p: InvPart): Comp => {
     if (p.q) return fromQ({ n: p.q.n, d: p.q.d });
