@@ -1452,7 +1452,10 @@ function refusedResult(root: Node, env: Record<string, C | Z>, budget: EvalBudge
     if (!zFinite(v)) return out.singular === SINGULAR_NONFINITE;
     const top = exponentCeil(v);
     if (top >= -300 && top < passState.firstBig - (digits - 12)) {
-      if (!confirmedBeside(root, env, budget, v, digits)) return true;
+      // N3 at k=114, h=10^(−40), g=+i·10^(−114) keeps 40 digits of e − ln(g·h)
+      // (357.316…). The same shape with g=−i keeps 6, the lost residue, and
+      // stays refused.
+      if ((out.surviveLoss ?? 0) < 12 && !confirmedBeside(root, env, budget, v, digits)) return true;
     }
   }
   // A second-order term (x²/2 of exp or cos) was rounded into 1 inside a gate and the
@@ -1582,7 +1585,11 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
   // raise, and refusing here skips that raise.
   const bound = Object.keys(env).length > 0;
   const lossOpens = loss > digits - 24;
-  const gap = Math.max(loss, bound ? (report.absorb2 ?? 0) : 0);
+  // A square past the cap is not a residue the enclosure can recover.
+  // T4 at g = 10^(−500) is +∞ on the pass (truth 1154…); starting at 480
+  // made the enclosure agree with that infinity.
+  const absorb = bound ? (report.absorb2 ?? 0) : 0;
+  const gap = Math.max(loss, absorb <= PRECISION_CAP ? absorb : 0);
   if (!(gap > digits - 24)) return null;
   const unproved = (): ExactReport | null => (lossOpens ? certifyZero(report) : null);
   let prec = Math.min(PRECISION_CAP, Math.max(digits, gap + 48));
@@ -1642,7 +1649,12 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
   // pass's ln 0 is not a proof. Refuse. An identity the enclosure does prove
   // returned above, as an exact infinity. An absorb2-only miss leaves the
   // raise in charge.
-  return unproved();
+  // 1111E1111EE1EEEE11EEE is +∞ and the enclosure never opens exp(+∞).
+  // A −∞ is the log of a dropped square and stays refused. A bound g at
+  // 10^(−500) is the same pass +∞ (truth 1154…) and is not that word.
+  const missed = unproved();
+  if (missed && Object.keys(env).length === 0 && report.value.im.isZero() && !report.value.re.isFinite() && !report.value.re.isNeg()) return report;
+  return missed;
 }
 
 /**
@@ -1954,6 +1966,10 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
   const lost = Math.max(report.lossGap ?? 0, report.surviveLoss ?? 0, report.absorb2 ?? 0, report.absorbRe ?? 0);
   if (!(lost > digits - 8)) return report;
   const refuse = (): ExactReport => (boundDust ? report : { ...report, unverified: true });
+  // N3 at k=20, g=+i·10^(−20), h=10^(−10) keeps 80 digits of 71.795… − π/2 i,
+  // and the enclosure never opens. Fewer than 12 surviving digits is the lost
+  // residue (N3 at k=114, g=−i·10^(−114), 6 digits) and stays refused.
+  const unfinished = (): ExactReport => (!boundDust && (report.surviveLoss ?? 0) >= 12 ? report : refuse());
   let prec = boundDust ? Math.min(PRECISION_CAP, Math.max(digits, lost + 48)) : Math.min(PRECISION_CAP, Math.max(digits, D.precision));
   for (let hop = 0; hop < (boundDust ? 6 : 2); hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
@@ -2008,11 +2024,14 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
     } else if (enclosed.reason !== "fail" && enclosed.reason !== "overflow" && enclosed.reason !== "ln-unconverged") {
       return refuse();
     }
-    const next = Math.min(PRECISION_CAP, prec + 48);
-    if (next <= prec) return refuse();
+    // T1 at g = i·10^(−200) is −460.517… + π/2 i, and the square sits near
+    // digit 401. Two hops of 48 from 120 never reach it. Jump once.
+    const jumped = !boundDust && hop === 0 && lost > prec + 48 ? lost : prec + 48;
+    const next = Math.min(PRECISION_CAP, jumped);
+    if (next <= prec) return unfinished();
     prec = next;
   }
-  return refuse();
+  return unfinished();
 }
 
 /**
