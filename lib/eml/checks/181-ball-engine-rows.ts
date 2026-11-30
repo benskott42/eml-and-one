@@ -33,7 +33,7 @@ const ROWS: Array<[string, string | null]> = [
   ["2*3", "6"],
   // F3, per part: a bound beside digits keeps its place. Word matching may prove the
   // zero part exact; either certificate is the value, and the check pins what this engine prints.
-  ["acos(2)", "(0 to 233 digits) + 1.316957896925i"],
+  ["acos(2)", "1.316957896925i"],
   ["tan(pi/3)", "1.732050807569"],
   ["sinh(-i)", "−0.841470984808i"],
   ["(-1)^0.5", "(0 to 236 digits) + i"],
@@ -53,7 +53,7 @@ const ROWS: Array<[string, string | null]> = [
   ["10^300*(exp(10^(-100))-1-10^(-100))", "5×10^99"],
   // IEEE clog(−0). The same text main prints; an accepted artifact.
   ["ln(0*(-1))", "−∞ + 3.14159265359i"],
-  // Rule I + Rule S resolve the ±10^(−100)i branches to exact Re = 0 and Im = 1×10^(−100).
+  // Rule I + Rule S and the inverse template resolve the ±10^(−100)i branches to exact Re = 0 and Im = 1×10^(−100).
   ["asinh(atan((10^(-100)*i)))", "1×10^−100i"],
   // Builder facts are not exact points: the as-is ball printed exact 0 here.
   ["1+((0.5*10^300)+3*10^400)", null],

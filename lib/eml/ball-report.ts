@@ -16,7 +16,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -62,7 +62,11 @@ function scanCircuit(root: Node): Scan {
     // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
-      facts.push(`F${n.id}:${m.fn}:${m.arg.id}`);
+      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
+      stack.push(m.arg);
+    }
+    for (const m of invMeaningsOf(n)) {
+      facts.push(`V${n.id}:${m.fn}:${m.arg.id}`);
       stack.push(m.arg);
     }
     if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");

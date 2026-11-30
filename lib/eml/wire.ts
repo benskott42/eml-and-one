@@ -1,4 +1,4 @@
-import { besideSumOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteMeaning, packFacts, unpackFacts, type MeaningFn } from "./facts";
+import { besideSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn } from "./facts";
 import { knownValue, tagValue } from "./lowering";
 import { E, ONE, V, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
@@ -53,6 +53,14 @@ export type Wire =
       bsSub?: 1;
       /** Library meanings recorded on this gate (facts.ts meaningsOf): [fn, argId] or [fn, argId, yId]. */
       mn?: Array<[MeaningFn, number] | [MeaningFn, number, number]>;
+      /** Inverse-trig lowering: this node is f(invA). The point engine does not read it. */
+      inv?: "asin" | "acos" | "acosh" | "atanh" | "atan";
+      invA?: number;
+      /** Series shortcut recorded as f(serA). The point engine does not read it. */
+      ser?: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+      serA?: number;
+      /** Theorem A side when ser is asinAsym. 1 is U, −1 is L. */
+      asym?: 1 | -1;
     };
 
 /** True when a known component is below the 120-digit floor and must travel with the circuit. */
@@ -110,6 +118,8 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       }
       stack.push({ n: frame.n.b, seen: false });
       stack.push({ n: frame.n.a, seen: false });
+      for (const m of invMeaningsOf(frame.n)) if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
+      for (const m of seriesMeaningsOf(frame.n)) if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
       continue;
     }
     const a = idOf.get(frame.n.a);
@@ -156,6 +166,19 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       }
     }
     packFacts(frame.n, token);
+    const inv = invMeaningsOf(frame.n);
+    const invArg = inv[0] ? idOf.get(inv[0].arg) : undefined;
+    if (inv[0] && invArg !== undefined) {
+      token.inv = inv[0].fn;
+      token.invA = invArg;
+    }
+    const series = seriesMeaningsOf(frame.n)[0];
+    const seriesArg = series ? idOf.get(series.arg) : undefined;
+    if (series && seriesArg !== undefined) {
+      token.ser = series.fn;
+      token.serA = seriesArg;
+      if (series.side) token.asym = series.side === "U" ? 1 : -1;
+    }
     tokens.push(token);
   }
   return { tokens, root: idOf.get(root) ?? 0 };
@@ -198,6 +221,8 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
         }
       }
       unpackFacts(node, tok);
+      if (tok.inv && tok.invA !== undefined && nodes[tok.invA]) noteInvMeaning(node, tok.inv, nodes[tok.invA] as Node);
+      if (tok.ser && tok.serA !== undefined && nodes[tok.serA]) noteSeriesMeaning(node, tok.ser, nodes[tok.serA] as Node, tok.asym === 1 ? "U" : tok.asym === -1 ? "L" : undefined);
     }
   }
   const node = nodes[root];

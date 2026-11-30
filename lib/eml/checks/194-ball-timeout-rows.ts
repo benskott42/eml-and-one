@@ -62,7 +62,7 @@ const ENCLOSURE: ReadonlyArray<readonly [string, string]> = [
 const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
   ["(sqrt((10^(-130)))/sin((exp(-1000))))", "1.970071114017×10^369"],
   ["((((3*pi/2))^(3))+acos((i)))", "106.216980122807 − 0.88137358702i"],
-  ["acos((sin((1.5))/((0.2)*(1.5))))", "(0 to 229 digits) + 1.87119065369i"],
+  ["acos((sin((1.5))/((0.2)*(1.5))))", "1.87119065369i"],
   ["acos((-i))", "1.570796326795 + 0.88137358702i"],
   ["(((ln((e)))^(1))-(acos((i))/atanh((1))))", "1"],
   ["acos((i))", "1.570796326795 − 0.88137358702i"],
