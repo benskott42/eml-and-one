@@ -169,7 +169,10 @@ function internSid(a: number, b: number): number {
   }
   return id;
 }
-/** The structural id of a pure subtree (only `one` leaves), or 0 when it holds another leaf. */
+function lookupSid(a: number, b: number): number {
+  return sidTable.get(`${a},${b}`) ?? 0;
+}
+/** The structural id of a pure subtree (only `one` leaves), or 0 when it holds another leaf or does not appear in any pattern. */
 function nodeSid(n: Node): number {
   const known = sidOf.get(n);
   if (known !== undefined) return known;
@@ -192,7 +195,7 @@ function nodeSid(n: Node): number {
       if (sa === undefined) stack.push(m.a);
       else if (sb === undefined) stack.push(m.b);
       else {
-        sidOf.set(m, sa === 0 || sb === 0 ? 0 : internSid(sa, sb));
+        sidOf.set(m, sa === 0 || sb === 0 ? 0 : lookupSid(sa, sb));
         stack.pop();
       }
     }
