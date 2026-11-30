@@ -69,6 +69,39 @@ const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
   ["atanh(((-5-10^(-300)*i)*(1)))", "−0.202732554054 − 1.570796326795i"],
 ];
 
+/**
+ * Every round-10 row whose text changed from 0d95259 to 36101dc. A bound
+ * ("0 to N digits") is allowed. A bare exact 0, real or imaginary, is not.
+ */
+const CHANGED: readonly string[] = [
+  "exp(1e-300)-1-1e-300",
+  "exp(10^(-237))-1-10^(-237)",
+  "((acos((-i)))^(0))",
+  "(((tanh((3)))^(-1))+acosh(((-1)+(1.5))))",
+  "asin(atanh(((10^(-500))-(10^(-240)))))",
+  "acos(((((0.5)+(10^400)))^(-1)))",
+  "((-0)-((10^(-240))-(-0)))",
+  "acosh(acos(((exp(-1000))+(-0))))",
+  "(((pi/2)+(i))+acos((pi/3)))",
+  "acos(asinh((-i)))",
+  "tan(((10^(-240))+(-0)))",
+  "tan(((10^(-130))-tan((-0))))",
+  "acos(acos((3)))",
+  "((exp(-1000))-(-0))",
+  "(((-1)*atan((2)))-acos(((exp(-1000))/(10^(-400)))))",
+  "((-0)+(10^(-236)+10^(-236)*i))",
+  "(((exp(-300))*(-0))+tanh((10^(-130))))",
+  "((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))",
+  "acos(((pi/4)*(-i)))",
+  "((-0)-((0)+(exp(-1000))))",
+  "acos(acosh((1e-50)))",
+  "acos(acosh((0)))",
+  "acos((((10^(-100)*i))^(-1)))",
+  "tanh(asin((10^(-100)*i)))",
+  "acosh(tan((i)))",
+  "cos(((((10^(-240))-(-0)))^(2)))",
+];
+
 const REFUSALS: ReadonlyArray<{ source: string; because: string }> = [
   { source: "acos(sqrt((pi/6)))", because: "both log banks, θ and π−θ" },
   { source: "tanh(sqrt(tan((e))))", because: "log rectangle contains 0; the gate walk also exceeds the branch cap" },
@@ -110,6 +143,19 @@ function digitsMatch(text: string, truth: Decimal): boolean {
   return false;
 }
 
+/**
+ * A printed bare exact 0, as the whole value or as the real or imaginary
+ * component. "0 to N digits" is a bound and is allowed. An exact 0 that the
+ * report omits (the imaginary part of a real, or the zero beside a bound)
+ * is not printed.
+ */
+function printsBareZero(parts: ExactParts): boolean {
+  const text = partsText(parts);
+  if (text === "0" || text === "−0") return true;
+  const chunks = text.split(" + ").flatMap((piece) => piece.split(" − "));
+  return chunks.some((chunk) => chunk === "0" || chunk === "−0" || chunk === "0i" || chunk === "−0i");
+}
+
 function partMatches(part: ExactPart, truth: Decimal): boolean {
   if (part.kind === "bound") return truth.abs().lt(new D(10).pow(-part.n));
   if (part.kind === "exact" && (part.text === "0" || part.text === "−0")) return truth.abs().lte("1e-1000");
@@ -136,6 +182,8 @@ const checkModule: CheckModule = {
   weight: 25000,
   run(ctx) {
     const oracle = JSON.parse(readFileSync(path.join(__dirname, "194-ball-timeout-oracle.json"), "utf8")) as Record<string, Oracle>;
+    const changed = new Set(CHANGED);
+    if (changed.size !== 26) ctx.fail(`FAIL ball-timeout: ${changed.size} changed rows, want 26`);
     const seen = new Set<string>();
     const check = (source: string, where: string, pinned: string | null): void => {
       if (!oracle[source]) {
@@ -152,6 +200,9 @@ const checkModule: CheckModule = {
       }
       const got = rep.unverified ? null : reportText(rep);
       if (got !== null && (got === "0" || got === "−0")) ctx.fail(`FAIL ball-timeout ${where} ${source}: an exact 0`);
+      if (changed.has(source) && rep.parts && printsBareZero(rep.parts)) {
+        ctx.fail(`FAIL ball-timeout ${where} ${source}: a bare exact 0`);
+      }
       if (pinned !== null) {
         if (got !== pinned) ctx.fail(`FAIL ball-timeout ${where} ${source}: got ${got ?? "refused"} want ${pinned}`);
         if (got !== null && !certificateOk(rep.parts, oracle[source])) ctx.fail(`FAIL ball-timeout ${where} ${source}: pinned text does not match the oracle`);
@@ -174,6 +225,22 @@ const checkModule: CheckModule = {
       check(source, "wire", null);
     }
     if (seen.size !== 29) ctx.fail(`FAIL ball-timeout: ${seen.size} rows, want 29`);
+    for (const source of CHANGED) {
+      if (seen.has(source)) continue;
+      for (const where of ["app", "wire"]) {
+        let rep: ExactReport;
+        try {
+          rep = evaluate(source, where === "wire");
+        } catch (err) {
+          if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${source}: timed out`);
+          else throw err;
+          continue;
+        }
+        if (rep.parts && printsBareZero(rep.parts)) {
+          ctx.fail(`FAIL ball-timeout ${where} ${source}: a bare exact 0`);
+        }
+      }
+    }
   },
 };
 
