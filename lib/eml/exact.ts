@@ -786,6 +786,8 @@ export type ExactReport = {
   absorb2?: number;
   /** True when a gate collapsed an absorbed-real subtree to 0 (e.g. ln(1 + 1e-200) -> 0). */
   absorbExposed?: boolean;
+  /** True when a gate collapsed an absorbed-second-order subtree to 0 (e.g. 1 - cosh(z)^2 -> 0 inside asin). */
+  absorb2Exposed?: boolean;
   /** Largest cancellation gap in any gate of the pass, in decades. */
   lossGap?: number;
   /** Largest non-snapped cancellation gap in any gate of the pass, in decades. */
@@ -852,7 +854,7 @@ function componentProd(part: "re" | "im", value: Decimal, hits: CancelHit[]): nu
   return best;
 }
 /** `loss`, `passState.tiniest` and `lead` are the subtree's share of the pass state, restored on a hit. */
-type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean };
+type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; absorb2Exposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean };
 /** Var-free subcircuits, by working precision. A rebuilt circuit is new nodes, so it misses this map. */
 const pureCache = new Map<number, WeakMap<Node, Cached>>();
 const hasVarOf = new WeakMap<Node, boolean>();
@@ -2083,7 +2085,128 @@ function exactReportTop(root: Node, env: Record<string, C | Z>, budget: EvalBudg
   const squared = squaredTinyPart(root, env, budget, out);
   if (squared.unverified) return squared;
   const settled = holdDustBand(settleCrossedSquare(root, env, budget, squared) ?? squared, root, env, budget);
-  return underResolved(settled) ? { ...settled, unverified: true } : settled;
+  if (underResolved(settled)) return { ...settled, unverified: true };
+  return verifyDisplayTail(settled, root, env, budget);
+}
+
+function hasHiddenTail(d: Decimal): boolean {
+  if (!d.isFinite() || d.isZero()) return false;
+  const abs = d.abs();
+  if (abs.lt("1e16") && exactInteger(abs)) return false;
+  if (!abs.lt("1e16") || abs.lt("1e-6")) return false;
+  const shown = new D(abs.toFixed(12));
+  const gap = abs.sub(shown).abs();
+  const intGap = abs.sub(abs.round()).abs();
+  const dust = new D(10).pow(-(D.precision - 24));
+  const trimmed = abs.toFixed(12).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  const places = (trimmed.split(".")[1] ?? "").length;
+  const hiddenTail = gap.gt(dust) && ((gap.e < -14 && places <= 9) || (gap.e < -17 && places <= 11));
+  const hiddenInt = intGap.gt(dust) && intGap.e < -9;
+  return hiddenTail || hiddenInt;
+}
+
+function componentShowsTail(part: Decimal, isPureReal: boolean): boolean {
+  if (!part.isFinite() || part.isZero()) return false;
+  if (isPureReal && exactInteger(part) && part.abs().e >= 12) return true;
+  if (isPureReal && formatResolvedFraction(part) !== null) return true;
+  return hasHiddenTail(part);
+}
+
+function formatTailPart(part: Decimal, isPureReal: boolean): string {
+  if (isPureReal && exactInteger(part)) return formatFullInteger(part.round());
+  if (isPureReal) {
+    const frac = formatResolvedFraction(part);
+    if (frac !== null) return frac;
+  }
+  return formatDec(part);
+}
+
+/**
+ * When a pass that saw cancellation or absorption would print digits past 12
+ * significant digits (a hidden tail in formatDec, a wide full integer, or a
+ * resolved fraction), confirm those trailing digits against a rigorous ball
+ * enclosure at PRECISION_CAP. If the tail is not proven, round to the 12-digit
+ * value the ball proves (or exact integer when r < 0.5), or refuse.
+ */
+function verifyDisplayTail(
+  report: ExactReport,
+  root: Node,
+  env: Record<string, C | Z>,
+  budget: EvalBudget,
+): ExactReport {
+  if (report.unverified || !zFinite(report.value) || agreesWithInteger(root, report.value)) return report;
+  const hadLoss =
+    (report.lossGap ?? 0) > 8 ||
+    (report.surviveLoss ?? 0) > 8 ||
+    (report.absorb2 ?? 0) > 0 ||
+    (report.absorbRe ?? 0) > 0;
+  if (!hadLoss) return report;
+  const isPureReal = report.value.im.isZero();
+  const reTail = componentShowsTail(report.value.re, isPureReal);
+  const imTail = !isPureReal && componentShowsTail(report.value.im, false);
+  if (!reTail && !imTail) return report;
+
+  let enclosed: ReturnType<typeof ballEnclose>;
+  try {
+    enclosed = ballEnclose(root, env, PRECISION_CAP, budget);
+  } catch (err) {
+    rethrowBudget(err);
+    return { ...report, unverified: true };
+  }
+
+  const resolveWithBall = (part: Decimal, ball: BallCompOut, pureReal: boolean): Decimal | null => {
+    if (!ball.v.isFinite() || !ball.r.isFinite() || ball.r.isNeg()) return null;
+    const loRaw = ball.v.sub(ball.r);
+    const hiRaw = ball.v.add(ball.r);
+    const lo = new D(loRaw.toString());
+    const hi = new D(hiRaw.toString());
+    raisedDigits.set(lo, PRECISION_CAP);
+    raisedDigits.set(hi, PRECISION_CAP);
+    const shown = formatTailPart(part, pureReal);
+    if (formatTailPart(lo, pureReal) === shown && formatTailPart(hi, pureReal) === shown) return part;
+    const lo12 = loRaw.toSignificantDigits(12);
+    const hi12 = hiRaw.toSignificantDigits(12);
+    if (lo12.isFinite() && hi12.isFinite() && !lo12.isZero() && lo12.eq(hi12)) {
+      if (lo12.abs().lt("1e16")) return new D(lo12.toString());
+      const loInt = loRaw.round();
+      const hiInt = hiRaw.round();
+      if (loInt.eq(hiInt)) {
+        const rounded = new D(loInt.toString());
+        raisedDigits.set(rounded, PRECISION_CAP);
+        return rounded;
+      }
+    }
+    return null;
+  };
+
+  if (enclosed.ok && enclosed.balls.length === 1) {
+    const ball = enclosed.balls[0];
+    const nextRe = reTail ? resolveWithBall(report.value.re, ball.re, isPureReal) : report.value.re;
+    const nextIm = imTail ? resolveWithBall(report.value.im, ball.im, false) : report.value.im;
+    if (!nextRe || !nextIm) return { ...report, unverified: true };
+    if (nextRe === report.value.re && nextIm === report.value.im) return report;
+    return { ...report, value: { re: nextRe, im: nextIm } };
+  }
+
+  const digits = report.digits ?? D.precision;
+  const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
+  if (checkDigits === digits || checkDigits < D.precision) return { ...report, unverified: true };
+  const other = atPrecision(checkDigits, root, env, budget, false);
+  if (other.unverified || !zFinite(other.value)) return { ...report, unverified: true };
+  const resolveWithOther = (part: Decimal, alt: Decimal, pureReal: boolean): Decimal | null => {
+    if (formatTailPart(alt, pureReal) === formatTailPart(part, pureReal)) return part;
+    const p12 = part.toSignificantDigits(12);
+    const a12 = alt.toSignificantDigits(12);
+    if (p12.isFinite() && a12.isFinite() && !p12.isZero() && p12.eq(a12) && p12.abs().lt("1e16")) {
+      return new D(p12.toString());
+    }
+    return null;
+  };
+  const nextRe = reTail ? resolveWithOther(report.value.re, other.value.re, isPureReal) : report.value.re;
+  const nextIm = imTail ? resolveWithOther(report.value.im, other.value.im, false) : report.value.im;
+  if (!nextRe || !nextIm) return { ...report, unverified: true };
+  if (nextRe === report.value.re && nextIm === report.value.im) return report;
+  return { ...report, value: { re: nextRe, im: nextIm } };
 }
 
 /**
@@ -2394,8 +2517,9 @@ function exactReportCore(
     if (agreesWithInteger(root, r.value)) return 0;
     const amplified = (r.surviveLoss ?? 0) > 8 || (r.lossGap ?? 0) > 8 || r.absorbExposed === true;
     if (r.sawLead && !amplified) return 0;
-    if (vanished(r.value)) return gap;
     const top = exponentCeil(r.value);
+    if (vanished(r.value)) return gap;
+    if (r.absorb2Exposed === true && (!Number.isFinite(top) || top < 8 || gap > 2 * top + digits + 24)) return gap;
     if (Number.isFinite(top) && top <= 24 - gap) return gap;
     // A cancellation can leave exactly that dropped term, and a later factor scales it up:
     // 10^300·(exp(10^(−250)) − 1 − 10^(−250)) is 10^300·x²/2 = 5×10^(−201), and its
@@ -2752,6 +2876,7 @@ function exactReportOnce(
   const absorb2Of = new Map<Node, number>();
   const absorbReTermOf = new Map<Node, number>();
   const absorbExposedOf = new Map<Node, boolean>();
+  const absorb2ExposedOf = new Map<Node, boolean>();
   const cutOf = new Map<Node, number>();
   const rangeLostOf = new Map<Node, boolean>();
   const underflowLostOf = new Map<Node, boolean>();
@@ -2764,6 +2889,7 @@ function exactReportOnce(
   const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
   let sawLead = false;
   let absorbExposed = false;
+  let absorb2Exposed = false;
   resetWalkTallies();
   const risk = new Map<Node, GateRisk>();
   let steps = 0;
@@ -2897,6 +3023,7 @@ function exactReportOnce(
       absorb2Of.set(n, maxOf(absorb2Of, 0));
       absorbReTermOf.set(n, Math.max(own.absorbReTerm, ...kids.map((k) => absorbReTermOf.get(k) ?? Number.NEGATIVE_INFINITY)));
       absorbExposedOf.set(n, anyOf(absorbExposedOf));
+      absorb2ExposedOf.set(n, anyOf(absorb2ExposedOf));
       cutOf.set(n, maxOf(cutOf, ownGap));
       rangeLostOf.set(n, anyOf(rangeLostOf));
       underflowLostOf.set(n, anyOf(underflowLostOf));
@@ -2946,9 +3073,11 @@ function exactReportOnce(
       absorb2Of.set(n, hit.absorb2);
       if (hit.absorbReTerm > passState.absorbReTerm) passState.absorbReTerm = hit.absorbReTerm;
       if (hit.absorbExposed) absorbExposed = true;
+      if (hit.absorb2Exposed) absorb2Exposed = true;
       absorbReOf.set(n, hit.absorbRe);
       absorbReTermOf.set(n, hit.absorbReTerm);
       absorbExposedOf.set(n, hit.absorbExposed);
+      absorb2ExposedOf.set(n, hit.absorb2Exposed);
       if (hit.cut > passState.cutGap) passState.cutGap = hit.cut;
       cutOf.set(n, hit.cut);
       if (hit.rangeLost) passState.rangeLost = true;
@@ -3075,6 +3204,9 @@ function exactReportOnce(
     const ownAbsorbExposed = zZero(value) && Math.max(absorbReOf.get(n.a) ?? 0, absorbReOf.get(n.b) ?? 0) > D.precision + 1;
     const subAbsorbExposed = ownAbsorbExposed || absorbExposedOf.get(n.a) === true || absorbExposedOf.get(n.b) === true;
     if (subAbsorbExposed) absorbExposed = true;
+    const ownAbsorb2Exposed = zZero(b) && (absorb2Of.get(n.b) ?? 0) > D.precision - 12;
+    const subAbsorb2Exposed = ownAbsorb2Exposed || absorb2ExposedOf.get(n.a) === true || absorb2ExposedOf.get(n.b) === true;
+    if (subAbsorb2Exposed) absorb2Exposed = true;
     const subAbsorb2 = Math.max(passState.absorb2, absorb2Of.get(n.a) ?? 0, absorb2Of.get(n.b) ?? 0);
     passState.absorb2 = Math.max(outerAbsorb2, passState.absorb2);
     absorb2Of.set(n, subAbsorb2);
@@ -3083,6 +3215,7 @@ function exactReportOnce(
     absorbReOf.set(n, subAbsorbRe);
     absorbReTermOf.set(n, subAbsorbReTerm);
     absorbExposedOf.set(n, subAbsorbExposed);
+    absorb2ExposedOf.set(n, subAbsorb2Exposed);
     const subCut = Math.max(passState.cutGap, cutOf.get(n.a) ?? 0, cutOf.get(n.b) ?? 0);
     passState.cutGap = Math.max(outerCut, passState.cutGap);
     cutOf.set(n, subCut);
@@ -3135,7 +3268,7 @@ function exactReportOnce(
     const varA = n.a.type === "var" || hasVarOf.get(n.a) === true;
     const varB = n.b.type === "var" || hasVarOf.get(n.b) === true;
     hasVarOf.set(n, varA || varB);
-    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm });
+    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, absorb2Exposed: subAbsorb2Exposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm });
   }
 
   const out = memo.get(root);
@@ -3171,6 +3304,7 @@ function exactReportOnce(
     absorb2: passState.absorb2,
     absorbReTerm: passState.absorbReTerm,
     absorbExposed,
+    absorb2Exposed,
     lossGap: passState.lossGap,
     surviveLoss: passState.surviveLoss,
     cutGap: passState.cutGap,
