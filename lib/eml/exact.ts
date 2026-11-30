@@ -2023,13 +2023,22 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
   // Never trust an unclosed dust band when a reading 48 digits away moves:
   // ln of rounding noise shifts by ~110.5 across a 48-digit step, whereas a
   // resolved value (k=130/150/170 at 480 vs 432, or N3 at 120 vs 168) agrees.
+  // Strictly relative per-component agreement at `n` digits (never falls back to
+  // an absolute 10^(−n) floor when both parts are tiny, and never equates 0 with nonzero).
+  const relClosePart = (a: Decimal, b: Decimal, n = 12): boolean => {
+    if (a.isNaN() || b.isNaN()) return a.isNaN() && b.isNaN();
+    if (!a.isFinite() || !b.isFinite()) return a.eq(b);
+    if (a.isZero() || b.isZero()) return a.isZero() && b.isZero();
+    return a.sub(b).abs().lte(D.max(a.abs(), b.abs()).mul(new D(10).pow(-n)));
+  };
+  const relCloseZ = (a: Z, b: Z, n = 12): boolean => relClosePart(a.re, b.re, n) && relClosePart(a.im, b.im, n);
   const unfinished = (): ExactReport => {
     if (boundDust || (report.surviveLoss ?? 0) < 12) return refuse();
     const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
     if (checkDigits === digits || checkDigits < D.precision) return refuse();
     const other = atPrecision(checkDigits, root, env, budget, false);
     if (other.unverified || !zFinite(other.value)) return refuse();
-    if (!exactClose(other.value, report.value.re, report.value.im, 12)) return refuse();
+    if (!relCloseZ(other.value, report.value, 12)) return refuse();
     return report;
   };
   let prec = boundDust ? Math.min(PRECISION_CAP, Math.max(digits, lost + 48)) : Math.min(PRECISION_CAP, Math.max(digits, D.precision));
@@ -2061,13 +2070,19 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
         // A radius that pins fewer than 12 digits is not a certificate. A tighter
         // ball may still pin them; otherwise the finite stays refused.
         // An exact 0 on one component, while the pass kept a nonzero one, is a
-        // term the enclosure dropped (10^400 + i). That is not a proof: keep
-        // the value the pass printed.
-        const droppedComponent =
-          (proved.value.re.isZero() && !report.value.re.isZero()) || (proved.value.im.isZero() && !report.value.im.isZero());
-        if (droppedComponent) return report;
+        // term the enclosure dropped (10^400 + i). Only keep the pass's value
+        // when the enclosure pins at least 12 digits on the kept component and
+        // agrees with the pass on that component.
+        const droppedRe = proved.value.re.isZero() && !report.value.re.isZero();
+        const droppedIm = proved.value.im.isZero() && !report.value.im.isZero();
+        if (droppedRe || droppedIm) {
+          const keptAgree =
+            proved.digits >= 12 &&
+            (droppedRe ? relClosePart(proved.value.im, report.value.im, 12) : relClosePart(proved.value.re, report.value.re, 12));
+          if (keptAgree) return report;
+        }
         // The same 12 digits the pass already printed need no rewrite.
-        if (proved.digits >= 12 && exactClose(proved.value, report.value.re, report.value.im, 12)) return report;
+        if (proved.digits >= 12 && relCloseZ(proved.value, report.value, 12)) return report;
         if (proved.digits >= 12) {
           const out: ExactReport = {
             ...report,

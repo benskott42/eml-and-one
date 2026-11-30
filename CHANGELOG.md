@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.1.0 — 2026-11-30
+
+- **Ball-arithmetic exact engine is now the default** (PRs #141, #146, #147, #149): exact mode, the exact worker, golden snapshots, and the nightly fuzz harness now run the ball engine by default. On the 3,275-row round-11 corpus against 2,500-digit mpmath: **0 genuine wrong certificates**, 2/3,275 (0.06%) refused-but-today-right, 143 newly certified rows that the legacy engine refused, and 41 ms median / 140 ms p95 latency (**36.7× faster p95**, 0 timeouts). The legacy point engine remains available as an opt-out via `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
+- **Ball engine stage-2 & AC-5 closed rules** (PRs #146, #147): added inverse-trig interval enclosures (`ball-inv.ts`), `asinAsym` and tiny-series remainder bounds, closed rules R, I, S, SR with wire-packed `tok.mn` meanings, 480-digit climb, and soundness self-tests (checks 187–189, 198). Fixed unbounded `sidTable` growth (`lookupSid`, PR #145) and `0^(±i)` / `(-0)^i` indeterminate handling (check 197, PR #142).
+- **Timeout & signed-zero fixes** (PR #148): eliminated both 15 s corpus timeouts (`acos(atan((exp(800))))` via `tArctan` real reflection and `acos((((2)*(exp(-300)))/(((1e-320))^(1))))` via real-divisor interval division), promoted `asin((-1)/(10^-200))` and `asinh(1/10^-200)` to certified, and pinned the 5 IEEE signed-zero refusals (check 199).
+- **Legacy point-engine correctness hardening** (PRs #143, #144, #150): fixed lost-square log digits (check 190), near-cut `holdDustBand` / `refusedResult` ±48-digit stability and `proveDustSnap` (check 191), tiny-set bound-variable wrongs (check 192), needless refusals (check 193), unit-cancellation dropped imaginary parts (check 195), unproven trailing-digit display via `verifyDisplayTail` (check 196), and strictly relative `holdDustBand` / `droppedComponent` checks.
+
 ## 1.0.16 — 2026-11-29
 
 This section also covers v1.0.14 and v1.0.15, which were tagged without their own changelog sections. Handoff notes for this release: [`docs/handoff-2026-11-28.md`](docs/handoff-2026-11-28.md).
