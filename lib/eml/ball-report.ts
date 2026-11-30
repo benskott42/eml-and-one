@@ -16,7 +16,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./exact";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -73,7 +73,14 @@ function scanCircuit(root: Node): Scan {
       if (beside) {
         facts.push(`B${n.id}:${beside.op}:${beside.huge.id}:${beside.other.id}`);
         stack.push(beside.huge, beside.other);
-      } else stack.push(n.a, n.b);
+      } else {
+        for (const m of meaningsOf(n)) {
+          facts.push(`N${n.id}:${m.fn}:${m.arg.id}:${m.y?.id ?? ""}`);
+          if (m.arg !== n) stack.push(m.arg);
+          if (m.y && m.y !== n) stack.push(m.y);
+        }
+        stack.push(n.a, n.b);
+      }
     }
   }
   return { refusal: null, facts: facts.sort().join(";"), need };
@@ -276,8 +283,8 @@ function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, 
   // A labelled bound is a decision (design §4). One doubling first, so a tiny part that a
   // 120-digit radius still covers (((1+10^(−130))−1)+i/2) shows its digits instead.
   if ((re.kind === "bound" || im.kind === "bound") && P < BOUND_PRECISION) return "more";
-  // A bound that proves nothing small is not a decision.
-  if ((re.kind === "bound" && re.n < 1) || (im.kind === "bound" && im.n < 1)) return "refuse";
+  // A bound that proves nothing small is not a decision; climb to the cap before refusing.
+  if ((re.kind === "bound" && re.n < 1) || (im.kind === "bound" && im.n < 1)) return atCap ? "refuse" : "more";
   const val = (p: Part): Decimal => (p.kind === "exact" ? p.v : p.kind === "digits" ? new Decimal(p.mid) : new Decimal(0));
   const value = { re: val(re), im: val(im) };
   const infinite = !value.re.isFinite() || !value.im.isFinite();

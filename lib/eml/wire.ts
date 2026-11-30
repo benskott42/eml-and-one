@@ -1,4 +1,4 @@
-import { besideSumOf, noteBesideSum, packFacts, unpackFacts } from "./facts";
+import { besideSumOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteMeaning, packFacts, unpackFacts, type MeaningFn } from "./facts";
 import { knownValue, tagValue } from "./lowering";
 import { E, ONE, V, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
@@ -51,6 +51,8 @@ export type Wire =
       bsH?: number;
       bsO?: number;
       bsSub?: 1;
+      /** Library meanings recorded on this gate (facts.ts meaningsOf): [fn, argId] or [fn, argId, yId]. */
+      mn?: Array<[MeaningFn, number] | [MeaningFn, number, number]>;
     };
 
 /** True when a known component is below the 120-digit floor and must travel with the circuit. */
@@ -100,6 +102,11 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       if (beside) {
         stack.push({ n: beside.other, seen: false });
         stack.push({ n: beside.huge, seen: false });
+      } else if (!isMarkedExactInt(frame.n)) {
+        for (const m of meaningsOf(frame.n)) {
+          if (m.y && m.y !== frame.n) stack.push({ n: m.y, seen: false });
+          if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
+        }
       }
       stack.push({ n: frame.n.b, seen: false });
       stack.push({ n: frame.n.a, seen: false });
@@ -133,6 +140,19 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
         token.bsH = h;
         token.bsO = o;
         if (beside.op === "sub") token.bsSub = 1;
+      }
+    } else if (!isMarkedExactInt(frame.n)) {
+      const ms = meaningsOf(frame.n);
+      if (ms.length > 0) {
+        const packed: Array<[MeaningFn, number] | [MeaningFn, number, number]> = [];
+        for (const m of ms) {
+          const argId = idOf.get(m.arg);
+          const yId = m.y ? idOf.get(m.y) : undefined;
+          if (argId !== undefined && (!m.y || yId !== undefined)) {
+            packed.push(yId !== undefined ? [m.fn, argId, yId] : [m.fn, argId]);
+          }
+        }
+        if (packed.length > 0) token.mn = packed;
       }
     }
     packFacts(frame.n, token);
@@ -169,6 +189,13 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       if (tok.kr !== undefined && tok.ki !== undefined) tagValue(node, { re: tok.kr, im: tok.ki });
       if (tok.bsH !== undefined && tok.bsO !== undefined && nodes[tok.bsH] && nodes[tok.bsO]) {
         noteBesideSum(node, nodes[tok.bsH] as Node, nodes[tok.bsO] as Node, tok.bsSub ? "sub" : "add");
+      }
+      if (tok.mn) {
+        for (const entry of tok.mn) {
+          const arg = nodes[entry[1]];
+          const y = entry[2] !== undefined ? nodes[entry[2]] : undefined;
+          if (arg && (entry[2] === undefined || y)) noteMeaning(node, entry[0], arg, y);
+        }
       }
       unpackFacts(node, tok);
     }

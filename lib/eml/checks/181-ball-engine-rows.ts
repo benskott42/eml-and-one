@@ -34,12 +34,12 @@ const ROWS: Array<[string, string | null]> = [
   // F3, per part: a bound beside digits keeps its place. Word matching may prove the
   // zero part exact; either certificate is the value, and the check pins what this engine prints.
   ["acos(2)", "(0 to 233 digits) + 1.316957896925i"],
-  ["tan(pi/3)", "1.732050807569 + (0 to 235 digits)i"],
-  ["sinh(-i)", "(0 to 235 digits) − 0.841470984808i"],
+  ["tan(pi/3)", "1.732050807569"],
+  ["sinh(-i)", "−0.841470984808i"],
   ["(-1)^0.5", "(0 to 236 digits) + i"],
   // Recognized operation words (OP_WORDS) keep these off the gates' ln 0 / exp(±∞) routing.
   ["acosh(-i)", "0.88137358702 − 1.570796326795i"],
-  ["atanh(tanh(-i))", "(0 to 233 digits) − i"],
+  ["atanh(tanh(-i))", "−i"],
   ["sqrt(-2)", "1.414213562373i"],
   ["(1+i)*(2-i)", "3 + i"],
   ["1/(1+i)", "0.5 − 0.5i"],
@@ -53,8 +53,8 @@ const ROWS: Array<[string, string | null]> = [
   ["10^300*(exp(10^(-100))-1-10^(-100))", "5×10^99"],
   // IEEE clog(−0). The same text main prints; an accepted artifact.
   ["ln(0*(-1))", "−∞ + 3.14159265359i"],
-  // Two branches ±10^(−100)i: a bound, and a true one (|Im| ≈ 1.0…05×10^(−100), so N = 99).
-  ["asinh(atan((10^(-100)*i)))", "0 to 99 digits"],
+  // Rule I + Rule S resolve the ±10^(−100)i branches to exact Re = 0 and Im = 1×10^(−100).
+  ["asinh(atan((10^(-100)*i)))", "1×10^−100i"],
   // Builder facts are not exact points: the as-is ball printed exact 0 here.
   ["1+((0.5*10^300)+3*10^400)", null],
   // Series shortcuts are refused until they carry a remainder ball.
