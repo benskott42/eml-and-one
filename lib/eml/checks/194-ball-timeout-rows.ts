@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { ballExactReport } from "../ball-report";
 import { partsText, type ExactPart, type ExactParts } from "../exact-parts";
 import { reportText, type ExactReport } from "../exact";
-import { EmlLimitError } from "../node";
+import { EmlLimitError, V, type Node } from "../node";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
@@ -170,12 +170,29 @@ function certificateOk(parts: ExactParts | undefined, oracle: Oracle | undefined
   return partMatches(parts.re, new D(oracle.re)) && partMatches(parts.im, new D(oracle.im));
 }
 
-function evaluate(source: string, wire: boolean): ExactReport {
-  const built = compileExpression(source, {});
+function evaluate(source: string, wire: boolean, env: Record<string, { re: number; im: number }> = {}): ExactReport {
+  const vars: Record<string, Node> = {};
+  for (const name of Object.keys(env)) vars[name] = V(name);
+  const built = compileExpression(source, vars);
   const packed = wire ? packCircuit(built) : null;
   const target = packed ? unpackCircuit(packed.tokens, packed.root) : built;
-  return ballExactReport(target, {}, { maxNodes: 80_000, deadline: performance.now() + DEADLINE_MS });
+  return ballExactReport(target, env, { maxNodes: 80_000, deadline: performance.now() + DEADLINE_MS });
 }
+
+/**
+ * Bound x. The signed enclosure's add and sub sent an infinite operand into
+ * the rotation and certified +∞. The truth is −∞. A refusal stands; a
+ * certificate is kept only when both parts are that −∞.
+ */
+const SIGNED_INFINITE: ReadonlyArray<{ source: string; re: number }> = [
+  { source: "ln(x)+(10^(-300)-(-0))", re: 0 },
+  { source: "ln(x)-(10^(-300)-(-0))", re: 0 },
+  { source: "ln(x)+((exp(-1000))-(-0))", re: 0 },
+  { source: "(1/x)+(10^(-300)-(-0))", re: -0 },
+  { source: "exp(-ln(x))+(10^(-300)-(-0))", re: -0 },
+  { source: "(1/x)*2+(10^(-300)-(-0))", re: -0 },
+  { source: "(1/x)+(10^(-300)-(-0))*2", re: -0 },
+];
 
 const checkModule: CheckModule = {
   id: 194,
@@ -225,6 +242,26 @@ const checkModule: CheckModule = {
       check(source, "wire", null);
     }
     if (seen.size !== 29) ctx.fail(`FAIL ball-timeout: ${seen.size} rows, want 29`);
+    const minusInf = new D("-Infinity");
+    const zero = new D(0);
+    for (const row of SIGNED_INFINITE) {
+      const env = { x: { re: row.re, im: 0 } };
+      const whereX = Object.is(row.re, -0) ? "x=−0" : "x=0";
+      for (const where of ["app", "wire"]) {
+        let rep: ExactReport;
+        try {
+          rep = evaluate(row.source, where === "wire", env);
+        } catch (err) {
+          if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: timed out`);
+          else throw err;
+          continue;
+        }
+        const got = rep.unverified ? null : reportText(rep);
+        if (got === null) continue;
+        const trueInf = !!rep.parts && partMatches(rep.parts.re, minusInf) && partMatches(rep.parts.im, zero);
+        if (!trueInf) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: wrong certificate ${got}`);
+      }
+    }
     for (const source of CHANGED) {
       if (seen.has(source)) continue;
       for (const where of ["app", "wire"]) {

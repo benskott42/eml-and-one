@@ -1112,6 +1112,7 @@ export function engineEnclose(
 
   // ---- Direct ball arithmetic for a recognized operation word (OP_WORDS). ----
   const finiteBall = (x: Ball) => x.re.v.isFinite() && x.im.v.isFinite() && x.re.r.isFinite() && x.im.r.isFinite();
+  const nonFiniteBall = (b: Ball) => !finiteBall(b);
   const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
   /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
   const mulPart = (x: Comp, y: Comp): Comp => {
@@ -1380,6 +1381,9 @@ export function engineEnclose(
           continue;
         }
         const adding = builtSumOf(n) !== undefined;
+        // addBall and subBall need finite operands. An infinite one is refused,
+        // not handed to the rotation, which certifies the wrong sign.
+        if (left.some(nonFiniteBall) || right.some(nonFiniteBall)) fail("nonfinite");
         const out2: Ball[] = [];
         for (const x of left) for (const y of right) out2.push(adding ? addBall(x, y) : subBall(x, y));
         if (out2.length === 0 || out2.length > MAX_BRANCHES) fail();
@@ -1439,6 +1443,11 @@ export function engineEnclose(
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          // The signed enclosure's add and sub lemmas need finite operands. An
+          // infinite operand must not reach this word's rotation gates: they
+          // certify the wrong sign (ln(0) + a tiny prints +∞).
+          const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
+          if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
