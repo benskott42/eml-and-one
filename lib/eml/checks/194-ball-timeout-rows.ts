@@ -184,6 +184,29 @@ function evaluate(source: string, wire: boolean, env: Record<string, { re: numbe
  * the rotation and certified +∞. The truth is −∞. A refusal stands; a
  * certificate is kept only when both parts are that −∞.
  */
+/**
+ * The ordinary enclosure. The rotation certified −∞i for an infinite operand.
+ * A refusal stands. A certificate is kept only when it is the truth: a real
+ * −∞, or −∞+iπ when the bound is −0 and the log's imaginary part is π
+ * (ln(−0) is −∞+iπ, so ln(−0)+1 is the same value, not a real −∞).
+ */
+const ROTATION_INFINITE: ReadonlyArray<{ source: string; re: number | null; branch: boolean }> = [
+  { source: "ln(x)+1", re: 0, branch: false },
+  { source: "ln(x)+1", re: -0, branch: true },
+  { source: "ln(x)+10^(-300)", re: 0, branch: false },
+  { source: "ln(x)+10^(-300)", re: -0, branch: true },
+  { source: "(ln(log(2,1)))+1", re: null, branch: false },
+  { source: "ln(x)+((exp(-300))*(-0))", re: 0, branch: false },
+  { source: "(1/x)+((exp(-300))*(-0))", re: -0, branch: false },
+  { source: "exp(-ln(x))+((exp(-300))*(-0))", re: -0, branch: false },
+];
+
+/** A bound −0 must stay −0. ln(−0) is −∞+iπ; ln(+0) is −∞. */
+const SIGNED_LOG: ReadonlyArray<{ source: string; re: number; text: string }> = [
+  { source: "ln(x)", re: -0, text: "−∞ + 3.14159265359i" },
+  { source: "ln(x)", re: 0, text: "−∞" },
+];
+
 const SIGNED_INFINITE: ReadonlyArray<{ source: string; re: number }> = [
   { source: "ln(x)+(10^(-300)-(-0))", re: 0 },
   { source: "ln(x)-(10^(-300)-(-0))", re: 0 },
@@ -260,6 +283,46 @@ const checkModule: CheckModule = {
         if (got === null) continue;
         const trueInf = !!rep.parts && partMatches(rep.parts.re, minusInf) && partMatches(rep.parts.im, zero);
         if (!trueInf) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: wrong certificate ${got}`);
+      }
+    }
+    const pi = new D("3.1415926535897932384626433832795028841971693993751");
+    const boundReport = (source: string, wire: boolean, re: number | null): ExactReport =>
+      evaluate(source, wire, re === null ? {} : { x: { re, im: 0 } });
+    for (const row of ROTATION_INFINITE) {
+      const whereX = row.re === null ? "literal" : Object.is(row.re, -0) ? "x=−0" : "x=0";
+      for (const where of ["app", "wire"]) {
+        let rep: ExactReport;
+        try {
+          rep = boundReport(row.source, where === "wire", row.re);
+        } catch (err) {
+          if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: timed out`);
+          else throw err;
+          continue;
+        }
+        const got = rep.unverified ? null : reportText(rep);
+        if (got === null) continue;
+        const imag = row.branch ? pi : zero;
+        const trueValue = !!rep.parts && partMatches(rep.parts.re, minusInf) && partMatches(rep.parts.im, imag);
+        if (!trueValue) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: wrong certificate ${got}`);
+      }
+    }
+    for (const row of SIGNED_LOG) {
+      const whereX = Object.is(row.re, -0) ? "x=−0" : "x=0";
+      for (const where of ["app", "wire"]) {
+        let rep: ExactReport;
+        try {
+          rep = boundReport(row.source, where === "wire", row.re);
+        } catch (err) {
+          if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: timed out`);
+          else throw err;
+          continue;
+        }
+        const got = rep.unverified ? null : reportText(rep);
+        if (got !== row.text) ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: got ${got ?? "refused"} want ${row.text}`);
+        const imag = Object.is(row.re, -0) ? pi : zero;
+        if (!rep.parts || !partMatches(rep.parts.re, minusInf) || !partMatches(rep.parts.im, imag)) {
+          ctx.fail(`FAIL ball-timeout ${where} ${row.source} ${whereX}: parts are not the log`);
+        }
       }
     }
     for (const source of CHANGED) {

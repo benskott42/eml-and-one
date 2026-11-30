@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { besideSumOf, builtSubOf, builtSumOf, isMarkedExactInt, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
-import { EmlLimitError, type Node } from "./node";
+import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -1301,6 +1301,15 @@ export function engineEnclose(
     return out;
   };
   const put = (n: Node, raw: Ball[]): void => {
+    // An unknown-magnitude sum is a rotation (lowering's domainAdd). Its add and
+    // sub lemmas need finite operands. ln(0)+1 is that rotation, and the gates
+    // certify −∞i. Refuse instead of storing the ball.
+    const noted = n.type === "eml" ? precisionNoteOf(n) : undefined;
+    if (noted?.kind === "add" && noted.left !== n && noted.right !== n) {
+      const left = memo.get(noted.left);
+      const right = memo.get(noted.right);
+      if (left && right && (left.some(nonFiniteBall) || right.some(nonFiniteBall))) fail("nonfinite");
+    }
     const balls = hullSeries(n, raw);
     const rem = remainderOf(n);
     if (!rem) {
@@ -1421,7 +1430,12 @@ export function engineEnclose(
       else if (n.type === "var") {
         const v = env[n.name];
         if (!v) return { ok: false, reason: "missingVar" };
-        put(n, [leaf(v.re.toString(), v.im.toString())]);
+        // (−0).toString() is "0", so a bound −0 was read as +0 and ln(−0) lost +iπ.
+        const part = (p: Decimal | number): Decimal.Value => {
+          if (typeof p === "number") return Object.is(p, -0) ? -0 : p;
+          return p.isZero() && p.isNeg() ? -0 : p;
+        };
+        put(n, [leaf(part(v.re), part(v.im))]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
