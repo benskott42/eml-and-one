@@ -82,7 +82,7 @@ function run(ctx: { fail: (message: string) => void }, rows: typeof probes) {
     const im = new D(imText);
     const direct = exactReport(compileExpression(src, {}), {}, { maxNodes: 200_000, deadline: performance.now() + 60_000 });
     const packed = packCircuit(compileExpression(src, {}));
-    const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
+    const wire = reportUnpacked(packed.tokens, packed.root, 80_000, undefined, undefined, "point").report;
     for (const [path, rep] of [
       ["app", direct],
       ["wire", wire],

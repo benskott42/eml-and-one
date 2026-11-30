@@ -73,7 +73,7 @@ const checkModule: CheckModule = {
       const exact = shown(exactReport(node, {}, { maxNodes: 80_000 }));
       if (exact !== want) ctx.fail("FAIL signed zero exact", source, exact, "want", want);
       const packed = packCircuit(node);
-      const wire = shown(reportUnpacked(packed.tokens, packed.root).report);
+      const wire = shown(reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report);
       if (wire !== want) ctx.fail("FAIL signed zero wire", source, wire, "want", want);
     }
   },

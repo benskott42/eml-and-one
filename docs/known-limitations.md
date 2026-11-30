@@ -54,14 +54,19 @@ What that cut fixes:
   - Unit-cancellation `absorb2Exposed` refuses dropped imaginary parts such as `asin(cosh((10^(−236)+10^(−236)*i)))` while keeping `k = 100, 200` and tiny `sin`/`acos` certified (check 195).
   - `verifyDisplayTail` checks any revealed tail past 12 significant digits against a `PRECISION_CAP` ball enclosure before certifying, fixing `10^400*(cosh(10^(−200))−1)` (`0.5`), `10^400*(1−exp(−10^(−200))−10^(−200))` (`−0.5`), and `10^400*(1−exp(−10^(−160))−10^(−160))` (`−5×10^79`) while keeping `10^300*(exp(1e-100)−1−1e-100)` intact (check 196).
   - The ball engine preserves `a.key` on `0 − 0` and handles `−∞` exp args so `0^(±i)`, `0^(±2i)`, `(-0)^i`, and `((-0))^i` refuse as `indeterminate` instead of certifying `∞` (check 197), and `nodeSid` uses read-only `lookupSid` to stop unbounded `sidTable` growth.
+- Follow-ups merged in PRs #146–#148 and the ball-engine default flip:
+  - PR #146 (stage-2 ball engine): expanded exact-layer and interval coverage across the golden and benchmark suites.
+  - PR #147 (AC-5): implemented closed rules (R, I, S, SR) and 480-digit precision climb in the ball engine (check 181/198).
+  - PR #148: fixed two 15 s `acos` timeout rows and pinned the #139 signed-zero refusals (check 199).
+  - Default engine flip (`feat/ball-default-engine`): exact mode, `exact.worker.ts`, `defaultExactEngine()`, golden snapshots, and the fuzz harness now default to the **ball engine**; the legacy point engine remains available as an opt-out via `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
 
 What stays open:
 
 - Out 1. The #139 signed-zero refusals stay refused: `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, and the family `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`.
 - Out 2. `ln(0*(-1))` / `ln(-0)`. The four oracle artifacts stay: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`.
-- Out 3. Ball-engine work, `exact-ball.ts`, the default flip, `golden-ball.txt`, and `EML_ENGINE`.
-- Out 4. The `droppedComponent` rigor gap (`exactClose` at 12 digits of scale). No live repro in this round.
-- Out 5. Other refusals of correct values: the tiny set's remaining refused-correct rows (T2, T5e, T5x, T6e, T7, T10 at k ≥ 300, and the 0 / −0 rows), the refused near-pole rows, `ln(exp(10^(−240))−1−10^(−240))`, and `(10^n+i)*(10^n−i)/10^(2n)−1` for n = 160…220.
+- Out 3. **Done**: the ball engine is now the default exact engine (`EML_ENGINE=point` / `?engine=point` opts out); legacy point-engine cleanup follows `docs/design/ball-engine.md` §6(c).
+- Out 4. The legacy point-engine `droppedComponent` rigor gap (`exactClose` at 12 digits of scale) is bypassed under the default ball engine; still applies only when `EML_ENGINE=point` is explicitly selected.
+- Out 5. Other refusals of correct values: remaining refused-correct rows (e.g. unverified series shortcuts without remainder balls, and tiny-set / near-pole / cancellation rows past the 480-digit cap). A refusal is never a wrong answer.
 - Out 6. The Gaussian-rational record is not tightened. For a pure expression the parser records as a Gaussian rational, exact mode certifies that parse-tree value when the circuit's own pass agrees to 1 part in 10^6 on every part both of them carry, at least one part anchors the comparison, and a recorded 0 is within 1 part in 10^6 of the pass's other part. A pass of 0+0i agrees only when the rational sits below the pass's own resolution. A bound variable is not rewritten. Agreement at 1e-6 is the whole contract.
 - Out 7. Float-mode display, the `x²` word, Lean, research-ideas, new corpus rows, performance, `WIRE_VERSION`, and a version bump.
 

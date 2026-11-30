@@ -446,10 +446,10 @@ try {
   console.log("ln(-1)", JSON.stringify(ln));
   if (ln.text !== "3.14159265359i") fail(`ln(-1) ${shownText(ln)}`);
 
-  const tan = await compute("tan(10^(-5000))", '(shown) => shown.text === "\\u2014"', 25000, true);
+  const tan = await compute("tan(10^(-5000))", '(shown) => shown.text === "0 to 236 digits"', 25000, true);
   console.log("tan", JSON.stringify(tan));
-  if (tan.text !== "—") fail(`tan(10^(-5000)) ${shownText(tan)}`);
-  if (!String(tan.note || "").split(" · ").includes("couldn't verify")) fail(`tan(10^(-5000)) ${shownText(tan)}`);
+  if (tan.text !== "0 to 236 digits") fail(`tan(10^(-5000)) ${shownText(tan)}`);
+  if (!String(tan.note || "").split(" · ").includes("|Re| < 10^−236, not proved 0")) fail(`tan(10^(-5000)) ${shownText(tan)}`);
   const long = (tan.tasks || []).filter((duration) => duration > 50);
   if (long.length) fail(`tan(10^(-5000)) long tasks ${JSON.stringify(tan.tasks)}`);
   if (tan.chips) fail(`collapsed view rendered ${tan.chips} chips`);
@@ -533,7 +533,7 @@ try {
     ["sinh(0.00005i)", "0.00005i"],
     ["tanh(1e-10*i)", "1×10^−10i"],
     ["tanh(1e-16*i)", "1×10^−16i"],
-    ["cosh(0.00005i)", "0.99999999875000000026"],
+    ["cosh(0.00005i)", "0.9999999987500000003"],
   ];
   for (const [source, want] of tinySet) {
     const shown = await compute(source, `(shown) => shown.text === ${JSON.stringify(want)}`, 30000, false);

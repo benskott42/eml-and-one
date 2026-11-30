@@ -286,7 +286,7 @@ function runProbes(ctx: { fail: (message: string, ...details: unknown[]) => void
     const deadline = () => performance.now() + 40_000;
     const direct = withinDeadline(src, deadline());
     const packed = packCircuit(compileExpression(src, {}));
-    const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
+    const wire = reportUnpacked(packed.tokens, packed.root, 80_000, undefined, undefined, "point").report;
     for (const [path, rep] of [
       ["app", direct],
       ["wire", wire],

@@ -254,7 +254,7 @@ function runExpr(line: string): { app: Got; wire: Got } {
   const node = compileExpression(src ?? line, vars);
   const app = readNode(node, env);
   const packed = packCircuit(node);
-  const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, env);
+  const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, env, undefined, "point");
   const wireExact = unpacked.report;
   const wireFloat = evaluateReport(unpacked.node, env);
   const wire: Got = {
@@ -335,7 +335,7 @@ const checkModule: CheckModule = {
       }
       const app = readNode(node, {});
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, {});
+      const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "point");
       const wire = unpacked.report;
       const wireExact = wire.unverified ? "unverified" : formatExact(wire.value);
       const floated = evaluateReport(unpacked.node, {});
