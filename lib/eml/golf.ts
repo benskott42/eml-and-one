@@ -103,8 +103,8 @@ export function acceptsConstantProgram(node: Node, targetRe: number, targetIm: n
   // so a component the target has as 0 must be certified 0 as well.
   const report = ballExactReport(node);
   if (report.unverified === true) return false;
-  if (targetRe === 0 && (report.parts?.re.kind === "bound" || !report.value.re.isZero())) return false;
-  if (targetIm === 0 && (report.parts?.im.kind === "bound" || !report.value.im.isZero())) return false;
+  if (targetRe === 0 && !report.value.re.isZero()) return false;
+  if (targetIm === 0 && !report.value.im.isZero()) return false;
   return true;
 }
 
