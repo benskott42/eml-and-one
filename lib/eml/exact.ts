@@ -2448,11 +2448,12 @@ function exactReportCore(
     // still fits under the cap, or refuse.
     if (!amplified || !Number.isFinite(top) || top < 0) return 0;
     if (gap > 2 * top + digits + 24) {
-      // The pass lost the working digits and the value sits on the cut, so the
-      // magnitude is the log of a residue. ln(-(ln(1+10^(−130))−10^(−130)))
-      // was −867 + πi (loss gap 250 at 251 digits; truth −599.365).
-      const lostThePass = (r.lossGap ?? 0) > digits - 8;
-      if (r.nearCut === true && lostThePass) return Math.min(gap, PRECISION_CAP - 49);
+      // The value sits on the cut, so the magnitude is the log of a residue.
+      // ln(-(ln(1+10^(−130))−10^(−130))) was −867 + πi (truth −599.365).
+      // A later hop's digits pass the loss gap and the same test used to stop:
+      // ln(-(ln(1+10^(−150))−10^(−150))) is still −960 + πi at 271 digits
+      // (loss gap 151; truth −691.469). The cut is the residue.
+      if (r.nearCut === true) return Math.min(gap, PRECISION_CAP - 49);
       return 0;
     }
     // The square does not fit under the cap. A component still sitting beside the
