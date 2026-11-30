@@ -329,7 +329,7 @@ function cutValue(fn: InvFn, x0: Decimal, P: number, other = false): Side | null
       const pos = x.gt(1);
       const lower = pos !== other;
       const re = pos ? new W(0) : W.acos(-1);
-      const im = lower ? (pos ? a : a.neg()) : pos ? a.neg() : a;
+      const im = lower ? a : a.neg();
       return { v: { re, im }, e: charge(P, re, im) };
     }
     if (fn === "acosh") {
