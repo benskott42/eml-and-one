@@ -13,7 +13,7 @@ type Request = { request: number; tokens: Wire[]; root: number; env: Env; envNod
 self.onmessage = (event: MessageEvent<Request>) => {
   const data = event.data;
   try {
-    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes, data.engine === "ball" ? "ball" : "point");
+    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes, data.engine === "point" ? "point" : "ball");
     // The same payload the screen's in-process fallback builds (exactPayload), parts included.
     self.postMessage({ type: "done", request: data.request, ...exactPayload(report) });
   } catch (err) {

@@ -4,26 +4,26 @@
 export type ExactEngine = typeof import("@/lib/eml/exact");
 
 const ENGINE_KEY = "eml-engine";
-let engineStored: "point" | "ball" = "point";
+let engineStored: "point" | "ball" = "ball";
 let engineLoaded = false;
 const engineListeners = new Set<() => void>();
 
 /**
  * The exact engine the screen asks for, a per-viewer setting kept in localStorage.
- * Today's point engine is the default; the ball engine (docs/design/ball-engine.md)
- * is the "ball engine" switch beside the mode buttons. `?engine=ball` and
- * `?engine=point` in the URL set it too.
+ * The ball engine (docs/design/ball-engine.md) is the default; the "Ball engine"
+ * switch beside the mode buttons can fall back to the legacy point engine.
+ * `?engine=ball` and `?engine=point` in the URL set it too.
  */
 export function exactEngineName(): "point" | "ball" {
-  if (typeof window === "undefined") return "point";
+  if (typeof window === "undefined") return "ball";
   if (!engineLoaded) {
     engineLoaded = true;
     try {
       const asked = new URLSearchParams(window.location.search).get("engine");
       if (asked === "ball" || asked === "point") window.localStorage.setItem(ENGINE_KEY, asked);
-      engineStored = window.localStorage.getItem(ENGINE_KEY) === "ball" ? "ball" : "point";
+      engineStored = window.localStorage.getItem(ENGINE_KEY) === "point" ? "point" : "ball";
     } catch {
-      engineStored = "point";
+      engineStored = "ball";
     }
   }
   return engineStored;
@@ -33,7 +33,7 @@ export function subscribeExactEngine(listener: () => void) {
   engineListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
     if (event.key !== ENGINE_KEY) return;
-    engineStored = event.newValue === "ball" ? "ball" : "point";
+    engineStored = event.newValue === "point" ? "point" : "ball";
     engineLoaded = true;
     listener();
   };

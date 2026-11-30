@@ -12,10 +12,10 @@ import { unpackCircuit, type Wire } from "./wire";
 /** Which exact engine decides: today's point engine, or the ball engine (docs/design/ball-engine.md). */
 export type ExactEngineName = "point" | "ball";
 
-/** The engine tests and scripts use: EML_ENGINE=ball selects the ball engine. The default stays "point". */
+/** The engine tests and scripts use: ball is the default; EML_ENGINE=point selects the legacy point engine. */
 export function defaultExactEngine(): ExactEngineName {
   const env = typeof process !== "undefined" ? process.env : undefined;
-  return env?.EML_ENGINE === "ball" ? "ball" : "point";
+  return env?.EML_ENGINE === "point" ? "point" : "ball";
 }
 
 /** The report from the chosen engine. */

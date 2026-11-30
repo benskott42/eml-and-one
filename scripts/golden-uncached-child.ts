@@ -4,11 +4,11 @@
  */
 import { compileExpression } from "../lib/eml/parse";
 import { reportNode } from "../lib/eml/packed-eval";
-import { formatExact } from "../lib/eml/exact";
+import { reportText } from "../lib/eml/exact";
 
 function shown(node: ReturnType<typeof compileExpression>): string {
   const report = reportNode(node);
-  return report.unverified ? "—" : formatExact(report.value).replace(/\u200b/g, "");
+  return report.unverified ? "—" : reportText(report).replace(/\u200b/g, "");
 }
 
 let input = "";

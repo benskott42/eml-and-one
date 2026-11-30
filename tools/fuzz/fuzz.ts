@@ -7,8 +7,9 @@
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
  */
 import { writeFileSync } from "node:fs";
-import { exactReport, formatExact } from "../../lib/eml/exact";
+import { reportText } from "../../lib/eml/exact";
 import { isolateCircuit } from "../../lib/eml/node";
+import { engineReport } from "../../lib/eml/packed-eval";
 import { compileExpression } from "../../lib/eml/parse";
 import { packCircuit, unpackCircuit } from "../../lib/eml/wire";
 import { generateFuzzCases } from "./generate";
@@ -43,9 +44,9 @@ function parseFlags(argv: string[]) {
   return { count, seed, maxNodes, timeoutMs, jsonOut };
 }
 
-function summarizeReport(report: ReturnType<typeof exactReport>) {
+function summarizeReport(report: ReturnType<typeof engineReport>) {
   if (report.unverified) return { status: "unverified" as const, exact: "—" };
-  const exact = formatExact(report.value).replace(/\u200b/g, "");
+  const exact = reportText(report).replace(/\u200b/g, "");
   if (report.singular !== null) return { status: "singular" as const, exact, singular: report.singular };
   return { status: "certified" as const, exact };
 }
@@ -65,13 +66,13 @@ const t0 = performance.now();
 for (const item of cases) {
   try {
     const node = compileExpression(item.source, {});
-    const directRep = exactReport(node, {}, { maxNodes, deadline: performance.now() + timeoutMs });
+    const directRep = engineReport(node, {}, { maxNodes, deadline: performance.now() + timeoutMs });
     const direct = summarizeReport(directRep);
 
     const packed = packCircuit(node);
     const wireRep = isolateCircuit(() => {
       const unpacked = unpackCircuit(packed.tokens, packed.root);
-      return exactReport(unpacked, {}, { maxNodes, deadline: performance.now() + timeoutMs });
+      return engineReport(unpacked, {}, { maxNodes, deadline: performance.now() + timeoutMs });
     });
     const wire = summarizeReport(wireRep);
 
