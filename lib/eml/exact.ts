@@ -1454,8 +1454,15 @@ function refusedResult(root: Node, env: Record<string, C | Z>, budget: EvalBudge
     if (top >= -300 && top < passState.firstBig - (digits - 12)) {
       // N3 at k=114, h=10^(−40), g=+i·10^(−114) keeps 40 digits of e − ln(g·h)
       // (357.316…). The same shape with g=−i keeps 6, the lost residue, and
-      // stays refused.
-      if ((out.surviveLoss ?? 0) < 12 && !confirmedBeside(root, env, budget, v, digits)) return true;
+      // stays refused. Confirm stability 48 digits away when relying on surviveLoss.
+      const stableSurvive = (): boolean => {
+        if ((out.surviveLoss ?? 0) < 12) return false;
+        const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
+        if (checkDigits === digits || checkDigits < D.precision) return false;
+        const other = atPrecision(checkDigits, root, env, budget, false);
+        return !other.unverified && zFinite(other.value) && exactClose(other.value, v.re, v.im, 12);
+      };
+      if (!stableSurvive() && !confirmedBeside(root, env, budget, v, digits)) return true;
     }
   }
   // A second-order term (x²/2 of exp or cos) was rounded into 1 inside a gate and the
@@ -1653,7 +1660,15 @@ function proveDustSnap(report: ExactReport, root: Node, env: Record<string, C | 
   // A −∞ is the log of a dropped square and stays refused. A bound g at
   // 10^(−500) is the same pass +∞ (truth 1154…) and is not that word.
   const missed = unproved();
-  if (missed && Object.keys(env).length === 0 && report.value.im.isZero() && !report.value.re.isFinite() && !report.value.re.isNeg()) return report;
+  if (
+    missed &&
+    Object.keys(env).length === 0 &&
+    (report.absorb2 ?? 0) === 0 &&
+    (report.absorbRe ?? 0) === 0 &&
+    report.value.im.isZero() &&
+    !report.value.re.isFinite() &&
+    !report.value.re.isNeg()
+  ) return report;
   return missed;
 }
 
@@ -1969,7 +1984,18 @@ function holdDustBand(report: ExactReport, root: Node, env: Record<string, C | Z
   // N3 at k=20, g=+i·10^(−20), h=10^(−10) keeps 80 digits of 71.795… − π/2 i,
   // and the enclosure never opens. Fewer than 12 surviving digits is the lost
   // residue (N3 at k=114, g=−i·10^(−114), 6 digits) and stays refused.
-  const unfinished = (): ExactReport => (!boundDust && (report.surviveLoss ?? 0) >= 12 ? report : refuse());
+  // Never trust an unclosed dust band when a reading 48 digits away moves:
+  // ln of rounding noise shifts by ~110.5 across a 48-digit step, whereas a
+  // resolved value (k=130/150/170 at 480 vs 432, or N3 at 120 vs 168) agrees.
+  const unfinished = (): ExactReport => {
+    if (boundDust || (report.surviveLoss ?? 0) < 12) return refuse();
+    const checkDigits = digits < PRECISION_CAP ? Math.min(PRECISION_CAP, digits + 48) : digits - 48;
+    if (checkDigits === digits || checkDigits < D.precision) return refuse();
+    const other = atPrecision(checkDigits, root, env, budget, false);
+    if (other.unverified || !zFinite(other.value)) return refuse();
+    if (!exactClose(other.value, report.value.re, report.value.im, 12)) return refuse();
+    return report;
+  };
   let prec = boundDust ? Math.min(PRECISION_CAP, Math.max(digits, lost + 48)) : Math.min(PRECISION_CAP, Math.max(digits, D.precision));
   for (let hop = 0; hop < (boundDust ? 6 : 2); hop += 1) {
     let enclosed: ReturnType<typeof ballEnclose>;
@@ -2471,8 +2497,9 @@ function exactReportCore(
       // ln(-(ln(1+10^(−130))−10^(−130))) was −867 + πi (truth −599.365).
       // A later hop's digits pass the loss gap and the same test used to stop:
       // ln(-(ln(1+10^(−150))−10^(−150))) is still −960 + πi at 271 digits
-      // (loss gap 151; truth −691.469). The cut is the residue.
-      if (r.nearCut === true) return Math.min(gap, PRECISION_CAP - 49);
+      // (loss gap 151; truth −691.469). Raise up to the cap; at the cap,
+      // holdDustBand checks the enclosure and ±48-digit stability.
+      if (r.nearCut === true) return digits < PRECISION_CAP ? Math.min(gap, PRECISION_CAP - 49) : 0;
       return 0;
     }
     // The square does not fit under the cap. A component still sitting beside the
