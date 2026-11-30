@@ -6,7 +6,7 @@ import { boundNote, partsText, readParts } from "../exact-parts";
 import { beyondFloatBound } from "../float-bound";
 import { compileExpression } from "../parse";
 import { engineReport, reportUnpacked } from "../packed-eval";
-import { packCircuit } from "../wire";
+import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
@@ -48,6 +48,11 @@ const ROWS: Array<[string, string | null]> = [
   ["((1+10^(-130))-1)+i/2", "1×10^−130 + 0.5i"],
   // Today printed 1×10^−120 (noise) here.
   ["10^200*(exp(1e-200)-1-1e-200)", "5×10^−201"],
+  // AC-7. The ball prints the leading term. 2,500-digit mpmath is 5×10^99 + 1/6,
+  // and this is never the 100-digit integer.
+  ["10^300*(exp(10^(-100))-1-10^(-100))", "5×10^99"],
+  // IEEE clog(−0). The same text main prints; an accepted artifact.
+  ["ln(0*(-1))", "−∞ + 3.14159265359i"],
   // Two branches ±10^(−100)i: a bound, and a true one (|Im| ≈ 1.0…05×10^(−100), so N = 99).
   ["asinh(atan((10^(-100)*i)))", "0 to 99 digits"],
   // Builder facts are not exact points: the as-is ball printed exact 0 here.
@@ -100,6 +105,23 @@ const checkModule: CheckModule = {
     if (engineReport(node, {}, {}, "point").engine !== undefined) ctx.fail("FAIL ball-flag: engine 'point' ran the ball engine");
     if (process.env.EML_ENGINE !== "ball" && engineReport(node).engine !== undefined) ctx.fail("FAIL ball-flag: the default is not today's engine");
     if (reportText(exactReport(node)) !== reportText(engineReport(node, {}, {}, "ball"))) ctx.fail("FAIL ball-flag: sqrt(2) differs between engines");
+    // Default engine: the lifted row is check 186's pin, and ln(0*(−1)) is main's text (e9b4186).
+    const todayRows: Array<[string, string]> = [
+      [
+        "10^300*(exp(10^(-100))-1-10^(-100))",
+        "5000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.166666666667",
+      ],
+      ["ln(0*(-1))", "−∞ + 3.14159265359i"],
+    ];
+    for (const [source, want] of todayRows) {
+      for (const wire of [false, true]) {
+        const built = compileExpression(source, {});
+        const packed = wire ? packCircuit(built) : null;
+        const target = packed ? unpackCircuit(packed.tokens, packed.root) : built;
+        const got = reportText(exactReport(target, {}, { maxNodes: 400_000 }));
+        if (got !== want) ctx.fail(`FAIL ball-default ${wire ? "wire" : "app"} ${source}: got ${got} want ${want}`);
+      }
+    }
   },
 };
 

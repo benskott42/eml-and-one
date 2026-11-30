@@ -2,8 +2,8 @@ import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
-import { besideSumOf, isMarkedExactInt, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
-import { EmlLimitError, type Node } from "./node";
+import { besideSumOf, builtSubOf, builtSumOf, isMarkedExactInt, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -11,10 +11,11 @@ import { EmlLimitError, type Node } from "./node";
  * builder-fact shortcuts removed:
  *
  * - No builder fact is an exact point (design §2, `int` row). The only facts
- *   read are the two that say what the circuit stands for: a marked exact
- *   integer (the gates or `int:` leaf under it are a lossy carrier) and a
- *   remembered beside-sum (the gates hold only the huge operand). Today's walk
- *   reads both the same way.
+ *   read are the ones that say what the circuit stands for: a marked exact
+ *   integer (the gates or `int:` leaf under it are a lossy carrier), a
+ *   remembered beside-sum (the gates hold only the huge operand), and a
+ *   two-scaled lift (the gates are (a·10^k ± b·10^k)/10^k; the value is a ± b).
+ *   Today's walk reads the integer and the beside-sum the same way.
  * - A circuit the builder replaced by something that is not its value is
  *   refused before any arithmetic: a series shortcut (no remainder ball yet,
  *   B1/B2), an unverified or exact-unsure node, a NaN placeholder, or a
@@ -463,7 +464,7 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number; words?: boolean } = {},
+  budget: { maxNodes?: number; deadline?: number; words?: boolean; signed?: boolean } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
   const useWords = budget.words !== false;
@@ -1132,6 +1133,7 @@ export function engineEnclose(
 
   // ---- Direct ball arithmetic for a recognized operation word (OP_WORDS). ----
   const finiteBall = (x: Ball) => x.re.v.isFinite() && x.im.v.isFinite() && x.re.r.isFinite() && x.im.r.isFinite();
+  const nonFiniteBall = (b: Ball) => !finiteBall(b);
   const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
   /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
   const mulPart = (x: Comp, y: Comp): Comp => {
@@ -1197,6 +1199,58 @@ export function engineEnclose(
       }
       return l;
     });
+  // `signed` is the third enclosure. It runs only after both normal enclosures
+  // refuse. It carries an exact −0 through add, sub and mul (the gate walk of
+  // those words logs −0 and the power-of-ten lift overflows) and applies the word
+  // to every pair of operand candidates. The normal enclosures do not, so a row
+  // they already decide is unchanged.
+  const carryZero = budget.signed === true;
+  const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
+    if (!finiteBall(x) || (y && !finiteBall(y))) return null;
+    const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
+    if (signedPart && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
+    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
+    // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
+    // decision that depends on the sign has to hold for both.
+    const bothSigns = (b: Ball | null): Ball[] | null => {
+      if (!b) return null;
+      const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
+      const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
+      const out: Ball[] = [];
+      for (const re of res) for (const im of ims) out.push({ re, im });
+      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
+      return out;
+    };
+    switch (op) {
+      case "add":
+        return y ? [plusZero(addBall(x, y))] : null;
+      case "sub":
+        return y ? [plusZero(subBall(x, y))] : null;
+      case "mulTwo":
+      case "twoMul":
+        return [plusZero(addBall(x, x))];
+      case "divTwo":
+        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
+      case "sq":
+        return [plusZero(mulBall(x, x))];
+      case "mul":
+        return y ? bothSigns(mulBall(x, y)) : null;
+      case "div":
+        return y ? bothSigns(divBall(x, y)) : null;
+      case "inv":
+        return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
+      case "neg":
+        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "sqrt": {
+        if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
+        const out: Ball[] = [];
+        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZero(e));
+        return out;
+      }
+      default:
+        return null;
+    }
+  };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
   const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
@@ -1240,51 +1294,26 @@ export function engineEnclose(
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
     }
-    if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-    const x = xs[0] as Ball;
-    const y = ys ? (ys[0] as Ball) : undefined;
-    if (!finiteBall(x) || negZeroPart(x) || (y && (!finiteBall(y) || negZeroPart(y)))) return null;
-    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
-    // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
-    // decision that depends on the sign has to hold for both.
-    const bothSigns = (b: Ball | null): Ball[] | null => {
-      if (!b) return null;
-      const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
-      const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
-      const out: Ball[] = [];
-      for (const re of res) for (const im of ims) out.push({ re, im });
-      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
-      return out;
-    };
-    switch (op) {
-      case "add":
-        return y ? [plusZero(addBall(x, y))] : null;
-      case "sub":
-        return y ? [plusZero(subBall(x, y))] : null;
-      case "mulTwo":
-      case "twoMul":
-        return [plusZero(addBall(x, x))];
-      case "divTwo":
-        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
-      case "sq":
-        return [plusZero(mulBall(x, x))];
-      case "mul":
-        return y ? bothSigns(mulBall(x, y)) : null;
-      case "div":
-        return y ? bothSigns(divBall(x, y)) : null;
-      case "inv":
-        return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
-      case "neg":
-        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
-      case "sqrt": {
-        if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
-        const out: Ball[] = [];
-        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZero(e));
-        return out;
-      }
-      default:
-        return null;
+    if (!carryZero) {
+      if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
+      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
     }
+    if (xs.length === 0 || (ys && ys.length === 0)) return null;
+    const out: Ball[] = [];
+    const take = (part: Ball[] | null): boolean => {
+      if (!part) return false;
+      for (const b of part) {
+        out.push(b);
+        if (out.length > MAX_BRANCHES) return false;
+      }
+      return true;
+    };
+    if (!ys) {
+      for (const x of xs) if (!take(directOne(op, x, undefined))) return null;
+      return out;
+    }
+    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y))) return null;
+    return out;
   };
 
   const memo = new Map<Node, Ball[]>();
@@ -1335,6 +1364,27 @@ export function engineEnclose(
     return out;
   };
   const put = (n: Node, raw: Ball[]): void => {
+    // A domain add or sub whose magnitude is unknown is a rotation (lowering's
+    // rotSub). Its lemmas need finite operands: an infinite one comes out with
+    // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
+    // unknown-magnitude sum, and only when both operand nodes were stored.
+    // Subtraction has no add note. subOfExp also drops an operand whose root
+    // gate is E 1, so that node is never stored and the note cannot see it.
+    if (n.type === "eml") {
+      const arms: { left: Node; right: Node }[] = [];
+      const noted = precisionNoteOf(n);
+      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push(noted);
+      const sum = builtSumOf(n);
+      if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
+      const sub = builtSubOf(n);
+      if (sub && sub.left !== n && sub.right !== n) arms.push(sub);
+      for (const arm of arms) {
+        const left = memo.get(arm.left);
+        const right = memo.get(arm.right);
+        if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
+        if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
+      }
+    }
     const balls = hullSeries(n, raw);
     const rem = remainderOf(n);
     if (!rem) {
@@ -1361,7 +1411,7 @@ export function engineEnclose(
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
   try {
-    const stack: { n: Node; seen: boolean; args?: boolean }[] = [{ n: root, seen: false }];
+    const stack: { n: Node; seen: boolean; args?: boolean; scaled?: boolean }[] = [{ n: root, seen: false }];
     let steps = 0;
     while (stack.length) {
       const frame = stack.pop();
@@ -1398,7 +1448,31 @@ export function engineEnclose(
       // A marked exact integer: the gates (or `int:` leaf) under it only carry it.
       const big = isMarkedExactInt(n) ? provenInteger(n) : undefined;
       const beside = n.type === "eml" ? besideSumOf(n) : undefined;
+      // A power-of-ten lift (lowering's scaledTiny / scaledTinySub). The gates are
+      // (a·10^k ± b·10^k)/10^k, and a −0 factor makes that walk log −0 and overflow.
+      // The node's value is the recorded sum or difference. The operands sit outside
+      // the shell, the same way a beside-sum's small term does.
+      const scaled = carryZero && isTwoScaled(n) ? (builtSumOf(n) ?? builtSubOf(n)) : undefined;
       if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
+      else if (scaled) {
+        const left = memo.get(scaled.left);
+        const right = memo.get(scaled.right);
+        if (!left || !right) {
+          if (frame.scaled) return { ok: false, reason: "missingChild" };
+          stack.push({ n, seen: frame.seen, scaled: true });
+          stack.push({ n: scaled.right, seen: false });
+          stack.push({ n: scaled.left, seen: false });
+          continue;
+        }
+        const adding = builtSumOf(n) !== undefined;
+        // addBall and subBall need finite operands. An infinite one is refused,
+        // not handed to the rotation, which certifies the wrong sign.
+        if (left.some(nonFiniteBall) || right.some(nonFiniteBall)) fail("nonfinite");
+        const out2: Ball[] = [];
+        for (const x of left) for (const y of right) out2.push(adding ? addBall(x, y) : subBall(x, y));
+        if (out2.length === 0 || out2.length > MAX_BRANCHES) fail();
+        put(n, out2);
+      }
       else if (beside) {
         // A huge integer kept beside a small term: the gates hold only the integer.
         const h = memo.get(beside.huge);
@@ -1431,7 +1505,12 @@ export function engineEnclose(
       else if (n.type === "var") {
         const v = env[n.name];
         if (!v) return { ok: false, reason: "missingVar" };
-        put(n, [leaf(v.re.toString(), v.im.toString())]);
+        // (−0).toString() is "0", so a bound −0 was read as +0 and ln(−0) lost +iπ.
+        const part = (p: Decimal | number): Decimal.Value => {
+          if (typeof p === "number") return Object.is(p, -0) ? -0 : p;
+          return p.isZero() && p.isNeg() ? -0 : p;
+        };
+        put(n, [leaf(part(v.re), part(v.im))]);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
@@ -1453,6 +1532,11 @@ export function engineEnclose(
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          // The signed enclosure's add and sub lemmas need finite operands. An
+          // infinite operand must not reach this word's rotation gates: they
+          // certify the wrong sign (ln(0) + a tiny prints +∞).
+          const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
+          if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });

@@ -150,7 +150,8 @@
   "refused": true
  },
  "exp(1e-300)-1-1e-300": {
-  "refused": true
+  "text": "0 to 477 digits",
+  "comment": "tools/fuzz/oracle.py at 2,500 digits: about 5e-601, below 10^-477."
  },
  "10^200*(exp(1e-200)-1-1e-200)": {
   "text": "5×10^−201"
@@ -180,7 +181,8 @@
   "text": "1.666666666667×10^−181"
  },
  "exp(10^(-237))-1-10^(-237)": {
-  "refused": true
+  "text": "0 to 237 digits",
+  "comment": "tools/fuzz/oracle.py at 2,500 digits: about 5e-475, below 10^-237."
  },
  "sqrt(1+10^(-250))-1-10^(-250)/2": {
   "refused": true
