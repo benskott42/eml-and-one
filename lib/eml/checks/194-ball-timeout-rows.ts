@@ -15,9 +15,13 @@ import type { CheckModule } from "./_types";
  * below. Nine are accepted refusals (Ben, 2026-11-29 7:02 PM ET: make them
  * refusals and test at the end). A later rule may certify one of the nine;
  * that certificate is accepted only when every displayed digit matches the
- * oracle value in 187-ball-timeout-oracle.json, and a bound contains the
+ * oracle value in 194-ball-timeout-oracle.json, and a bound contains the
  * true part. An exact 0 is accepted only for a true 0. A wrong certificate
  * fails. Nothing here drops a log bank or snaps a part to 0.
+ *
+ * Thirteen of the twenty refuse on 0d95259 and certify only with the third
+ * enclosure. ENCLOSURE pins those thirteen. The other seven already certified
+ * without it.
  *
  * The oracle file is tools/fuzz/oracle.py (eval_mp) at 2,500 digits, kept to
  * 40 significant digits. That covers the screen's twelve places and a bound
@@ -37,27 +41,65 @@ import type { CheckModule } from "./_types";
  * | acos(atanh((0.5))) | both log banks, θ and π−θ | none |
  * | ((10^(-130))+acosh(asinh((0.1)))) | both log banks, ±1.470795661217i; 10^(−130) sits inside the real radius | none |
  */
-const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
+/** Refuse on 0d95259. Certify only with the third enclosure. */
+const ENCLOSURE: ReadonlyArray<readonly [string, string]> = [
   ["acos(((((0.5)+(10^400)))^(-1)))", "1.570796326795 + (0 to 473 digits)i"],
   ["acosh(tan((i)))", "0.70239670713 + 1.570796326795i"],
   ["acos(acosh((0)))", "1.570796326795 − 1.233403117511i"],
-  ["(sqrt((10^(-130)))/sin((exp(-1000))))", "1.970071114017×10^369"],
-  ["((((3*pi/2))^(3))+acos((i)))", "106.216980122807 − 0.88137358702i"],
   ["((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))", "0.999948053256 + (0 to 123 digits)i"],
   ["((-0)+(10^(-236)+10^(-236)*i))", "1×10^−236 + 1×10^−236i"],
   ["acos(asinh((-i)))", "1.570796326795 + 1.233403117511i"],
-  ["acos((sin((1.5))/((0.2)*(1.5))))", "(0 to 229 digits) + 1.87119065369i"],
   ["acos(acos((3)))", "1.570796326795 − 1.332204825507i"],
   ["(((pi/2)+(i))+acos((pi/3)))", "1.570796326795 + 1.306042108613i"],
   ["acos(((pi/4)*(-i)))", "1.570796326795 + 0.721225488727i"],
-  ["acos((-i))", "1.570796326795 + 0.88137358702i"],
   ["((acos((-i)))^(0))", "1"],
   ["acos(acosh((1e-50)))", "1.570796326795 − 1.233403117511i"],
   ["(((tanh((3)))^(-1))+acosh(((-1)+(1.5))))", "1.004969823314 + 1.047197551197i"],
+  ["((exp(-1000))-(-0))", "5.075958897549×10^−435"],
+];
+
+/** Already certified on 0d95259, before the third enclosure. */
+const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
+  ["(sqrt((10^(-130)))/sin((exp(-1000))))", "1.970071114017×10^369"],
+  ["((((3*pi/2))^(3))+acos((i)))", "106.216980122807 − 0.88137358702i"],
+  ["acos((sin((1.5))/((0.2)*(1.5))))", "(0 to 229 digits) + 1.87119065369i"],
+  ["acos((-i))", "1.570796326795 + 0.88137358702i"],
   ["(((ln((e)))^(1))-(acos((i))/atanh((1))))", "1"],
   ["acos((i))", "1.570796326795 − 0.88137358702i"],
-  ["((exp(-1000))-(-0))", "5.075958897549×10^−435"],
   ["atanh(((-5-10^(-300)*i)*(1)))", "−0.202732554054 − 1.570796326795i"],
+];
+
+/**
+ * Every round-10 row whose text changed from 0d95259 to 36101dc. A bound
+ * ("0 to N digits") is allowed. A bare exact 0, real or imaginary, is not.
+ */
+const CHANGED: readonly string[] = [
+  "exp(1e-300)-1-1e-300",
+  "exp(10^(-237))-1-10^(-237)",
+  "((acos((-i)))^(0))",
+  "(((tanh((3)))^(-1))+acosh(((-1)+(1.5))))",
+  "asin(atanh(((10^(-500))-(10^(-240)))))",
+  "acos(((((0.5)+(10^400)))^(-1)))",
+  "((-0)-((10^(-240))-(-0)))",
+  "acosh(acos(((exp(-1000))+(-0))))",
+  "(((pi/2)+(i))+acos((pi/3)))",
+  "acos(asinh((-i)))",
+  "tan(((10^(-240))+(-0)))",
+  "tan(((10^(-130))-tan((-0))))",
+  "acos(acos((3)))",
+  "((exp(-1000))-(-0))",
+  "(((-1)*atan((2)))-acos(((exp(-1000))/(10^(-400)))))",
+  "((-0)+(10^(-236)+10^(-236)*i))",
+  "(((exp(-300))*(-0))+tanh((10^(-130))))",
+  "((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))",
+  "acos(((pi/4)*(-i)))",
+  "((-0)-((0)+(exp(-1000))))",
+  "acos(acosh((1e-50)))",
+  "acos(acosh((0)))",
+  "acos((((10^(-100)*i))^(-1)))",
+  "tanh(asin((10^(-100)*i)))",
+  "acosh(tan((i)))",
+  "cos(((((10^(-240))-(-0)))^(2)))",
 ];
 
 const REFUSALS: ReadonlyArray<{ source: string; because: string }> = [
@@ -101,6 +143,19 @@ function digitsMatch(text: string, truth: Decimal): boolean {
   return false;
 }
 
+/**
+ * A printed bare exact 0, as the whole value or as the real or imaginary
+ * component. "0 to N digits" is a bound and is allowed. An exact 0 that the
+ * report omits (the imaginary part of a real, or the zero beside a bound)
+ * is not printed.
+ */
+function printsBareZero(parts: ExactParts): boolean {
+  const text = partsText(parts);
+  if (text === "0" || text === "−0") return true;
+  const chunks = text.split(" + ").flatMap((piece) => piece.split(" − "));
+  return chunks.some((chunk) => chunk === "0" || chunk === "−0" || chunk === "0i" || chunk === "−0i");
+}
+
 function partMatches(part: ExactPart, truth: Decimal): boolean {
   if (part.kind === "bound") return truth.abs().lt(new D(10).pow(-part.n));
   if (part.kind === "exact" && (part.text === "0" || part.text === "−0")) return truth.abs().lte("1e-1000");
@@ -123,10 +178,12 @@ function evaluate(source: string, wire: boolean): ExactReport {
 }
 
 const checkModule: CheckModule = {
-  id: 187,
+  id: 194,
   weight: 25000,
   run(ctx) {
-    const oracle = JSON.parse(readFileSync(path.join(__dirname, "187-ball-timeout-oracle.json"), "utf8")) as Record<string, Oracle>;
+    const oracle = JSON.parse(readFileSync(path.join(__dirname, "194-ball-timeout-oracle.json"), "utf8")) as Record<string, Oracle>;
+    const changed = new Set(CHANGED);
+    if (changed.size !== 26) ctx.fail(`FAIL ball-timeout: ${changed.size} changed rows, want 26`);
     const seen = new Set<string>();
     const check = (source: string, where: string, pinned: string | null): void => {
       if (!oracle[source]) {
@@ -143,6 +200,9 @@ const checkModule: CheckModule = {
       }
       const got = rep.unverified ? null : reportText(rep);
       if (got !== null && (got === "0" || got === "−0")) ctx.fail(`FAIL ball-timeout ${where} ${source}: an exact 0`);
+      if (changed.has(source) && rep.parts && printsBareZero(rep.parts)) {
+        ctx.fail(`FAIL ball-timeout ${where} ${source}: a bare exact 0`);
+      }
       if (pinned !== null) {
         if (got !== pinned) ctx.fail(`FAIL ball-timeout ${where} ${source}: got ${got ?? "refused"} want ${pinned}`);
         if (got !== null && !certificateOk(rep.parts, oracle[source])) ctx.fail(`FAIL ball-timeout ${where} ${source}: pinned text does not match the oracle`);
@@ -153,7 +213,8 @@ const checkModule: CheckModule = {
       if (got === null) return;
       if (!certificateOk(rep.parts, oracle[source])) ctx.fail(`FAIL ball-timeout ${where} ${source}: wrong certificate ${got}`);
     };
-    for (const [source, text] of CERTIFIED) {
+    if (ENCLOSURE.length !== 13) ctx.fail(`FAIL ball-timeout: ${ENCLOSURE.length} enclosure rows, want 13`);
+    for (const [source, text] of [...ENCLOSURE, ...CERTIFIED]) {
       seen.add(source);
       check(source, "app", text);
       check(source, "wire", text);
@@ -164,6 +225,22 @@ const checkModule: CheckModule = {
       check(source, "wire", null);
     }
     if (seen.size !== 29) ctx.fail(`FAIL ball-timeout: ${seen.size} rows, want 29`);
+    for (const source of CHANGED) {
+      if (seen.has(source)) continue;
+      for (const where of ["app", "wire"]) {
+        let rep: ExactReport;
+        try {
+          rep = evaluate(source, where === "wire");
+        } catch (err) {
+          if (err instanceof EmlLimitError) ctx.fail(`FAIL ball-timeout ${where} ${source}: timed out`);
+          else throw err;
+          continue;
+        }
+        if (rep.parts && printsBareZero(rep.parts)) {
+          ctx.fail(`FAIL ball-timeout ${where} ${source}: a bare exact 0`);
+        }
+      }
+    }
   },
 };
 
