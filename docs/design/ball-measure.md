@@ -274,17 +274,17 @@ Full 3,275-row pre-flip gate (`golden` 203 + `fuzz` 3,000 + `open` 72) immediate
 
 The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`).
 
-### Round 12 (2026-12-01, engine `d5f4072`)
+### Round 12 (2026-12-01, engine `925187c`)
 
-Baseline shadow for the ball-primary cut. Both engines, 3,275 rows (golden 203 + fuzz seeds 1–4 × 750 + open 72), none missing. 16 shards of `measure.ts --ball engine`, 6 at a time. The engine tree at `ec1fb9c` matches `d5f4072` (PR #161 is docs only), so the committed JSON is that run. Listing: `docs/design/ball-engine-round12-listing.txt`. JSON: `docs/design/ball-engine-round12.json`.
+Both engines, 3,275 rows (golden 203 + fuzz seeds 1–4 × 750 + open 72), none missing. Remeasured on `925187c3cb0ddecadcf79a5ffc3159c975091e1b` for AC-8: 16 shards of `measure.ts --ball engine`, 4 at a time (4 CPUs). Listing: `docs/design/ball-engine-round12-listing.txt`. JSON: `docs/design/ball-engine-round12.json`.
 
 | | |
 | --- | --- |
 | Ball genuine wrong | **0** (literal −0 column: `ln(-0)`, `ln((-0))`. `(ln(0)*i)^3` and `((((i)*(-inf)))^(3))` are unchecked under mpmath 1.4.1, which returns nan; an older mpmath returned 0 and counted them in the Ball wrong column. The four are the allowed artifacts either way.) |
 | Ball refuses, point right | **0** |
 | Ball certifies, point refuses | **137** |
-| Point median / p95 ms | 39 / 4,100 |
-| Ball median / p95 ms | 40 / 145 |
+| Point median / p95 ms | 31 / 3,291 |
+| Ball median / p95 ms | 34 / 119 |
 
 Ball says less than point, both certified:
 
@@ -297,12 +297,12 @@ Ball says less than point, both certified:
 W1 ∩ W2 = 0. `tools/ball-measure/gap.py` (mpmath 1.4.1) prints these three counts on the round-12 JSON. W2 uses the 2,500-digit oracle: a bound part whose absolute value is at most `ZERO_ABS` (10^−1000), not point's printed 0. The 10 W3 rows are named in the listing; `sinh` and `cosh` of `ln(-2±10^−20 i)` are the two that are 3 digits shorter.
 
 ```sh
-# 16 shards, concurrency 6. Engine SHA d5f4072.
+# 16 shards, concurrency 4. Engine SHA 925187c3cb0ddecadcf79a5ffc3159c975091e1b.
 {
 echo "--corpus open --json $O/open.json"
 for k in 0 1 2; do echo "--corpus golden --shard $k/3 --json $O/golden-$k.json"; done
 for s in 1 2 3 4; do for k in 0 1 2; do echo "--corpus fuzz --seeds $s --count 750 --shard $k/3 --json $O/fuzz-s$s-$k.json"; done; done
-} | xargs -P 6 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
+} | xargs -P 4 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
 # mpmath==1.4.1
 PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round12.json --list
 python3 tools/ball-measure/gap.py docs/design/ball-engine-round12.json
