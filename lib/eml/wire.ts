@@ -67,7 +67,7 @@ export type Wire =
       inv?: "asin" | "acos" | "acosh" | "atanh" | "atan";
       invA?: number;
       /** Series shortcut recorded as f(serA). The point engine does not read it. */
-      ser?: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+      ser?: "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
       serA?: number;
       /** Theorem A side when ser is asinAsym. 1 is U, −1 is L. */
       asym?: 1 | -1;

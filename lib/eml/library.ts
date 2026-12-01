@@ -1811,7 +1811,7 @@ export function tSinh(t: Node): Node {
   // scale: any cancellation exposing the dropped z³/6 term is refused rather than certified.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
   if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
+    const out = noteSeriesMeaning(markSeries(t, SMALL_NOTE), "sinh", t);
     const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
     if (err !== null) markSeriesError(out, err);
     return out;
@@ -2448,7 +2448,7 @@ export function tArtanh(t: Node): Node {
   // artanh z = z + z³/3: the dropped cubic is not exact, as in tSinh.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
   if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
+    const out = noteSeriesMeaning(markSeries(t, SMALL_NOTE), "atanh", t);
     const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
     if (err !== null) markSeriesError(out, err);
     return out;
