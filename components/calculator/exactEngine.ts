@@ -1,7 +1,11 @@
-// The exact engine (decimal.js) runs in exact.worker. The screen loads it only
-// for the fallback: no Worker, or a worker that failed. Once loaded it is kept,
-// and a delivery runs synchronously as before.
-export type ExactEngine = typeof import("@/lib/eml/exact");
+// The ball engine runs in exact.worker. The screen loads it only for the
+// fallback: no Worker, or a worker that failed. Once loaded it is kept,
+// and a delivery runs synchronously as before. The chunk is the ball engine
+// and the shared report helpers, not the point engine.
+export type ExactEngine = {
+  ballExactReport: typeof import("@/lib/eml/ball-report").ballExactReport;
+  exactPayload: typeof import("@/lib/eml/report").exactPayload;
+};
 
 const ENGINE_KEY = "eml-engine";
 let engineKeyCleared = false;
@@ -29,8 +33,9 @@ let exactEngine: ExactEngine | null = null;
 let exactEngineLoad: Promise<ExactEngine> | null = null;
 
 export function loadExactEngine(): Promise<ExactEngine> {
-  exactEngineLoad ??= import("@/lib/eml/exact").then(
-    (engine) => {
+  exactEngineLoad ??= Promise.all([import("@/lib/eml/ball-report"), import("@/lib/eml/report")]).then(
+    ([ball, report]) => {
+      const engine: ExactEngine = { ballExactReport: ball.ballExactReport, exactPayload: report.exactPayload };
       exactEngine = engine;
       return engine;
     },
