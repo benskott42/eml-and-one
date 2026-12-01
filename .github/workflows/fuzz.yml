@@ -62,3 +62,24 @@ jobs:
         # Random and mangled text into the expression, x/y and program fields: every input
         # must work or fail with the calculator's own error, within the time limit.
         run: npx tsx tools/fuzz/parse-fuzz.ts --count 20000 --seed "${{ steps.seed.outputs.seed }}" --slow-ms 8000
+
+  # CI samples check 189. The full grid is this flag. Its own job: fuzz slot 0
+  # already fills the 60-minute cap on the fixed seed.
+  check-189-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Full check 189 grid
+        env:
+          EML_FULL_189: "1"
+          EML_ONLY_BLOCK: "189"
+          EML_BLOCK_TIMES: "1"
+        run: npm run eml:check
