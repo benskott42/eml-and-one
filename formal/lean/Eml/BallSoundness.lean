@@ -10,7 +10,8 @@
 
   Proves containment for:
     1. Exact values, directed rounding (`ofRounded`), sign/zero-exclusion tests.
-    2. Real & complex negation, addition, subtraction, multiplication, and `unite`.
+    2. Real & complex negation, addition, subtraction, multiplication, squaring,
+       division (away from 0), real square root, and `unite`.
     3. Complex `exp` (`|e^(c+δ) − e^c| ≤ e^(Re c) · (e^d − 1)`, with the engine's
        exact split `d·(1+d)` for `d ≤ 1` and `d·e^d` for `d > 1`).
     4. Complex `lowerLog` (`lnBalls`):
@@ -19,8 +20,11 @@
          `Re = ln ‖z‖` and `Im = arg z`),
        - cut-straddling two-candidate enclosure `[-π, -π + span] ∪ [π - span, π]`
          with `span = 1.6 · imMax / dist` (since `π/2 < 1.6`).
-    5. The EML gate `eml x y = exp x − lowerLog y` and certified zero-bound readout
-       (`|v| + r < 10^(-N) → |x| < 10^(-N)`).
+    5. The EML gate `eml x y = exp x − lowerLog y`, candidate-set containment
+       (`ContainsAny`, `ContainsAny_unite`, `ContainsAny_gate`), full inductive
+       EML circuit soundness (`EmlTree.eval_ball_sound`, `EmlTree.eval_gateBalls_sound`),
+       and certified digit / zero-bound readout (`RBall.zero_bound_sound`,
+       `RBall.monotone_rounding_sound`, `EmlTree.eval_ball_rounding_re/im`).
 
   Zero `sorry`, zero custom axioms.
 -/
@@ -31,10 +35,12 @@ import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 import Eml.Basic
+import Eml.TreeBijection
 
 namespace Eml.Ball
 
 open Eml
+open Eml.TreeBijection
 
 /-! ### Real and complex midpoint-radius balls -/
 
@@ -275,6 +281,41 @@ theorem CBall.mul_sound {a b : CBall} {z w : ℂ}
   · simpa [Complex.mul_re] using RBall.sub_sound hrr hii hre_err hre_r
   · simpa [Complex.mul_im] using RBall.add_sound hri hir him_err him_r
 
+/-- Complex ball squaring with directed rounding, derived from `CBall.mul_sound`:
+    `(z ^ 2).re = z.re ^ 2 - z.im ^ 2`, `(z ^ 2).im = 2 * z.re * z.im`. -/
+theorem CBall.sq_sound {a : CBall} {z : ℂ}
+    {vre erre rre vim erim rim : ℝ}
+    (hz : a.Contains z)
+    (hre_err : |vre - (a.re.v ^ 2 - a.im.v ^ 2)| ≤ erre)
+    (hre_r :
+      (2 * |a.re.v| * a.re.r + a.re.r ^ 2) +
+      (2 * |a.im.v| * a.im.r + a.im.r ^ 2) + erre ≤ rre)
+    (him_err : |vim - (2 * a.re.v * a.im.v)| ≤ erim)
+    (him_r :
+      2 * (|a.re.v| * a.im.r + |a.im.v| * a.re.r + a.re.r * a.im.r) + erim ≤ rim) :
+    let hre0 : 0 ≤ rre := by
+      have : 0 ≤ (2 * |a.re.v| * a.re.r + a.re.r ^ 2) +
+          (2 * |a.im.v| * a.im.r + a.im.r ^ 2) + erre := by
+        have h1 : 0 ≤ a.re.r := a.re.hr
+        have h2 : 0 ≤ a.im.r := a.im.hr
+        have h3 : 0 ≤ erre := le_trans (abs_nonneg _) hre_err
+        positivity
+      exact le_trans this hre_r
+    let him0 : 0 ≤ rim := by
+      have : 0 ≤ 2 * (|a.re.v| * a.im.r + |a.im.v| * a.re.r + a.re.r * a.im.r) + erim := by
+        have h1 : 0 ≤ a.re.r := a.re.hr
+        have h2 : 0 ≤ a.im.r := a.im.hr
+        have h3 : 0 ≤ erim := le_trans (abs_nonneg _) him_err
+        positivity
+      exact le_trans this him_r
+    (CBall.mk ⟨vre, rre, hre0⟩ ⟨vim, rim, him0⟩).Contains (z ^ 2) := by
+  rw [sq z]
+  exact CBall.mul_sound hz hz
+    (by simpa [sq] using hre_err)
+    (by nlinarith)
+    (by simpa [show a.re.v * a.im.v + a.im.v * a.re.v = 2 * a.re.v * a.im.v by ring] using him_err)
+    (by nlinarith)
+
 /-- Real ball reciprocal with directed rounding, away from 0 (`0 < dist ≤ |b.v| - b.r`). -/
 theorem RBall.inv_sound {b : RBall} {x dist vHat err rHat : ℝ}
     (hx : b.Contains x)
@@ -304,26 +345,20 @@ theorem RBall.inv_sound {b : RBall} {x dist vHat err rHat : ℝ}
     exact mul_le_mul_of_nonneg_left hxge hvpos.le
   exact div_le_div₀ b.hr hx (mul_pos hvpos hdpos) hden
 
-/-- Real ball division with directed rounding, away from `y = 0` (`0 < dist ≤ |b.v| - b.r`). -/
-theorem RBall.div_sound {a b : RBall} {x y dist vHat err rHat : ℝ}
+/-- Real ball division with directed rounding given explicit positive lower bounds
+    `0 < |b.v|` and `0 < dist ≤ |y|`. -/
+theorem RBall.div_sound_of_lower {a b : RBall} {x y dist vHat err rHat : ℝ}
     (hx : a.Contains x) (hy : b.Contains y)
-    (hdpos : 0 < dist) (hdle : dist ≤ |b.v| - b.r)
+    (hdpos : 0 < dist) (hyge : dist ≤ |y|) (hvpos : 0 < |b.v|)
     (herr : |vHat - a.v / b.v| ≤ err)
     (hr : (|b.v| * a.r + |a.v| * b.r) / (|b.v| * dist) + err ≤ rHat) :
-    let hvpos : 0 < |b.v| := by linarith [b.hr]
     let hr0 : 0 ≤ rHat :=
       le_trans (add_nonneg
         (div_nonneg (add_nonneg (mul_nonneg hvpos.le a.hr) (mul_nonneg (abs_nonneg _) b.hr))
           (mul_nonneg hvpos.le hdpos.le))
         (le_trans (abs_nonneg _) herr)) hr
     (RBall.mk vHat rHat hr0).Contains (x / y) := by
-  have hvpos : 0 < |b.v| := by linarith [b.hr]
   have hvne : b.v ≠ 0 := abs_pos.mp hvpos
-  have hyge : dist ≤ |y| := by
-    have h1 : |b.v| - |y| ≤ |b.v - y| := abs_sub_abs_le_abs_sub _ _
-    rw [abs_sub_comm] at h1
-    have h2 : |y - b.v| ≤ b.r := hy
-    linarith
   have hypos : 0 < |y| := lt_of_lt_of_le hdpos hyge
   have hyne : y ≠ 0 := abs_pos.mp hypos
   refine RBall.ofRounded (vExact := a.v / b.v)
@@ -344,6 +379,27 @@ theorem RBall.div_sound {a b : RBall} {x y dist vHat err rHat : ℝ}
     exact mul_le_mul_of_nonneg_left hyge hvpos.le
   exact div_le_div₀ (add_nonneg (mul_nonneg hvpos.le a.hr) (mul_nonneg (abs_nonneg _) b.hr))
     hnum (mul_pos hvpos hdpos) hden
+
+/-- Real ball division with directed rounding, away from `y = 0` (`0 < dist ≤ |b.v| - b.r`). -/
+theorem RBall.div_sound {a b : RBall} {x y dist vHat err rHat : ℝ}
+    (hx : a.Contains x) (hy : b.Contains y)
+    (hdpos : 0 < dist) (hdle : dist ≤ |b.v| - b.r)
+    (herr : |vHat - a.v / b.v| ≤ err)
+    (hr : (|b.v| * a.r + |a.v| * b.r) / (|b.v| * dist) + err ≤ rHat) :
+    let hvpos : 0 < |b.v| := by linarith [b.hr]
+    let hr0 : 0 ≤ rHat :=
+      le_trans (add_nonneg
+        (div_nonneg (add_nonneg (mul_nonneg hvpos.le a.hr) (mul_nonneg (abs_nonneg _) b.hr))
+          (mul_nonneg hvpos.le hdpos.le))
+        (le_trans (abs_nonneg _) herr)) hr
+    (RBall.mk vHat rHat hr0).Contains (x / y) := by
+  have hvpos : 0 < |b.v| := by linarith [b.hr]
+  have hyge : dist ≤ |y| := by
+    have h1 : |b.v| - |y| ≤ |b.v - y| := abs_sub_abs_le_abs_sub _ _
+    rw [abs_sub_comm] at h1
+    have h2 : |y - b.v| ≤ b.r := hy
+    linarith
+  exact RBall.div_sound_of_lower hx hy hdpos hyge hvpos herr hr
 
 /-- Real square root on a strictly positive ball (`0 < lo ≤ b.v - b.r`) with directed rounding:
     `|√x - √v| ≤ r / (2 * √lo)`. -/
@@ -565,6 +621,125 @@ theorem CBall.distZero_le_norm {b : CBall} {z : ℂ} (hz : b.Contains z) :
   · have h1 : ‖b.center‖ - ‖z‖ ≤ ‖b.center - z‖ := norm_sub_norm_le _ _
     rw [norm_sub_rev] at h1
     linarith [CBall.norm_sub_center_le hz]
+
+/-- Complex ball division with directed rounding, away from `w = 0` (`0 < dist ≤ b.distZero`):
+    `(z / w).re = (z.re * w.re + z.im * w.im) / (w.re ^ 2 + w.im ^ 2)` and
+    `(z / w).im = (z.im * w.re - z.re * w.im) / (w.re ^ 2 + w.im ^ 2)`. -/
+theorem CBall.div_sound {a b : CBall} {z w : ℂ}
+    {dist vre erre rre vim erim rim : ℝ}
+    (hz : a.Contains z) (hw : b.Contains w)
+    (hdpos : 0 < dist) (hdle : dist ≤ b.distZero)
+    (hre_err :
+      |vre - (a.re.v * b.re.v + a.im.v * b.im.v) / (b.re.v ^ 2 + b.im.v ^ 2)| ≤ erre)
+    (hre_r :
+      let nre := a.re.v * b.re.v + a.im.v * b.im.v
+      let rnre :=
+        (|a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) +
+        (|a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r)
+      let d0 := b.re.v ^ 2 + b.im.v ^ 2
+      let rden :=
+        (2 * |b.re.v| * b.re.r + b.re.r ^ 2) +
+        (2 * |b.im.v| * b.im.r + b.im.r ^ 2)
+      (d0 * rnre + |nre| * rden) / (d0 * dist ^ 2) + erre ≤ rre)
+    (him_err :
+      |vim - (a.im.v * b.re.v - a.re.v * b.im.v) / (b.re.v ^ 2 + b.im.v ^ 2)| ≤ erim)
+    (him_r :
+      let nim := a.im.v * b.re.v - a.re.v * b.im.v
+      let rnim :=
+        (|a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) +
+        (|a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r)
+      let d0 := b.re.v ^ 2 + b.im.v ^ 2
+      let rden :=
+        (2 * |b.re.v| * b.re.r + b.re.r ^ 2) +
+        (2 * |b.im.v| * b.im.r + b.im.r ^ 2)
+      (d0 * rnim + |nim| * rden) / (d0 * dist ^ 2) + erim ≤ rim) :
+    let hre0 : 0 ≤ rre := by
+      have h1 : 0 ≤ a.re.r := a.re.hr
+      have h2 : 0 ≤ a.im.r := a.im.hr
+      have h3 : 0 ≤ b.re.r := b.re.hr
+      have h4 : 0 ≤ b.im.r := b.im.hr
+      have h5 : 0 ≤ erre := le_trans (abs_nonneg _) hre_err
+      have hnn : 0 ≤
+          ((b.re.v ^ 2 + b.im.v ^ 2) *
+              ((|a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) +
+                (|a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r)) +
+            |a.re.v * b.re.v + a.im.v * b.im.v| *
+              ((2 * |b.re.v| * b.re.r + b.re.r ^ 2) +
+                (2 * |b.im.v| * b.im.r + b.im.r ^ 2))) /
+            ((b.re.v ^ 2 + b.im.v ^ 2) * dist ^ 2) + erre := by positivity
+      exact le_trans hnn hre_r
+    let him0 : 0 ≤ rim := by
+      have h1 : 0 ≤ a.re.r := a.re.hr
+      have h2 : 0 ≤ a.im.r := a.im.hr
+      have h3 : 0 ≤ b.re.r := b.re.hr
+      have h4 : 0 ≤ b.im.r := b.im.hr
+      have h5 : 0 ≤ erim := le_trans (abs_nonneg _) him_err
+      have hnn : 0 ≤
+          ((b.re.v ^ 2 + b.im.v ^ 2) *
+              ((|a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) +
+                (|a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r)) +
+            |a.im.v * b.re.v - a.re.v * b.im.v| *
+              ((2 * |b.re.v| * b.re.r + b.re.r ^ 2) +
+                (2 * |b.im.v| * b.im.r + b.im.r ^ 2))) /
+            ((b.re.v ^ 2 + b.im.v ^ 2) * dist ^ 2) + erim := by positivity
+      exact le_trans hnn him_r
+    (CBall.mk ⟨vre, rre, hre0⟩ ⟨vim, rim, him0⟩).Contains (z / w) := by
+  have hcb : b.Contains b.center := by
+    simp [CBall.Contains, CBall.center, RBall.Contains, b.re.hr, b.im.hr]
+  have hnorm_w : dist ≤ ‖w‖ := le_trans hdle (CBall.distZero_le_norm hw)
+  have hnorm_c : dist ≤ ‖b.center‖ := le_trans hdle (CBall.distZero_le_norm hcb)
+  have hd2_pos : 0 < dist ^ 2 := by positivity
+  have hnormSq_w_eq : w.re * w.re + w.im * w.im = ‖w‖ ^ 2 := by
+    rw [← Complex.normSq_apply, Complex.normSq_eq_norm_sq]
+  have hnormSq_c_eq : b.re.v ^ 2 + b.im.v ^ 2 = ‖b.center‖ ^ 2 := by
+    have h := Complex.normSq_eq_norm_sq b.center
+    rw [Complex.normSq_apply] at h
+    simpa [CBall.center, sq] using h
+  have hd0_pos : 0 < b.re.v ^ 2 + b.im.v ^ 2 := by
+    rw [hnormSq_c_eq]
+    exact lt_of_lt_of_le hd2_pos (pow_le_pow_left₀ hdpos.le hnorm_c 2)
+  have hd0_abs : |b.re.v ^ 2 + b.im.v ^ 2| = b.re.v ^ 2 + b.im.v ^ 2 :=
+    abs_of_pos hd0_pos
+  have hw_den_ge : dist ^ 2 ≤ |w.re * w.re + w.im * w.im| := by
+    rw [hnormSq_w_eq, abs_of_nonneg (sq_nonneg _)]
+    exact pow_le_pow_left₀ hdpos.le hnorm_w 2
+  -- Build numerator real balls via `RBall.mul_sound`, `RBall.add_sound`, `RBall.sub_sound`
+  have hrr := RBall.mul_sound hz.1 hw.1 (vHat := a.re.v * b.re.v) (err := 0)
+    (rHat := |a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) (by simp) (by linarith)
+  have hii := RBall.mul_sound hz.2 hw.2 (vHat := a.im.v * b.im.v) (err := 0)
+    (rHat := |a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r) (by simp) (by linarith)
+  have hnumRe := RBall.add_sound hrr hii
+    (vHat := a.re.v * b.re.v + a.im.v * b.im.v) (err := 0)
+    (rHat := (|a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) +
+      (|a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r)) (by simp) (by linarith)
+  have hir := RBall.mul_sound hz.2 hw.1 (vHat := a.im.v * b.re.v) (err := 0)
+    (rHat := |a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) (by simp) (by linarith)
+  have hri := RBall.mul_sound hz.1 hw.2 (vHat := a.re.v * b.im.v) (err := 0)
+    (rHat := |a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r) (by simp) (by linarith)
+  have hnumIm := RBall.sub_sound hir hri
+    (vHat := a.im.v * b.re.v - a.re.v * b.im.v) (err := 0)
+    (rHat := (|a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) +
+      (|a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r)) (by simp) (by linarith)
+  -- Build denominator real ball `w.re ^ 2 + w.im ^ 2`
+  have hwrr := RBall.mul_sound hw.1 hw.1 (vHat := b.re.v ^ 2) (err := 0)
+    (rHat := 2 * |b.re.v| * b.re.r + b.re.r ^ 2) (by simp [sq]) (by nlinarith)
+  have hwii := RBall.mul_sound hw.2 hw.2 (vHat := b.im.v ^ 2) (err := 0)
+    (rHat := 2 * |b.im.v| * b.im.r + b.im.r ^ 2) (by simp [sq]) (by nlinarith)
+  have hden := RBall.add_sound hwrr hwii
+    (vHat := b.re.v ^ 2 + b.im.v ^ 2) (err := 0)
+    (rHat := (2 * |b.re.v| * b.re.r + b.re.r ^ 2) + (2 * |b.im.v| * b.im.r + b.im.r ^ 2))
+    (by simp) (by linarith)
+  constructor
+  · have hdivRe := RBall.div_sound_of_lower hnumRe hden hd2_pos hw_den_ge
+      (by rwa [hd0_abs]) hre_err (by simpa [hd0_abs] using hre_r)
+    have hre_eq : (z / w).re = (z.re * w.re + z.im * w.im) / (w.re * w.re + w.im * w.im) := by
+      rw [Complex.div_re, ← add_div, Complex.normSq_apply]
+    rwa [hre_eq]
+  · have hdivIm := RBall.div_sound_of_lower hnumIm hden hd2_pos hw_den_ge
+      (by rwa [hd0_abs]) him_err (by simpa [hd0_abs] using him_r)
+    have him_eq : (z / w).im = (z.im * w.re - z.re * w.im) / (w.re * w.re + w.im * w.im) := by
+      rw [Complex.div_im, ← sub_div, Complex.normSq_apply]
+    rwa [him_eq]
 
 /-- Every point on the closed segment `[b.center, z]` stays inside the convex rectangle `b`. -/
 theorem CBall.segment_subset {b : CBall} {z : ℂ} (hz : b.Contains z)
@@ -862,5 +1037,166 @@ theorem RBall.monotone_rounding_sound {α : Type*} [PartialOrder α]
   have hx1 : lo ≤ x := le_trans hlo (by linarith [(abs_sub_le_iff.mp hx).2])
   have hx2 : x ≤ hi := le_trans (by linarith [(abs_sub_le_iff.mp hx).1]) hhi
   exact le_antisymm (hagree ▸ hmono hx2) (hmono hx1)
+
+/-! ### Candidate-set containment (`CBallSet`) and inductive EML circuit soundness -/
+
+/-- A candidate set of complex balls (`Ball[]` in `ball-engine.ts`). -/
+abbrev CBallSet := List CBall
+
+/-- Candidate-set containment: at least one ball in `bs` contains `z`. -/
+def ContainsAny (bs : List CBall) (z : ℂ) : Prop :=
+  ∃ b ∈ bs, b.Contains z
+
+/-- Replacing two candidate balls `a, b` in a list with their `unite` hull preserves
+    `ContainsAny` (`capBalls` in `ball-engine.ts`). -/
+theorem ContainsAny_unite {bs rest : List CBall} {a b : CBall} {z : ℂ}
+    {vre rre vim rim : ℝ}
+    (hz : ContainsAny bs z)
+    (hcover : ∀ c ∈ bs, c = a ∨ c = b ∨ c ∈ rest)
+    (hare : |a.re.v - vre| + a.re.r ≤ rre) (hbre : |b.re.v - vre| + b.re.r ≤ rre)
+    (haim : |a.im.v - vim| + a.im.r ≤ rim) (hbim : |b.im.v - vim| + b.im.r ≤ rim) :
+    let hrre : 0 ≤ rre := le_trans (add_nonneg (abs_nonneg _) a.re.hr) hare
+    let hrim : 0 ≤ rim := le_trans (add_nonneg (abs_nonneg _) a.im.hr) haim
+    ContainsAny (CBall.mk ⟨vre, rre, hrre⟩ ⟨vim, rim, hrim⟩ :: rest) z := by
+  obtain ⟨c, hc_mem, hc_z⟩ := hz
+  rcases hcover c hc_mem with rfl | rfl | hc_rest
+  · exact ⟨_, List.mem_cons_self, CBall.unite_sound (Or.inl hc_z) hare hbre haim hbim⟩
+  · exact ⟨_, List.mem_cons_self, CBall.unite_sound (Or.inr hc_z) hare hbre haim hbim⟩
+  · exact ⟨c, List.mem_cons_of_mem _ hc_rest, hc_z⟩
+
+/-- Multi-candidate EML gate output: flat-map `expList` over `xs`, `lnList` over `ys`,
+    and combine every pair `(ex, l)` via `subPair`. -/
+def gateBalls (expList lnList : CBall → List CBall) (subPair : CBall → CBall → CBall)
+    (xs ys : List CBall) : List CBall :=
+  (xs.flatMap expList).flatMap fun ex =>
+    (ys.flatMap lnList).map fun l => subPair ex l
+
+/-- Candidate-set soundness of the EML gate: if `xs` contains `x`, `ys` contains `y`,
+    `expList` encloses `exp x`, `lnList` encloses `lowerLog y`, and `subPair` encloses
+    their difference, then `gateBalls expList lnList subPair xs ys` contains `eml x y`. -/
+theorem ContainsAny_gate {xs ys : List CBall} {x y : ℂ}
+    {expList lnList : CBall → List CBall}
+    {subPair : CBall → CBall → CBall}
+    (hx : ContainsAny xs x)
+    (hy : ContainsAny ys y)
+    (hexp : ∀ bx ∈ xs, bx.Contains x → ContainsAny (expList bx) (Complex.exp x))
+    (hln : ∀ by_ ∈ ys, by_.Contains y → ContainsAny (lnList by_) (lowerLog y))
+    (hsub : ∀ ex l, ex.Contains (Complex.exp x) → l.Contains (lowerLog y) →
+      (subPair ex l).Contains (eml x y)) :
+    ContainsAny (gateBalls expList lnList subPair xs ys) (eml x y) := by
+  obtain ⟨bx, hbx_mem, hbx_x⟩ := hx
+  obtain ⟨by_, hby_mem, hby_y⟩ := hy
+  obtain ⟨ex, hex_mem, hex_c⟩ := hexp bx hbx_mem hbx_x
+  obtain ⟨l, hl_mem, hl_c⟩ := hln by_ hby_mem hby_y
+  have hex_fm : ex ∈ xs.flatMap expList :=
+    List.mem_flatMap.mpr ⟨bx, hbx_mem, hex_mem⟩
+  have hl_fm : l ∈ ys.flatMap lnList :=
+    List.mem_flatMap.mpr ⟨by_, hby_mem, hl_mem⟩
+  refine ⟨subPair ex l, ?_, hsub ex l hex_c hl_c⟩
+  exact List.mem_flatMap.mpr ⟨ex, hex_fm, List.mem_map_of_mem hl_fm⟩
+
+/-- Full structural soundness of multi-candidate ball evaluation on any `EmlTree`:
+    if `oneBalls` encloses `(1 : ℂ)` and `gateOp` preserves candidate containment
+    for `eml` at every gate, then `t.eval oneBalls gateOp` contains `t.eval (1 : ℂ) eml`. -/
+theorem EmlTree.eval_ball_sound
+    (oneBalls : List CBall)
+    (gateOp : List CBall → List CBall → List CBall)
+    (hone : ContainsAny oneBalls (1 : ℂ))
+    (hgate : ∀ xs ys x y, ContainsAny xs x → ContainsAny ys y →
+      ContainsAny (gateOp xs ys) (eml x y))
+    (t : EmlTree) :
+    ContainsAny (t.eval oneBalls gateOp) (t.eval (1 : ℂ) eml) := by
+  induction t with
+  | one => exact hone
+  | eml a b iha ihb => exact hgate _ _ _ _ iha ihb
+
+/-- Specialization of `EmlTree.eval_ball_sound` to a flat-mapped gate (`gateBalls`)
+    followed by a sound candidate-capping / uniting pass `cap`. -/
+theorem EmlTree.eval_gateBalls_sound
+    (oneBalls : List CBall)
+    (expList lnList : CBall → List CBall)
+    (subPair : CBall → CBall → CBall)
+    (cap : List CBall → List CBall)
+    (hone : ContainsAny oneBalls (1 : ℂ))
+    (hexp : ∀ bx x, bx.Contains x → ContainsAny (expList bx) (Complex.exp x))
+    (hln : ∀ by_ y, by_.Contains y → ContainsAny (lnList by_) (lowerLog y))
+    (hsub : ∀ ex l u v, ex.Contains u → l.Contains v → (subPair ex l).Contains (u - v))
+    (hcap : ∀ bs z, ContainsAny bs z → ContainsAny (cap bs) z)
+    (t : EmlTree) :
+    ContainsAny
+      (t.eval oneBalls (fun xs ys => cap (gateBalls expList lnList subPair xs ys)))
+      (t.eval (1 : ℂ) eml) :=
+  EmlTree.eval_ball_sound oneBalls (fun xs ys => cap (gateBalls expList lnList subPair xs ys))
+    hone
+    (fun _ _ _ _ hx hy =>
+      hcap _ _ (ContainsAny_gate hx hy
+        (fun bx _ hbx => hexp bx _ hbx)
+        (fun by_ _ hby => hln by_ _ hby)
+        (fun ex l hex hl => hsub ex l _ _ hex hl)))
+    t
+
+/-- Candidate-set monotone-rounding certification for the real part:
+    if `bs` contains `z` and every candidate in `bs` has outward-rounded real endpoints
+    that round to `target`, then `round z.re = target`. -/
+theorem ContainsAny_monotone_rounding_re {α : Type*} [PartialOrder α]
+    {round : ℝ → α} (hmono : Monotone round)
+    {bs : List CBall} {z : ℂ} {target : α}
+    (hz : ContainsAny bs z)
+    (hagree : ∀ b ∈ bs, ∃ lo hi, lo ≤ b.re.v - b.re.r ∧ b.re.v + b.re.r ≤ hi ∧
+      round lo = target ∧ round hi = target) :
+    round z.re = target := by
+  obtain ⟨b, hb_mem, hb_z⟩ := hz
+  obtain ⟨lo, hi, hlo, hhi, hlo_eq, hhi_eq⟩ := hagree b hb_mem
+  exact (RBall.monotone_rounding_sound hmono hlo hhi hb_z.1 (hlo_eq.trans hhi_eq.symm)).trans hlo_eq
+
+/-- Candidate-set monotone-rounding certification for the imaginary part:
+    if `bs` contains `z` and every candidate in `bs` has outward-rounded imaginary endpoints
+    that round to `target`, then `round z.im = target`. -/
+theorem ContainsAny_monotone_rounding_im {α : Type*} [PartialOrder α]
+    {round : ℝ → α} (hmono : Monotone round)
+    {bs : List CBall} {z : ℂ} {target : α}
+    (hz : ContainsAny bs z)
+    (hagree : ∀ b ∈ bs, ∃ lo hi, lo ≤ b.im.v - b.im.r ∧ b.im.v + b.im.r ≤ hi ∧
+      round lo = target ∧ round hi = target) :
+    round z.im = target := by
+  obtain ⟨b, hb_mem, hb_z⟩ := hz
+  obtain ⟨lo, hi, hlo, hhi, hlo_eq, hhi_eq⟩ := hagree b hb_mem
+  exact (RBall.monotone_rounding_sound hmono hlo hhi hb_z.2 (hlo_eq.trans hhi_eq.symm)).trans hlo_eq
+
+/-- End-to-end certified readout for the real part of any EML circuit `t`:
+    if every candidate in the final output list `t.eval oneBalls gateOp` has outward-rounded
+    real endpoints rounding to `target`, then `round (t.eval (1 : ℂ) eml).re = target`. -/
+theorem EmlTree.eval_ball_rounding_re {α : Type*} [PartialOrder α]
+    {round : ℝ → α} (hmono : Monotone round)
+    (oneBalls : List CBall)
+    (gateOp : List CBall → List CBall → List CBall)
+    (hone : ContainsAny oneBalls (1 : ℂ))
+    (hgate : ∀ xs ys x y, ContainsAny xs x → ContainsAny ys y →
+      ContainsAny (gateOp xs ys) (eml x y))
+    (t : EmlTree) {target : α}
+    (hagree : ∀ b ∈ t.eval oneBalls gateOp, ∃ lo hi,
+      lo ≤ b.re.v - b.re.r ∧ b.re.v + b.re.r ≤ hi ∧
+      round lo = target ∧ round hi = target) :
+    round (t.eval (1 : ℂ) eml).re = target :=
+  ContainsAny_monotone_rounding_re hmono
+    (EmlTree.eval_ball_sound oneBalls gateOp hone hgate t) hagree
+
+/-- End-to-end certified readout for the imaginary part of any EML circuit `t`:
+    if every candidate in the final output list `t.eval oneBalls gateOp` has outward-rounded
+    imaginary endpoints rounding to `target`, then `round (t.eval (1 : ℂ) eml).im = target`. -/
+theorem EmlTree.eval_ball_rounding_im {α : Type*} [PartialOrder α]
+    {round : ℝ → α} (hmono : Monotone round)
+    (oneBalls : List CBall)
+    (gateOp : List CBall → List CBall → List CBall)
+    (hone : ContainsAny oneBalls (1 : ℂ))
+    (hgate : ∀ xs ys x y, ContainsAny xs x → ContainsAny ys y →
+      ContainsAny (gateOp xs ys) (eml x y))
+    (t : EmlTree) {target : α}
+    (hagree : ∀ b ∈ t.eval oneBalls gateOp, ∃ lo hi,
+      lo ≤ b.im.v - b.im.r ∧ b.im.v + b.im.r ≤ hi ∧
+      round lo = target ∧ round hi = target) :
+    round (t.eval (1 : ℂ) eml).im = target :=
+  ContainsAny_monotone_rounding_im hmono
+    (EmlTree.eval_ball_sound oneBalls gateOp hone hgate t) hagree
 
 end Eml.Ball
