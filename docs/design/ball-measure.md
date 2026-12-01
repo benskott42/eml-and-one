@@ -198,7 +198,7 @@ Rounds, all corpora:
 | 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
 | 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
 
-Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. The paragraph and the shadow below are that run. They are historical: the default exact engine has been the ball since PR #149 (v1.1.0). The current corpus listing is `docs/design/ball-engine-round12-listing.txt`, measured on `d5f4072`. On the round-10 commit, ball genuine wrong was 0. The only oracle-flagged ball rows were the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate on that commit was `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
+Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. The paragraph and the shadow below are that run. They are historical: the default exact engine has been the ball since PR #149 (v1.1.0). On the round-10 commit, ball genuine wrong was 0. The only oracle-flagged ball rows were the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate on that commit was `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
 
 ### Shadow run (AC-8)
 
@@ -271,7 +271,7 @@ Full 3,275-row pre-flip gate (`golden` 203 + `fuzz` 3,000 + `open` 72) immediate
 | Today median / p95 ms | 49 / 5,133 |
 | Ball median / p95 ms | **41 / 140** |
 
-The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`). The rescore on `d5f4072` is `docs/design/ball-engine-round12-listing.txt`.
+The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`).
 
 ### Reproduce
 
