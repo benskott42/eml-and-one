@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-- **The ball engine is the default exact engine** (v1.1.0). The legacy point engine is still available behind `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
+- **The ball engine is the default exact engine** (v1.1.0). The point engine is a test oracle only; there is no user opt-out.
 - **Independent review of `main` at e1d2033 (v1.1.1), done 2026-11-30:**
   - **Fuzz:** a fresh fuzz on seeds 9101–9103, which no earlier run used. Of 3,000 expressions, 2,577 were certified. **0 are wrong** against 2,500-digit mpmath. There were 0 errors and 0 app/wire mismatches.
   - **Suites:** `tsc`, lint, and all 8 golden shards (plain and wire) pass. Check shards 0–1 pass locally; shards 2–5 were still running when this was written. CI ran the full suite green on PRs #149, #153 and #154.
