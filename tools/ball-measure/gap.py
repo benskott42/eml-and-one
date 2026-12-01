@@ -5,8 +5,11 @@ Requires mpmath 1.4.1, the same oracle as the round-12 listing. One JSON path
 (a file with a "rows" array), not a directory:
 
   python3 tools/ball-measure/gap.py docs/design/ball-engine-round12.json
+  python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json
 
-Counts are unique sources.
+Counts are unique sources. --rows repeats those counts, then one tab-separated
+line per source (class, source, point text, ball text): W1, then W2, then W3,
+first JSON occurrence within each class.
 
 W1. The ball prints a bound and point's printed part is a finite nonzero.
 W2. The ball prints a bound and the 2,500-digit oracle part has absolute value
@@ -25,10 +28,15 @@ from compare import ZERO_ABS, eval_mp, mp  # noqa: E402
 if getattr(mp, "__version__", None) != "1.4.1":
     sys.exit(f"gap.py requires mpmath 1.4.1, found {getattr(mp, '__version__', 'unknown')}")
 
-if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
-    sys.exit("usage: python3 tools/ball-measure/gap.py <rows.json>")
+argv = sys.argv[1:]
+show_rows = False
+if argv and argv[0] == "--rows":
+    show_rows = True
+    argv = argv[1:]
+if len(argv) != 1 or argv[0].startswith("-"):
+    sys.exit("usage: python3 tools/ball-measure/gap.py [--rows] <rows.json>")
 
-with open(sys.argv[1], encoding="utf-8") as fh:
+with open(argv[0], encoding="utf-8") as fh:
     rows = json.load(fh)["rows"]
 
 # A printed mantissa: digits of the coefficient, not the ×10^ exponent.
@@ -56,6 +64,16 @@ def point_part(report, part):
 
 
 w1, w2, w3 = set(), set(), set()
+listed = {"W1": [], "W2": [], "W3": []}
+
+
+def keep(bucket, label, source, point_text, ball_text):
+    if source in bucket:
+        return
+    bucket.add(source)
+    listed[label].append((source, "" if point_text is None else point_text, "" if ball_text is None else ball_text))
+
+
 for row in rows:
     today, ball, source = row["today"], row["ball"], row["source"]
     if not (shows(today) and shows(ball) and today["status"] == "certified" and ball["status"] == "certified"):
@@ -71,17 +89,22 @@ for row in rows:
                 continue
             printed = point_part(today, part)
             if printed is not None and printed != 0:
-                w1.add(source)
+                keep(w1, "W1", source, today.get("text"), ball.get("text"))
             true = want.real if part == "re" else want.imag
             if not mp.isnan(true) and abs(true) <= ZERO_ABS:
-                w2.add(source)
+                keep(w2, "W2", source, today.get("text"), ball.get("text"))
         continue
     shorter = printed_digits(today.get("text")) - printed_digits(ball.get("text"))
     if 1 <= shorter <= 3:
-        w3.add(source)
+        keep(w3, "W3", source, today.get("text"), ball.get("text"))
 
 print(f"mpmath {mp.__version__}")
 print(f"rows {len(rows)}")
 print(f"W1 {len(w1)}")
 print(f"W2 {len(w2)}")
 print(f"W3 {len(w3)}")
+if show_rows:
+    print("class\tsource\tpoint\tball")
+    for label in ("W1", "W2", "W3"):
+        for source, point_text, ball_text in listed[label]:
+            print(f"{label}\t{source}\t{point_text}\t{ball_text}")
