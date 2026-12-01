@@ -4,55 +4,25 @@
 export type ExactEngine = typeof import("@/lib/eml/exact");
 
 const ENGINE_KEY = "eml-engine";
-let engineStored: "point" | "ball" = "ball";
-let engineLoaded = false;
-const engineListeners = new Set<() => void>();
+let engineKeyCleared = false;
 
-/**
- * The exact engine the screen asks for, a per-viewer setting kept in localStorage.
- * The ball engine (docs/design/ball-engine.md) is the default; the "Ball engine"
- * switch beside the mode buttons can fall back to the legacy point engine.
- * `?engine=ball` and `?engine=point` in the URL set it too.
- */
-export function exactEngineName(): "point" | "ball" {
-  if (typeof window === "undefined") return "ball";
-  if (!engineLoaded) {
-    engineLoaded = true;
-    try {
-      const asked = new URLSearchParams(window.location.search).get("engine");
-      if (asked === "ball" || asked === "point") window.localStorage.setItem(ENGINE_KEY, asked);
-      engineStored = window.localStorage.getItem(ENGINE_KEY) === "point" ? "point" : "ball";
-    } catch {
-      engineStored = "ball";
-    }
-  }
-  return engineStored;
-}
-
-export function subscribeExactEngine(listener: () => void) {
-  engineListeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== ENGINE_KEY) return;
-    engineStored = event.newValue === "point" ? "point" : "ball";
-    engineLoaded = true;
-    listener();
-  };
-  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
-  return () => {
-    engineListeners.delete(listener);
-    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
-  };
-}
-
-export function writeExactEngine(next: "point" | "ball") {
-  engineStored = next;
-  engineLoaded = true;
+/** Drop a sticky engine choice left by an older build. The query string is not read. */
+function clearLegacyEngineKey() {
+  if (typeof window === "undefined" || engineKeyCleared) return;
+  engineKeyCleared = true;
   try {
-    window.localStorage.setItem(ENGINE_KEY, next);
+    window.localStorage.removeItem(ENGINE_KEY);
   } catch {
-    /* private mode and blocked storage still switch for this visit */
+    /* private mode */
   }
-  for (const listener of engineListeners) listener();
+}
+
+clearLegacyEngineKey();
+
+/** The screen's exact engine. A `?engine=` query does not change it. */
+export function exactEngineName(): "ball" {
+  clearLegacyEngineKey();
+  return "ball";
 }
 
 let exactEngine: ExactEngine | null = null;

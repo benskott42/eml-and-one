@@ -9,13 +9,12 @@ import { exactReport, type ExactReport, type Z } from "./exact";
 import { isolateCircuit, substitute, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
-/** Which exact engine decides: today's point engine, or the ball engine (docs/design/ball-engine.md). */
+/** Explicit engine argument for tests and tools (docs/design/ball-engine.md). Shipped callers leave the default. */
 export type ExactEngineName = "point" | "ball";
 
-/** The engine tests and scripts use: ball is the default; EML_ENGINE=point selects the legacy point engine. */
+/** The engine tests and scripts use. Shipped callers get the ball engine. A check passes an engine argument to select the test oracle. */
 export function defaultExactEngine(): ExactEngineName {
-  const env = typeof process !== "undefined" ? process.env : undefined;
-  return env?.EML_ENGINE === "point" ? "point" : "ball";
+  return "ball";
 }
 
 /** The report from the chosen engine. */

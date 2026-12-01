@@ -99,12 +99,19 @@ const checkModule: CheckModule = {
     // Float against a bound part: inside the bound it cannot differ; outside, and above the screen's dust, it does.
     if (beyondFloatBound({ re: 1.7320508075688772, im: 1e-17 }, { re: 1.7320508075688772, im: 0 }, { im: 16 })) ctx.fail("FAIL ball-float: float inside the bound flagged");
     if (!beyondFloatBound({ re: 1.7320508075688772, im: 1e-3 }, { re: 1.7320508075688772, im: 0 }, { im: 200 })) ctx.fail("FAIL ball-float: float outside the bound not flagged");
-    // The flag: the engine argument picks the engine; ball is the default unless EML_ENGINE=point.
+    // The engine argument picks the engine. The default is the ball engine, and EML_ENGINE does not change it.
     const node = compileExpression("sqrt(2)", {});
     if (engineReport(node, {}, {}, "ball").engine !== "ball") ctx.fail("FAIL ball-flag: engine 'ball' did not run the ball engine");
     if (engineReport(node, {}, {}, "point").engine !== undefined) ctx.fail("FAIL ball-flag: engine 'point' ran the ball engine");
-    if (process.env.EML_ENGINE !== "point" && engineReport(node).engine !== "ball") ctx.fail("FAIL ball-flag: the default is not the ball engine");
-    if (process.env.EML_ENGINE === "point" && engineReport(node).engine !== undefined) ctx.fail("FAIL ball-flag: EML_ENGINE=point did not select the point engine");
+    if (engineReport(node).engine !== "ball") ctx.fail("FAIL ball-flag: the default is not the ball engine");
+    const previousEngine = process.env.EML_ENGINE;
+    process.env.EML_ENGINE = "point";
+    try {
+      if (engineReport(node).engine !== "ball") ctx.fail("FAIL ball-flag: EML_ENGINE=point changed the default");
+    } finally {
+      if (previousEngine === undefined) delete process.env.EML_ENGINE;
+      else process.env.EML_ENGINE = previousEngine;
+    }
     if (reportText(exactReport(node)) !== reportText(engineReport(node, {}, {}, "ball"))) ctx.fail("FAIL ball-flag: sqrt(2) differs between engines");
     // Default engine: the lifted row is check 186's pin, and ln(0*(−1)) is main's text (e9b4186).
     const todayRows: Array<[string, string]> = [
