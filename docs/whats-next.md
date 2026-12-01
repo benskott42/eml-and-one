@@ -13,15 +13,18 @@
   - **Ball `0^i` / `(-0)^i`:** now refused (check 197).
 - **Speed:** on the probes, the ball engine took about 60–260 ms per expression, and the point engine took about 2–13 s on the same inputs.
 
-## 1. Do now: progress (2026-11-30)
+## 1. Do now: progress (2026-11-30 to 12-01)
 
 - **Nightly fuzz:** a manual run was triggered (run 46552337927). Seed 1's 60-minute timeouts came from the old point engine. On the ball engine, seed 1 takes 90 s with 0 wrong against mpmath. It does find **one app/wire mismatch**, which fails slot 0:
   - `tan(inf/i)` is refused in-process but certified `−i` (the true value) over the worker wire.
   - Cause: the guard at `lib/eml/ball-engine.ts:1456` refuses an infinite sum operand. It depends on compile-time notes (`precisionNoteOf`, `builtSumOf`, `builtSubOf`) that the wire format does not carry, so on the wire it never fires.
-  - Fixed in PR #155: the wire now carries those notes, so both paths refuse. Check 201 pins it. Seeds 1 and 9101–9103 give 0 mismatches and 0 wrong.
+  - Fixed in PR #155: the wire now carries those notes, so both paths refuse. Check 201 pins it.
+  - **#155 introduced a wrong certificate, fixed in #157.** Its cycle guard could skip gates on the way to the root. The root then fell back to token 0, the constant 1: `acosh(-1+10^-120 i)/(-1-10^-120 i)` showed `1` over the wire. It was live on the site for about an hour. Nightly fuzz seed 42 found it. #157 packs the note operands after the circuit instead, and a missing root is now an error.
   - 29 other infinity sums agree on both paths and are correct.
-- **Dependabot #151 and #152:** one-line pin bumps; CI passes 16/16. PR CI exercises neither step: the site upload and deploy only run in a Pages deploy from `main`. They match the versions of the neighbouring actions (download-artifact v8, configure-pages v6, upload-pages-artifact v5). Being merged one at a time, watching each Pages run; a failure leaves the last deploy live.
-- **Branches:** 53 stale remote branches (list in the review notes). Each has a merged or closed PR, except 7 with no PR: `cursor/saved-long-literals-a4e8`, `cursor/exact-skip-410e`, `cursor/fix-enclose-soundness`, `cursor/fix-library-series-v11`, `mathbot/r5-checkpoint`, `docs/handoff-2026-11-29` and `claude/followup-trailing-digit`. The 46 branches with a PR are being deleted; GitHub can restore any of them from its PR page. The 7 without a PR are kept until someone looks at them.
+- **The nightly fuzz also found a wrong certificate in the ball engine itself** (seed 47, live since v1.1.0), fixed in #158. The ball key for an inverse-trig value named only the argument, so `acos(z)` and `acosh(z)` shared a key: `acos(-i) - acosh(-i)` was certified `0`. Nearly every difference of two different inverse functions of one argument was wrong (204 wrong parts over 183 pairs). The key now names the function; check 202 pins it.
+- **Lesson:** the "0 wrong on 3,275 rows" corpus did not cover these inputs, and two wrong answers turned up in the nightly's first two runs on the ball engine. Watch the nightly closely for a few weeks. Before merging any engine or wire change, run several fresh fuzz seeds, not only the fixed seed. A short, mixed-function corpus (pairs of different functions of one argument) would have caught #158's bug.
+- **Dependabot #151 and #152:** merged. Both Pages deploys succeeded; the site upload and the new deploy-pages work.
+- **Branches:** 46 stale branches with a merged or closed PR were deleted (their SHAs are recorded, and GitHub can restore any of them from its PR page). 7 with no PR are kept until someone looks at them: `cursor/saved-long-literals-a4e8`, `cursor/exact-skip-410e`, `cursor/fix-enclose-soundness`, `cursor/fix-library-series-v11`, `mathbot/r5-checkpoint`, `docs/handoff-2026-11-29` and `claude/followup-trailing-digit`.
 - **node_modules hazard:** documented in the README's Develop section.
 
 ## 1. Do now (small, high value)
