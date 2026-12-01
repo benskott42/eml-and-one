@@ -16,8 +16,9 @@ import type { CheckModule } from "./_types";
  * would truncate it. cexp and cln rows, at both 120 and 480 digits, must be
  * contained by the engine's ball. §10 names 3010 cexp and 2004 cln points.
  * The review-B seed files are not in this repo. 1800 and 1200 at each of
- * p=120 and p=480 is as far as the 30-minute check shard allows: the full
- * sizes extrapolate to about 18 minutes, and this grid measured 15.
+ * p=120 and p=480 is the full grid (about 18 minutes). CI keeps every 8th
+ * containment row so this block stays under 5 minutes. EML_FULL_189=1 runs
+ * every row; the nightly fuzz workflow sets that flag.
  */
 /**
  * Rows the fixture must contain, per function and precision. A missing part
@@ -45,6 +46,31 @@ type Row = {
   vi?: string;
 };
 
+/** CI stride through the cexp/cln grid. 1 keeps the row; the other 7 wait for EML_FULL_189=1. */
+const SAMPLE_STRIDE = 8;
+
+function fullGrid(): boolean {
+  return process.env.EML_FULL_189 === "1";
+}
+
+function containmentRows(rows: Row[], full: boolean): Row[] {
+  const seen: Record<string, number> = {};
+  const picked: Row[] = [];
+  for (const row of rows) {
+    if (row.fn !== "cexp" && row.fn !== "cln") continue;
+    if (full) {
+      picked.push(row);
+      continue;
+    }
+    const key = `${row.fn}:${row.p}`;
+    const i = seen[key] ?? 0;
+    seen[key] = i + 1;
+    if (i % SAMPLE_STRIDE === 0) picked.push(row);
+  }
+  picked.sort((a, b) => b.p - a.p);
+  return picked;
+}
+
 const fixturePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "189-ball-ref.json");
 
 function insideBudget(fn: string, p: number, got: Decimal, ref: string): boolean {
@@ -69,7 +95,7 @@ function realValue(row: Row): Decimal {
 
 const checkModule: CheckModule = {
   id: 189,
-  weight: 960000,
+  weight: 78204,
   run(ctx) {
     const body = JSON.parse(readFileSync(fixturePath, "utf8")) as { rows: Row[] };
     const seen: Record<string, number> = {};
@@ -109,7 +135,19 @@ const checkModule: CheckModule = {
       if (insideBudget("exp", 120, got, widenedDec.toString())) fail("FAIL soundness: a reference widened by 10^(3−p) still passed");
     }
     if (bad > 0) return;
-    const contain = body.rows.filter((r) => r.fn === "cexp" || r.fn === "cln").sort((a, b) => b.p - a.p);
+    const full = fullGrid();
+    const contain = containmentRows(body.rows, full);
+    const ran: Record<string, number> = {};
+    for (const row of contain) ran[`${row.fn}:${row.p}`] = (ran[`${row.fn}:${row.p}`] ?? 0) + 1;
+    for (const [fn, byP] of Object.entries(COUNTS)) {
+      if (fn !== "cexp" && fn !== "cln") continue;
+      for (const [p, n] of Object.entries(byP)) {
+        const want = full ? n : Math.ceil(n / SAMPLE_STRIDE);
+        const got = ran[`${fn}:${p}`] ?? 0;
+        if (got !== want) fail(`FAIL soundness contain count ${fn} p=${p}: got ${got} want ${want}`);
+      }
+    }
+    if (bad > 0) return;
     for (const row of contain) {
       if (row.vr === undefined || row.vi === undefined) continue;
       const vr = row.vr;

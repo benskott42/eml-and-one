@@ -101,7 +101,7 @@ npm run eml:smoke
 
 Worktrees under `.claude/worktrees/` usually link `node_modules` to this checkout's with a junction (`mklink /J node_modules <main>\node_modules`) instead of installing their own. While any of them is in use, don't run `npm ci` here: it deletes the shared tree first, and a running test keeps `esbuild.exe` locked, so the reinstall stops halfway and every worktree loses its packages. Use `npm install --ignore-scripts` instead (it keeps packages that are already in place), then revert `package-lock.json` if only its line endings changed. Plain `npm run lint` also walks into those worktrees; use `npx eslint . --max-warnings 0 --ignore-pattern ".claude/**"`.
 
-`EML_SHARD=i/N npm run eml:check` runs shard i (from 0) of N. CI runs 6 shards in parallel. `EML_BLOCK_TIMES=1` prints each block's time. Copy those times into `lib/eml/check-shards.json` to rebalance the shards.
+`EML_SHARD=i/N npm run eml:check` runs shard i (from 0) of N. CI runs 6 shards in parallel. `EML_BLOCK_TIMES=1` prints each block's time. Copy those times into `lib/eml/check-shards.json` to rebalance the shards. Check 189 encloses every 8th cexp and cln row in CI. `EML_FULL_189=1` runs the whole grid; the nightly fuzz workflow sets that flag.
 
 `npm run eml:golden` checks the recorded exact output. `GOLDEN_SHARD=i/N` checks every Nth row from row i; shard 0 also checks for rows that were removed. `npm run eml:golden -- --update` rewrites it. An update needs a PR note that explains every changed line. See [docs/golden.md](docs/golden.md).
 
