@@ -231,6 +231,152 @@ theorem RBall.mul_sound {a b : RBall} {x y vHat err rHat : ℝ}
     mul_le_mul hx hy (abs_nonneg _) a.hr
   linarith
 
+/-- Complex ball multiplication with directed rounding:
+    `(z * w).re = z.re * w.re - z.im * w.im`, `(z * w).im = z.re * w.im + z.im * w.re`. -/
+theorem CBall.mul_sound {a b : CBall} {z w : ℂ}
+    {vre erre rre vim erim rim : ℝ}
+    (hz : a.Contains z) (hw : b.Contains w)
+    (hre_err : |vre - (a.re.v * b.re.v - a.im.v * b.im.v)| ≤ erre)
+    (hre_r :
+      (|a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) +
+      (|a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r) + erre ≤ rre)
+    (him_err : |vim - (a.re.v * b.im.v + a.im.v * b.re.v)| ≤ erim)
+    (him_r :
+      (|a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r) +
+      (|a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) + erim ≤ rim) :
+    let hre0 : 0 ≤ rre := by
+      have := add_nonneg
+        (add_nonneg
+          (add_nonneg (add_nonneg (mul_nonneg (abs_nonneg a.re.v) b.re.hr)
+            (mul_nonneg (abs_nonneg b.re.v) a.re.hr)) (mul_nonneg a.re.hr b.re.hr))
+          (add_nonneg (add_nonneg (mul_nonneg (abs_nonneg a.im.v) b.im.hr)
+            (mul_nonneg (abs_nonneg b.im.v) a.im.hr)) (mul_nonneg a.im.hr b.im.hr)))
+        (le_trans (abs_nonneg _) hre_err)
+      exact le_trans this hre_r
+    let him0 : 0 ≤ rim := by
+      have := add_nonneg
+        (add_nonneg
+          (add_nonneg (add_nonneg (mul_nonneg (abs_nonneg a.re.v) b.im.hr)
+            (mul_nonneg (abs_nonneg b.im.v) a.re.hr)) (mul_nonneg a.re.hr b.im.hr))
+          (add_nonneg (add_nonneg (mul_nonneg (abs_nonneg a.im.v) b.re.hr)
+            (mul_nonneg (abs_nonneg b.re.v) a.im.hr)) (mul_nonneg a.im.hr b.re.hr)))
+        (le_trans (abs_nonneg _) him_err)
+      exact le_trans this him_r
+    (CBall.mk ⟨vre, rre, hre0⟩ ⟨vim, rim, him0⟩).Contains (z * w) := by
+  have hrr := RBall.mul_sound hz.1 hw.1 (vHat := a.re.v * b.re.v) (err := 0)
+    (rHat := |a.re.v| * b.re.r + |b.re.v| * a.re.r + a.re.r * b.re.r) (by simp) (by linarith)
+  have hii := RBall.mul_sound hz.2 hw.2 (vHat := a.im.v * b.im.v) (err := 0)
+    (rHat := |a.im.v| * b.im.r + |b.im.v| * a.im.r + a.im.r * b.im.r) (by simp) (by linarith)
+  have hri := RBall.mul_sound hz.1 hw.2 (vHat := a.re.v * b.im.v) (err := 0)
+    (rHat := |a.re.v| * b.im.r + |b.im.v| * a.re.r + a.re.r * b.im.r) (by simp) (by linarith)
+  have hir := RBall.mul_sound hz.2 hw.1 (vHat := a.im.v * b.re.v) (err := 0)
+    (rHat := |a.im.v| * b.re.r + |b.re.v| * a.im.r + a.im.r * b.re.r) (by simp) (by linarith)
+  constructor
+  · simpa [Complex.mul_re] using RBall.sub_sound hrr hii hre_err hre_r
+  · simpa [Complex.mul_im] using RBall.add_sound hri hir him_err him_r
+
+/-- Real ball reciprocal with directed rounding, away from 0 (`0 < dist ≤ |b.v| - b.r`). -/
+theorem RBall.inv_sound {b : RBall} {x dist vHat err rHat : ℝ}
+    (hx : b.Contains x)
+    (hdpos : 0 < dist) (hdle : dist ≤ |b.v| - b.r)
+    (herr : |vHat - b.v⁻¹| ≤ err)
+    (hr : b.r / (|b.v| * dist) + err ≤ rHat) :
+    let hvpos : 0 < |b.v| := by linarith [b.hr]
+    let hr0 : 0 ≤ rHat :=
+      le_trans (add_nonneg (div_nonneg b.hr (mul_nonneg hvpos.le hdpos.le))
+        (le_trans (abs_nonneg _) herr)) hr
+    (RBall.mk vHat rHat hr0).Contains x⁻¹ := by
+  have hvpos : 0 < |b.v| := by linarith [b.hr]
+  have hvne : b.v ≠ 0 := abs_pos.mp hvpos
+  have hxge : dist ≤ |x| := by
+    have h1 : |b.v| - |x| ≤ |b.v - x| := abs_sub_abs_le_abs_sub _ _
+    rw [abs_sub_comm] at h1
+    have h2 : |x - b.v| ≤ b.r := hx
+    linarith
+  have hxpos : 0 < |x| := lt_of_lt_of_le hdpos hxge
+  have hxne : x ≠ 0 := abs_pos.mp hxpos
+  refine RBall.ofRounded (vExact := b.v⁻¹) (rExact := b.r / (|b.v| * dist)) ?_ herr hr
+  have hdiff : x⁻¹ - b.v⁻¹ = (b.v - x) / (x * b.v) := by
+    field_simp [hxne, hvne]
+  rw [hdiff, abs_div, abs_mul, abs_sub_comm]
+  have hden : |b.v| * dist ≤ |x| * |b.v| := by
+    rw [mul_comm |x| |b.v|]
+    exact mul_le_mul_of_nonneg_left hxge hvpos.le
+  exact div_le_div₀ b.hr hx (mul_pos hvpos hdpos) hden
+
+/-- Real ball division with directed rounding, away from `y = 0` (`0 < dist ≤ |b.v| - b.r`). -/
+theorem RBall.div_sound {a b : RBall} {x y dist vHat err rHat : ℝ}
+    (hx : a.Contains x) (hy : b.Contains y)
+    (hdpos : 0 < dist) (hdle : dist ≤ |b.v| - b.r)
+    (herr : |vHat - a.v / b.v| ≤ err)
+    (hr : (|b.v| * a.r + |a.v| * b.r) / (|b.v| * dist) + err ≤ rHat) :
+    let hvpos : 0 < |b.v| := by linarith [b.hr]
+    let hr0 : 0 ≤ rHat :=
+      le_trans (add_nonneg
+        (div_nonneg (add_nonneg (mul_nonneg hvpos.le a.hr) (mul_nonneg (abs_nonneg _) b.hr))
+          (mul_nonneg hvpos.le hdpos.le))
+        (le_trans (abs_nonneg _) herr)) hr
+    (RBall.mk vHat rHat hr0).Contains (x / y) := by
+  have hvpos : 0 < |b.v| := by linarith [b.hr]
+  have hvne : b.v ≠ 0 := abs_pos.mp hvpos
+  have hyge : dist ≤ |y| := by
+    have h1 : |b.v| - |y| ≤ |b.v - y| := abs_sub_abs_le_abs_sub _ _
+    rw [abs_sub_comm] at h1
+    have h2 : |y - b.v| ≤ b.r := hy
+    linarith
+  have hypos : 0 < |y| := lt_of_lt_of_le hdpos hyge
+  have hyne : y ≠ 0 := abs_pos.mp hypos
+  refine RBall.ofRounded (vExact := a.v / b.v)
+    (rExact := (|b.v| * a.r + |a.v| * b.r) / (|b.v| * dist)) ?_ herr hr
+  have hdiff : x / y - a.v / b.v = (b.v * (x - a.v) - a.v * (y - b.v)) / (y * b.v) := by
+    field_simp [hyne, hvne]
+    ring
+  rw [hdiff, abs_div, abs_mul]
+  have hnum : |b.v * (x - a.v) - a.v * (y - b.v)| ≤ |b.v| * a.r + |a.v| * b.r := by
+    calc |b.v * (x - a.v) - a.v * (y - b.v)|
+        ≤ |b.v * (x - a.v)| + |a.v * (y - b.v)| := abs_sub _ _
+      _ = |b.v| * |x - a.v| + |a.v| * |y - b.v| := by rw [abs_mul, abs_mul]
+      _ ≤ |b.v| * a.r + |a.v| * b.r :=
+          add_le_add (mul_le_mul_of_nonneg_left hx (abs_nonneg _))
+            (mul_le_mul_of_nonneg_left hy (abs_nonneg _))
+  have hden : |b.v| * dist ≤ |y| * |b.v| := by
+    rw [mul_comm |y| |b.v|]
+    exact mul_le_mul_of_nonneg_left hyge hvpos.le
+  exact div_le_div₀ (add_nonneg (mul_nonneg hvpos.le a.hr) (mul_nonneg (abs_nonneg _) b.hr))
+    hnum (mul_pos hvpos hdpos) hden
+
+/-- Real square root on a strictly positive ball (`0 < lo ≤ b.v - b.r`) with directed rounding:
+    `|√x - √v| ≤ r / (2 * √lo)`. -/
+theorem RBall.sqrt_sound {b : RBall} {x lo vHat err rHat : ℝ}
+    (hx : b.Contains x)
+    (hlo_pos : 0 < lo) (hlo_le : lo ≤ b.v - b.r)
+    (herr : |vHat - Real.sqrt b.v| ≤ err)
+    (hr : b.r / (2 * Real.sqrt lo) + err ≤ rHat) :
+    let hsq_pos : 0 < 2 * Real.sqrt lo := by positivity
+    let hr0 : 0 ≤ rHat :=
+      le_trans (add_nonneg (div_nonneg b.hr hsq_pos.le) (le_trans (abs_nonneg _) herr)) hr
+    (RBall.mk vHat rHat hr0).Contains (Real.sqrt x) := by
+  have hsq_pos : 0 < 2 * Real.sqrt lo := by positivity
+  have hx_ge : lo ≤ x := by
+    have := (abs_sub_le_iff.mp hx).2
+    linarith
+  have hv_ge : lo ≤ b.v := by linarith [b.hr]
+  have hx_nonneg : 0 ≤ x := le_trans hlo_pos.le hx_ge
+  have hv_nonneg : 0 ≤ b.v := le_trans hlo_pos.le hv_ge
+  have hsum_ge : 2 * Real.sqrt lo ≤ Real.sqrt x + Real.sqrt b.v := by
+    have h1 : Real.sqrt lo ≤ Real.sqrt x := Real.sqrt_le_sqrt hx_ge
+    have h2 : Real.sqrt lo ≤ Real.sqrt b.v := Real.sqrt_le_sqrt hv_ge
+    linarith
+  have hsum_pos : 0 < Real.sqrt x + Real.sqrt b.v := lt_of_lt_of_le hsq_pos hsum_ge
+  refine RBall.ofRounded (vExact := Real.sqrt b.v) (rExact := b.r / (2 * Real.sqrt lo)) ?_ herr hr
+  have hdiff : Real.sqrt x - Real.sqrt b.v = (x - b.v) / (Real.sqrt x + Real.sqrt b.v) := by
+    rw [eq_div_iff hsum_pos.ne']
+    have hsqx : Real.sqrt x * Real.sqrt x = x := Real.mul_self_sqrt hx_nonneg
+    have hsqv : Real.sqrt b.v * Real.sqrt b.v = b.v := Real.mul_self_sqrt hv_nonneg
+    nlinarith
+  rw [hdiff, abs_div, abs_of_pos hsum_pos]
+  exact div_le_div₀ b.hr hx hsq_pos hsum_ge
+
 /-- Soundness of `unite` (`ball-engine.ts:1094–1113`): a single ball enclosing two
     candidate balls contains every point in either candidate. -/
 theorem RBall.unite_sound {a b : RBall} {x vHat rHat : ℝ}
@@ -702,5 +848,19 @@ theorem RBall.zero_bound_sound {b : RBall} {x : ℝ} {N : ℕ}
     conv_lhs => rw [this]
     exact abs_add_le _ _
   linarith
+
+/-- Monotone-rounding certification (`ball-report.ts` lines 8–9, `decidePart`):
+    if `round` is monotone and outward-rounded endpoints `lo ≤ b.v - b.r` and
+    `b.v + b.r ≤ hi` round to the same value, then every `x ∈ b` rounds to that
+    exact value. -/
+theorem RBall.monotone_rounding_sound {α : Type*} [PartialOrder α]
+    {round : ℝ → α} (hmono : Monotone round)
+    {b : RBall} {lo hi x : ℝ}
+    (hlo : lo ≤ b.v - b.r) (hhi : b.v + b.r ≤ hi)
+    (hx : b.Contains x) (hagree : round lo = round hi) :
+    round x = round lo := by
+  have hx1 : lo ≤ x := le_trans hlo (by linarith [(abs_sub_le_iff.mp hx).2])
+  have hx2 : x ≤ hi := le_trans (by linarith [(abs_sub_le_iff.mp hx).1]) hhi
+  exact le_antisymm (hagree ▸ hmono hx2) (hmono hx1)
 
 end Eml.Ball
