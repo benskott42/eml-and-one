@@ -198,11 +198,13 @@ Rounds, all corpora:
 | 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
 | 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
 
-Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. Ball genuine wrong is 0. The only oracle-flagged ball rows are the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate is still `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
+Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. The paragraph and the shadow below are that run. They are historical: the default exact engine has been the ball since PR #149 (v1.1.0). On the round-10 commit, ball genuine wrong was 0. The only oracle-flagged ball rows were the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate on that commit was `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
 
 ### Shadow run (AC-8)
 
-One run of both engines over golden, fuzz and open, the same run as the round-10 listing above. `defaultExactEngine()` still returns `"point"`.
+Historical, the same run as the round-10 listing above. At `fdb6d991`, `defaultExactEngine()` still returned `"point"`.
+
+One run of both engines over golden, fuzz and open.
 
 | | |
 | --- | --- |
@@ -247,7 +249,9 @@ The four flagged rows are the oracle artifacts listed under round 3 (`ln(-0)`, `
 
 ### Recommendation: when the default can switch
 
-Not yet. The ball engine is ready as an opt-in (`?engine=ball`, `EML_ENGINE=ball`) and as a CI shadow. Over 3,275 expressions it made **0 wrong certificates** and fixed today's one wrong value. Today's engine on this base also made 0 genuine wrong certificates here, since `fixes/open-items` closed the earlier three. Switch the default when all of these hold:
+This was the bar before the flip. Round 11, below, is the run that met it, and the default exact engine has been the ball since v1.1.0 (PR #149, `ca2c921`). The list is the record of what the flip required. It is not a recommendation to wait.
+
+At the time of this section the ball engine was an opt-in (`?engine=ball`, `EML_ENGINE=ball`) and a CI shadow. Over the 3,275-row corpus it made 0 wrong certificates on that measurement and fixed today's one wrong value. Today's engine on this base also made 0 genuine wrong certificates here, since `fixes/open-items` closed the earlier three. The default was to switch when all of these held:
 
 1. **The gap is closed or listed.** After round 9 the ball refuses 95 rows today certifies correctly (2.9%): series shortcuts with no bound 35, timeouts 29, undecided 13, enclosure fails 11, unverified 7. The ball also certifies 142 rows today refuses. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
 2. **Shadow in CI.** Run `EML_ENGINE=ball` over the golden harness, in process and `--wire`, with check 180 (open items) and check 181 (design rows) as gates. Then run the fuzz scoreboard each release, with 0 ball wrong certificates as the bar.

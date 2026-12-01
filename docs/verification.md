@@ -15,9 +15,11 @@ the cases each mode still gets wrong or refuses.
 
 ## The layers
 
-1. **Two engines on one circuit.** The exact engine and the float engine run the same word. The
-   float result is never patched toward the exact one; a disagreement is shown.
-2. **The check suite** (`npm run eml:check`, 31 modules in `lib/eml/checks/`, run in CI in shards):
+1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
+   the ball engine, below. The float result is never patched toward the exact one; a
+   disagreement is shown.
+2. **The check suite** (`npm run eml:check`, 67 modules in `lib/eml/checks/`, run in CI in six
+   shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
    regressions from every review and fuzz round.
 3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 203 expressions with
@@ -27,6 +29,27 @@ the cases each mode still gets wrong or refuses.
    scales, points next to cuts and poles: every certified value is compared with 2,500-digit
    mpmath, nightly on fresh seeds. A parse fuzzer sends malformed and extreme input at the parser.
 5. **Lean 4 proofs** ([formal/lean](../formal/lean/README.md)), below.
+
+## The ball engine
+
+Since PR #149 (v1.1.0) the default exact engine is the ball engine (`lib/eml/ball-engine.ts`,
+reported by `ballExactReport`). It keeps an outward-rounded interval for each value and prints a
+digit only when that interval proves it. A part whose interval contains 0, and which is not an
+exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The legacy
+point engine remains available with `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
+
+The check suite, the golden corpus, and the nightly fuzz run the ball engine by default:
+
+- **The check suite** pins ball rows, including the fuzz fixes in checks 201 (the `tan(inf/i)`
+  app/wire mismatch), 202 (inverse-trig keys), and 203 (the branch cut just below −1).
+- **Golden output**, in-process (`npm run eml:golden`) and through the worker wire
+  (`npm run eml:golden -- --wire`). CI runs each as four shards. A change to the stored text
+  fails until it is reviewed.
+- **The nightly fuzz** (`.github/workflows/fuzz.yml`). One fixed seed and three fresh seeds.
+  `fuzz.ts` fails if the in-process result and the worker-wire result disagree. `tools/fuzz/oracle.py`
+  then checks every certified finite value against 2,500-digit mpmath, each part on its own, so a
+  dropped tiny part is a failure. The same oracle scores the corpus listings under
+  `docs/design/`.
 
 ## What Lean proves
 
@@ -55,8 +78,9 @@ if the compiler emits a different word than the one proved.
 
 ## What Lean does not prove
 
-- **The engines.** The TypeScript that evaluates the circuits (decimals, intervals, floats), the
-  parser and the screen are tested (the layers above), not proved.
+- **The engines.** The TypeScript that evaluates the circuits (the ball engine, the legacy point
+  engine, decimals, intervals, floats), the parser and the screen are tested (the layers above),
+  not proved.
 - **The model choice.** The proofs are about the model: one branch of `ln`, `ln 0 = −∞`, the
   directed-infinity rules. A different convention (the principal branch the paper uses) gives a
   different value for a few words; the records table marks them.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **`actions/upload-artifact` 4.6.2 → 7.0.2** (PR #151).
+- **`actions/deploy-pages` 4.0.5 → 5.0.1** (PR #152).
+- **The wire carries sum and difference notes** (PR #155): `tan(inf/i)` was refused in-process and certified `−i` (the true value) over the worker. Both paths now refuse (check 201).
+- **What's next, and the shared `node_modules` trap** (PR #156): `docs/whats-next.md` records the v1.1.1 review and the open list, and the README's Develop section warns that `npm ci` in a worktree deletes the main checkout's packages.
+- **A missing wire root is an error, not the constant 1** (PR #157): #155 packed note operands inside the main walk, skipped gates when a note pointed back at a gate still being packed, and a root with no token became token 0. `acosh((-1+10^(−120)*i))/(-1-10^(−120)*i)` then certified `1` over the wire (truth `−1×10^−60 − 3.14159265359i`). Notes are packed after the circuit. Nightly fuzz seed 42 found it; check 201 pins the row.
+- **Inverse-trig balls are keyed by the function** (PR #158): the key named only the argument and the branch, so `acos(z)` and `acosh(z)` shared it and `acos(-i) − acosh(-i)` certified `0` (truth about `0.6894 + 2.4522i`). The key is now `I<fn>:<arg>:<k>` (check 202). Fuzz seed 47 found it, in a local run.
+- **What's next records the #155, #157, and #158 findings** (PR #159).
+- **The branch-cut test rounds outward** (PR #160): the lower end of the argument interval rounded toward zero, so `−1 − ε` became `−1`, the cut was missed, and asin and atanh just below −1 certified an exact 0 imaginary part. `asin((-1)-(exp(-300)))` dropped about `1.01×10^−65 i` (seed 53); `atanh((-1)-(exp(-1000)))` dropped `+π/2 i` (seed 33). Ends now use floor and ceil (check 203).
+
 ## 1.1.1 — 2026-11-30
 
 - **Fixed `acos(x)` branch-cut sign for real $x < -1$** (PR #153): removed a double-negation in `ball-inv.ts` (`cutValue`) that flipped the imaginary sign of `acos(-2)` and `acos(sqrt(1e-320) + (exp(-300) - 10^300))` (caught by a 3,000-expression multi-seed mpmath fuzz sweep on `v1.1.0`).
