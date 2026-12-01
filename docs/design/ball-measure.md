@@ -290,11 +290,11 @@ Ball says less than point, both certified:
 
 | Class | Rows | What the ball prints |
 | --- | --- | --- |
-| W1 | 42 | a `0 to N digits` bound where point prints a nonzero digit (`gap.py` unique `bound_vs_digits`) |
-| W2 | 56 | a bound where the part is truly 0 and point prints 0. `gap.py` unique `bound_vs_exact0` is 59; three of those are not this class |
-| W3 | 10 | 1–2 fewer digits of a long expansion. `gap.py` `fewer_digits` is 0, because that bucket is `digits < 12` and every ball `digits` here is ≥ 13 |
+| W1 | 42 | a `0 to N digits` bound where point prints a nonzero digit |
+| W2 | 56 | a bound whose 2,500-digit oracle value is at most 10^−1000 (`ZERO_ABS`), not point's printed 0 |
+| W3 | 10 | 1–3 fewer printed digits of a long expansion. Both engines certify and the ball has no bound |
 
-W1 ∩ W2 = 0. The three `bound_vs_exact0` rows that are not W2 are `cos((10^(-236)+10^(-236)*i))`, `cosh((10^(-236)+10^(-236)*i))`, and `(cosh((10^(-236)+10^(-236)*i))*((0)-(-1)))`: point prints `1`, the true imaginary part is ±10^−472, and the ball's bound is the honest one. `ln((((-i))^(0.5)))` stays in the 56; its real part is about 10^−2502, mpmath's residue of an exact 0. The 10 W3 rows are named in the listing. `docs/design` also holds the round-10 JSON, so `gap.py` has to see a directory that contains only the round-12 file.
+W1 ∩ W2 = 0. `tools/ball-measure/gap.py` (mpmath 1.4.1) prints these three counts on the round-12 JSON. W2 uses the 2,500-digit oracle: a bound part whose absolute value is at most `ZERO_ABS` (10^−1000), not point's printed 0. The 10 W3 rows are named in the listing; `sinh` and `cosh` of `ln(-2±10^−20 i)` are the two that are 3 digits shorter.
 
 ```sh
 # 16 shards, concurrency 6. Engine SHA d5f4072.
@@ -303,7 +303,9 @@ echo "--corpus open --json $O/open.json"
 for k in 0 1 2; do echo "--corpus golden --shard $k/3 --json $O/golden-$k.json"; done
 for s in 1 2 3 4; do for k in 0 1 2; do echo "--corpus fuzz --seeds $s --count 750 --shard $k/3 --json $O/fuzz-s$s-$k.json"; done; done
 } | xargs -P 6 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
+# mpmath==1.4.1
 PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round12.json --list
+python3 tools/ball-measure/gap.py docs/design/ball-engine-round12.json
 ```
 
 ### Reproduce
