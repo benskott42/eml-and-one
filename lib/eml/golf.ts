@@ -3,7 +3,6 @@ import { engineEnclose, type BallCompOut } from "./ball-engine";
 import { ballExactReport } from "./ball-report";
 import { cexp, clogPrincipal, csub, eml, type C } from "./complex";
 import { ballVerdict, enclose } from "./enclose";
-import { type Z, valueMatchesTarget } from "./exact";
 import { E, ONE, type Node, SINGULAR_LN0, evaluate, evaluateReport, expUnderflows } from "./node";
 
 /**
@@ -66,17 +65,6 @@ const CONSTANT_TARGETS: Target[] = [
   { id: "-1/2", re: -0.5, im: 0 },
   { id: "-3", re: -3, im: 0 },
 ];
-
-/**
- * Nonzero parts must agree with the exact target to 240 digits. A zero part
- * must be exactly zero at the precision of `value`. Twelve digits is not
- * enough: −1 + 10^(−20) and i(π + 10^(−20)) both pass a 12-digit test.
- * This comparison is not a proof past the working tolerance. Evaluating at
- * 240 digits erases a component smaller than about 10^(−232).
- */
-export function acceptsConstantValue(value: Z, targetRe: number, targetIm: number): boolean {
-  return valueMatchesTarget(value, targetRe, targetIm);
-}
 
 /** π, e, or the decimal of the float that named the target. Same cases as the point gate. */
 function targetDecimal(target: number, C: Decimal.Constructor): Decimal {
