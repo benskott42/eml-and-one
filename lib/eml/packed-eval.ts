@@ -5,7 +5,7 @@
  */
 import type { C } from "./complex";
 import { ballExactReport } from "./ball-report";
-import { exactReport, type ExactReport, type Z } from "./exact";
+import type { ExactReport, Z } from "./report";
 import { isolateCircuit, substitute, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
@@ -17,9 +17,22 @@ export function defaultExactEngine(): ExactEngineName {
   return "ball";
 }
 
+type PointReport = (target: Node, env: Record<string, C | Z>, budget: { maxNodes?: number; deadline?: number }) => ExactReport;
+let pointReport: PointReport | null = null;
+
+/**
+ * Registered by exact.ts when it loads. The shipped worker never passes "point",
+ * and a static import of exact.ts here would put that engine in the worker bundle.
+ */
+export function registerPointReport(fn: PointReport): void {
+  pointReport = fn;
+}
+
 /** The report from the chosen engine. */
 export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
-  return engine === "ball" ? ballExactReport(target, env, budget) : exactReport(target, env, budget);
+  if (engine === "ball") return ballExactReport(target, env, budget);
+  if (!pointReport) throw new Error("point engine is not loaded");
+  return pointReport(target, env, budget);
 }
 
 /** Node budget used by lib/eml/exact.worker.ts. */

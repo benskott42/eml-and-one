@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { exactPayload } from "./exact";
+import { exactPayload } from "./report";
 import { EmlLimitError } from "./node";
 import { reportUnpacked, WORKER_NODE_BUDGET, type PackedEnvNodes } from "./packed-eval";
 import type { Wire } from "./wire";
