@@ -142,6 +142,16 @@ Built purely from `extEml` and `.finite 1` (zero smuggled constants):
 - `extEmlArctan_eq`, `tan_arctan`, and branch-cut theorems `extEmlArctan_ofImag_gt_one` (`y > 1`), `extEmlArctan_ofImag_lt_neg_one` (`y < -1`), and `extEmlArctan_neg_two_I`.
 - `extEmlArsinh_eq` / `sinh_arsinh`, `extEmlArcosh_eq` / `cosh_arcosh`, `extEmlArcsin_eq` / `sin_arcsin` + `extEmlArcsin_ofReal_gt_one` (`x > 1`), `extEmlArccos_eq` / `cos_arccos` + `extEmlArccos_ofReal_gt_one` (`x > 1`) and `extEmlArccos_two`.
 
+### Ball-engine arithmetic soundness ([`Eml/BallSoundness.lean`](Eml/BallSoundness.lean))
+
+Soundness of the ball engine's midpoint-radius arithmetic (`lib/eml/ball-engine.ts`) with directed rounding (centers within `err`, radii rounded upward, lower bounds rounded downward):
+
+- Real and complex balls (`RBall`, `CBall`), exact points, directed rounding (`RBall.ofRounded`), and strict sign / zero-exclusion predicates (`RBall.pos_of_lt_v`, `RBall.neg_of_v_lt_neg`, `CBall.ne_zero_of_re_or_im`).
+- Arithmetic with directed rounding: `RBall.neg_sound`, `RBall.add_sound`, `RBall.sub_sound`, `RBall.mul_sound`, `CBall.neg_sound`, `CBall.add_sound`, `CBall.sub_sound`, and candidate merging `RBall.unite_sound` / `CBall.unite_sound`.
+- Complex `exp` (`CBall.exp_sound`): proves `‖exp (c + δ) − exp c‖ ≤ exp (Re c) · expStretchFactor d` with the engine's exact split `d · (1 + d)` for `d ≤ 1` and `d · exp d` for `d > 1` (`exp_sub_one_le_mul_one_add`, `exp_sub_one_le_mul_exp`, `norm_exp_sub_exp_le_stretchFactor`).
+- Complex `lowerLog` (`CBall.ln_offCut_sound`, `CBall.abs_log_norm_sub_le`, `lowerLog_im_cut_candidates`): proves the lower bound `distZero = max(|x| − rx, |y| − ry, ‖c‖ − ρ) ≤ ‖z‖`, the off-cut MVT bound `‖lowerLog z − lowerLog c‖ ≤ ρ / dist`, and the cut-straddling two-candidate enclosure `[-π, -π + 1.6·imMax/dist] ∪ [π − 1.6·imMax/dist, π]`.
+- Gate and readout soundness: `eml_gate_sound` (`eml x y = exp x − lowerLog y`) and `RBall.zero_bound_sound` (`|v| + r < 10^(−N) → |x| < 10^(−N)`).
+
 ### Binary encoding, Raney's Cycle Lemma, Catalan counting & `0` minimality
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
