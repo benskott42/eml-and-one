@@ -197,6 +197,7 @@ Rounds, all corpora:
 | 8 | the compiler's operation words applied directly (Lean-proved) | 0 | 128 (fail 16, timeouts 54) | 535 / 8,826 |
 | 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
 | 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
+| 12 | both engines, 3,275 rows, on `d5f4072` (engine tree identical at `ec1fb9c`) | 0 | 0 | 40 / 145 |
 
 Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. The paragraph and the shadow below are that run. They are historical: the default exact engine has been the ball since PR #149 (v1.1.0). On the round-10 commit, ball genuine wrong was 0. The only oracle-flagged ball rows were the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate on that commit was `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
 
@@ -272,6 +273,38 @@ Full 3,275-row pre-flip gate (`golden` 203 + `fuzz` 3,000 + `open` 72) immediate
 | Ball median / p95 ms | **41 / 140** |
 
 The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`).
+
+### Round 12 (2026-12-01, engine `d5f4072`)
+
+Baseline shadow for the ball-primary cut. Both engines, 3,275 rows (golden 203 + fuzz seeds 1–4 × 750 + open 72), none missing. 16 shards of `measure.ts --ball engine`, 6 at a time. The engine tree at `ec1fb9c` matches `d5f4072` (PR #161 is docs only), so the committed JSON is that run. Listing: `docs/design/ball-engine-round12-listing.txt`. JSON: `docs/design/ball-engine-round12.json`.
+
+| | |
+| --- | --- |
+| Ball genuine wrong | **0** (literal −0 column: `ln(-0)`, `ln((-0))`. `(ln(0)*i)^3` and `((((i)*(-inf)))^(3))` are unchecked under mpmath 1.4.1, which returns nan; an older mpmath returned 0 and counted them in the Ball wrong column. The four are the allowed artifacts either way.) |
+| Ball refuses, point right | **0** |
+| Ball certifies, point refuses | **137** |
+| Point median / p95 ms | 39 / 4,100 |
+| Ball median / p95 ms | 40 / 145 |
+
+Ball says less than point, both certified:
+
+| Class | Rows | What the ball prints |
+| --- | --- | --- |
+| W1 | 42 | a `0 to N digits` bound where point prints a nonzero digit (`gap.py` unique `bound_vs_digits`) |
+| W2 | 56 | a bound where the part is truly 0 and point prints 0. `gap.py` unique `bound_vs_exact0` is 59; three of those are not this class |
+| W3 | 10 | 1–2 fewer digits of a long expansion. `gap.py` `fewer_digits` is 0, because that bucket is `digits < 12` and every ball `digits` here is ≥ 13 |
+
+W1 ∩ W2 = 0. The three `bound_vs_exact0` rows that are not W2 are `cos((10^(-236)+10^(-236)*i))`, `cosh((10^(-236)+10^(-236)*i))`, and `(cosh((10^(-236)+10^(-236)*i))*((0)-(-1)))`: point prints `1`, the true imaginary part is ±10^−472, and the ball's bound is the honest one. `ln((((-i))^(0.5)))` stays in the 56; its real part is about 10^−2502, mpmath's residue of an exact 0. The 10 W3 rows are named in the listing. `docs/design` also holds the round-10 JSON, so `gap.py` has to see a directory that contains only the round-12 file.
+
+```sh
+# 16 shards, concurrency 6. Engine SHA d5f4072.
+{
+echo "--corpus open --json $O/open.json"
+for k in 0 1 2; do echo "--corpus golden --shard $k/3 --json $O/golden-$k.json"; done
+for s in 1 2 3 4; do for k in 0 1 2; do echo "--corpus fuzz --seeds $s --count 750 --shard $k/3 --json $O/fuzz-s$s-$k.json"; done; done
+} | xargs -P 6 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
+PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round12.json --list
+```
 
 ### Reproduce
 

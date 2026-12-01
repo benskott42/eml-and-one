@@ -1,0 +1,63 @@
+Round 12, the ball-primary baseline. Both engines, one run, committed from the 2026-12-01 box shards.
+Engine SHA the run measured: d5f407232045ccf0ad2cc4e7e3804f0ae93c98ae
+Base this listing is committed on: ec1fb9ce534e32f456d6e04195d9a97c4122ad7c (merge of #161 onto that SHA).
+Engine tree: git diff d5f4072 ec1fb9c -- lib tools components app scripts is empty. #161 changes only CHANGELOG.md and docs. The engine code is the code that produced these rows, so the shards were not remeasured. This machine has 4 CPUs; a wide rerun is the setup that manufactured timeouts on round 10, and the cut allows the d5f4072 shards when that identity holds.
+Corpus: golden 203, fuzz seeds 1–4 × 750 = 3000, open 72. Total 3275, none missing.
+Oracle: tools/ball-measure/scoreboard.py (2,500-digit mpmath, compare.py cert_check). This listing was regenerated with mpmath 1.4.1.
+Run: 16 shards, 6 at a time (xargs -P 6). Both engines, --ball engine, 15 s deadline inside measure.ts.
+Shard count: 16. Concurrency: 6.
+Shards: open; golden k/3 for k = 0,1,2; fuzz seed s = 1..4, count 750, k/3 for k = 0,1,2.
+Command:
+  {
+  echo "--corpus open --json $O/open.json"
+  for k in 0 1 2; do echo "--corpus golden --shard $k/3 --json $O/golden-$k.json"; done
+  for s in 1 2 3 4; do for k in 0 1 2; do echo "--corpus fuzz --seeds $s --count 750 --shard $k/3 --json $O/fuzz-s$s-$k.json"; done; done
+  } | xargs -P 6 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
+JSON: docs/design/ball-engine-round12.json (those 16 shards, in the command's order, under one rows array). head in the file is d5f4072.
+Regenerating the table: PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round12.json --list
+gap.py reads a directory of JSON files. docs/design also holds round 10, so point it at a directory that contains only this file.
+
+Genuine ball wrong: 0.
+The scoreboard's ball-wrong column is 0 and its literal −0 column is 2 (ln(-0), ln((-0))).
+(ln(0)*i)^3 and ((((i)*(-inf)))^(3)) are not in that column. mpmath 1.4.1 returns nan for both, so cert_check returns unchecked and they are not counted. The box scoreboard text, from an older mpmath that returned 0, listed both in the Ball wrong column (golden 1, fuzz 1, all 2) with the same timings and the same 137 gained. They are the two non-−0 artifacts either way, not genuine wrong certificates. Ball refuses, point right: 0. Ball certifies, point refuses: 137.
+
+Ball says less, both certified. W1 42, W2 56, W3 10. W1 ∩ W2 = 0.
+gap.py on these rows prints unique bound_vs_digits 42, unique bound_vs_exact0 59, fewer_digits 0. The 42 are W1. The 59 and the 0 are not the headline counts; the rows that differ are named below.
+
+W2. Of the 59 unique bound_vs_exact0 sources, these 3 are not downgrades. Point prints 1 and the true imaginary part is ±10^−472; the ball's bound is the honest value (ball is stricter, not less):
+- `cos((10^(-236)+10^(-236)*i))` point `1`, true Im −10^−472, ball `1 + (0 to 236 digits)i`
+- `cosh((10^(-236)+10^(-236)*i))` point `1`, true Im +10^−472, ball `1 + (0 to 236 digits)i`
+- `(cosh((10^(-236)+10^(-236)*i))*((0)-(-1)))` point `1`, true Im +10^−472, ball `1 + (0 to 236 digits)i`
+59 − 3 = 56, and those 56 are W2 (point prints an exact 0, ball prints a bound).
+`ln((((-i))^(0.5)))` stays in the 56. Its real part is about −3×10^−2502, which is mpmath's residue of an exact 0 at 2,500 digits (compare.py's ZERO_ABS note), and point prints a pure imaginary.
+
+W3. gap.py's fewer_digits bucket is `digits < 12`. Every ball row that carries digits here has digits ≥ 13, so that bucket is 0. W3 is the 10 certified rows with no zeroBound whose text is 1 or 2 digits shorter than point:
+- `((2)/(-2+10^(-20)*i))` point `−0.999999999999999999999999999999999999999975 − 5×10^−21i`, ball `−0.99999999999999999999999999999999999999998 − 5×10^−21i`
+- `sinh(ln((-2-10^(-20)*i)))` point `−0.75000000000000000000000000000000000000000625 − 6.25×10^−21i`, ball `−0.75000000000000000000000000000000000000001 − 6.25×10^−21i`
+- `(((-2+10^(-20)*i))^(3))` point `−7.9999999999999999999999999999999999999994 + 1.2×10^−19i`, ball `−7.999999999999999999999999999999999999999 + 1.2×10^−19i`
+- `cosh(ln((-2+10^(-20)*i)))` point `−1.24999999999999999999999999999999999999999375 + 3.75×10^−21i`, ball `−1.24999999999999999999999999999999999999999 + 3.75×10^−21i`
+- `(((0.3)+(-2-10^(-20)*i))*(1+10^(-16)))` point `−1.70000000000000017 − 1×10^−20i`, ball `−1.7000000000000002 − 1×10^−20i`
+- `(((-2-10^(-20)*i))^(-1))` point `−0.4999999999999999999999999999999999999999875 + 2.5×10^−21i`, ball `−0.49999999999999999999999999999999999999999 + 2.5×10^−21i`
+- `(((0.1)/(-2+10^(-20)*i))-(1))` point `−1.04999999999999999999999999999999999999999875 − 2.5×10^−22i`, ball `−1.049999999999999999999999999999999999999999 − 2.5×10^−22i`
+- `tanh(((2)/(0.1)))` point `0.9999999999999999915`, ball `0.99999999999999999`
+- `(acosh(((-1)+(exp(-300))))/acos(((-1)-(-0))))` point `0.99999999999999999999999999999999999999999999999999999999999999999677i`, ball `0.999999999999999999999999999999999999999999999999999999999999999997i`
+- `(((1)*(-1-10^(-120)*i))/((-2-10^(-20)*i)*(-5-10^(-300)*i)))` point `−0.0999999999999999999999999999999999999999975 + 5×10^−22i`, ball `−0.099999999999999999999999999999999999999998 + 5×10^−22i`
+
+Other text diffs, not W1–W3: 12 rows where the ball prints a true tail the point rounds away, and 6 integer spellings (`1×10^N` against the same digits, including `((-1)-(10^400))`, where point's integer is −10^400−1 and the ball's −1×10^400 agrees through its 119 certified digits).
+
+| Corpus | Rows | Ball wrong | (literal −0, by hand) | Today wrong | …ball fixes | Ball refuses, today right | Ball certifies, today refuses | Today median / p95 ms | Ball median / p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| golden | 203 | 0 | 0 | 0 | 0 | 0 | 6 | 563 / 4833 | 68 / 133 |
+| fuzz | 3000 | 0 | 1 | 0 | 0 | 0 | 121 | 34 / 3507 | 39 / 145 |
+| open | 72 | 0 | 1 | 0 | 0 | 0 | 10 | 134 / 7467 | 55 / 146 |
+| all | 3275 | 0 | 2 | 0 | 0 | 0 | 137 | 39 / 4100 | 40 / 145 |
+
+Ball wrong:
+- `ln(-0)` (open): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+- `ln((-0))` (fuzz): ball `−∞ + 3.14159265359i`, oracle (-inf + 0.0j), im: nonzero 3.14159 for a true 0 [literal -0]
+
+Today wrong:
+
+Ball refuses, today right:
+
+Refusal reasons (ball refuses, today right):
