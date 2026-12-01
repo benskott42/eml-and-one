@@ -1670,7 +1670,9 @@ export function engineEnclose(
       const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P);
       if (ans.kind === "refuse") return "refuse";
       if (ans.kind === "fallback") return null;
-      for (const b of ans.balls) out.push({ re: fromInv(b.re), im: fromInv(b.im), key: atom(`I${m.arg.id}:${out.length}`) });
+      // The key names the function as well as the argument: acos(z) and acosh(z) share an
+      // argument node, and one key for both made acos(−i) − acosh(−i) an exact 0.
+      for (const b of ans.balls) out.push({ re: fromInv(b.re), im: fromInv(b.im), key: atom(`I${m.fn}:${m.arg.id}:${out.length}`) });
     }
     if (out.length === 0 || out.length > MAX_BRANCHES) return null;
     return out;
