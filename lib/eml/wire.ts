@@ -1,4 +1,4 @@
-import { besideSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn } from "./facts";
+import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn } from "./facts";
 import { knownValue, tagValue } from "./lowering";
 import { E, ONE, V, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
@@ -20,6 +20,16 @@ export type Wire =
       acosh?: number;
       addL?: number;
       addR?: number;
+      /**
+       * The operands of a real sum or difference the compiler built (facts.ts builtSumOf /
+       * builtSubOf). The ball engine refuses an infinite operand there, because the
+       * rotation gives the wrong sign, so the worker needs these too or it certifies what
+       * the page refuses.
+       */
+      sumL?: number;
+      sumR?: number;
+      subL?: number;
+      subR?: number;
       lift?: 1;
       dec?: number;
       lead?: 1 | string;
@@ -63,6 +73,18 @@ export type Wire =
       asym?: 1 | -1;
     };
 
+/** The two operands of each sum or difference recorded on a gate: its add note, built sum, built difference. */
+function sumArms(n: Node): { left: Node; right: Node }[] {
+  const arms: { left: Node; right: Node }[] = [];
+  const note = precisionNoteOf(n);
+  if (note?.kind === "add") arms.push(note);
+  const sum = builtSumOf(n);
+  if (sum) arms.push(sum);
+  const sub = builtSubOf(n);
+  if (sub) arms.push(sub);
+  return arms;
+}
+
 /** True when a known component is below the 120-digit floor and must travel with the circuit. */
 function tinyPoint(re: number, im: number): boolean {
   const take = (part: number) => Number.isFinite(part) && part !== 0 && Math.floor(Math.log10(Math.abs(part))) <= -90;
@@ -72,6 +94,7 @@ function tinyPoint(re: number, im: number): boolean {
 export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
   const tokens: Wire[] = [];
   const idOf = new Map<Node, number>();
+  const open = new Set<Node>();
   const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
   while (stack.length) {
     const frame = stack.pop();
@@ -104,6 +127,11 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       continue;
     }
     if (!frame.seen) {
+      // A note can point back at a gate that is still being packed (its operands are not
+      // all emitted yet). Expanding it again would loop; the note that asked for it is
+      // dropped instead, as for any note whose operand has no id.
+      if (open.has(frame.n)) continue;
+      open.add(frame.n);
       stack.push({ n: frame.n, seen: true });
       // A remembered huge sum's operands go first, so their ids exist when this gate is emitted.
       const beside = besideSumOf(frame.n);
@@ -115,6 +143,12 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
           if (m.y && m.y !== frame.n) stack.push({ n: m.y, seen: false });
           if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
         }
+      }
+      // The operands of an add note or a built sum or difference, so the notes can travel
+      // (a gate walk does not always reach them: the lowering may fold them away).
+      for (const arm of sumArms(frame.n)) {
+        if (arm.right !== frame.n) stack.push({ n: arm.right, seen: false });
+        if (arm.left !== frame.n) stack.push({ n: arm.left, seen: false });
       }
       stack.push({ n: frame.n.b, seen: false });
       stack.push({ n: frame.n.a, seen: false });
@@ -136,6 +170,20 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
     else if (note?.kind === "add") {
       token.addL = idOf.get(note.left);
       token.addR = idOf.get(note.right);
+    }
+    const sum = builtSumOf(frame.n);
+    const sumL = sum ? idOf.get(sum.left) : undefined;
+    const sumR = sum ? idOf.get(sum.right) : undefined;
+    if (sumL !== undefined && sumR !== undefined) {
+      token.sumL = sumL;
+      token.sumR = sumR;
+    }
+    const sub = builtSubOf(frame.n);
+    const subL = sub ? idOf.get(sub.left) : undefined;
+    const subR = sub ? idOf.get(sub.right) : undefined;
+    if (subL !== undefined && subR !== undefined) {
+      token.subL = subL;
+      token.subR = subR;
     }
     const known = knownValue(frame.n);
     if (known && tinyPoint(known.re, known.im)) {
@@ -208,6 +256,12 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       else if (tok.acosh !== undefined && nodes[tok.acosh]) notePrecision(node, { kind: "arcosh", arg: nodes[tok.acosh] });
       else if (tok.addL !== undefined && tok.addR !== undefined && nodes[tok.addL] && nodes[tok.addR]) {
         notePrecision(node, { kind: "add", left: nodes[tok.addL], right: nodes[tok.addR] });
+      }
+      if (tok.sumL !== undefined && tok.sumR !== undefined && nodes[tok.sumL] && nodes[tok.sumR]) {
+        noteBuiltSum(node, nodes[tok.sumL] as Node, nodes[tok.sumR] as Node);
+      }
+      if (tok.subL !== undefined && tok.subR !== undefined && nodes[tok.subL] && nodes[tok.subR]) {
+        noteBuiltSub(node, nodes[tok.subL] as Node, nodes[tok.subR] as Node);
       }
       if (tok.kr !== undefined && tok.ki !== undefined) tagValue(node, { re: tok.kr, im: tok.ki });
       if (tok.bsH !== undefined && tok.bsO !== undefined && nodes[tok.bsH] && nodes[tok.bsO]) {
