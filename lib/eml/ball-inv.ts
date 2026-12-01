@@ -23,6 +23,9 @@ export type InvAnswer = { kind: "balls"; balls: InvBall[] } | { kind: "refuse" }
 
 const DU = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
 const DD = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_DOWN, minE: -9e15, maxE: 9e15 });
+/** Toward −∞ and toward +∞, for interval ends that may be negative (DD and DU round toward and away from zero). */
+const DF = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_FLOOR, minE: -9e15, maxE: 9e15 });
+const DC = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_CEIL, minE: -9e15, maxE: 9e15 });
 
 const QONE: InvQ = { n: BigInt(1), d: BigInt(1) };
 const QNEG: InvQ = { n: BigInt(-1), d: BigInt(1) };
@@ -302,8 +305,11 @@ function lip(fn: InvFn, dPos: Decimal, dNeg: Decimal): Decimal {
 
 function meetsCut(fn: InvFn, x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal): boolean {
   if (y0.abs().gt(ry)) return false;
-  const lo = new DD(x0).sub(new DU(rx));
-  const hi = new DU(x0).add(new DU(rx));
+  // Round the ends outward: toward −∞ for lo, toward +∞ for hi. DD rounds toward zero,
+  // which moved lo of −1 − 10^(−100) up to −1, so asin missed the cut and certified a
+  // real value with an exact 0 imaginary part (nightly fuzz: asin(−1 − e^(−300))).
+  const lo = new DF(x0).sub(new DU(rx));
+  const hi = new DC(x0).add(new DU(rx));
   if (fn === "asin" || fn === "acos" || fn === "atanh") return hi.gt(1) || lo.lt(-1);
   if (fn === "acosh") return lo.lt(1);
   return false;
