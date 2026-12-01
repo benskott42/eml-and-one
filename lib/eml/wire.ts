@@ -94,8 +94,10 @@ function tinyPoint(re: number, im: number): boolean {
 export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
   const tokens: Wire[] = [];
   const idOf = new Map<Node, number>();
-  const open = new Set<Node>();
-  const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
+  /** Every gate emitted, in order, for the note pass below. */
+  const gates: { n: Node; token: Extract<Wire, { k: "E" }> }[] = [];
+  const packFrom = (start: Node): void => {
+  const stack: { n: Node; seen: boolean }[] = [{ n: start, seen: false }];
   while (stack.length) {
     const frame = stack.pop();
     if (!frame) break;
@@ -127,11 +129,6 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       continue;
     }
     if (!frame.seen) {
-      // A note can point back at a gate that is still being packed (its operands are not
-      // all emitted yet). Expanding it again would loop; the note that asked for it is
-      // dropped instead, as for any note whose operand has no id.
-      if (open.has(frame.n)) continue;
-      open.add(frame.n);
       stack.push({ n: frame.n, seen: true });
       // A remembered huge sum's operands go first, so their ids exist when this gate is emitted.
       const beside = besideSumOf(frame.n);
@@ -143,12 +140,6 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
           if (m.y && m.y !== frame.n) stack.push({ n: m.y, seen: false });
           if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
         }
-      }
-      // The operands of an add note or a built sum or difference, so the notes can travel
-      // (a gate walk does not always reach them: the lowering may fold them away).
-      for (const arm of sumArms(frame.n)) {
-        if (arm.right !== frame.n) stack.push({ n: arm.right, seen: false });
-        if (arm.left !== frame.n) stack.push({ n: arm.left, seen: false });
       }
       stack.push({ n: frame.n.b, seen: false });
       stack.push({ n: frame.n.a, seen: false });
@@ -170,20 +161,6 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
     else if (note?.kind === "add") {
       token.addL = idOf.get(note.left);
       token.addR = idOf.get(note.right);
-    }
-    const sum = builtSumOf(frame.n);
-    const sumL = sum ? idOf.get(sum.left) : undefined;
-    const sumR = sum ? idOf.get(sum.right) : undefined;
-    if (sumL !== undefined && sumR !== undefined) {
-      token.sumL = sumL;
-      token.sumR = sumR;
-    }
-    const sub = builtSubOf(frame.n);
-    const subL = sub ? idOf.get(sub.left) : undefined;
-    const subR = sub ? idOf.get(sub.right) : undefined;
-    if (subL !== undefined && subR !== undefined) {
-      token.subL = subL;
-      token.subR = subR;
     }
     const known = knownValue(frame.n);
     if (known && tinyPoint(known.re, known.im)) {
@@ -228,8 +205,41 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       if (series.side) token.asym = series.side === "U" ? 1 : -1;
     }
     tokens.push(token);
+    gates.push({ n: frame.n, token });
   }
-  return { tokens, root: idOf.get(root) ?? 0 };
+  };
+  packFrom(root);
+  const rootId = idOf.get(root);
+  if (rootId === undefined) throw new Error("The circuit could not be packed.");
+  // Sum and difference notes (an add note, builtSumOf, builtSubOf). The ball engine refuses
+  // an infinite operand of such a sum, so the worker needs them to refuse what the page
+  // refuses. Their operands are often not gates of the circuit, so they are packed here,
+  // after the circuit, as subgraphs of their own: packing them inside the walk above can
+  // meet a gate that is still being packed. unpackCircuit attaches these notes after every
+  // node exists. Gates packed for a note get their own notes too (the loop reaches them).
+  for (let g = 0; g < gates.length; g += 1) {
+    const { n, token } = gates[g] as (typeof gates)[number];
+    for (const arm of sumArms(n)) {
+      if (!idOf.has(arm.left)) packFrom(arm.left);
+      if (!idOf.has(arm.right)) packFrom(arm.right);
+    }
+    const note = precisionNoteOf(n);
+    if (note?.kind === "add") {
+      token.addL = idOf.get(note.left);
+      token.addR = idOf.get(note.right);
+    }
+    const sum = builtSumOf(n);
+    if (sum) {
+      token.sumL = idOf.get(sum.left);
+      token.sumR = idOf.get(sum.right);
+    }
+    const sub = builtSubOf(n);
+    if (sub) {
+      token.subL = idOf.get(sub.left);
+      token.subR = idOf.get(sub.right);
+    }
+  }
+  return { tokens, root: rootId };
 }
 
 export function unpackCircuit(tokens: Wire[], root: number): Node {
@@ -257,12 +267,6 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       else if (tok.addL !== undefined && tok.addR !== undefined && nodes[tok.addL] && nodes[tok.addR]) {
         notePrecision(node, { kind: "add", left: nodes[tok.addL], right: nodes[tok.addR] });
       }
-      if (tok.sumL !== undefined && tok.sumR !== undefined && nodes[tok.sumL] && nodes[tok.sumR]) {
-        noteBuiltSum(node, nodes[tok.sumL] as Node, nodes[tok.sumR] as Node);
-      }
-      if (tok.subL !== undefined && tok.subR !== undefined && nodes[tok.subL] && nodes[tok.subR]) {
-        noteBuiltSub(node, nodes[tok.subL] as Node, nodes[tok.subR] as Node);
-      }
       if (tok.kr !== undefined && tok.ki !== undefined) tagValue(node, { re: tok.kr, im: tok.ki });
       if (tok.bsH !== undefined && tok.bsO !== undefined && nodes[tok.bsH] && nodes[tok.bsO]) {
         noteBesideSum(node, nodes[tok.bsH] as Node, nodes[tok.bsO] as Node, tok.bsSub ? "sub" : "add");
@@ -277,6 +281,21 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       unpackFacts(node, tok);
       if (tok.inv && tok.invA !== undefined && nodes[tok.invA]) noteInvMeaning(node, tok.inv, nodes[tok.invA] as Node);
       if (tok.ser && tok.serA !== undefined && nodes[tok.serA]) noteSeriesMeaning(node, tok.ser, nodes[tok.serA] as Node, tok.asym === 1 ? "U" : tok.asym === -1 ? "L" : undefined);
+    }
+  }
+  // Sum and difference notes whose operands were packed after the gate (packCircuit's note pass).
+  for (const tok of tokens) {
+    if (tok.k !== "E") continue;
+    const node = nodes[tok.i] as Node;
+    const noPrecision = tok.pole === undefined && tok.trig === undefined && tok.asinh === undefined && tok.acosh === undefined;
+    if (noPrecision && tok.addL !== undefined && tok.addR !== undefined && nodes[tok.addL] && nodes[tok.addR] && !precisionNoteOf(node)) {
+      notePrecision(node, { kind: "add", left: nodes[tok.addL] as Node, right: nodes[tok.addR] as Node });
+    }
+    if (tok.sumL !== undefined && tok.sumR !== undefined && nodes[tok.sumL] && nodes[tok.sumR]) {
+      noteBuiltSum(node, nodes[tok.sumL] as Node, nodes[tok.sumR] as Node);
+    }
+    if (tok.subL !== undefined && tok.subR !== undefined && nodes[tok.subL] && nodes[tok.subR]) {
+      noteBuiltSub(node, nodes[tok.subL] as Node, nodes[tok.subR] as Node);
     }
   }
   const node = nodes[root];

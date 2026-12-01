@@ -37,6 +37,9 @@ const ROWS: ReadonlyArray<readonly [string, string | null]> = [
   ["inf/i+1", null],
   ["atan(inf+1)", "1.570796326795"],
   ["exp(1-inf)", "0"],
+  // Nightly fuzz seed 42: the first version of the note packing skipped gates on the way
+  // to the root, and the wire certified 1 (it fell back to token 0).
+  ["(acosh((-1+10^(-120)*i))/(-1-10^(-120)*i))", "−1×10^−60 − 3.14159265359i"],
 ];
 
 function shown(report: ExactReport): string | null {
