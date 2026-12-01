@@ -61,6 +61,59 @@ def eval_mp(source: str):
     return mp.mpc(eval(py_expr, {"__builtins__": {}}, ENV))
 
 
+# Alternate precisions used ONLY when a dps=2500 point check disagrees with `got`.
+# An expression that lands exactly on a branch cut (e.g. cos(pi*(1+i))^0.5, where
+# cos(pi*(1+i)) = -cosh(pi) + 0i) picks up tiny rounding dust in mpmath whose sign
+# flips across precisions, jumping between the two banks of the cut.
+ALT_DPS = (2501, 2507, 2513, 2521, 2531, 2543)
+
+
+def check_match(got, want, re_bound, im_bound):
+    """Return None if `got` agrees with `want` (respecting any `0 to N digits` bounds), else a reason."""
+    scale = max(abs(want), mp.mpf("1e-300"))
+    if re_bound is None and im_bound is None:
+        err = abs(got - want) / scale
+        if err > mp.mpf("1e-10"):
+            return f"rel_err={mp.nstr(err, 4)}"
+    # Each part on its own. The whole-value test above cannot see a dropped tiny
+    # part: -5 against -5 - 1e-236 i passes it. A certified exact 0 is wrong when
+    # the true part is above the engine's 480-digit cap relative to the value;
+    # a nonzero part must carry its own digits; a `0 to N digits` bound claims
+    # only |part| < 10^(-N).
+    for name, g, w, bound in (
+        ("re", got.real, want.real, re_bound),
+        ("im", got.imag, want.imag, im_bound),
+    ):
+        if bound is not None:
+            limit = mp.mpf(10) ** (-bound)
+            if not (abs(w) < limit):
+                return f"{name} bound 1e-{bound} violated by {mp.nstr(w, 6)}"
+        elif g == 0:
+            if abs(w) > scale * mp.mpf("1e-470"):
+                return f"dropped {name} part {mp.nstr(w, 6)}"
+        elif w != 0 and abs(g - w) / abs(w) > mp.mpf("1e-10"):
+            return f"{name} part rel_err={mp.nstr(abs(g - w) / abs(w), 4)}"
+        elif w == 0 and abs(g) > scale * mp.mpf("1e-10"):
+            return f"spurious {name} part {mp.nstr(g, 6)}"
+    return None
+
+
+def is_mpmath_cut_flip(source: str, got, want, re_bound, im_bound) -> bool:
+    """True if mpmath itself jumps across a branch cut at nearby precisions and `got` matches a bank."""
+    scale = max(abs(want), mp.mpf("1e-300"))
+    for dps in ALT_DPS:
+        try:
+            with mp.workdps(dps):
+                alt = eval_mp(source)
+                if not (mp.isfinite(alt.real) and mp.isfinite(alt.imag)):
+                    continue
+                if abs(alt - want) / scale > mp.mpf("1e-10") and check_match(got, alt, re_bound, im_bound) is None:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python3 tools/fuzz/oracle.py <fuzz.json>", file=sys.stderr)
@@ -71,6 +124,7 @@ def main():
     checked = 0
     wrong = []
     skipped = 0
+    cut_skipped = 0
     for row in data["rows"]:
         if row["status"] != "certified" or "re" not in row or "im" not in row:
             continue
@@ -81,41 +135,20 @@ def main():
                 continue
             got = mp.mpc(mp.mpf(row["re"]), mp.mpf(row["im"]))
             checked += 1
-            scale = max(abs(want), mp.mpf("1e-300"))
             re_bound, im_bound = parse_bounds(row.get("exact", ""))
-            if re_bound is None and im_bound is None:
-                err = abs(got - want) / scale
-                if err > mp.mpf("1e-10"):
-                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"rel_err={mp.nstr(err, 4)}"))
-                    continue
-            # Each part on its own. The whole-value test above cannot see a dropped tiny
-            # part: -5 against -5 - 1e-236 i passes it. A certified exact 0 is wrong when
-            # the true part is above the engine's 480-digit cap relative to the value;
-            # a nonzero part must carry its own digits; a `0 to N digits` bound claims
-            # only |part| < 10^(-N).
-            for name, g, w, bound in (
-                ("re", got.real, want.real, re_bound),
-                ("im", got.imag, want.imag, im_bound),
-            ):
-                if bound is not None:
-                    limit = mp.mpf(10) ** (-bound)
-                    if not (abs(w) < limit):
-                        wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"{name} bound 1e-{bound} violated by {mp.nstr(w, 6)}"))
-                        break
-                elif g == 0:
-                    if abs(w) > scale * mp.mpf("1e-470"):
-                        wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"dropped {name} part {mp.nstr(w, 6)}"))
-                        break
-                elif w != 0 and abs(g - w) / abs(w) > mp.mpf("1e-10"):
-                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"{name} part rel_err={mp.nstr(abs(g - w) / abs(w), 4)}"))
-                    break
-                elif w == 0 and abs(g) > scale * mp.mpf("1e-10"):
-                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), f"spurious {name} part {mp.nstr(g, 6)}"))
-                    break
+            reason = check_match(got, want, re_bound, im_bound)
+            if reason is not None:
+                if is_mpmath_cut_flip(row["source"], got, want, re_bound, im_bound):
+                    checked -= 1
+                    skipped += 1
+                    cut_skipped += 1
+                else:
+                    wrong.append((row["source"], row["exact"], mp.nstr(want, 12), reason))
         except Exception:
             skipped += 1
 
-    print(f"mpmath oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped} wrong={len(wrong)}")
+    cut_note = f" (cut_flips={cut_skipped})" if cut_skipped else ""
+    print(f"mpmath oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped}{cut_note} wrong={len(wrong)}")
     for source, got_s, want_s, why in wrong[:25]:
         print(f"  WRONG {source}: got={got_s} want={want_s} ({why})")
     sys.exit(1 if wrong else 0)
