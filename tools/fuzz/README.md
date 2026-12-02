@@ -22,6 +22,15 @@ python3 tools/fuzz/oracle.py /tmp/fuzz.json
 - `fuzz.ts` exits with `1` if any expression disagrees between in-process evaluation and worker-wire evaluation.
 - `oracle.py` exits with `1` if any certified finite value differs from 2,500-digit `mpmath` by more than `1e-10` relative error. It also checks each part on its own: a part certified as exact 0 is wrong when the true part is above the 480-digit cap (`1e-470` relative to the value), and a nonzero part must match to `1e-10` of itself. The whole-value test cannot see a dropped tiny part (`-5` against `-5 - 1e-236 i`).
 
+## Random-precision ball containment (`containment.ts` + `containment-oracle.py`)
+
+Evaluates `engineEnclose` at a deterministic random precision `P ∈ [40, 60, 80, 120, 180, 240, 320, 480]` and `words ∈ [true, false]` per expression, and checks that the 2,500-digit `mpmath` value lies inside at least one candidate rectangle `[v - r, v + r]` for both `re` and `im`:
+
+```bash
+npx tsx tools/fuzz/containment.ts --count 500 --seed 201 --json /tmp/containment.json
+python3 tools/fuzz/containment-oracle.py /tmp/containment.json
+```
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):
