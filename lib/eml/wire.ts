@@ -97,6 +97,7 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
   /** Every gate emitted, in order, for the note pass below. */
   const gates: { n: Node; token: Extract<Wire, { k: "E" }> }[] = [];
   const packFrom = (start: Node): void => {
+  const visiting = new Set<Node>();
   const stack: { n: Node; seen: boolean }[] = [{ n: start, seen: false }];
   while (stack.length) {
     const frame = stack.pop();
@@ -129,24 +130,27 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       continue;
     }
     if (!frame.seen) {
+      if (visiting.has(frame.n)) continue;
+      visiting.add(frame.n);
       stack.push({ n: frame.n, seen: true });
       // A remembered huge sum's operands go first, so their ids exist when this gate is emitted.
       const beside = besideSumOf(frame.n);
       if (beside) {
-        stack.push({ n: beside.other, seen: false });
-        stack.push({ n: beside.huge, seen: false });
+        if (!visiting.has(beside.other)) stack.push({ n: beside.other, seen: false });
+        if (!visiting.has(beside.huge)) stack.push({ n: beside.huge, seen: false });
       } else if (!isMarkedExactInt(frame.n)) {
         for (const m of meaningsOf(frame.n)) {
-          if (m.y && m.y !== frame.n) stack.push({ n: m.y, seen: false });
-          if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
+          if (m.y && m.y !== frame.n && !visiting.has(m.y)) stack.push({ n: m.y, seen: false });
+          if (m.arg !== frame.n && !visiting.has(m.arg)) stack.push({ n: m.arg, seen: false });
         }
       }
       stack.push({ n: frame.n.b, seen: false });
       stack.push({ n: frame.n.a, seen: false });
-      for (const m of invMeaningsOf(frame.n)) if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
-      for (const m of seriesMeaningsOf(frame.n)) if (m.arg !== frame.n) stack.push({ n: m.arg, seen: false });
+      for (const m of invMeaningsOf(frame.n)) if (m.arg !== frame.n && !visiting.has(m.arg)) stack.push({ n: m.arg, seen: false });
+      for (const m of seriesMeaningsOf(frame.n)) if (m.arg !== frame.n && !visiting.has(m.arg)) stack.push({ n: m.arg, seen: false });
       continue;
     }
+    visiting.delete(frame.n);
     const a = idOf.get(frame.n.a);
     const b = idOf.get(frame.n.b);
     if (a === undefined || b === undefined) continue;
