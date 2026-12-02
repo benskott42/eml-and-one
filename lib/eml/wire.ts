@@ -1,4 +1,4 @@
-import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn } from "./facts";
+import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
 import { knownValue, tagValue } from "./lowering";
 import { E, ONE, V, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
@@ -67,10 +67,12 @@ export type Wire =
       inv?: "asin" | "acos" | "acosh" | "atanh" | "atan";
       invA?: number;
       /** Series shortcut recorded as f(serA). The point engine does not read it. */
-      ser?: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+      ser?: SeriesMeaning["fn"];
       serA?: number;
       /** Theorem A side when ser is asinAsym. 1 is U, −1 is L. */
       asym?: 1 | -1;
+      /** Additional series shortcuts when a hash-consed node carries more than one. */
+      sers?: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1]>;
     };
 
 /** The two operands of each sum or difference recorded on a gate: its add note, built sum, built difference. */
@@ -197,12 +199,22 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       token.inv = inv[0].fn;
       token.invA = invArg;
     }
-    const series = seriesMeaningsOf(frame.n)[0];
+    const seriesList = seriesMeaningsOf(frame.n);
+    const series = seriesList[0];
     const seriesArg = series ? idOf.get(series.arg) : undefined;
     if (series && seriesArg !== undefined) {
       token.ser = series.fn;
       token.serA = seriesArg;
       if (series.side) token.asym = series.side === "U" ? 1 : -1;
+      if (seriesList.length > 1) {
+        const extra: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1]> = [];
+        for (let k = 1; k < seriesList.length; k += 1) {
+          const m = seriesList[k] as SeriesMeaning;
+          const mArg = idOf.get(m.arg);
+          if (mArg !== undefined) extra.push(m.side ? [m.fn, mArg, m.side === "U" ? 1 : -1] : [m.fn, mArg]);
+        }
+        if (extra.length > 0) token.sers = extra;
+      }
     }
     tokens.push(token);
     gates.push({ n: frame.n, token });
@@ -281,6 +293,12 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       unpackFacts(node, tok);
       if (tok.inv && tok.invA !== undefined && nodes[tok.invA]) noteInvMeaning(node, tok.inv, nodes[tok.invA] as Node);
       if (tok.ser && tok.serA !== undefined && nodes[tok.serA]) noteSeriesMeaning(node, tok.ser, nodes[tok.serA] as Node, tok.asym === 1 ? "U" : tok.asym === -1 ? "L" : undefined);
+      if (tok.sers) {
+        for (const entry of tok.sers) {
+          const arg = nodes[entry[1]];
+          if (arg) noteSeriesMeaning(node, entry[0], arg, entry[2] === 1 ? "U" : entry[2] === -1 ? "L" : undefined);
+        }
+      }
     }
   }
   // Sum and difference notes whose operands were packed after the gate (packCircuit's note pass).

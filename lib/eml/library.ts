@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1815,6 +1815,23 @@ export function tSigmoid(t: Node): Node {
   return tInv(tAdd(ONE, tExp(tNeg(t))));
 }
 
+/**
+ * Linear shortcut for tiny `sinh` / `atanh` (|z| < 10^(−6)), where the dropped cubic is dust.
+ * Keeps `t` itself for the single-use `eml` case with a known error scale so `sinh(1e-7) − 1e-7`
+ * hits the folded-zero refusal without building a full subtraction circuit; wraps in `1·t` when
+ * `t` is a leaf (leaves are interned and have no wire `ser` field), is already a series shortcut
+ * (nested/shared `sinh(sinh(t))`, `sinh(t) + atanh(t)`), or has no error scale (so `(sinh(t)+1) − (t+1)`
+ * cannot fold to an exact 0).
+ */
+function smallHyperbolic(t: Node, fn: "sinh" | "atanh", mag: number): Node {
+  const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
+  const wrapped = t.type !== "eml" || isSeriesShortcut(t) || err === null;
+  const base = wrapped ? rawMul(ONE, t) : t;
+  const out = noteSeriesMeaning(markSeries(base, SMALL_NOTE), fn, t);
+  if (err !== null) markSeriesError(out, err);
+  return wrapped ? noteFn(out, fn, t) : out;
+}
+
 export function tSinh(t: Node): Node {
   const zero = oddAtZero(t);
   if (zero) return zero;
@@ -1829,15 +1846,10 @@ export function tSinh(t: Node): Node {
   }
   const known = tightValue(t);
   // sinh z = z + z³/6. Below about 10^(−6) the cubic is dust, and the exp formula is not.
-  // The dropped cubic is not exact, so z is marked as a series shortcut with its cubic error
+  // The dropped cubic is not exact, so the node is marked as a series shortcut with its cubic error
   // scale: any cancellation exposing the dropped z³/6 term is refused rather than certified.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
-    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
-    if (err !== null) markSeriesError(out, err);
-    return out;
-  }
+  if (mag < 1e-6) return smallHyperbolic(t, "sinh", mag);
   // exp(t)/2 · (1 − exp(−2t)). Subtracting the real 1 keeps exp(t) out of the exponent.
   const em2 = tExp(tNeg(tAdd(t, t)));
   return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, em2))), "sinh", t);
@@ -2476,12 +2488,7 @@ export function tArtanh(t: Node): Node {
   const known = tightValue(t);
   // artanh z = z + z³/3: the dropped cubic is not exact, as in tSinh.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
-    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
-    if (err !== null) markSeriesError(out, err);
-    return out;
-  }
+  if (mag < 1e-6) return smallHyperbolic(t, "atanh", mag);
   return tArtanhClosed(t);
 }
 
