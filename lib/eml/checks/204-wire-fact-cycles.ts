@@ -80,6 +80,9 @@ const checkModule: CheckModule = {
       if (invMeaningsOf(a).some((m) => m.arg === b)) ctx.fail("FAIL 204 cyclic invMeaning added");
       if (seriesMeaningsOf(a).some((m) => m.arg === b)) ctx.fail("FAIL 204 cyclic seriesMeaning added");
       if (meaningsOf(a).some((m) => m.arg === b)) ctx.fail("FAIL 204 cyclic meaning added");
+      // Direct self-loop series meaning (arg === node) is allowed and packs cleanly.
+      noteSeriesMeaning(b, "sin", b);
+      if (!seriesMeaningsOf(b).some((m) => m.fn === "sin" && m.arg === b)) ctx.fail("FAIL 204 self seriesMeaning dropped");
       const packed = packCircuit(b);
       if (packed.tokens.length === 0) ctx.fail("FAIL 204 empty packed circuit");
     });

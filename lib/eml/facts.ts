@@ -1170,7 +1170,7 @@ export function wouldCreateFactCycle(node: Node, target: Node): boolean {
     }
     const beside = besideTable.get(cur);
     if (beside) stack.push(beside.huge, beside.other);
-    for (const m of seriesMeaningsOf(cur)) stack.push(m.arg);
+    for (const m of seriesMeaningsOf(cur)) if (m.arg !== cur) stack.push(m.arg);
     for (const m of invMeaningsOf(cur)) stack.push(m.arg);
     for (const m of meaningsOf(cur)) {
       stack.push(m.arg);
@@ -1181,8 +1181,12 @@ export function wouldCreateFactCycle(node: Node, target: Node): boolean {
 }
 
 export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
-  if (wouldCreateFactCycle(node, arg)) return node;
-  recordFactEdge(node, arg);
+  // Direct self-loops (arg === node) are intentional on single-use series shortcuts;
+  // ball-engine, ball-report, and wire handle m.arg === n, while multi-node cycles are forbidden.
+  if (arg !== node) {
+    if (wouldCreateFactCycle(node, arg)) return node;
+    recordFactEdge(node, arg);
+  }
   const list = seriesMeanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
   seriesMeanings.set(node, list);
