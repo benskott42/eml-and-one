@@ -152,6 +152,20 @@ Soundness of the ball engine's midpoint-radius arithmetic (`lib/eml/ball-engine.
 - Complex `lowerLog` (`CBall.ln_offCut_sound`, `CBall.abs_log_norm_sub_le`, `lowerLog_im_cut_candidates`): proves the lower bound `distZero = max(|x| − rx, |y| − ry, ‖c‖ − ρ) ≤ ‖z‖`, the off-cut MVT bound `‖lowerLog z − lowerLog c‖ ≤ ρ / dist`, and the cut-straddling two-candidate enclosure `[-π, -π + 1.6·imMax/dist] ∪ [π − 1.6·imMax/dist, π]`.
 - Gate, candidate-set, circuit & readout soundness: `eml_gate_sound` (`eml x y = exp x − lowerLog y`), candidate-set containment `ContainsAny` (`ContainsAny_unite`, `gateBalls`, `ContainsAny_gate`), full structural induction over EML syntax trees (`EmlTree.eval_ball_sound`, `EmlTree.eval_gateBalls_sound`), certified zero-bound readout (`RBall.zero_bound_sound`), and monotone-rounding certification (`RBall.monotone_rounding_sound`, `ContainsAny_monotone_rounding_re/im`, `EmlTree.eval_ball_rounding_re/im`).
 
+### Complex `cpow` / `sqrt` balls & `ball-elem.ts` error bounds ([`Eml/BallElemSoundness.lean`](Eml/BallElemSoundness.lean))
+
+Soundness of complex power / principal square root balls off the branch cut and the fixed-point elementary-function algorithms in `lib/eml/ball-elem.ts`:
+
+- Complex `cpow` & principal `sqrt` off the cut: `RBall.half_sound`, `CBall.half_sound`, `CBall.ne_zero_of_offCut`, `cpow_eq_exp_mul_lowerLog`, `CBall.cpow_composed_sound`, `CBall.cpow_sound` (`exp (y * lowerLog x)` with directed rounding), `CBall.sqrt_composed_sound`, `CBall.norm_sqrt_sub_center_le` (`‖z^(1/2) − c^(1/2)‖ ≤ √‖c‖ · expStretchFactor (radSum / dist)`), and `CBall.sqrt_offCut_sound`.
+- Fixed-point rounding, truncation & shift errors (`ball-elem.ts:20-21, 51, 153`): `truncInt`, `abs_truncInt_sub_lt_one`, `abs_truncInt_le_abs`, `fixedFloor_err_lt` / `fixedFloor_err_le`, `fixedTrunc_err_lt` / `fixedTrunc_err_le`, `int_ediv_eq_floor`, `fixedShift_err_lt` / `fixedShift_err_le`, `fixedMulShift_err_lt`, and `fixedDiv_err_lt`.
+- Integer square root `isqrt` (`ball-elem.ts:79-94`): `eq_nat_sqrt_of_sq_le_lt`, `isqrt_iff_sq_le_lt`, Newton step `newtonStep`, AM-GM invariant `nat_sqrt_le_newtonStep`, strict descent `newtonStep_lt_of_sqrt_lt`, stopping condition `eq_nat_sqrt_of_newton_stop`, full terminating loop `newtonSqrtAux_eq_sqrt`, and fixed-point sqrt error `fixedSqrt_err_bounds`.
+- Taylor tail bounds, constant identities & range-reduction error bounds:
+  - General Leibniz alternating series remainder (`alternating_partial_sum_bounds`, `alternating_series_tail_le`).
+  - `atanInv` / `Real.arctan` unconditional Taylor tail (`arctan_taylor_tail_le`, `atanInv_tail_le`) and Machin's formula `machin_pi` (`π = 16·arctan(1/5) − 4·arctan(1/239)`).
+  - `atanhInv` / `atanh` geometric tail (`atanh_taylor_tail_le`, `atanh_taylor_tail_le_of_half` with `4/3` factor on `|u| ≤ 1/2`, `atanhInv_tail_le`) and `log_two_eq_two_atanh_third` / `log_ten_eq_three_log_two_add_atanh_ninth`.
+  - `fastExp` Taylor tail (`exp_taylor_tail_le`), range reduction (`exp_range_reduction`), exact halving/squaring amplification (`pow_rel_err_le`, `exp_halving_squaring_err_exact`), and noisy per-step rounded squaring amplification (`iterated_sq_noisy_rel_err`, `iterated_sq_factor_le_exp`, `fastExp_squaring_err`, matching `ball-elem.ts:165-175`).
+  - `fastLn` range reduction (`fastLn_range_reduction`) and iterated-sqrt logarithmic error accumulation (`fastLn_iterated_sqrt_log_err`, matching `ball-elem.ts:215-224`).
+
 ### Binary encoding, Raney's Cycle Lemma, Catalan counting & `0` minimality
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
