@@ -14,7 +14,9 @@ import { pressPreviewForNode } from "@/lib/eml/presses";
 import { nodeFromCompact } from "@/lib/eml/programs";
 import { describeStructure } from "@/lib/eml/structure";
 import { deriveProof } from "@/lib/eml/proof";
+import { type C } from "@/lib/eml/complex";
 import { boundNote, partLine, partsText, type ExactParts } from "@/lib/eml/exact-parts";
+import { BallCertPanel } from "./BallCertPanel";
 import { Fold } from "./widgets";
 
 const MAX_TRACE_K = 201;
@@ -44,7 +46,17 @@ function ExactPartsLine({ parts }: { parts: ExactParts }) {
   );
 }
 
-function CircuitInspectorBody({ node, exactParts }: { node: Node | null; exactParts?: ExactParts }) {
+function CircuitInspectorBody({
+  node,
+  exactParts,
+  bound,
+  boundNodes,
+}: {
+  node: Node | null;
+  exactParts?: ExactParts;
+  bound?: Record<string, C>;
+  boundNodes?: Record<string, Node>;
+}) {
   const view = useMemo(() => (node ? pressPreviewForNode(node) : null), [node]);
   const pureBits = view && !view.usesVariables && view.copyable ? view.full : null;
   const traceable = pureBits && pureBits.length <= MAX_TRACE_K ? pureBits : null;
@@ -248,6 +260,8 @@ function CircuitInspectorBody({ node, exactParts }: { node: Node | null; exactPa
         </div>
       ) : null}
 
+      <BallCertPanel node={node} bound={bound} boundNodes={boundNodes} />
+
       {trace && current ? (
         <>
           <div className="ti-player">
@@ -382,10 +396,26 @@ function CircuitInspectorBody({ node, exactParts }: { node: Node | null; exactPa
   );
 }
 
-export function CircuitInspector({ node, exactParts }: { node: Node | null; exactParts?: ExactParts }) {
+export function CircuitInspector({
+  node,
+  exactParts,
+  bound,
+  boundNodes,
+}: {
+  node: Node | null;
+  exactParts?: ExactParts;
+  bound?: Record<string, C>;
+  boundNodes?: Record<string, Node>;
+}) {
   return (
     <Fold summary="Tree, Dyck path & step player">
-      <CircuitInspectorBody key={node?.id ?? 0} node={node} exactParts={exactParts} />
+      <CircuitInspectorBody
+        key={node?.id ?? 0}
+        node={node}
+        exactParts={exactParts}
+        bound={bound}
+        boundNodes={boundNodes}
+      />
     </Fold>
   );
 }
