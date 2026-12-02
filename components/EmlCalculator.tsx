@@ -1103,7 +1103,12 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           arithmetic, roots, logarithms, and the trigonometric functions. The other keys
           are programs written only in those two.
         </p>
-        <CircuitInspector node={top?.node ?? null} exactParts={top && top.mode === "exact" && !top.pendingExact && !top.cancelled ? top.exactParts : undefined} />
+        <CircuitInspector
+          node={top?.node ?? null}
+          exactParts={top && top.mode === "exact" && !top.pendingExact && !top.cancelled ? top.exactParts : undefined}
+          bound={top?.bound}
+          boundNodes={top?.boundNodes}
+        />
         {twoButtons ? null : <ComplexMap onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <GolfPanel onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <RecordsPanel onLoadProgram={loadProgramText} />}
