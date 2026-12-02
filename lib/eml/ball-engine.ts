@@ -1669,7 +1669,7 @@ export function engineEnclose(
     if (!args) return null;
     const out: Ball[] = [];
     for (const a of args) {
-      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P);
+      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
       if (ans.kind === "refuse") return "refuse";
       if (ans.kind === "fallback") return null;
       // The key names the function as well as the argument: acos(z) and acosh(z) share an
