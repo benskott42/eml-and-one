@@ -1139,7 +1139,7 @@ export function exactGaussianOf(node: Node): Gaussian | null {
  * shortcut stays refused.
  */
 export type SeriesMeaning = {
-  fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+  fn: "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
   arg: Node;
   /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
   side?: "U" | "L";

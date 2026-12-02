@@ -63,11 +63,11 @@ function scanCircuit(root: Node): Scan {
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
       facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
-      stack.push(m.arg);
+      if (m.arg !== n) stack.push(m.arg);
     }
     for (const m of invMeaningsOf(n)) {
       facts.push(`V${n.id}:${m.fn}:${m.arg.id}`);
-      stack.push(m.arg);
+      if (m.arg !== n) stack.push(m.arg);
     }
     if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
     if (isUnverified(n)) return no("unverified");

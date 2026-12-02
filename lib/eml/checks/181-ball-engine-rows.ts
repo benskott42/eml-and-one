@@ -36,7 +36,8 @@ const ROWS: Array<[string, string | null]> = [
   ["acos(2)", "1.316957896925i"],
   ["tan(pi/3)", "1.732050807569"],
   ["sinh(-i)", "−0.841470984808i"],
-  ["(-1)^0.5", "(0 to 236 digits) + i"],
+  ["(-1)^0.5", "i"],
+  ["cos((-1)^0.5)", "1.543080634815"],
   // Recognized operation words (OP_WORDS) keep these off the gates' ln 0 / exp(±∞) routing.
   ["acosh(-i)", "0.88137358702 − 1.570796326795i"],
   ["atanh(tanh(-i))", "−i"],
