@@ -166,6 +166,17 @@ Soundness of complex power / principal square root balls off the branch cut and 
   - `fastExp` Taylor tail (`exp_taylor_tail_le`), range reduction (`exp_range_reduction`), exact halving/squaring amplification (`pow_rel_err_le`, `exp_halving_squaring_err_exact`), and noisy per-step rounded squaring amplification (`iterated_sq_noisy_rel_err`, `iterated_sq_factor_le_exp`, `fastExp_squaring_err`, matching `ball-elem.ts:165-175`).
   - `fastLn` range reduction (`fastLn_range_reduction`) and iterated-sqrt logarithmic error accumulation (`fastLn_iterated_sqrt_log_err`, matching `ball-elem.ts:215-224`).
 
+### Inverse trig / hyperbolic ball enclosures & branch-cut tests ([`Eml/BallInvSoundness.lean`](Eml/BallInvSoundness.lean))
+
+Soundness of the direct inverse-function enclosures and outward-rounded branch-cut tests in `lib/eml/ball-inv.ts` (`asin`, `acos`, `acosh`, `atanh`, and `atan` on its imaginary cuts):
+
+- Complex branch definitions (`invAsin`, `invAcos`, `invAcosh`, `invAtanh`), exact special values at `0, ±1`, right-inverse identities (`sin_invAsin`, `cos_invAcos`, `cosh_invAcosh`, `tanh_invAtanh`), and cut-value formulas (`invAsin_ofReal_gt_one`, `invAcos_ofReal_gt_one`, `invAcosh_ofReal_gt_one`, `invAcosh_ofReal_mem_Ioo`, `invAcosh_ofReal_lt_neg_one`).
+- Rectangle geometry & outward-rounded `meetsCut` tests (`ball-inv.ts:62-82, 306-316`): `CBall.distToReal_le_norm` / `CBall.distDown_rounded_le` (`distDown`), `CBall.norm_le_maxDistToReal` (`distUp`), `CBall.norm_sub_center_le_deltaDiag` (`deltaUp`), `CBall.touchesReal_of_contains`, and outward-rounded cut exclusion (`CBall.not_onAsinCut_of_meetsCut_false`, `CBall.not_onAcoshCut_of_meetsCut_false`).
+- Slit-plane membership & off-cut complex derivatives (`invAsin_arg_mem_slitPlane`, `invAcosh_arg_mem_slitPlane`, `hasDerivAt_invAsin`, `hasDerivAt_invAcos`, `hasDerivAt_invAcosh`, `hasDerivAt_invAtanh`) with exact Lipschitz constants `(d₊ d₋)^(-1/2)` and `(d₊ d₋)^(-1)`, yielding directed-rounding off-cut soundness (`CBall.invAsin_offCut_sound`, `CBall.invAcos_offCut_sound`, `CBall.invAcosh_offCut_sound`, `CBall.invAtanh_offCut_sound`).
+- On-cut real-axis Lipschitz bounds (`acoshReal_lip`, `acosReal_lip`, `halfLog_ratio_lip_gt_one`, `halfLog_ratio_lip_lt_neg_one`) and two-candidate cut-straddling soundness (`CBall.inv_cutStraddle_containsAny`).
+- Branch-point Hölder disc bound `hoelderBound R = 2 · arcsin(√(R / 2))` (`ball-inv.ts:84-90, 227-250`): proves `hasDerivAt_hoelderBound`, variable-bound vector MVT (`norm_image_sub_le_of_norm_deriv_le_fun`), Hölder bounds near `±1` (`invAsin_hoelder_one`, `invAcos_hoelder_one`, `invAsin_hoelder_neg_one`, `invAcos_hoelder_neg_one`, `invAcosh_hoelder_one`), and directed-rounding ball soundness (`CBall.invAcos_hoelder_one_sound`, `CBall.invAsin_hoelder_one_sound`, `CBall.invAcosh_hoelder_one_sound`).
+- Imaginary branch-cut `atan` enclosures (`CBall.atan_imagCut_above_sound`, `CBall.atan_imagCut_below_sound`) with outward-rounded endpoints and sound distance `gap ≤ |y0| - ry - 1`.
+
 ### Binary encoding, Raney's Cycle Lemma, Catalan counting & `0` minimality
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
