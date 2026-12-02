@@ -16,7 +16,7 @@ import { describeStructure } from "@/lib/eml/structure";
 import { deriveProof } from "@/lib/eml/proof";
 import { type C } from "@/lib/eml/complex";
 import { boundNote, partLine, partsText, type ExactParts } from "@/lib/eml/exact-parts";
-import { BallCertPanel } from "./BallCertPanel";
+import { BallCertPanel, type PrecisionOption } from "./BallCertPanel";
 import { Fold } from "./widgets";
 
 const MAX_TRACE_K = 201;
@@ -51,11 +51,23 @@ function CircuitInspectorBody({
   exactParts,
   bound,
   boundNodes,
+  ballOpen,
+  onToggleBallOpen,
+  ballPrecision,
+  onBallPrecisionChange,
+  ladderOpen,
+  onToggleLadderOpen,
 }: {
   node: Node | null;
   exactParts?: ExactParts;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  ballOpen?: boolean;
+  onToggleBallOpen?: (open: boolean) => void;
+  ballPrecision?: PrecisionOption;
+  onBallPrecisionChange?: (p: PrecisionOption) => void;
+  ladderOpen?: boolean;
+  onToggleLadderOpen?: (open: boolean) => void;
 }) {
   const view = useMemo(() => (node ? pressPreviewForNode(node) : null), [node]);
   const pureBits = view && !view.usesVariables && view.copyable ? view.full : null;
@@ -260,7 +272,17 @@ function CircuitInspectorBody({
         </div>
       ) : null}
 
-      <BallCertPanel node={node} bound={bound} boundNodes={boundNodes} />
+      <BallCertPanel
+        node={node}
+        bound={bound}
+        boundNodes={boundNodes}
+        open={ballOpen}
+        onToggleOpen={onToggleBallOpen}
+        precision={ballPrecision}
+        onPrecisionChange={onBallPrecisionChange}
+        ladderOpen={ladderOpen}
+        onToggleLadderOpen={onToggleLadderOpen}
+      />
 
       {trace && current ? (
         <>
@@ -401,20 +423,42 @@ export function CircuitInspector({
   exactParts,
   bound,
   boundNodes,
+  open,
+  onToggleOpen,
+  ballOpen,
+  onToggleBallOpen,
+  ballPrecision,
+  onBallPrecisionChange,
+  ladderOpen,
+  onToggleLadderOpen,
 }: {
   node: Node | null;
   exactParts?: ExactParts;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  open?: boolean;
+  onToggleOpen?: (open: boolean) => void;
+  ballOpen?: boolean;
+  onToggleBallOpen?: (open: boolean) => void;
+  ballPrecision?: PrecisionOption;
+  onBallPrecisionChange?: (p: PrecisionOption) => void;
+  ladderOpen?: boolean;
+  onToggleLadderOpen?: (open: boolean) => void;
 }) {
   return (
-    <Fold summary="Tree, Dyck path & step player">
+    <Fold summary="Tree, Dyck path & step player" open={open} onToggleOpen={onToggleOpen}>
       <CircuitInspectorBody
         key={node?.id ?? 0}
         node={node}
         exactParts={exactParts}
         bound={bound}
         boundNodes={boundNodes}
+        ballOpen={ballOpen}
+        onToggleBallOpen={onToggleBallOpen}
+        ballPrecision={ballPrecision}
+        onBallPrecisionChange={onBallPrecisionChange}
+        ladderOpen={ladderOpen}
+        onToggleLadderOpen={onToggleLadderOpen}
       />
     </Fold>
   );

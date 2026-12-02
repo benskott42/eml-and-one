@@ -436,23 +436,40 @@ const subscribeNothing = () => () => {};
  * shapes about 3,000 characters per closed fold when something reads the page (one
  * first layout of 25 ms at 6x CPU throttling), which counts as a long task.
  */
-export function Fold({ summary, children }: { summary: string; children: ReactNode }) {
+export function Fold({
+  summary,
+  children,
+  open,
+  onToggleOpen,
+}: {
+  summary: string;
+  children: ReactNode;
+  open?: boolean;
+  onToggleOpen?: (open: boolean) => void;
+}) {
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(Boolean(open));
   const detailsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (detailsRef.current?.open) queueMicrotask(() => setOpened(true));
-  }, []);
+    if (open) {
+      queueMicrotask(() => setOpened(true));
+    } else if (detailsRef.current?.open) {
+      queueMicrotask(() => setOpened(true));
+    }
+  }, [open]);
   return (
     <details
       ref={detailsRef}
       className="ti-fold"
+      open={open}
       onToggle={(event) => {
-        if ((event.currentTarget as HTMLDetailsElement).open) setOpened(true);
+        const isOpen = (event.currentTarget as HTMLDetailsElement).open;
+        if (isOpen) setOpened(true);
+        onToggleOpen?.(isOpen);
       }}
     >
       <summary>{summary}</summary>
-      {hydrated && !opened ? null : children}
+      {hydrated && !opened && !open ? null : children}
     </details>
   );
 }
