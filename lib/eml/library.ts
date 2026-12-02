@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -2440,14 +2440,23 @@ function directedRealInfinity(t: Node, quarter: 0 | 2): boolean {
 
 /** Principal arcosh: ln(z + sqrt(z−1)·sqrt(z+1)). sqrt(z²−1) flips the real part for Re(z) < −1. */
 export function tArcosh(t: Node): Node {
+  // At t = 1, arcosh(1) = 0; without an early return, tLn(tAdd(t, tZero()))
+  // folds onto the shared tZero() node and stamps arcosh(t) onto it, which
+  // creates a cycle whenever t itself contains tZero() (e.g. sqrt(1)).
+  if (provenInteger(t) === BigInt(1) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) {
+    return recognized(tZero());
+  }
   // At t = ±1 one root is an exact 0 and the radical is 0. Multiplying that
   // computed 0 by sqrt(−2) is refused as a signed zero, which refused arcosh(−1) = iπ.
   const below = tSub(t, ONE);
   const above = tAdd(t, ONE);
   const rad = certifiedZeroSign(below) !== null || certifiedZeroSign(above) !== null ? tZero() : tMul(tSqrt(below), tSqrt(above));
-  const node = noteInvMeaning(tLn(tAdd(t, rad)), "acosh", t);
+  const raw = tLn(tAdd(t, rad));
+  // Never annotate the shared tZero() node or any node reachable inside t.
+  const canAnnotate = raw !== tZero() && !wouldCreateFactCycle(raw, t);
+  const node = canAnnotate ? noteInvMeaning(raw, "acosh", t) : raw;
   // The float product can land just below the cut. Exact keeps this circuit.
-  notePrecision(node, { kind: "arcosh", arg: t });
+  if (canAnnotate) notePrecision(node, { kind: "arcosh", arg: t });
   // arcosh(−∞) is +∞ + πi and arcosh(+∞) is +∞. The circuit is ∞ − ∞ and was certified undefined.
   if (realSignedInfinity(t) !== null || directedRealInfinity(t, 0) || directedRealInfinity(t, 2)) return markUnverified(node);
   return node;

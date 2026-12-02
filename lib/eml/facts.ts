@@ -324,6 +324,8 @@ export type BesideSum = { huge: Node; other: Node; op: "add" | "sub" };
 const besideTable = new WeakMap<Node, BesideSum>();
 
 export function noteBesideSum(node: Node, huge: Node, other: Node, op: "add" | "sub"): void {
+  recordFactEdge(node, huge);
+  recordFactEdge(node, other);
   besideTable.set(node, { huge, other, op });
 }
 
@@ -1144,7 +1146,47 @@ export type SeriesMeaning = {
 };
 const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
 
+let maxUpwardTargetId = 0;
+
+function recordFactEdge(node: Node, target: Node): void {
+  if (target.id >= node.id && target.id > maxUpwardTargetId) {
+    maxUpwardTargetId = target.id;
+  }
+}
+
+/** True when `target` can already reach `node` through EML gates or recorded fact links. */
+export function wouldCreateFactCycle(node: Node, target: Node): boolean {
+  if (target === node) return true;
+  if (node.id > target.id && node.id > maxUpwardTargetId) return false;
+  const seen = new Set<Node>();
+  const stack: Node[] = [target];
+  while (stack.length) {
+    const cur = stack.pop() as Node;
+    if (cur === node) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.type === "eml" && cur.a && cur.b) {
+      stack.push(cur.a, cur.b);
+    }
+    const beside = besideTable.get(cur);
+    if (beside) stack.push(beside.huge, beside.other);
+    for (const m of seriesMeaningsOf(cur)) if (m.arg !== cur) stack.push(m.arg);
+    for (const m of invMeaningsOf(cur)) stack.push(m.arg);
+    for (const m of meaningsOf(cur)) {
+      stack.push(m.arg);
+      if (m.y) stack.push(m.y);
+    }
+  }
+  return false;
+}
+
 export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
+  // Direct self-loops (arg === node) are intentional on single-use series shortcuts;
+  // ball-engine, ball-report, and wire handle m.arg === n, while multi-node cycles are forbidden.
+  if (arg !== node) {
+    if (wouldCreateFactCycle(node, arg)) return node;
+    recordFactEdge(node, arg);
+  }
   const list = seriesMeanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
   seriesMeanings.set(node, list);
@@ -1165,6 +1207,8 @@ export type InvMeaning = { fn: InvFn; arg: Node };
 const invMeanings = new WeakMap<Node, InvMeaning[]>();
 
 export function noteInvMeaning(node: Node, fn: InvFn, arg: Node): Node {
+  if (wouldCreateFactCycle(node, arg)) return node;
+  recordFactEdge(node, arg);
   const list = invMeanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg)) list.push({ fn, arg });
   invMeanings.set(node, list);
@@ -1200,6 +1244,9 @@ export type Meaning = { fn: MeaningFn; arg: Node; y?: Node };
 const meanings = new WeakMap<Node, Meaning[]>();
 
 export function noteMeaning(node: Node, fn: MeaningFn, arg: Node, y?: Node): Node {
+  if (wouldCreateFactCycle(node, arg) || (y && wouldCreateFactCycle(node, y))) return node;
+  recordFactEdge(node, arg);
+  if (y) recordFactEdge(node, y);
   const list = meanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg && m.y === y)) list.push(y ? { fn, arg, y } : { fn, arg });
   meanings.set(node, list);
