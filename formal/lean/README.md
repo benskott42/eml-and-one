@@ -187,17 +187,18 @@ Soundness of the near-zero Taylor enclosures (`lib/eml/ball-series.ts`) for all 
 - All 9 coefficient sequences with `|c_n| ≤ 1` (`sinCoeff`, `sinhCoeff`, `cosm1Coeff`, `negcosm1Coeff`, `atanhCoeff`, `arctanCoeff`, `arcsinCoeff`, `tanCoeff` via ODE recurrence `y' = 1 + y²`, `tanhCoeff`), exact `powerSeries_*` identities (`powerSeries_sinh`, `powerSeries_sin`, `powerSeries_cosm1`, `powerSeries_negcosm1`, `powerSeries_invAtanh`, `powerSeries_invArctan`, `powerSeries_invAsin`, `powerSeries_tan`, `powerSeries_tanh`), and all 9 directed-rounding `CBall.seriesEnclose_*_sound` corollaries on `ρ ≤ 1/2`.
 - Asymptotic `asinAsym` (Theorem A) for `|z| ≥ 2`: negative cut formula `invAsin_ofReal_lt_neg_one`, real log & ray tails `asinAsym_real_log_tail`, `asinAsym_real_pos_tail`, `asinAsym_real_neg_tail` (`≤ 1 / (2 x²)`), and complex square-root/log tail `asinAsym_complex_tail` (`‖(1 + s)/2 - 1‖ ≤ 1 / (2 ‖z‖²)` and `‖log ((1 + s)/2)‖ ≤ 1 / ‖z‖²`).
 
-### Binary encoding, Raney's Cycle Lemma, Catalan counting & `0` minimality
+### Binary encoding, Raney's Cycle Lemma, Catalan counting & minimality bounds
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
 - [`Eml/TreeBijection.lean`](Eml/TreeBijection.lean) — Full bijection `treeEquivValidProgram : EmlTree ≃ { p : List Bool // IsValidProgram p }` (`toRpn_valid`, `toRpn_length`, `evalRpn_toRpn`, `toRpn_injective`, `fromRpn`, `toRpn_fromRpn`, `fromRpn_toRpn`, `evalRpn_eq_eval_fromRpn`).
 - [`Eml/CycleLemma.lean`](Eml/CycleLemma.lean) — **Raney's Cycle Lemma** (`raney_cycle_lemma`: every bitstring with `count true = count false + 1` has a unique valid cyclic rotation) and **Catalan enumeration** (`card_emlTreesOfGates`, `card_validProgramsOfGates`: exactly `catalan n` valid EML programs of length `K = 2n + 1`).
 - [`Eml/RpnSoundness.lean`](Eml/RpnSoundness.lean) — Stack-depth soundness (`evalRpn_some_of_runDepth`, `valid_program_evals_singleton`) and concrete RPN stack proofs over `ℂ` (`evalRpn_0x1`, `evalRpn_0x6`, `evalRpn_0x74`, `evalRpn_append_0xc_value`).
 - [`Eml/MinimalityZero.lean`](Eml/MinimalityZero.lean) — Unconditional machine-checked minimality of `0` at `K = 7` over both `ℂ` (`zero_minimal_k7`) and `EmlExt` (`ext_zero_minimal_k7`): no valid program with `K ≤ 5` evaluates to `0`.
+- [`Eml/MinimalityExt.lean`](Eml/MinimalityExt.lean) — Exhaustive Catalan tree enumeration (`treesOfGates`, `treesUpTo`, `mem_treesOfGates_self`, `mem_treesUpTo`) and unconditional machine-checked lower bounds in `EmlExt` (`ln 0 = -∞`) certified via `Eml.Cert.certifyExt`, `Eml.Cert.bnd`, and coarse real-interval bounds: `negInf_minimal_k11` (all 23 programs with `K ≤ 9`), `negOne_minimal_k15` (all 197 programs with `K ≤ 13`), and `K > 13` lower bounds `two_gt_k13`, `negTwo_gt_k13`, `i_gt_k13`, `pi_gt_k13`, and `ipi_gt_k13`.
 
 ## What is NOT formalized
 
-- **Minimality lower bounds beyond `0` at K = 7** (excluding all shorter programs for `-1`, `2`, `+iπ`, `-2`): these remain computer-assisted interval/tower certificates in `tools/minimality/`.
+- **Minimality lower bounds beyond `K = 15` (`-1`) / `K > 13`** (excluding `K = 15..23` for `2`, `+iπ`, `-2`, and higher constants): these remain computer-assisted interval/tower certificates in `tools/minimality/`.
 - **Floating-point error bounds / exact-mode precision thresholds**: numerical properties in `docs/rotsub.md` and `docs/known-limitations.md` are not formalized.
 - *(All 45 constant/RPN records in `lib/eml/best-known.json` — including `-ipi` K 45 and `-ipi-strict` K 47 — are machine-checked in `RpnSoundness.lean`, `Records.lean`, `Extended.lean`, and `MoreRecords.lean`, and cross-checked against the UI in CI. `lib/eml/checks/112-lean-record-coverage.ts` fails if a stored word has no theorem link or if a link's stored `lean` value disagrees with the exact engine, `scripts/lean-bridge-check.ts` proves each link's word evaluates to exactly that stored value, and `lean.yml` runs when `best-known.json` changes.)*
 

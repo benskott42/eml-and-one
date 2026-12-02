@@ -11,6 +11,7 @@ import Eml.DirectedInf
 import Eml.Transcendental
 import Eml.InverseTrig
 import Eml.MinimalityZero
+import Eml.MinimalityExt
 import Eml.Cert
 import Eml.CertBoxC
 import Eml.CertExt
