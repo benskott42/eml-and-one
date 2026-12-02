@@ -50,6 +50,8 @@ function coeffOf(x: Decimal): { c: bigint; k: number } {
 /** x · 2^W · 10^shift, truncated toward 0 (error under one unit). */
 function toFixed(x: Decimal, W: number, shift = 0): bigint {
   if (x.isZero()) return B0;
+  // When |x| * 10^shift * 2^W < 1, the truncated integer is 0; skip allocating huge pow10(-k).
+  if (x.e + shift < -(Math.ceil(W / LOG2_10) + 2)) return B0;
   const { c, k: k0 } = coeffOf(x);
   const k = k0 + shift;
   let m = k >= 0 ? (c * pow10(k)) << BigInt(W) : (c << BigInt(W)) / pow10(-k);
@@ -176,7 +178,7 @@ const EXP_MAX_ARG = 1e12;
  */
 export function fastExp(x: Decimal, C: Decimal.Constructor): Decimal | null {
   if (!x.isFinite()) return null;
-  if (x.isZero()) return new C(1);
+  if (x.isZero() || x.e < -(C.precision + 10)) return new C(1);
   if (x.abs().gt(EXP_MAX_ARG)) return null;
   const kGuess = Math.round(x.toNumber() / Math.LN10);
   const kBits = Math.ceil(Math.log2(Math.abs(kGuess) + 2));
@@ -309,6 +311,7 @@ function reduceAngle(T: bigint, halfPi: bigint): { r: bigint; q: number } {
  */
 export function fastCosSin(theta: Decimal, C: Decimal.Constructor): { c: Decimal; s: Decimal } | null {
   if (!theta.isFinite() || theta.isZero() || theta.e > TRIG_MAX_E) return null;
+  if (theta.e < -(C.precision + 10)) return { c: new C(1), s: new C(theta) };
   const thetaBits = Math.max(1, Math.ceil((theta.e + 1) * LOG2_10) + 1);
   const W = bitsFor(C.precision, thetaBits + 2 * TRIG_HALVINGS + 32);
   const consts = constants(W);
