@@ -177,6 +177,16 @@ Soundness of the direct inverse-function enclosures and outward-rounded branch-c
 - Branch-point Hölder disc bound `hoelderBound R = 2 · arcsin(√(R / 2))` (`ball-inv.ts:84-90, 227-250`): proves `hasDerivAt_hoelderBound`, variable-bound vector MVT (`norm_image_sub_le_of_norm_deriv_le_fun`), Hölder bounds near `±1` (`invAsin_hoelder_one`, `invAcos_hoelder_one`, `invAsin_hoelder_neg_one`, `invAcos_hoelder_neg_one`, `invAcosh_hoelder_one`), and directed-rounding ball soundness (`CBall.invAcos_hoelder_one_sound`, `CBall.invAsin_hoelder_one_sound`, `CBall.invAcosh_hoelder_one_sound`).
 - Imaginary branch-cut `atan` enclosures (`CBall.atan_imagCut_above_sound`, `CBall.atan_imagCut_below_sound`) with outward-rounded endpoints and sound distance `gap ≤ |y0| - ry - 1`.
 
+### Taylor power-series enclosures & `asinAsym` ([`Eml/BallSeriesSoundness.lean`](Eml/BallSeriesSoundness.lean))
+
+Soundness of the near-zero Taylor enclosures (`lib/eml/ball-series.ts`) for all 9 elementary functions on `‖z‖ ≤ 1/2` and the asymptotic `asinAsym` (Theorem A) tail bounds for `|z| ≥ 2`:
+
+- Rectangle `L¹` radius & generic power-series `(T) + (D) + (R)` bounds: `CBall.rho0`, `CBall.rhoMax`, `CBall.norm_center_le_rho0`, `CBall.norm_le_rhoMax`, `powerSeries`, `powerSeriesPartial`, `powerSeries_summable`, `norm_powerSeries_le`, truncation tail `powerSeries_trunc_err_le` (`ρ^(N+1)/(1-ρ)`), rectangle propagation `powerSeries_prop_err_le` (`δ·ρ^(m-1)·(m+1)/(1-ρ)^2`), directed-rounding `CBall.seriesEnclose_sound`, and zero-center fast path `CBall.seriesEnclose_zero_center_sound`.
+- Real-line & pure-imaginary-line exactness (`ball-series.ts:46-48, 206-209`): `powerSeries_im_zero_of_real`, `powerSeries_im_zero_of_imag_even`, `powerSeries_re_zero_of_imag_odd`, and `CBall`-level wrappers `CBall.seriesEnclose_imZero_real_sound`, `CBall.seriesEnclose_imZero_imag_even_sound`, `CBall.seriesEnclose_reZero_imag_odd_sound`.
+- Termwise complex power-series differentiation on `‖z‖ < 1` (`hasDerivAt_powerSeries`, `eq_zero_of_hasDerivAt_zero_on_ball`).
+- All 9 coefficient sequences with `|c_n| ≤ 1` (`sinCoeff`, `sinhCoeff`, `cosm1Coeff`, `negcosm1Coeff`, `atanhCoeff`, `arctanCoeff`, `arcsinCoeff`, `tanCoeff` via ODE recurrence `y' = 1 + y²`, `tanhCoeff`), exact `powerSeries_*` identities (`powerSeries_sinh`, `powerSeries_sin`, `powerSeries_cosm1`, `powerSeries_negcosm1`, `powerSeries_invAtanh`, `powerSeries_invArctan`, `powerSeries_invAsin`, `powerSeries_tan`, `powerSeries_tanh`), and all 9 directed-rounding `CBall.seriesEnclose_*_sound` corollaries on `ρ ≤ 1/2`.
+- Asymptotic `asinAsym` (Theorem A) for `|z| ≥ 2`: negative cut formula `invAsin_ofReal_lt_neg_one`, real log & ray tails `asinAsym_real_log_tail`, `asinAsym_real_pos_tail`, `asinAsym_real_neg_tail` (`≤ 1 / (2 x²)`), and complex square-root/log tail `asinAsym_complex_tail` (`‖(1 + s)/2 - 1‖ ≤ 1 / (2 ‖z‖²)` and `‖log ((1 + s)/2)‖ ≤ 1 / ‖z‖²`).
+
 ### Binary encoding, Raney's Cycle Lemma, Catalan counting & `0` minimality
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
