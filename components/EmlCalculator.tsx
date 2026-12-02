@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type C } from "@/lib/eml/complex";
+import { nodeToEmlExpr } from "@/lib/eml/export";
 import { captionName } from "@/lib/eml/format";
 import {
   BINARY_KEYS,
@@ -12,6 +13,7 @@ import {
   constantNode,
 } from "@/lib/eml/library";
 import { E, ONE, type Node, evaluateReport, input as inputNode, nodeFromRpn, substitute } from "@/lib/eml/node";
+import { pressPreviewForNode } from "@/lib/eml/presses";
 import table from "@/lib/eml/best-known.json";
 import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
 import { INITIAL_X, INITIAL_Y, INITIAL_Z, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
@@ -37,6 +39,8 @@ import { type CalcAction, type CalcState, INITIAL_CALC_STATE, calcReducer } from
 import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/components/calculator/twoButtons";
 import { exactEngineName, subscribeExactEngine, writeExactEngine } from "@/components/calculator/exactEngine";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
+import { type PrecisionOption } from "@/components/calculator/BallCertPanel";
+import { buildShareUrl, parseShareParams } from "@/components/calculator/shareUrl";
 import { CircuitInspector } from "@/components/calculator/CircuitInspector";
 import { RecordsPanel } from "@/components/calculator/RecordsPanel";
 import { FunctionGallery } from "@/components/calculator/FunctionGallery";
@@ -168,6 +172,12 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   const [expr, setExpr] = useState("sin(pi/6)");
   const [programField, setProgramField] = useState("");
   const [mode, setMode] = useState<Mode>("exact");
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [ballOpen, setBallOpen] = useState(false);
+  const [ballPrecision, setBallPrecision] = useState<PrecisionOption>(120);
+  const [ladderOpen, setLadderOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const exprEditedRef = useRef(false);
   const twoButtons = useSyncExternalStore(subscribeTwoButtons, readTwoButtons, () => false);
   // Which exact engine exact mode uses: a per-viewer setting, the ball engine by default.
   const engine = useSyncExternalStore(subscribeExactEngine, exactEngineName, () => "ball" as const);
@@ -329,6 +339,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         queueRef.current.push(() => pushNode(node, caption, tapeLabel));
         return;
       }
+      exprEditedRef.current = false;
       try {
         const item = entry(node, caption, modeRef.current);
         pushEntry(item, tapeLabel, noteFor(item));
@@ -353,6 +364,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         queueRef.current.push(() => pushScalar(text, tapeLabel));
         return;
       }
+      exprEditedRef.current = false;
       try {
         const node = readScalar(text, tapeLabel === "y" ? "y" : tapeLabel === "z" ? "z" : "x");
         const item = {
@@ -372,6 +384,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyEml());
       return;
     }
+    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let x: Entry;
@@ -416,6 +429,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyUnary(id, label));
       return;
     }
+    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let arg: Entry;
@@ -450,6 +464,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyBinary(id, label));
       return;
     }
+    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let x: Entry;
@@ -491,6 +506,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       return;
     }
     const text = source.trim();
+    exprEditedRef.current = true;
     setExpr(text);
     const current = stateRef.current.model;
     if (!text) {
@@ -639,6 +655,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => clearAll());
       return;
     }
+    exprEditedRef.current = false;
     setExpr("");
     const current = stateRef.current.model;
     if (current.stack.length === 0 && current.tape.length === 0 && current.note === null && current.error === null) {
@@ -699,6 +716,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => loadProgramText(source));
       return;
     }
+    exprEditedRef.current = false;
     try {
       const parsed = parseProgramInput(source);
       if (parsed.kind === "index") {
@@ -742,6 +760,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => stepLoaded(delta));
       return;
     }
+    exprEditedRef.current = false;
     const top = stateRef.current.model.stack[stateRef.current.model.stack.length - 1];
     let index = BigInt(0);
     if (top) {
@@ -792,6 +811,117 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     return () => window.removeEventListener("keydown", onKey);
   }, [applyEml, dispatch, pushOne, pushScalar, undo]);
 
+  const mountActionsRef = useRef({
+    compute,
+    loadProgramText,
+    requestMode,
+    requestEngine,
+  });
+  useEffect(() => {
+    mountActionsRef.current = { compute, loadProgramText, requestMode, requestEngine };
+  });
+
+  const didHydrateUrlRef = useRef(false);
+  useEffect(() => {
+    if (didHydrateUrlRef.current) return;
+    if (typeof window === "undefined") return;
+    const parsed = parseShareParams(window.location.search);
+    if (!parsed.hasAny) {
+      didHydrateUrlRef.current = true;
+      return;
+    }
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || didHydrateUrlRef.current) return;
+      didHydrateUrlRef.current = true;
+
+      const nextX = parsed.xText ?? textRef.current.xText;
+      const nextY = parsed.yText ?? textRef.current.yText;
+      const nextZ = parsed.zText ?? textRef.current.zText;
+      if (parsed.xText !== null) setXText(nextX);
+      if (parsed.yText !== null) setYText(nextY);
+      if (parsed.zText !== null) setZText(nextZ);
+      textRef.current = { xText: nextX, yText: nextY, zText: nextZ };
+
+      if (parsed.inspectorOpen !== null) setInspectorOpen(parsed.inspectorOpen);
+      if (parsed.ballOpen !== null) setBallOpen(parsed.ballOpen);
+      if (parsed.ballPrecision !== null) setBallPrecision(parsed.ballPrecision);
+      if (parsed.ladderOpen !== null) setLadderOpen(parsed.ladderOpen);
+
+      const actions = mountActionsRef.current;
+      if (parsed.engine && parsed.engine !== exactEngineName()) {
+        actions.requestEngine(parsed.engine);
+      }
+      if (parsed.mode && parsed.mode !== modeRef.current) {
+        actions.requestMode(parsed.mode);
+      }
+      if (parsed.prog) {
+        setProgramField(parsed.prog);
+        actions.loadProgramText(parsed.prog);
+      } else if (parsed.expr) {
+        actions.compute(parsed.expr);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!copiedLink) return;
+    const id = window.setTimeout(() => setCopiedLink(false), 2000);
+    return () => window.clearTimeout(id);
+  }, [copiedLink]);
+
+  const buildCurrentShareUrl = useCallback(() => {
+    if (typeof window === "undefined") return "";
+    const currentTop = stateRef.current.model.stack[stateRef.current.model.stack.length - 1];
+    let shareExpr: string | null = null;
+    let shareProg: string | null = null;
+    const trimmedExpr = expr.trim();
+
+    if (currentTop) {
+      if (currentTop.caption === trimmedExpr && trimmedExpr) {
+        shareExpr = trimmedExpr;
+      } else if (exprEditedRef.current && trimmedExpr) {
+        shareExpr = trimmedExpr;
+      } else if (currentTop.caption.startsWith("program #")) {
+        shareProg = currentTop.caption.slice("program ".length);
+      } else {
+        const preview = pressPreviewForNode(currentTop.node);
+        if (preview && preview.copyable && preview.full.length <= 2000) {
+          shareProg = preview.full.replace(/0/g, "E");
+        } else {
+          shareExpr = nodeToEmlExpr(currentTop.node) ?? (trimmedExpr || null);
+        }
+      }
+    } else if (trimmedExpr) {
+      shareExpr = trimmedExpr;
+    }
+
+    return buildShareUrl(window.location.href, {
+      expr: shareExpr,
+      prog: shareProg,
+      xText,
+      yText,
+      zText,
+      mode,
+      engine,
+      inspectorOpen,
+      ballOpen,
+      ballPrecision,
+      ladderOpen,
+    });
+  }, [expr, xText, yText, zText, mode, engine, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
+
+  const copyShareLink = useCallback(() => {
+    const url = buildCurrentShareUrl();
+    if (!url) return;
+    const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+    if (!clip) return;
+    void clip.writeText(url).then(() => setCopiedLink(true)).catch(() => undefined);
+  }, [buildCurrentShareUrl]);
+
   const buried = model.stack.slice(-4, -1);
   const top = model.stack[model.stack.length - 1];
   const readout = top ? top.text : "0";
@@ -808,6 +938,14 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
             <h1 className="ti-wordmark">EML and One</h1>
             <p className="ti-model">a two-button calculator</p>
           </div>
+          <button
+            type="button"
+            className="ti-chip ti-chip-small ti-copy-link"
+            onClick={copyShareLink}
+            title="Copy a shareable URL for the current expression and mode"
+          >
+            {copiedLink ? "Copied link" : "Copy link"}
+          </button>
         </div>
 
         <div className="ti-bezel">
@@ -988,7 +1126,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
               Expression, compiled into EML
               <input
                 value={expr}
-                onChange={(event) => setExpr(event.target.value)}
+                onChange={(event) => {
+                  exprEditedRef.current = true;
+                  setExpr(event.target.value);
+                }}
                 className="ti-field"
                 spellCheck={false}
                 autoComplete="off"
@@ -1108,6 +1249,14 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           exactParts={top && top.mode === "exact" && !top.pendingExact && !top.cancelled ? top.exactParts : undefined}
           bound={top?.bound}
           boundNodes={top?.boundNodes}
+          open={inspectorOpen}
+          onToggleOpen={setInspectorOpen}
+          ballOpen={ballOpen}
+          onToggleBallOpen={setBallOpen}
+          ballPrecision={ballPrecision}
+          onBallPrecisionChange={setBallPrecision}
+          ladderOpen={ladderOpen}
+          onToggleLadderOpen={setLadderOpen}
         />
         {twoButtons ? null : <ComplexMap onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <GolfPanel onLoadProgram={loadProgramText} />}

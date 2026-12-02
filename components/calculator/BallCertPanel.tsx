@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import {
   engineEnclose,
@@ -11,8 +11,8 @@ import { structuralRefusal } from "@/lib/eml/ball-report";
 import { type C } from "@/lib/eml/complex";
 import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
 
-const PRECISIONS = [40, 80, 120, 240, 480] as const;
-type PrecisionOption = (typeof PRECISIONS)[number];
+export const PRECISIONS = [40, 80, 120, 240, 480] as const;
+export type PrecisionOption = (typeof PRECISIONS)[number];
 
 const BOUND_WORK_PREC = 600;
 const D_FLOOR = Decimal.clone({ precision: BOUND_WORK_PREC, rounding: Decimal.ROUND_FLOOR, minE: -9e15, maxE: 9e15 });
@@ -659,18 +659,299 @@ function BallEnclosureSvg({
   );
 }
 
-function BallCertBody({
+type LadderRungSummary = {
+  statusLabel: string;
+  badgeClass: string;
+  certifiedText: string;
+  radiusText: string;
+  widthText: string;
+  tooltip: string;
+  ln0: boolean;
+  candidateCount: number;
+};
+
+function summarizeAxisCert(comps: AnalyzedComp[]): string {
+  if (comps.length === 1) return comps[0]!.digitsLabel;
+  if (comps.every((c) => c.status === "exact")) return "exact";
+  if (comps.some((c) => !c.finite)) return "undecided";
+  if (comps.every((c) => c.containsZero)) {
+    const minN = Math.min(...comps.map((c) => c.boundN ?? 0));
+    return minN >= 1 ? `|·| < 10^−${minN}` : "0 in interval";
+  }
+  if (comps.every((c) => !c.containsZero && c.certifiedDigits !== null)) {
+    const minDigits = Math.min(...comps.map((c) => c.certifiedDigits ?? 0));
+    return `~${minDigits} digits`;
+  }
+  return "0 in interval";
+}
+
+function summarizeLadderRung(snap: EvalSnapshot): LadderRungSummary {
+  if (!snap.result.ok) {
+    return {
+      statusLabel: "refused",
+      badgeClass: "ti-ball-badge ti-ball-badge-warn",
+      certifiedText: snap.result.reason,
+      radiusText: "—",
+      widthText: "—",
+      tooltip: `Refused (${snap.result.reason}) at ${snap.precision}d`,
+      ln0: false,
+      candidateCount: 0,
+    };
+  }
+  const items = snap.result.balls.map((b) => ({
+    ball: b,
+    re: analyzeComponent(b.re, snap.precision),
+    im: analyzeComponent(b.im, snap.precision),
+  }));
+  if (items.length === 0) {
+    return {
+      statusLabel: "refused",
+      badgeClass: "ti-ball-badge ti-ball-badge-warn",
+      certifiedText: "no candidates",
+      radiusText: "—",
+      widthText: "—",
+      tooltip: `No candidates at ${snap.precision}d`,
+      ln0: snap.result.ln0,
+      candidateCount: 0,
+    };
+  }
+  const allComps = items.flatMap((it) => [it.re, it.im]);
+  const allExact = allComps.every((c) => c.status === "exact");
+  const anyNonFinite = allComps.some((c) => c.status === "non-finite");
+  const anyPi = allComps.some((c) => c.status === "pi-multiple");
+  const anyZeroBound = allComps.some((c) => c.status === "0-bound");
+
+  let statusLabel = "bounded";
+  let badgeClass = "ti-ball-badge";
+  if (allExact) {
+    statusLabel = "exact";
+    badgeClass = "ti-ball-badge ti-ball-badge-exact";
+  } else if (anyNonFinite) {
+    statusLabel = "non-finite";
+    badgeClass = "ti-ball-badge ti-ball-badge-warn";
+  } else if (anyPi) {
+    statusLabel = "π-multiple";
+    badgeClass = "ti-ball-badge ti-ball-badge-pi";
+  } else if (anyZeroBound) {
+    statusLabel = "0-bound";
+    badgeClass = "ti-ball-badge ti-ball-badge-bound";
+  }
+
+  const reCert = summarizeAxisCert(items.map((it) => it.re));
+  const imCert = summarizeAxisCert(items.map((it) => it.im));
+  const certifiedText = reCert === imCert ? reCert : `Re ${reCert} · Im ${imCert}`;
+
+  const allFiniteRadius = items.every(
+    (it) => it.ball.re.r.isFinite() && it.ball.im.r.isFinite() && !it.ball.re.r.isNaN() && !it.ball.im.r.isNaN(),
+  );
+  let radiusText = "∞";
+  let widthText = "∞";
+  let detailRadius = "non-finite radius";
+  if (allFiniteRadius) {
+    let maxReR = items[0]!.ball.re.r;
+    let maxImR = items[0]!.ball.im.r;
+    for (const it of items) {
+      if (it.ball.re.r.gt(maxReR)) maxReR = it.ball.re.r;
+      if (it.ball.im.r.gt(maxImR)) maxImR = it.ball.im.r;
+    }
+    const maxR = Decimal.max(maxReR, maxImR);
+    radiusText = maxR.isZero() ? "0" : `±${formatRadius(maxR)}`;
+    widthText = maxR.isZero() ? "0" : formatRadius(maxR.mul(2));
+    detailRadius = `Re ±${formatDecimalExact(maxReR)} · Im ±${formatDecimalExact(maxImR)}`;
+  }
+
+  return {
+    statusLabel,
+    badgeClass,
+    certifiedText,
+    radiusText,
+    widthText,
+    tooltip: `${detailRadius} · ${items.length} candidate${items.length === 1 ? "" : "s"}${snap.result.ln0 ? " · ln 0 touched" : ""}`,
+    ln0: snap.result.ln0,
+    candidateCount: items.length,
+  };
+}
+
+function PrecisionLadderSection({
   node,
   bound,
   boundNodes,
+  words,
+  activePrecision,
+  onSelectPrecision,
+  latestSnapshotRef,
+  open,
+  onToggleOpen,
 }: {
   node: Node;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  words: boolean;
+  activePrecision: PrecisionOption;
+  onSelectPrecision: (p: PrecisionOption) => void;
+  latestSnapshotRef: React.RefObject<EvalSnapshot | null>;
+  open: boolean;
+  onToggleOpen: (open: boolean) => void;
 }) {
-  const [precision, setPrecision] = useState<PrecisionOption>(120);
+  const ladderKey = `${node.id}:${words ? "w" : "g"}`;
+  const [ladderState, setLadderState] = useState<{
+    key: string;
+    rungs: Partial<Record<PrecisionOption, EvalSnapshot>>;
+    running: boolean;
+  }>({ key: "", rungs: {}, running: false });
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let timer: number | undefined;
+    const currentRungs: Partial<Record<PrecisionOption, EvalSnapshot>> = {};
+    const curSnap = latestSnapshotRef.current;
+    if (curSnap && curSnap.words === words && curSnap.key.startsWith(`${node.id}:`)) {
+      currentRungs[curSnap.precision] = curSnap;
+    }
+    let idx = 0;
+
+    const step = () => {
+      if (!active) return;
+      while (idx < PRECISIONS.length && currentRungs[PRECISIONS[idx]!]) {
+        idx += 1;
+      }
+      if (idx >= PRECISIONS.length) {
+        setLadderState({ key: ladderKey, rungs: { ...currentRungs }, running: false });
+        return;
+      }
+      const p = PRECISIONS[idx]!;
+      idx += 1;
+      const nextSnap = runBallEnclosure(node, bound, boundNodes, p, words);
+      if (!active) return;
+      currentRungs[p] = nextSnap;
+      const more = idx < PRECISIONS.length;
+      setLadderState({ key: ladderKey, rungs: { ...currentRungs }, running: more });
+      if (more) {
+        timer = window.setTimeout(step, 0);
+      }
+    };
+
+    queueMicrotask(() => {
+      if (!active) return;
+      setLadderState({ key: ladderKey, rungs: { ...currentRungs }, running: true });
+      step();
+    });
+
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [open, ladderKey, node, bound, boundNodes, words, latestSnapshotRef]);
+
+  const activeRungs = ladderState.key === ladderKey ? ladderState.rungs : {};
+  const isRunning = open && (ladderState.key !== ladderKey || ladderState.running);
+
+  return (
+    <details
+      className="ti-fold ti-ball-ladder"
+      open={open}
+      onToggle={(event) => onToggleOpen(event.currentTarget.open)}
+    >
+      <summary>Precision ladder comparison (40d–480d)</summary>
+      {open ? (
+        <div className="ti-ball-ladder-body">
+          <p className="ti-inspector-note">
+            Convergence across working precisions ({words ? "OP_WORDS" : "Plain gates"})
+            {isRunning ? " · evaluating…" : ""}
+          </p>
+          <div className="ti-table-wrap">
+            <table className="ti-table" aria-label="Precision ladder comparison">
+              <thead>
+                <tr>
+                  <th scope="col">Rung</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Certified</th>
+                  <th scope="col">Max radius</th>
+                  <th scope="col">Width (2r)</th>
+                  <th scope="col">Eval</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PRECISIONS.map((p) => {
+                  const snap = activeRungs[p];
+                  const summary = snap ? summarizeLadderRung(snap) : null;
+                  const isActive = p === activePrecision;
+                  return (
+                    <tr
+                      key={p}
+                      className={isActive ? "ti-ball-ladder-row-active" : undefined}
+                      title={summary?.tooltip}
+                    >
+                      <th scope="row">
+                        <button
+                          type="button"
+                          className={isActive ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+                          aria-pressed={isActive}
+                          onClick={() => onSelectPrecision(p)}
+                        >
+                          {p}d
+                        </button>
+                      </th>
+                      <td>
+                        {summary ? (
+                          <span className={summary.badgeClass}>
+                            {summary.statusLabel}
+                            {summary.candidateCount > 1 ? ` (${summary.candidateCount}c)` : ""}
+                          </span>
+                        ) : (
+                          <span className="ti-ball-badge">pending…</span>
+                        )}
+                      </td>
+                      <td>{summary ? summary.certifiedText : "—"}</td>
+                      <td>{summary ? summary.radiusText : "—"}</td>
+                      <td>{summary ? summary.widthText : "—"}</td>
+                      <td>{snap ? `${snap.evalMs.toFixed(1)} ms` : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+    </details>
+  );
+}
+
+function BallCertBody({
+  node,
+  bound,
+  boundNodes,
+  precision: controlledPrecision,
+  onPrecisionChange,
+  ladderOpen: controlledLadderOpen,
+  onToggleLadderOpen,
+}: {
+  node: Node;
+  bound?: Record<string, C>;
+  boundNodes?: Record<string, Node>;
+  precision?: PrecisionOption;
+  onPrecisionChange?: (p: PrecisionOption) => void;
+  ladderOpen?: boolean;
+  onToggleLadderOpen?: (open: boolean) => void;
+}) {
+  const [localPrecision, setLocalPrecision] = useState<PrecisionOption>(120);
+  const [localLadderOpen, setLocalLadderOpen] = useState<boolean>(false);
+  const precision = controlledPrecision ?? localPrecision;
+  const setPrecision = (next: PrecisionOption) => {
+    setLocalPrecision(next);
+    onPrecisionChange?.(next);
+  };
+  const ladderOpen = controlledLadderOpen ?? localLadderOpen;
+  const setLadderOpen = (next: boolean) => {
+    setLocalLadderOpen(next);
+    onToggleLadderOpen?.(next);
+  };
+
   const [words, setWords] = useState<boolean>(true);
   const [snapshot, setSnapshot] = useState<EvalSnapshot | null>(null);
+  const snapshotRef = useRef<EvalSnapshot | null>(null);
   const [copied, setCopied] = useState(false);
 
   const currentKey = `${node.id}:${precision}:${words ? "w" : "g"}`;
@@ -681,6 +962,7 @@ function BallCertBody({
       if (!active) return;
       const next = runBallEnclosure(node, bound, boundNodes, precision, words);
       if (!active) return;
+      snapshotRef.current = next;
       setSnapshot(next);
       setCopied(false);
     });
@@ -827,6 +1109,18 @@ function BallCertBody({
           />
         </>
       )}
+
+      <PrecisionLadderSection
+        node={node}
+        bound={bound}
+        boundNodes={boundNodes}
+        words={words}
+        activePrecision={precision}
+        onSelectPrecision={setPrecision}
+        latestSnapshotRef={snapshotRef}
+        open={ladderOpen}
+        onToggleOpen={setLadderOpen}
+      />
     </div>
   );
 }
@@ -835,12 +1129,25 @@ export function BallCertPanel({
   node,
   bound,
   boundNodes,
+  open: controlledOpen,
+  onToggleOpen,
+  precision,
+  onPrecisionChange,
+  ladderOpen,
+  onToggleLadderOpen,
 }: {
   node: Node | null;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  open?: boolean;
+  onToggleOpen?: (open: boolean) => void;
+  precision?: PrecisionOption;
+  onPrecisionChange?: (p: PrecisionOption) => void;
+  ladderOpen?: boolean;
+  onToggleLadderOpen?: (open: boolean) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = controlledOpen ?? localExpanded;
   const unbound = useMemo(
     () => (!node ? true : hasUnboundVars(node, bound, boundNodes)),
     [node, bound, boundNodes],
@@ -850,12 +1157,25 @@ export function BallCertPanel({
   return (
     <details
       className="ti-fold ti-ball-cert"
+      open={controlledOpen}
       onToggle={(event) => {
-        setExpanded(event.currentTarget.open);
+        const isOpen = event.currentTarget.open;
+        setLocalExpanded(isOpen);
+        onToggleOpen?.(isOpen);
       }}
     >
       <summary>Ball enclosure &amp; precision explorer</summary>
-      {expanded ? <BallCertBody node={node} bound={bound} boundNodes={boundNodes} /> : null}
+      {expanded ? (
+        <BallCertBody
+          node={node}
+          bound={bound}
+          boundNodes={boundNodes}
+          precision={precision}
+          onPrecisionChange={onPrecisionChange}
+          ladderOpen={ladderOpen}
+          onToggleLadderOpen={onToggleLadderOpen}
+        />
+      ) : null}
     </details>
   );
 }

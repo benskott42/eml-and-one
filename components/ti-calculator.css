@@ -1047,3 +1047,22 @@ html.ti-two-buttons .ti-btn-eml {
   stroke: #1c2419;
   stroke-width: 2.2;
 }
+
+.ti-copy-link {
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.ti-ball-ladder {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ti-ball-ladder-body {
+  margin-top: 6px;
+}
+
+.ti-ball-ladder-row-active {
+  background: rgba(29, 78, 137, 0.28);
+}
