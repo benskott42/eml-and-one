@@ -1416,7 +1416,7 @@ export function engineEnclose(
     for (const b of balls) {
       let cur = b;
       for (const m of meanings) {
-        const args = memo.get(m.arg);
+        const args = m.arg === n ? [b] : memo.get(m.arg);
         if (!args) fail("series-arg");
         for (const a of args as Ball[]) {
           if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
@@ -1695,7 +1695,7 @@ export function engineEnclose(
       // before pulling other meanings.
       const invs = invMeaningsOf(n);
       if (invs.length) {
-        const invPending = invs.filter((m) => !memo.has(m.arg));
+        const invPending = invs.filter((m) => m.arg !== n && !memo.has(m.arg));
         if (invPending.length) {
           if (frame.invArgs) return { ok: false, reason: "missingChild" };
           stack.push({ n, seen: frame.seen, args: frame.args, invArgs: true });
@@ -1717,7 +1717,7 @@ export function engineEnclose(
       // A marked integer or a beside-sum is decided without its gates, so pulling the arg
       // would walk a subtree that shortcut skips.
       const pending: Node[] = [];
-      for (const m of seriesMeaningsOf(n)) if (!memo.has(m.arg)) pending.push(m.arg);
+      for (const m of seriesMeaningsOf(n)) if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
       if (!isMarkedExactInt(n) && !(n.type === "eml" && besideSumOf(n))) {
         for (const m of meaningsOf(n)) {
           if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
