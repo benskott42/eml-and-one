@@ -927,8 +927,9 @@ function axisTurn(quarter: number): Node {
 
 function rememberDirection(magnitude: Node, quarter: number): Node {
   const positive = positiveRealInfinity(magnitude);
-  const node = E(E(positive, axisTurn(quarter)), ONE);
-  return learn(node, { infinity: { maybe: true, kind: "directed", magnitude: positive, quarter } });
+  const q = ((quarter % 4) + 4) % 4;
+  const node = E(E(positive, axisTurn(q)), ONE);
+  return learn(node, { infinity: { maybe: true, kind: "directed", magnitude: positive, quarter: q } });
 }
 
 function directionOf(node: Node): { magnitude: Node; quarter: number } | null {
@@ -1534,6 +1535,27 @@ function tDivBuild(a: Node, b: Node): Node {
     if (sb !== null) return zNum === sb ? tZero() : negativeZero();
     if (factorIsReal(b) && provenFinite(b)) return markUnverified(rawDiv(a, b));
   }
+  // A real directed infinity over exact ±i (or a pure imaginary finite factor)
+  // turns by −quarterB: +∞/i = −∞i (quarter 3), −∞/i = +∞i (quarter 1).
+  // Odd-direction numerators such as (∞i)/2 and (∞i)/i stay unverified below.
+  const dirA = directionOf(a);
+  if (
+    dirA &&
+    !dirB &&
+    !mayBeInfinite(b) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a) &&
+    !isUnverified(b) &&
+    !isExactUnsure(b) &&
+    !dependsOnUnverified(b)
+  ) {
+    const qA = ((dirA.quarter % 4) + 4) % 4;
+    const quarterB = factorQuarter(b);
+    if ((qA === 0 || qA === 2) && (quarterB === 1 || quarterB === 3)) {
+      return rememberDirection(dirA.magnitude, qA - quarterB);
+    }
+  }
   // (∞i)/2 is not the real infinity the quotient word prints.
   if (oddDirection(a) && !directionOf(b) && provenFinite(b)) return markUnverified(rawDiv(a, b));
   // exp(u)/exp(v) = exp(u − v) when the exponents are integers or small,
@@ -2059,6 +2081,13 @@ export function tTan(t: Node): Node {
   if (twelfths !== null && twelfths % 12 === 0) return recognized(tZero());
   if (twelfths !== null && twelfths % 12 === 3) return recognized(ONE);
   if (twelfths !== null && twelfths % 12 === 9) return recognized(tMinusOne());
+  // tan(±∞i) = ±i along the imaginary axis; real ±∞ remains undefined.
+  const dir = recordedDirection(t);
+  if (dir && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) {
+    const q = ((dir.quarter % 4) + 4) % 4;
+    if (q === 1) return recognized(tI());
+    if (q === 3) return recognized(tNeg(tI()));
+  }
   const small = tinyRealArgument(t);
   if (small) return small;
   const series = oddSeries(t, TAN_ODD, SERIES_WIDE, "tan");
