@@ -170,6 +170,17 @@ function disc(v: C, rho: Decimal, reExact: InvPart | null, imExact: InvPart | nu
   return ball(reExact ?? partBall(v.re, rho), imExact ?? partBall(v.im, rho));
 }
 
+const piCache = new Map<number, Decimal>();
+function piAt(P: number): Decimal {
+  let hit = piCache.get(P);
+  if (!hit) {
+    const B = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    hit = B.acos(-1);
+    piCache.set(P, hit);
+  }
+  return hit;
+}
+
 /**
  * Enclosure of f on one rectangle. `refuse` is an Im −0 on a cut. `fallback`
  * means the circuit walk should decide (the rectangle is outside these rules).
@@ -183,6 +194,7 @@ export function encloseInv(
   reExact: boolean,
   imExact: boolean,
   P: number,
+  piB?: Decimal,
 ): InvAnswer {
   if (!x0.isFinite() || !y0.isFinite() || !rx.isFinite() || !ry.isFinite()) return { kind: "fallback" };
   const im0 = exactZero(y0, ry, imExact);
@@ -243,20 +255,27 @@ export function encloseInv(
     const R = distUp(x0, y0, rx, ry, target);
     if (R.gt(2)) return { kind: "fallback" };
     const h = hoelder(R);
+    const zero = new Decimal(0);
+    const tenU = new DU(10).pow(2 - P);
+    // Compute π and ±π/2 on B (precision P), not default 20-digit Decimal, and charge
+    // the P-digit center rounding error to the radius.
+    const piBall = (c: Decimal): InvPart => partBall(c, new DU(h).add(upAbs(c).mul(tenU)));
     if (fn === "acos") {
-      const c = hitPos ? new Decimal(0) : new Decimal(-1).acos();
-      return { kind: "balls", balls: [ball(partBall(c, h), partBall(new Decimal(0), h))] };
+      if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
+      const pi = piB ?? piAt(P);
+      return { kind: "balls", balls: [ball(piBall(pi), partBall(zero, h))] };
     }
     if (fn === "asin") {
-      const c = hitPos ? new Decimal(1).asin() : new Decimal(-1).asin();
-      return { kind: "balls", balls: [ball(partBall(c, h), partBall(new Decimal(0), h))] };
+      const pi = piB ?? piAt(P);
+      const half = pi.div(2);
+      return { kind: "balls", balls: [ball(piBall(hitPos ? half : half.neg()), partBall(zero, h))] };
     }
     if (fn === "acosh") {
-      if (hitPos) return { kind: "balls", balls: [ball(partBall(new Decimal(0), h), partBall(new Decimal(0), h))] };
+      if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
       const imPos = y0.gt(ry);
       const imNeg = y0.isNeg() && y0.abs().gt(ry);
-      const pi = new Decimal(-1).acos();
-      const one = (neg: boolean): InvBall => ball(partBall(new Decimal(0), h), partBall(neg ? pi.neg() : pi, h));
+      const pi = piB ?? piAt(P);
+      const one = (neg: boolean): InvBall => ball(partBall(zero, h), piBall(neg ? pi.neg() : pi));
       if (imNeg) return { kind: "balls", balls: [one(true)] };
       if (imPos || im0) return { kind: "balls", balls: [one(false)] };
       return { kind: "balls", balls: [one(false), one(true)] };
