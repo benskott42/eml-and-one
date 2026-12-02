@@ -120,15 +120,10 @@ function acosReal(W: Decimal.Constructor, x: Decimal): Decimal {
 const clog = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
   const rr = new W(re);
   const ii = new W(im);
-  const mag = rr.mul(rr).add(ii.mul(ii)).sqrt();
+  const mag = W.hypot(rr, ii);
   let arg = W.atan2(ii, rr);
   if (ii.isZero() && rr.isNeg()) arg = W.acos(-1).neg();
   return { re: mag.ln(), im: arg };
-};
-
-const cexp = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
-  const m = new W(re).exp();
-  return { re: m.mul(new W(im).cos()), im: m.mul(new W(im).sin()) };
 };
 
 const cmul = (a: C, b: C, W: Decimal.Constructor): C => ({
@@ -136,10 +131,24 @@ const cmul = (a: C, b: C, W: Decimal.Constructor): C => ({
   im: new W(a.re).mul(b.im).add(new W(a.im).mul(b.re)),
 });
 
+/**
+ * Algebraic complex square root avoiding polar cos(±π/2) rounding dust when
+ * re < 0 and 0 < |im| < 10^(-W), matching clog's lower-bank convention on (-∞, 0].
+ */
 const csqrt = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
-  if (im.isZero() && !re.isNeg()) return { re: new W(re).sqrt(), im: new W(0) };
-  const l = clog(re, im, W);
-  return cexp(l.re.div(2), l.im.div(2), W);
+  const x = new W(re);
+  const y = new W(im);
+  if (y.isZero()) {
+    return !x.isNeg() ? { re: x.sqrt(), im: new W(0) } : { re: new W(0), im: x.neg().sqrt().neg() };
+  }
+  const r = W.hypot(x, y);
+  if (!x.isNeg()) {
+    const u = r.add(x).div(2).sqrt();
+    return { re: u, im: y.div(u.mul(2)) };
+  }
+  const vMag = r.sub(x).div(2).sqrt();
+  const v = y.isNeg() ? vMag.neg() : vMag;
+  return { re: y.div(v.mul(2)), im: v };
 };
 
 function asinPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
@@ -272,6 +281,7 @@ export function encloseInv(
     }
     if (fn === "acosh") {
       if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
+      if (imNeg0) return { kind: "refuse" };
       const imPos = y0.gt(ry);
       const imNeg = y0.isNeg() && y0.abs().gt(ry);
       const pi = piB ?? piAt(P);
@@ -284,6 +294,7 @@ export function encloseInv(
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
   if (cut && imNeg0) return { kind: "refuse" };
+
   if (cut && onReal) {
     const side = cutValue(fn, x0, P);
     if (!side) return { kind: "fallback" };
