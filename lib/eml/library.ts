@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1690,7 +1690,7 @@ export function tPow(a: Node, b: Node): Node {
     // A small integer power is that integer when the integer is shorter: 2^2 is the K 39 word for 4.
     const ia = provenInteger(a);
     const ib = provenInteger(b);
-    if (!buildingInteger() && ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(64)) {
+    if (!buildingInteger() && ia !== undefined && ib !== undefined && ia >= BigInt(-64) && ia <= BigInt(64) && ib >= BigInt(0) && ib <= BigInt(64)) {
       const value = ia ** ib;
       if (value !== BigInt(0) && value >= BigInt(-64) && value <= BigInt(64)) {
         const int = integerNode(Number(value));
@@ -1709,7 +1709,7 @@ export function tPow(a: Node, b: Node): Node {
   }
   const ia = provenInteger(a);
   const ib = provenInteger(b);
-  if (ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(10000)) {
+  if (ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(10000) && intPowerFits(ia, ib, CIRCUIT_INT_DIGITS_MAX)) {
     return tagInteger(node, ia ** ib);
   }
   derivePow(node, a, b);
