@@ -59,16 +59,28 @@ function ball(re: InvPart, im: InvPart): InvBall {
   return { re, im };
 }
 
+function downAbsDiff(a: Decimal, b: Decimal): Decimal {
+  const p = Math.max(30, a.sd() + 2);
+  const W = p === 30 ? DD : Decimal.clone({ precision: p, rounding: Decimal.ROUND_DOWN, minE: -9e15, maxE: 9e15 });
+  return new DD(new W(a).sub(b)).abs();
+}
+
+function upAbsDiff(a: Decimal, b: Decimal): Decimal {
+  const p = Math.max(30, a.sd() + 2);
+  const W = p === 30 ? DU : Decimal.clone({ precision: p, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
+  return new DU(new W(a).sub(b)).abs();
+}
+
 /** Lower bound of the distance from the rectangle to the point target+0i. */
 function distDown(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): Decimal {
-  const dx = Decimal.max(new DD(0), new DD(upAbs(x0.sub(target))).sub(new DU(rx)));
-  const dy = Decimal.max(new DD(0), new DD(upAbs(y0)).sub(new DU(ry)));
+  const dx = Decimal.max(new DD(0), downAbsDiff(x0, target).sub(new DU(rx)));
+  const dy = Decimal.max(new DD(0), new DD(y0).abs().sub(new DU(ry)));
   return new DD(dx).mul(dx).add(new DD(dy).mul(dy)).sqrt();
 }
 
 /** Upper bound of the distance from the rectangle to target+0i. */
 function distUp(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): Decimal {
-  const dx = new DU(upAbs(x0.sub(target))).add(new DU(rx));
+  const dx = upAbsDiff(x0, target).add(new DU(rx));
   const dy = new DU(upAbs(y0)).add(new DU(ry));
   return dx.mul(dx).add(dy.mul(dy)).sqrt();
 }
@@ -78,7 +90,7 @@ function deltaUp(rx: Decimal, ry: Decimal): Decimal {
 }
 
 function touches(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): boolean {
-  return upAbs(x0.sub(target)).lte(new DU(rx)) && upAbs(y0).lte(new DU(ry));
+  return downAbsDiff(x0, target).lte(new DU(rx)) && new DD(y0).abs().lte(new DU(ry));
 }
 
 /** h(R) = 2·asin(√(R/2)), rounded up. R is already an upper bound, and 0 ≤ R ≤ 2. */
@@ -205,17 +217,19 @@ export function encloseInv(
   if (fn === "atan") {
     if (!re0) return { kind: "fallback" };
     if (x0.isNeg()) return { kind: "refuse" };
-    const yLo = new DD(y0).sub(new DU(ry));
-    const yHi = new DU(y0).add(new DU(ry));
+    // Outward-rounded endpoints: DF (toward −∞) for yLo, DC (toward +∞) for yHi.
+    const yLo = new DF(y0).sub(new DU(ry));
+    const yHi = new DC(y0).add(new DU(ry));
     const above = yLo.gt(1);
     const below = yHi.lt(-1);
     if (!above && !below) return { kind: "fallback" };
     const sgn = above ? 1 : -1;
+    const gap = above ? new DF(yLo).sub(1) : new DF(yHi.neg()).sub(1);
+    if (!gap.gt(0)) return { kind: "fallback" };
     const y = new (Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }))(y0);
     const ratio = y.add(1).div(y.sub(1));
     const halfLn = ratio.ln().div(2);
-    const gap = new DD(y0).abs().sub(new DU(1));
-    const slope = gap.gt(0) ? new DU(1).div(gap) : new DU(1);
+    const slope = new DU(1).div(new DD(gap).mul(new DD(gap).add(2)));
     const e = charge(P, halfLn, new DU(0)).add(new DU(ry).mul(slope));
     return { kind: "balls", balls: [ball(partQ(sgn > 0 ? QHALF : QNEGHALF), partBall(halfLn, e))] };
   }
