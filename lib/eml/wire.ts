@@ -1,4 +1,4 @@
-import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
+import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
 import { knownValue, tagValue } from "./lowering";
 import { E, ONE, V, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
@@ -21,8 +21,8 @@ export type Wire =
       addL?: number;
       addR?: number;
       /**
-       * The operands of a real sum or difference the compiler built (facts.ts builtSumOf /
-       * builtSubOf). The ball engine refuses an infinite operand there, because the
+       * The operands of a real sum or difference the compiler built (facts.ts sumOperandsOf /
+       * subOperandsOf). The ball engine refuses an infinite operand there, because the
        * rotation gives the wrong sign, so the worker needs these too or it certifies what
        * the page refuses.
        */
@@ -80,9 +80,9 @@ function sumArms(n: Node): { left: Node; right: Node }[] {
   const arms: { left: Node; right: Node }[] = [];
   const note = precisionNoteOf(n);
   if (note?.kind === "add") arms.push(note);
-  const sum = builtSumOf(n);
+  const sum = sumOperandsOf(n);
   if (sum) arms.push(sum);
-  const sub = builtSubOf(n);
+  const sub = subOperandsOf(n);
   if (sub) arms.push(sub);
   return arms;
 }
@@ -244,12 +244,12 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       token.addL = idOf.get(note.left);
       token.addR = idOf.get(note.right);
     }
-    const sum = builtSumOf(n);
+    const sum = sumOperandsOf(n);
     if (sum) {
       token.sumL = idOf.get(sum.left);
       token.sumR = idOf.get(sum.right);
     }
-    const sub = builtSubOf(n);
+    const sub = subOperandsOf(n);
     if (sub) {
       token.subL = idOf.get(sub.left);
       token.subR = idOf.get(sub.right);
