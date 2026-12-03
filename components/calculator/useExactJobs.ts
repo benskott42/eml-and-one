@@ -10,7 +10,7 @@ import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
 import { type Entry, failure, isUnverifiedEntry } from "@/components/calculator/entry";
-import { type ExactEngine, exactEngineName, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
+import { type ExactEngine, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
 import type { CalcAction, CalcState } from "@/components/calculator/reducer";
 
 type Ref<T> = { current: T };
@@ -49,8 +49,7 @@ export function useExactJobs({
   const exactWorkers = useRef<Record<JobKind, Worker | null>>({ fill: null, compare: null });
   const workersBrokenRef = useRef(false);
   const inflight = useRef<Record<JobKind, Map<number, number>>>({ fill: new Map(), compare: new Map() });
-  // Each job keeps the engine it was asked of, so the fallback and the worker run the same one.
-  const exactJobs = useRef(new Map<number, { watch: number; kind: JobKind; floated: C; engine: "point" | "ball" }>());
+  const exactJobs = useRef(new Map<number, { watch: number; kind: JobKind; floated: C }>());
   const exactSerial = useRef(0);
   const startFillWorker = useRef<(() => void) | null>(null);
 
@@ -165,11 +164,11 @@ export function useExactJobs({
   }, []);
 
   useEffect(() => {
-    const run = ({ ballExactReport, exactPayload, exactReport }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes: Record<string, Node> | undefined, engine: "point" | "ball") => {
+    const run = ({ ballExactReport, exactPayload }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes: Record<string, Node> | undefined) => {
       if (!exactJobs.current.has(request)) return;
       try {
         const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
-        const report = engine === "ball" ? ballExactReport(target, bound, { maxNodes: 80_000 }) : exactReport(target, bound, { maxNodes: 80_000 });
+        const report = ballExactReport(target, bound, { maxNodes: 80_000 });
         // The worker posts exactPayload of its report too, so both paths give the screen the same answer.
         finishExact(request, exactPayload(report));
       } catch (err) {
@@ -179,16 +178,15 @@ export function useExactJobs({
     const deliver = (request: number, node: Node, bound: Record<string, C>, boundNodes?: Record<string, Node>) => {
       const job = exactJobs.current.get(request);
       if (!job) return;
-      const engine = job.engine;
       const loaded = loadedExactEngine();
       if (loaded) {
-        run(loaded, request, node, bound, boundNodes, engine);
+        run(loaded, request, node, bound, boundNodes);
         return;
       }
       loadExactEngine().then(
         (loadedEngine) => {
           if (!exactJobs.current.has(request)) return;
-          run(loadedEngine, request, node, bound, boundNodes, engine);
+          run(loadedEngine, request, node, bound, boundNodes);
         },
         (err: unknown) => {
           if (!exactJobs.current.has(request)) return;
@@ -319,8 +317,7 @@ export function useExactJobs({
       const kind: JobKind = fill ? "fill" : "compare";
       const bound = item.bound ?? {};
       const boundNodes = item.boundNodes;
-      const engine = exactEngineName();
-      exactJobs.current.set(request, { watch: item.watch, kind, floated: item.value, engine });
+      exactJobs.current.set(request, { watch: item.watch, kind, floated: item.value });
       inflight.current[kind].set(request, item.watch);
       const worker = ensure(kind);
       if (!worker) {
@@ -336,7 +333,7 @@ export function useExactJobs({
         envNodes = {};
         for (const [name, varNode] of Object.entries(boundNodes)) envNodes[name] = packCircuit(varNode);
       }
-      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes, engine });
+      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes });
     }
     startFillWorker.current = () => {
       if (!exactWorkers.current.fill && !workersBrokenRef.current) ensure("fill");

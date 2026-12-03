@@ -1,22 +1,24 @@
+import Decimal from "decimal.js";
+import { engineEnclose, type BallCompOut } from "./ball-engine";
 import { ballExactReport } from "./ball-report";
 import { cexp, clogPrincipal, csub, eml, type C } from "./complex";
 import { ballVerdict, enclose } from "./enclose";
-import { type Z, exactClose, exactValueAt, valueMatchesTarget } from "./exact";
 import { E, ONE, type Node, SINGULAR_LN0, evaluate, evaluateReport, expUnderflows } from "./node";
 
 /**
  * Bottom-up search for short 1-and-EML circuits.
  * K is the RPN length, 2·(tree gates)+1. A float match is a hit only after
- * the wide-exponent evaluator agrees. A component that the target says is 0
- * must be exactly 0. A 40-digit zero is not enough: the K 33 word
+ * a 40-digit ball enclosure lies inside 12 digits of the target. A component
+ * that the target says is 0 must be exactly 0 on the ball report. A 40-digit
+ * zero is not enough: the K 33 word
  * 11111EE1E1111E1E1EEEE1EE11E1E1EEE reads as 0 and is about 5.7e-116,
  * and the K 35 word 11111111E1E1EEEEEE111EEE1E11E1E1EEE is about −3e-196.
  * An enclosure certifies a hit only when the whole ball lies inside a
  * 240-digit neighborhood of the target. A wider ball, a cut, or an overflow
- * is not a certificate. The 240-digit comparison used after that is a
- * high-precision check, not a proof: a component smaller than the working
- * tolerance is erased, and a residue such as 10^(−1 000 000) is still
- * rejected by the float overflow flag.
+ * is not a certificate. The check after that is a ball-engine enclosure at
+ * 280 digits inside that same neighborhood, not a proof: a component smaller
+ * than about 10^(−240) still passes, and a residue such as 10^(−1 000 000)
+ * is still rejected by the float overflow flag.
  * Any program that overflowed is rejected, even when a later step looks finite.
  * An exponential of a finite nonzero input that underflows to 0 or a
  * subnormal is rejected the same way. exp(−∞) from ln 0 is not that case.
@@ -64,43 +66,73 @@ const CONSTANT_TARGETS: Target[] = [
   { id: "-3", re: -3, im: 0 },
 ];
 
-/**
- * Nonzero parts must agree with the exact target to 240 digits. A zero part
- * must be exactly zero at the precision of `value`. Twelve digits is not
- * enough: −1 + 10^(−20) and i(π + 10^(−20)) both pass a 12-digit test.
- * This comparison is not a proof past the working tolerance. Evaluating at
- * 240 digits erases a component smaller than about 10^(−232).
- */
-export function acceptsConstantValue(value: Z, targetRe: number, targetIm: number): boolean {
-  return valueMatchesTarget(value, targetRe, targetIm);
+/** π, e, or the decimal of the float that named the target. Same cases as the point gate. */
+function targetDecimal(target: number, C: Decimal.Constructor): Decimal {
+  if (target === Math.PI) return C.acos(-1);
+  if (target === -Math.PI) return C.acos(-1).neg();
+  if (target === Math.E) return C.exp(1);
+  return new C(target);
 }
 
 /**
- * Overflow or underflow rejects the hit. A ball that certifies 240-digit
+ * The whole ball-engine enclosure at `precision` digits lies inside a
+ * `digits`-digit neighborhood of the target. A refused enclosure is not a
+ * neighborhood. A zero target uses the same relative tolerance as a nonzero
+ * one: the interval has to sit inside 10^(−digits), not a literal 0.
+ */
+function enclosureAgrees(node: Node, precision: number, digits: number, targetRe: number, targetIm: number): boolean {
+  const enc = engineEnclose(node, {}, precision);
+  if (!enc.ok) return false;
+  const C = Decimal.clone({ precision: Math.max(80, digits + 40) });
+  const tol = new C(10).pow(-digits);
+  const agrees = (part: BallCompOut, target: number): boolean => {
+    if (!part.v.isFinite() || !part.r.isFinite()) return false;
+    const center = new C(part.v);
+    const goal = targetDecimal(target, C);
+    const scale = C.max(center.abs(), goal.abs(), 1);
+    return center.sub(goal).abs().add(new C(part.r)).lte(scale.mul(tol));
+  };
+  return enc.balls.every((ball) => agrees(ball.re, targetRe) && agrees(ball.im, targetIm));
+}
+
+/**
+ * A zero target has to contain 0, not merely sit inside 10^(−240). At 280
+ * digits the ball's radius is about 10^(−277), so it still covers the K 35
+ * word's real part, −9×10^(−307). The point value at 280 digits kept that
+ * part. 320 digits puts the radius past it.
+ */
+function zeroTargetsContainZero(node: Node, targetRe: number, targetIm: number): boolean {
+  if (targetRe !== 0 && targetIm !== 0) return true;
+  const enc = engineEnclose(node, {}, 320);
+  if (!enc.ok) return false;
+  const holds = (part: BallCompOut) => part.v.isFinite() && part.r.isFinite() && part.v.abs().lte(part.r);
+  return enc.balls.every((ball) => (targetRe !== 0 || holds(ball.re)) && (targetIm !== 0 || holds(ball.im)));
+}
+
+/**
+ * Overflow or underflow rejects the hit. A 40-digit ball-engine enclosure must
+ * lie inside 12 digits of the target. A ball that certifies 240-digit
  * agreement with the target is accepted. Anything else is not a certificate: a cut, a loose radius, or an
- * overflow from ln 0 falls through to a 240-digit comparison. That comparison
- * still requires a zero part to be exactly zero and a nonzero part to agree
- * to 240 digits. It is not a proof below the working tolerance.
+ * overflow from ln 0 falls through to a ball-engine enclosure at 280 digits,
+ * which must lie inside a 240-digit neighborhood. A zero part must still contain
+ * 0 at 320 digits, past the radius that hides 10^(−307). It is not a proof below that tolerance.
  */
 export function acceptsConstantProgram(node: Node, targetRe: number, targetIm: number): boolean {
   const floated = evaluateReport(node);
   if (floated.overflowed || floated.underflowed) return false;
   if (!Number.isFinite(floated.value.re) || !Number.isFinite(floated.value.im)) return false;
-  const coarse = exactValueAt(node, 40);
-  if (!exactClose(coarse, targetRe, targetIm, 12)) return false;
+  if (!enclosureAgrees(node, 40, 12, targetRe, targetIm)) return false;
   const ball = enclose(node);
   const verdict = ballVerdict(ball, targetRe, targetIm);
   if (verdict === "unequal") return false;
   if (verdict !== "equal") {
     if (ball.overflow && !ball.cut && !floated.touchedLn0) return false;
-    // Guard digits past 240, so the last place of a 240-digit target is stable.
-    if (!acceptsConstantValue(exactValueAt(node, 280), targetRe, targetIm)) return false;
+    // 280 digits leaves 40 guard digits past the 240-digit neighborhood.
+    if (!enclosureAgrees(node, 280, 240, targetRe, targetIm)) return false;
+    if (!zeroTargetsContainZero(node, targetRe, targetIm)) return false;
   }
-  // Both checks above stop at about 10^(−240): the K 35 word
-  // 11111111E11E1EE1EEEEEE1E1E11E1E1EEE is −9×10^(−307) − i(π − 4×10^(−307)),
-  // and a ball or a 280-digit compare reads it as exactly −iπ. Exact mode raises
-  // its precision for the 10^(−306) part it passes through and certifies that part,
-  // so a component the target has as 0 must be certified 0 as well.
+  // The 320-digit enclosure rejects a zero target whose interval has settled
+  // on a residue. The ball report still has to certify that part as 0.
   const report = ballExactReport(node);
   if (report.unverified === true) return false;
   if (targetRe === 0 && !report.value.re.isZero()) return false;

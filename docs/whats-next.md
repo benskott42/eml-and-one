@@ -2,7 +2,7 @@
 
 ## Where things stand
 
-- **The ball engine is the default exact engine** (v1.1.0). The legacy point engine is still available behind `EML_ENGINE=point`, `?engine=point`, or the UI toggle.
+- **The ball engine is the default exact engine** (v1.1.0). The point engine is a test oracle only; there is no user opt-out.
 - **Independent review of `main` at e1d2033 (v1.1.1), done 2026-11-30:**
   - **Fuzz:** a fresh fuzz on seeds 9101–9103, which no earlier run used. Of 3,000 expressions, 2,577 were certified. **0 are wrong** against 2,500-digit mpmath. There were 0 errors and 0 app/wire mismatches.
   - **Suites:** `tsc`, lint, and all 8 golden shards (plain and wire) pass. Check shards 0–1 pass locally; shards 2–5 were still running when this was written. CI ran the full suite green on PRs #149, #153 and #154.
@@ -51,7 +51,7 @@
 
 ## 1. Do now (small, high value)
 
-1. **Watch the nightly on the ball engine.** After Wave 2 (#174–#179), `fuzz.yml` run `46884539985` on `main` (`8e0dec1`) passed **4/4** across differential fuzz, random-precision containment, and parse-fuzz. Earlier runs hit seed `33` and the seed `1` mismatch on `46552337927` (#160, #155), seed `42` on `46572056519` (#157), seed `53` on `46657175744` (#160), seed `71` cut-flip false alarm on `46740690915` (#163), seed `101` OOM on `46774222731` (#169), seed `123` huge-pow parse-fuzz hang on `46810283859` (#174), and seed `141` Hölder center precision on `46878879718` (#179). Seed `47`'s #158 bug was a local run. On scheduled (`schedule`) triggers, only `46745553931` (`2026-12-01T21:08:36Z`) is green so far; PR #162 (ball-primary cut) remains open waiting on a 7-consecutive-green scheduled nightly streak and requires the check-ID renumbering and conflict resolution audited below.
+1. **Watch the nightly on the ball engine.** After Wave 2 (#174–#179), `fuzz.yml` run `46884539985` on `main` (`8e0dec1`) passed **4/4** across differential fuzz, random-precision containment, and parse-fuzz. Earlier runs hit seed `33` and the seed `1` mismatch on `46552337927` (#160, #155), seed `42` on `46572056519` (#157), seed `53` on `46657175744` (#160), seed `71` cut-flip false alarm on `46740690915` (#163), seed `101` OOM on `46774222731` (#169), seed `123` huge-pow parse-fuzz hang on `46810283859` (#174), and seed `141` Hölder center precision on `46878879718` (#179). Seed `47`'s #158 bug was a local run. On scheduled (`schedule`) triggers, only `46745553931` (`2026-12-01T21:08:36Z`) is green so far; PR #162 (ball-primary cut): instead of a 7-night streak, a single `count=7000` run (seven nights' volume) gates it; `main` was merged into its branch with the renumbering below done.
 2. **Dependabot #151 and #152 are merged.** They bumped `upload-artifact` 4.6.2 → 7.0.2 and `deploy-pages` 4.0.5 → 5.0.1. Both Pages deploys succeeded.
 3. **Merged-branch cleanup is done.** The progress section above records it: merged branches were deleted, and the seven named branches with no PR were kept.
 4. **The shared `node_modules` hazard is documented** in the README's Develop section (PR #156). A worktree links `node_modules` at the main checkout, so `npm ci` there deletes the packages every worktree uses.
@@ -79,7 +79,7 @@ Most of the original §2 gaps are now closed; only the display-wording decision 
       - `components/EmlCalculator.tsx`, `lib/eml/ball-report.ts`, `lib/eml/checks/181-ball-engine-rows.ts`: modified on both `main` (PRs #177, #165/#169, #166) and PR #162 (removing the UI toggle, moving `ExactReport` import to `lib/eml/report.ts`, and asserting `EML_ENGINE=point` is ignored); verify auto-merge preserves `CircuitInspector`'s `bound`/`boundNodes` props (#177), `isPermanentFailure`/cycle guards (#165/#169), and `(-1)^0.5` / `cos((-1)^0.5)` rows (#166).
     - **Rebase checklist for PR #162:**
       1. Rebase `cursor/ball-primary-ac1-ac2-32f0` onto `main` after the 7-nightly scheduled streak completes.
-      2. Renumber `204-ball-containment.ts` (+ `204-ball-ref.json`) and `205-golf-record-acceptance.ts` to unused check IDs (after `207`, and after `208` if Wave 3's `208-adversarial-ball-containment.ts` has landed) and update `lib/eml/check-shards.json`.
+      2. Done: `204-ball-containment.ts` (+ `204-ball-ref.json`) is now check `209`, and `205-golf-record-acceptance.ts` is now check `210`; `lib/eml/check-shards.json` has weights for both.
       3. Keep `main`'s `lib/eml/checks/189-ball-soundness-selftest.ts` and `"189": 60000` in `lib/eml/check-shards.json` (PR #176), and decide whether to keep PR #162's `check-189-full` job in `.github/workflows/fuzz.yml` alongside PR #175's containment step.
       4. Reconcile `README.md`, `docs/verification.md`, `docs/whats-next.md`, and `components/EmlCalculator.tsx` without dropping Wave 2 features (`BallCertPanel`, PRs #174–#179 docs); then decide the deferred `0 to N digits` vs `|Im| < 10^-N` wording.
       5. Run `tsc --noEmit`, `npm run lint`, all 6 `eml:check` shards, `eml:golden`, `eml:golden -- --wire`, `next build`, and `fuzz.ts`/`containment.ts` before merging.

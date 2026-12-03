@@ -6,7 +6,7 @@ import { beyondFloatBound } from "../float-bound";
 import { formatC } from "../format";
 import { seriesShortcutNote } from "../library";
 import { evaluateReport, type Node } from "../node";
-import { exactToFloat, exactUnderflowsFloat, reportText, type ExactReport } from "../exact";
+import { exactToFloat, exactUnderflowsFloat, reportText, type ExactReport } from "../report";
 import { pressPreviewForNode } from "../presses";
 import { reportNode } from "../packed-eval";
 

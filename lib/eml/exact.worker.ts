@@ -1,19 +1,19 @@
 /// <reference lib="webworker" />
 
-import { exactPayload } from "./exact";
+import { exactPayload } from "./report";
 import { EmlLimitError } from "./node";
-import { reportUnpacked, WORKER_NODE_BUDGET, type ExactEngineName, type PackedEnvNodes } from "./packed-eval";
+import { reportUnpacked, WORKER_NODE_BUDGET, type PackedEnvNodes } from "./packed-eval";
 import type { Wire } from "./wire";
 
 declare const self: DedicatedWorkerGlobalScope;
 
 type Env = Record<string, { re: number; im: number }>;
-type Request = { request: number; tokens: Wire[]; root: number; env: Env; envNodes?: PackedEnvNodes; engine?: ExactEngineName };
+type Request = { request: number; tokens: Wire[]; root: number; env: Env; envNodes?: PackedEnvNodes };
 
 self.onmessage = (event: MessageEvent<Request>) => {
   const data = event.data;
   try {
-    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes, data.engine === "point" ? "point" : "ball");
+    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes);
     // The same payload the screen's in-process fallback builds (exactPayload), parts included.
     self.postMessage({ type: "done", request: data.request, ...exactPayload(report) });
   } catch (err) {

@@ -197,6 +197,7 @@ Rounds, all corpora:
 | 8 | the compiler's operation words applied directly (Lean-proved) | 0 | 128 (fail 16, timeouts 54) | 535 / 8,826 |
 | 9 | structural-id matching; the plain gate walk as a second enclosure | 0 | 95 (fail 11, timeouts 29) | 254 / 6,519 |
 | 10 | merged helpers, then the non-finite operand guard on `fdb6d991` | 0 | 40 (undecided 22, fail 10, series 6, nonfinite 2) | 37 / 128 |
+| 12 | both engines, 3,275 rows, on `d5f4072` (engine tree identical at `ec1fb9c`) | 0 | 0 | 40 / 145 |
 
 Round 10 is `docs/design/ball-engine-round10-listing.txt`, from `docs/design/ball-engine-round10.json` (3,275 rows, none missing), measured on this commit: `fdb6d991` plus the non-finite operand guard. The paragraph and the shadow below are that run. They are historical: the default exact engine has been the ball since PR #149 (v1.1.0). On the round-10 commit, ball genuine wrong was 0. The only oracle-flagged ball rows were the four artifacts `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3` and `((i*(-inf)))^3`. Today's one wrong certificate on that commit was `ln(exp(1e-200)-1-1e-200)`. The run was eight fuzz shards of 375, four at a time, plus golden and open, both engines, 15 s inside one process. This machine has 4 CPUs. A 16-way run on it manufactured timeouts, so `run-engine.sh`'s 16 processes were not used, and the round-1 today JSON is not in the repo.
 
@@ -272,6 +273,40 @@ Full 3,275-row pre-flip gate (`golden` 203 + `fuzz` 3,000 + `open` 72) immediate
 | Ball median / p95 ms | **41 / 140** |
 
 The default exact engine switched to `"ball"` in `v1.1.0` (`ca2c921`).
+
+### Round 12 (2026-12-01, engine `925187c`)
+
+Both engines, 3,275 rows (golden 203 + fuzz seeds 1–4 × 750 + open 72), none missing. Remeasured on `925187c3cb0ddecadcf79a5ffc3159c975091e1b` for AC-8: 16 shards of `measure.ts --ball engine`, 4 at a time (4 CPUs). Listing: `docs/design/ball-engine-round12-listing.txt`. JSON: `docs/design/ball-engine-round12.json`.
+
+| | |
+| --- | --- |
+| Ball genuine wrong | **0** (literal −0 column: `ln(-0)`, `ln((-0))`. `(ln(0)*i)^3` and `((((i)*(-inf)))^(3))` are unchecked under mpmath 1.4.1, which returns nan; an older mpmath returned 0 and counted them in the Ball wrong column. The four are the allowed artifacts either way.) |
+| Ball refuses, point right | **0** |
+| Ball certifies, point refuses | **137** |
+| Point median / p95 ms | 31 / 3,291 |
+| Ball median / p95 ms | 34 / 119 |
+
+Ball says less than point, both certified:
+
+| Class | Rows | What the ball prints |
+| --- | --- | --- |
+| W1 | 42 | a `0 to N digits` bound where point prints a nonzero digit |
+| W2 | 56 | a bound whose 2,500-digit oracle value is at most 10^−1000 (`ZERO_ABS`), not point's printed 0 |
+| W3 | 10 | 1–3 fewer printed digits of a long expansion. Both engines certify and the ball has no bound |
+
+W1 ∩ W2 = 0. `tools/ball-measure/gap.py` (mpmath 1.4.1) prints these three counts on the round-12 JSON. W2 uses the 2,500-digit oracle: a bound part whose absolute value is at most `ZERO_ABS` (10^−1000), not point's printed 0. The 10 W3 rows are named in the listing; `sinh` and `cosh` of `ln(-2±10^−20 i)` are the two that are 3 digits shorter.
+
+```sh
+# 16 shards, concurrency 4. Engine SHA 925187c3cb0ddecadcf79a5ffc3159c975091e1b.
+{
+echo "--corpus open --json $O/open.json"
+for k in 0 1 2; do echo "--corpus golden --shard $k/3 --json $O/golden-$k.json"; done
+for s in 1 2 3 4; do for k in 0 1 2; do echo "--corpus fuzz --seeds $s --count 750 --shard $k/3 --json $O/fuzz-s$s-$k.json"; done; done
+} | xargs -P 4 -L 1 sh -c 'npx tsx tools/ball-measure/measure.ts --ball engine "$@" > "$(echo "$@" | sed "s/.*--json //").log" 2>&1' _
+# mpmath==1.4.1
+PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball-engine-round12.json --list
+python3 tools/ball-measure/gap.py docs/design/ball-engine-round12.json
+```
 
 ### Reproduce
 

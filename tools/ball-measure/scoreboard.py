@@ -23,6 +23,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compare import SIGNED_ZERO, cert_check, eval_mp, mp, pct  # noqa: E402
 
+# Round 12 is pinned to this oracle. A different mpmath changes the two inf artifacts.
+if getattr(mp, "__version__", None) != "1.4.1":
+    sys.exit(f"scoreboard.py requires mpmath 1.4.1, found {getattr(mp, '__version__', 'unknown')}")
+
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 md = sys.argv[sys.argv.index("--md") + 1] if "--md" in sys.argv else None
 if md:

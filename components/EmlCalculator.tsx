@@ -37,7 +37,7 @@ import {
 } from "@/components/calculator/entry";
 import { type CalcAction, type CalcState, INITIAL_CALC_STATE, calcReducer } from "@/components/calculator/reducer";
 import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/components/calculator/twoButtons";
-import { exactEngineName, subscribeExactEngine, writeExactEngine } from "@/components/calculator/exactEngine";
+import { exactEngineName } from "@/components/calculator/exactEngine";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
 import { type PrecisionOption } from "@/components/calculator/BallCertPanel";
 import { buildShareUrl, parseShareParams } from "@/components/calculator/shareUrl";
@@ -179,8 +179,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   const [copiedLink, setCopiedLink] = useState(false);
   const exprEditedRef = useRef(false);
   const twoButtons = useSyncExternalStore(subscribeTwoButtons, readTwoButtons, () => false);
-  // Which exact engine exact mode uses: a per-viewer setting, the ball engine by default.
-  const engine = useSyncExternalStore(subscribeExactEngine, exactEngineName, () => "ball" as const);
+  // Drop a sticky engine choice from an older build. The query string is ignored.
+  useEffect(() => {
+    exactEngineName();
+  }, []);
   // Presses on the static HTML before hydration do nothing; tests and scripts wait for data-ready.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
   // A long-press caption belongs to the screen it was read on. The tape changes
@@ -313,8 +315,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       // The next switch has already set the flag for itself; only an unfinished run releases it.
       if (!done) dispatch({ type: "SET_BUSY", busy: false });
     };
-    // A switch of exact engine rebuilds the stack the same way, so no row keeps the other engine's answer.
-  }, [dispatch, mode, engine]);
+  }, [dispatch, mode]);
 
   const commit = useCallback((next: Model) => {
     dispatch({ type: "COMMIT", next });
@@ -593,17 +594,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     setMode(step.current);
   }, [dispatch]);
 
-  const requestEngine = useCallback((next: "point" | "ball") => {
-    if (stateRef.current.busy) {
-      queueRef.current.push(() => requestEngine(next));
-      return;
-    }
-    if (next === exactEngineName()) return;
-    // The rebuild runs in the effect on mode and engine, as for a mode switch.
-    dispatch({ type: "SET_BUSY", busy: true });
-    writeExactEngine(next);
-  }, [dispatch]);
-
   const undo = useCallback(() => {
     if (stateRef.current.busy) {
       queueRef.current.push(() => undo());
@@ -815,10 +805,9 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     compute,
     loadProgramText,
     requestMode,
-    requestEngine,
   });
   useEffect(() => {
-    mountActionsRef.current = { compute, loadProgramText, requestMode, requestEngine };
+    mountActionsRef.current = { compute, loadProgramText, requestMode };
   });
 
   const didHydrateUrlRef = useRef(false);
@@ -849,9 +838,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       if (parsed.ladderOpen !== null) setLadderOpen(parsed.ladderOpen);
 
       const actions = mountActionsRef.current;
-      if (parsed.engine && parsed.engine !== exactEngineName()) {
-        actions.requestEngine(parsed.engine);
-      }
+      // The ball engine is the only exact engine; an engine= from an older link is ignored.
       if (parsed.mode && parsed.mode !== modeRef.current) {
         actions.requestMode(parsed.mode);
       }
@@ -906,13 +893,13 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       yText,
       zText,
       mode,
-      engine,
+      engine: "ball",
       inspectorOpen,
       ballOpen,
       ballPrecision,
       ladderOpen,
     });
-  }, [expr, xText, yText, zText, mode, engine, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
+  }, [expr, xText, yText, zText, mode, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
 
   const copyShareLink = useCallback(() => {
     const url = buildCurrentShareUrl();
@@ -1033,21 +1020,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           <button type="button" className="ti-btn ti-btn-alpha" disabled={!hasPending} onClick={cancelExact}>
             Cancel
           </button>
-          <button
-            type="button"
-            aria-pressed={engine === "ball"}
-            title="Use the ball-arithmetic exact engine (default). Off: legacy point engine."
-            onClick={() => requestEngine(engine === "ball" ? "point" : "ball")}
-            className={engine === "ball" ? "ti-btn ti-btn-alpha is-down" : "ti-btn ti-btn-alpha"}
-          >
-            Ball engine
-          </button>
         </div>
         <p className="ti-case-note">
           {mode === "exact"
-            ? engine === "ball"
-              ? "Exact mode (ball engine): each part shows only the digits its interval proves. A part that may be 0 shows “0 to N digits”: |part| < 10^−N, not an exact 0. Cancel stops a long calculation."
-              : "Exact mode (legacy point engine): 120–480 digit decimal evaluation of this circuit. Cancel stops a long calculation and clears the pending result."
+            ? "Exact mode (ball engine): each part shows only the digits its interval proves. A part that may be 0 shows “0 to N digits”: |part| < 10^−N, not an exact 0. Cancel stops a long calculation."
             : "Hardware view: the raw 64-bit float value of these gates. A disagreement is flagged, with the exact value beside it."}
         </p>
           {twoButtons ? null : (
