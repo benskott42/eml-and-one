@@ -114,6 +114,26 @@ def is_mpmath_cut_flip(source: str, got, want, re_bound, im_bound) -> bool:
     return False
 
 
+# Precision used ONLY when a dps=2500 check still disagrees after the cut-flip test.
+# mpmath's own rounding dust can be amplified by roots: sqrt(cos(pi/2))^0.5 is exactly
+# 0, but at dps=2500 cos(pi/2) is ~1e-2500 and two square roots lift it to ~1e-626,
+# above the dropped-part threshold. Dust shrinks as the precision grows; a real part
+# keeps its size, so a mismatch that disappears at dps=5000 was mpmath's, not ours.
+DUST_DPS = 5000
+
+
+def is_mpmath_dust(source: str, got, re_bound, im_bound) -> bool:
+    """True if `got` agrees with mpmath at DUST_DPS: the dps=2500 mismatch was rounding dust."""
+    try:
+        with mp.workdps(DUST_DPS):
+            alt = eval_mp(source)
+            if not (mp.isfinite(alt.real) and mp.isfinite(alt.imag)):
+                return False
+            return check_match(got, alt, re_bound, im_bound) is None
+    except Exception:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python3 tools/fuzz/oracle.py <fuzz.json>", file=sys.stderr)
@@ -125,6 +145,7 @@ def main():
     wrong = []
     skipped = 0
     cut_skipped = 0
+    dust_skipped = 0
     for row in data["rows"]:
         if row["status"] != "certified" or "re" not in row or "im" not in row:
             continue
@@ -142,12 +163,17 @@ def main():
                     checked -= 1
                     skipped += 1
                     cut_skipped += 1
+                elif is_mpmath_dust(row["source"], got, re_bound, im_bound):
+                    # Still checked: it passed, against the more precise reference.
+                    dust_skipped += 1
                 else:
                     wrong.append((row["source"], row["exact"], mp.nstr(want, 12), reason))
         except Exception:
             skipped += 1
 
     cut_note = f" (cut_flips={cut_skipped})" if cut_skipped else ""
+    if dust_skipped:
+        cut_note += f" (rechecked_at_dps{DUST_DPS}={dust_skipped})"
     print(f"mpmath oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped}{cut_note} wrong={len(wrong)}")
     for source, got_s, want_s, why in wrong[:25]:
         print(f"  WRONG {source}: got={got_s} want={want_s} ({why})")
