@@ -1,3 +1,4 @@
+import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
 import { applyProgram, programNode } from "./programs";
 import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
@@ -1021,18 +1022,18 @@ export function markExactInt(node: Node, value: bigint): Node {
 /**
  * One node per integer. Two sums that share a float, such as 10^400+1 and 10^400+3,
  * must not be the same node: the second write would replace the first integer.
- * A finite float is an input leaf labelled with the full decimal.
+ * A finite float is an input leaf labelled with the integer (int-label.ts).
  * An overflow stays a multiple of its source, so dividing it does not become ln 0.
- * The factor is a fresh 1 keyed by the decimal, so those multiples do not merge.
+ * The factor is a fresh 1 keyed by the integer, so those multiples do not merge.
  */
 function carryHugeInt(value: bigint, a: Node, b: Node): Node {
   const approx = Number(value);
-  if (Number.isFinite(approx)) return markExactInt(input({ re: approx, im: 0 }, `int:${value.toString()}`), value);
+  if (Number.isFinite(approx)) return markExactInt(input({ re: approx, im: 0 }, intLabel(value)), value);
   const signA = floatOverflowInt(a);
   const source = signA ? a : b;
   const sourceSign = signA ?? floatOverflowInt(b) ?? 1;
   const want = value > BigInt(0) ? 1 : -1;
-  const one = input({ re: 1, im: 0 }, `int:${value.toString()}`);
+  const one = input({ re: 1, im: 0 }, intLabel(value));
   const scaled = rawMul(source, one);
   const node = want === sourceSign ? scaled : rawMul(oneNeg(), scaled);
   return markExactInt(node, value);
@@ -1088,7 +1089,7 @@ export function integerQuotient(a: Node, b: Node): Node | null {
   const q = ia / ib;
   if (!Number.isFinite(Number(q))) return null;
   if (q <= SAFE && q >= -SAFE) return smallInt(Number(q));
-  return markExactInt(input({ re: Number(q), im: 0 }, `int:${q.toString()}`), q);
+  return markExactInt(input({ re: Number(q), im: 0 }, intLabel(q)), q);
 }
 
 export function domainSub(a: Node, b: Node, kFrom: Node = b): Node {

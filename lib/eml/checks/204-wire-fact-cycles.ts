@@ -3,7 +3,7 @@ import { ballExactReport } from "../ball-report";
 import { formatExact } from "../exact";
 import { invMeaningsOf, meaningsOf, noteInvMeaning, noteMeaning, noteSeriesMeaning, seriesMeaningsOf } from "../facts";
 import { tArcosh, tSqrt, tZero } from "../library";
-import { E, ONE, isolateCircuit, precisionNoteOf } from "../node";
+import { E, ONE, input, isolateCircuit, precisionNoteOf } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
@@ -81,9 +81,13 @@ const checkModule: CheckModule = {
       if (seriesMeaningsOf(a).some((m) => m.arg === b)) ctx.fail("FAIL 204 cyclic seriesMeaning added");
       if (meaningsOf(a).some((m) => m.arg === b)) ctx.fail("FAIL 204 cyclic meaning added");
       // Direct self-loop series meaning (arg === node) is allowed and packs cleanly.
-      noteSeriesMeaning(b, "sinh", b);
-      if (!seriesMeaningsOf(b).some((m) => m.fn === "sinh" && m.arg === b)) ctx.fail("FAIL 204 self seriesMeaning dropped");
-      const packed = packCircuit(b);
+      // On a private gate: b is the shared eml(1, 0), which golf records are built from,
+      // and isolateCircuit does not reset facts on it, so a sinh note there broke check 210
+      // (acceptsConstantProgram rejected −1, π, i, …) whenever 204 ran first in a shard.
+      const own = E(ONE, input({ re: 0, im: 0 }, "check 204 self loop"));
+      noteSeriesMeaning(own, "sinh", own);
+      if (!seriesMeaningsOf(own).some((m) => m.fn === "sinh" && m.arg === own)) ctx.fail("FAIL 204 self seriesMeaning dropped");
+      const packed = packCircuit(own);
       if (packed.tokens.length === 0) ctx.fail("FAIL 204 empty packed circuit");
     });
   },

@@ -2,6 +2,7 @@ import { exactRationalOf, provenInteger } from "./facts";
 import type { Node } from "./node";
 import { SHORT_PROGRAMS } from "./programs";
 import { cyrb53 } from "./hash";
+import { showIntLabel } from "./int-label";
 
 /**
  * A readable formula for a circuit: the words the compiler builds from (exp, ln, ×, /, √,
@@ -255,7 +256,7 @@ export function describeStructure(root: Node, options: StructureOptions): string
     let out: string | null = null;
     if (n.type === "one") out = "1";
     else if (n.type === "var") out = (n as { name: string }).name;
-    else if (n.type === "input") out = n.label.replace(/^int:/, "") || "input";
+    else if (n.type === "input") out = showIntLabel(n.label) || "input";
     else {
       const name = stored.get(hash(n));
       if (name) out = name;
