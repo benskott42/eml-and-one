@@ -1,5 +1,5 @@
 import { ballExactReport } from "../ball-report";
-import { formatExact, type ExactReport } from "../exact";
+import { exactReport, formatExact, type ExactReport } from "../exact";
 import { builtSubOf, builtSumOf } from "../facts";
 import { precisionNoteOf, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
@@ -12,15 +12,19 @@ import type { CheckModule } from "./_types";
  * The worker wire carries the sum and difference notes (an add note, builtSumOf,
  * builtSubOf) together with their operands. The ball engine refuses an infinite operand
  * of such a sum (ball-engine.ts put(): the rotation gives the wrong sign), so a wire
- * without the notes certified what the page refused. The nightly fuzz (seed 1) found
- * tan(inf/i): refused in-process, −i over the wire.
+ * without the notes certified what the page refused. The nightly fuzz (seed 1) first
+ * caught this on tan(inf/i), which now simplifies directly to −i on both engines;
+ * sums like inf/i+1 and inf+i still exercise the wire-carried sum notes.
  */
 
 /** Every row must read the same in-process and over the wire; null means refused. */
 const ROWS: ReadonlyArray<readonly [string, string | null]> = [
-  ["tan(inf/i)", null],
-  ["tan(-inf*i)", null],
+  ["tan(inf/i)", "−i"],
+  ["tan(-inf*i)", "−i"],
   ["tan(inf*i)", "i"],
+  ["tan(-inf/i)", "i"],
+  ["tan(inf/(-i))", "i"],
+  ["tan(-inf/(-i))", "−i"],
   ["ln(0)+1", "−∞"],
   ["1+ln(0)", "−∞"],
   ["ln(0)+i", null],
@@ -74,8 +78,19 @@ const checkModule: CheckModule = {
       if (app !== want) ctx.fail("FAIL check 201 app-ball", source, "got", app ?? "refused", "want", want ?? "refused");
       if (wire !== want) ctx.fail("FAIL check 201 wire-ball", source, "got", wire ?? "refused", "want", want ?? "refused");
     }
+    // Both ball and point engines certify tan(±∞i) = ±i (including inf/i and -inf*i).
+    for (const [source, want] of [
+      ["tan(inf/i)", "−i"],
+      ["tan(-inf*i)", "−i"],
+      ["tan(inf*i)", "i"],
+      ["tan(-inf/i)", "i"],
+    ] as const) {
+      const node = compileExpression(source, {});
+      const pt = shown(exactReport(node, {}, { maxNodes: 80_000 }));
+      if (pt !== want) ctx.fail("FAIL check 201 app-point", source, "got", pt ?? "refused", "want", want);
+    }
     // The notes themselves survive the round trip.
-    const node = compileExpression("tan(inf/i)", {});
+    const node = compileExpression("inf/i+1", {});
     const before = noteCount(node);
     const packed = packCircuit(node);
     const after = isolateCircuit(() => noteCount(unpackCircuit(packed.tokens, packed.root)));

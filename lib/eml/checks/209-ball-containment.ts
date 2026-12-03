@@ -43,7 +43,7 @@ type Part =
   | { kind: "bound"; n: number }
   | { kind: "loose" };
 
-const fixturePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "204-ball-ref.json");
+const fixturePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "209-ball-ref.json");
 
 function plain(abs: Decimal, places: number): string {
   return abs.toFixed(places, Decimal.ROUND_HALF_UP).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
@@ -95,7 +95,7 @@ function contains(center: Decimal, radius: Decimal, truth: Decimal): boolean {
 }
 
 const checkModule: CheckModule = {
-  id: 204,
+  id: 209,
   weight: 58920,
   run(ctx) {
     const body = JSON.parse(readFileSync(fixturePath, "utf8")) as {

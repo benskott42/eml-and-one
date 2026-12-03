@@ -11,6 +11,7 @@ import Eml.DirectedInf
 import Eml.Transcendental
 import Eml.InverseTrig
 import Eml.MinimalityZero
+import Eml.MinimalityExt
 import Eml.Cert
 import Eml.CertBoxC
 import Eml.CertExt
@@ -28,3 +29,8 @@ import Eml.AppWords
 import Eml.AppMore
 import Eml.AppAsin
 import Eml.AppMinMax
+import Eml.BallSoundness
+import Eml.BallElemSoundness
+import Eml.BallInvSoundness
+import Eml.BallSeriesSoundness
+import Eml.BallTrigSoundness

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mpmath references for check 204.
+"""mpmath references for check 209.
 
 Each row is one expression from tools/fuzz/generate.ts (`generateFuzzCases`)
 at one precision from {120, 240, 480}. The value is mpmath at 2,500 digits.
@@ -11,7 +11,7 @@ that passes is finer than any radius the check compares.
 
 Regenerate (byte-identical) from the repo root:
 
-  python3 tools/fuzz/ball-containment-ref.py > lib/eml/checks/204-ball-ref.json
+  python3 tools/fuzz/ball-containment-ref.py > lib/eml/checks/209-ball-ref.json
 """
 import json
 import re

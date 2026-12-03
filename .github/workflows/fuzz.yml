@@ -58,6 +58,10 @@ jobs:
           npx tsx tools/fuzz/fuzz.ts --count "$FUZZ_COUNT" --seed "${{ steps.seed.outputs.seed }}" --json fuzz.json
       - name: Check certified values against mpmath
         run: python3 tools/fuzz/oracle.py fuzz.json
+      - name: Random-precision ball containment
+        run: |
+          npx tsx tools/fuzz/containment.ts --count 250 --seed "${{ steps.seed.outputs.seed }}" --json containment.json
+          python3 tools/fuzz/containment-oracle.py containment.json
       - name: Input robustness (parse fuzz)
         # Random and mangled text into the expression, x/y and program fields: every input
         # must work or fail with the calculator's own error, within the time limit.

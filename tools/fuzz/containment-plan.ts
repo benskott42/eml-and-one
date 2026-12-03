@@ -1,5 +1,5 @@
 /**
- * The expressions and precisions for check 204.
+ * The expressions and precisions for check 209.
  *
  * `generateFuzzCases` is the fuzzer's seeded generator. Precision is a second
  * seeded draw from {120, 240, 480}, one per expression, so a regeneration

@@ -63,11 +63,11 @@ function scanCircuit(root: Node): Scan {
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
       facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
-      stack.push(m.arg);
+      if (m.arg !== n) stack.push(m.arg);
     }
     for (const m of invMeaningsOf(n)) {
       facts.push(`V${n.id}:${m.fn}:${m.arg.id}`);
-      stack.push(m.arg);
+      if (m.arg !== n) stack.push(m.arg);
     }
     if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
     if (isUnverified(n)) return no("unverified");
@@ -209,6 +209,22 @@ function refused(ln0: boolean, reason: string): ExactReport {
 }
 
 /**
+ * Enclosure failures that do not depend on working precision (exact infinity arithmetic,
+ * Decimal's ±9e15 exponent range, or circuit-structure limits), so climbing 120 → 240 → 480
+ * on the same enclosure mode cannot recover.
+ */
+function isPermanentFailure(reason: string): boolean {
+  return (
+    reason.startsWith("structural") ||
+    reason === "maxNodes" ||
+    reason === "missingVar" ||
+    reason === "indeterminate" ||
+    reason === "nonfinite" ||
+    reason === "overflow"
+  );
+}
+
+/**
  * ExactReport from balls alone. Same shape as exactReport; `text` is the display, `parts`
  * the per-part decision (lib/eml/exact-parts.ts), `zeroBound` the labelled parts. At a
  * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
@@ -233,7 +249,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        if (isPermanentFailure(enc.reason)) break;
         continue;
       }
       ln0 = ln0 || enc.ln0;
@@ -260,7 +276,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason.startsWith("structural") || enc.reason === "maxNodes" || enc.reason === "missingVar") break;
+        if (isPermanentFailure(enc.reason)) break;
         continue;
       }
       ln0 = ln0 || enc.ln0;

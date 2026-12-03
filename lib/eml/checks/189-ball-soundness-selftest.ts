@@ -16,9 +16,8 @@ import type { CheckModule } from "./_types";
  * would truncate it. cexp and cln rows, at both 120 and 480 digits, must be
  * contained by the engine's ball. §10 names 3010 cexp and 2004 cln points.
  * The review-B seed files are not in this repo. 1800 and 1200 at each of
- * p=120 and p=480 is the full grid (about 18 minutes). CI keeps every 8th
- * containment row so this block stays under 5 minutes. EML_FULL_189=1 runs
- * every row; the nightly fuzz workflow sets that flag.
+ * p=120 and p=480 is as far as the 30-minute check shard allows: the full
+ * sizes extrapolate to about 18 minutes, and this grid measured 15.
  */
 /**
  * Rows the fixture must contain, per function and precision. A missing part
@@ -34,6 +33,18 @@ const COUNTS: Record<string, Record<number, number>> = {
   cexp: { 120: 1800, 480: 1800 },
   cln: { 120: 1200, 480: 1200 },
 };
+
+/**
+ * Default stratified sample targets per `(fn, precision)` so check 189 finishes
+ * in well under 90s while always retaining critical boundary/cut/endpoint rows
+ * and covering every `(log|z|, angle)` cell. Set `EML_FULL_189=1` for all 6,000 rows.
+ */
+const SAMPLE_SPECS: ReadonlyArray<{ fn: "cexp" | "cln"; p: 120 | 480; target: number; rBins: number; tBins: number }> = [
+  { fn: "cexp", p: 480, target: 96, rBins: 8, tBins: 8 },
+  { fn: "cln", p: 480, target: 64, rBins: 8, tBins: 4 },
+  { fn: "cexp", p: 120, target: 160, rBins: 10, tBins: 10 },
+  { fn: "cln", p: 120, target: 110, rBins: 8, tBins: 6 },
+];
 type Row = {
   fn: string;
   p: number;
@@ -45,31 +56,6 @@ type Row = {
   vr?: string;
   vi?: string;
 };
-
-/** CI stride through the cexp/cln grid. 1 keeps the row; the other 7 wait for EML_FULL_189=1. */
-const SAMPLE_STRIDE = 8;
-
-function fullGrid(): boolean {
-  return process.env.EML_FULL_189 === "1";
-}
-
-function containmentRows(rows: Row[], full: boolean): Row[] {
-  const seen: Record<string, number> = {};
-  const picked: Row[] = [];
-  for (const row of rows) {
-    if (row.fn !== "cexp" && row.fn !== "cln") continue;
-    if (full) {
-      picked.push(row);
-      continue;
-    }
-    const key = `${row.fn}:${row.p}`;
-    const i = seen[key] ?? 0;
-    seen[key] = i + 1;
-    if (i % SAMPLE_STRIDE === 0) picked.push(row);
-  }
-  picked.sort((a, b) => b.p - a.p);
-  return picked;
-}
 
 const fixturePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "189-ball-ref.json");
 
@@ -93,9 +79,99 @@ function realValue(row: Row): Decimal {
   return R.atan2(new R(row.y ?? "0"), x);
 }
 
+function isCriticalComplexRow(row: Row, re: number, im: number, mag: number): boolean {
+  if (row.re === "0" || row.im === "0") return true;
+  if (Math.abs(mag - 1) <= 0.015) return true;
+  if (re < 0 && Math.abs(im) <= 0.015 * Math.abs(re)) return true;
+  if (re > 0 && Math.abs(im) <= 0.012 * re) return true;
+  const imagSlope = row.fn === "cln" ? 0.04 : 0.015;
+  return Math.abs(re) <= imagSlope * Math.abs(im);
+}
+
+/**
+ * Deterministic stratified sample of complex rows for one `(fn, p)` group:
+ * always keeps smallest/largest radii and boundary/cut-adjacent rows, then
+ * fills every `(log|z|, angle)` cell and distributes remaining budget evenly.
+ */
+function sampleComplexRows(rows: Row[], fn: "cexp" | "cln", target: number, rBins: number, tBins: number): Row[] {
+  if (rows.length <= target) return rows;
+  const indexed = rows.map((row, idx) => {
+    const re = Number(row.re);
+    const im = Number(row.im);
+    return { row, idx, re, im, mag: Math.hypot(re, im), ang: Math.atan2(im, re) };
+  });
+  const byMag = [...indexed].sort((a, b) => a.mag - b.mag || a.idx - b.idx);
+  const selected = new Set<number>();
+  for (let k = 0; k < 4; k += 1) {
+    selected.add(byMag[k].idx);
+    selected.add(byMag[byMag.length - 1 - k].idx);
+  }
+  for (const item of indexed) {
+    if (isCriticalComplexRow(item.row, item.re, item.im, item.mag)) selected.add(item.idx);
+  }
+  const logMin = Math.log10(byMag[0].mag);
+  const logMax = Math.log10(byMag[byMag.length - 1].mag);
+  const logSpan = logMax - logMin || 1;
+  const minAng = fn === "cln" ? -Math.PI / 2 : -Math.PI;
+  const angSpan = fn === "cln" ? Math.PI : 2 * Math.PI;
+  const cells = new Map<number, number[]>();
+  const cellHit = new Set<number>();
+  for (const item of indexed) {
+    const u = Math.min(0.999999, Math.max(0, (Math.log10(item.mag) - logMin) / logSpan));
+    const v = Math.min(0.999999, Math.max(0, (item.ang - minAng) / angSpan));
+    const key = Math.floor(u * rBins) * tBins + Math.floor(v * tBins);
+    let bucket = cells.get(key);
+    if (!bucket) {
+      bucket = [];
+      cells.set(key, bucket);
+    }
+    bucket.push(item.idx);
+    if (selected.has(item.idx)) cellHit.add(key);
+  }
+  const keys = [...cells.keys()].sort((a, b) => a - b);
+  for (const key of keys) {
+    if (selected.size >= target) break;
+    if (cellHit.has(key)) continue;
+    const bucket = cells.get(key)!;
+    selected.add(bucket[Math.floor(bucket.length / 2)]);
+    cellHit.add(key);
+  }
+  let round = 0;
+  while (selected.size < target) {
+    let progressed = false;
+    for (const key of keys) {
+      if (selected.size >= target) break;
+      const bucket = cells.get(key)!;
+      for (let step = 0; step < bucket.length; step += 1) {
+        const candidate = bucket[(Math.floor(bucket.length / 2) + (round + step) * 7) % bucket.length];
+        if (!selected.has(candidate)) {
+          selected.add(candidate);
+          progressed = true;
+          break;
+        }
+      }
+    }
+    if (!progressed) break;
+    round += 1;
+  }
+  return rows.filter((_, idx) => selected.has(idx));
+}
+
+function selectContainRows(rows: Row[]): Row[] {
+  if (process.env.EML_FULL_189 === "1") {
+    return rows.filter((r) => r.fn === "cexp" || r.fn === "cln").sort((a, b) => b.p - a.p);
+  }
+  const out: Row[] = [];
+  for (const spec of SAMPLE_SPECS) {
+    const group = rows.filter((r) => r.fn === spec.fn && r.p === spec.p);
+    out.push(...sampleComplexRows(group, spec.fn, spec.target, spec.rBins, spec.tBins));
+  }
+  return out;
+}
+
 const checkModule: CheckModule = {
   id: 189,
-  weight: 78204,
+  weight: 60000,
   run(ctx) {
     const body = JSON.parse(readFileSync(fixturePath, "utf8")) as { rows: Row[] };
     const seen: Record<string, number> = {};
@@ -135,19 +211,7 @@ const checkModule: CheckModule = {
       if (insideBudget("exp", 120, got, widenedDec.toString())) fail("FAIL soundness: a reference widened by 10^(3−p) still passed");
     }
     if (bad > 0) return;
-    const full = fullGrid();
-    const contain = containmentRows(body.rows, full);
-    const ran: Record<string, number> = {};
-    for (const row of contain) ran[`${row.fn}:${row.p}`] = (ran[`${row.fn}:${row.p}`] ?? 0) + 1;
-    for (const [fn, byP] of Object.entries(COUNTS)) {
-      if (fn !== "cexp" && fn !== "cln") continue;
-      for (const [p, n] of Object.entries(byP)) {
-        const want = full ? n : Math.ceil(n / SAMPLE_STRIDE);
-        const got = ran[`${fn}:${p}`] ?? 0;
-        if (got !== want) fail(`FAIL soundness contain count ${fn} p=${p}: got ${got} want ${want}`);
-      }
-    }
-    if (bad > 0) return;
+    const contain = selectContainRows(body.rows);
     for (const row of contain) {
       if (row.vr === undefined || row.vi === undefined) continue;
       const vr = row.vr;

@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -927,8 +927,9 @@ function axisTurn(quarter: number): Node {
 
 function rememberDirection(magnitude: Node, quarter: number): Node {
   const positive = positiveRealInfinity(magnitude);
-  const node = E(E(positive, axisTurn(quarter)), ONE);
-  return learn(node, { infinity: { maybe: true, kind: "directed", magnitude: positive, quarter } });
+  const q = ((quarter % 4) + 4) % 4;
+  const node = E(E(positive, axisTurn(q)), ONE);
+  return learn(node, { infinity: { maybe: true, kind: "directed", magnitude: positive, quarter: q } });
 }
 
 function directionOf(node: Node): { magnitude: Node; quarter: number } | null {
@@ -1534,6 +1535,27 @@ function tDivBuild(a: Node, b: Node): Node {
     if (sb !== null) return zNum === sb ? tZero() : negativeZero();
     if (factorIsReal(b) && provenFinite(b)) return markUnverified(rawDiv(a, b));
   }
+  // A real directed infinity over exact ±i (or a pure imaginary finite factor)
+  // turns by −quarterB: +∞/i = −∞i (quarter 3), −∞/i = +∞i (quarter 1).
+  // Odd-direction numerators such as (∞i)/2 and (∞i)/i stay unverified below.
+  const dirA = directionOf(a);
+  if (
+    dirA &&
+    !dirB &&
+    !mayBeInfinite(b) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a) &&
+    !isUnverified(b) &&
+    !isExactUnsure(b) &&
+    !dependsOnUnverified(b)
+  ) {
+    const qA = ((dirA.quarter % 4) + 4) % 4;
+    const quarterB = factorQuarter(b);
+    if ((qA === 0 || qA === 2) && (quarterB === 1 || quarterB === 3)) {
+      return rememberDirection(dirA.magnitude, qA - quarterB);
+    }
+  }
   // (∞i)/2 is not the real infinity the quotient word prints.
   if (oddDirection(a) && !directionOf(b) && provenFinite(b)) return markUnverified(rawDiv(a, b));
   // exp(u)/exp(v) = exp(u − v) when the exponents are integers or small,
@@ -1668,7 +1690,7 @@ export function tPow(a: Node, b: Node): Node {
     // A small integer power is that integer when the integer is shorter: 2^2 is the K 39 word for 4.
     const ia = provenInteger(a);
     const ib = provenInteger(b);
-    if (!buildingInteger() && ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(64)) {
+    if (!buildingInteger() && ia !== undefined && ib !== undefined && ia >= BigInt(-64) && ia <= BigInt(64) && ib >= BigInt(0) && ib <= BigInt(64)) {
       const value = ia ** ib;
       if (value !== BigInt(0) && value >= BigInt(-64) && value <= BigInt(64)) {
         const int = integerNode(Number(value));
@@ -1687,7 +1709,7 @@ export function tPow(a: Node, b: Node): Node {
   }
   const ia = provenInteger(a);
   const ib = provenInteger(b);
-  if (ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(10000)) {
+  if (ia !== undefined && ib !== undefined && ib >= BigInt(0) && ib <= BigInt(10000) && intPowerFits(ia, ib, CIRCUIT_INT_DIGITS_MAX)) {
     return tagInteger(node, ia ** ib);
   }
   derivePow(node, a, b);
@@ -1793,6 +1815,23 @@ export function tSigmoid(t: Node): Node {
   return tInv(tAdd(ONE, tExp(tNeg(t))));
 }
 
+/**
+ * Linear shortcut for tiny `sinh` / `atanh` (|z| < 10^(−6)), where the dropped cubic is dust.
+ * Keeps `t` itself for the single-use `eml` case with a known error scale so `sinh(1e-7) − 1e-7`
+ * hits the folded-zero refusal without building a full subtraction circuit; wraps in `1·t` when
+ * `t` is a leaf (leaves are interned and have no wire `ser` field), is already a series shortcut
+ * (nested/shared `sinh(sinh(t))`, `sinh(t) + atanh(t)`), or has no error scale (so `(sinh(t)+1) − (t+1)`
+ * cannot fold to an exact 0).
+ */
+function smallHyperbolic(t: Node, fn: "sinh" | "atanh", mag: number): Node {
+  const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
+  const wrapped = t.type !== "eml" || isSeriesShortcut(t) || err === null;
+  const base = wrapped ? rawMul(ONE, t) : t;
+  const out = noteSeriesMeaning(markSeries(base, SMALL_NOTE), fn, t);
+  if (err !== null) markSeriesError(out, err);
+  return wrapped ? noteFn(out, fn, t) : out;
+}
+
 export function tSinh(t: Node): Node {
   const zero = oddAtZero(t);
   if (zero) return zero;
@@ -1807,15 +1846,10 @@ export function tSinh(t: Node): Node {
   }
   const known = tightValue(t);
   // sinh z = z + z³/6. Below about 10^(−6) the cubic is dust, and the exp formula is not.
-  // The dropped cubic is not exact, so z is marked as a series shortcut with its cubic error
+  // The dropped cubic is not exact, so the node is marked as a series shortcut with its cubic error
   // scale: any cancellation exposing the dropped z³/6 term is refused rather than certified.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
-    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
-    if (err !== null) markSeriesError(out, err);
-    return out;
-  }
+  if (mag < 1e-6) return smallHyperbolic(t, "sinh", mag);
   // exp(t)/2 · (1 − exp(−2t)). Subtracting the real 1 keeps exp(t) out of the exponent.
   const em2 = tExp(tNeg(tAdd(t, t)));
   return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, em2))), "sinh", t);
@@ -2059,6 +2093,13 @@ export function tTan(t: Node): Node {
   if (twelfths !== null && twelfths % 12 === 0) return recognized(tZero());
   if (twelfths !== null && twelfths % 12 === 3) return recognized(ONE);
   if (twelfths !== null && twelfths % 12 === 9) return recognized(tMinusOne());
+  // tan(±∞i) = ±i along the imaginary axis; real ±∞ remains undefined.
+  const dir = recordedDirection(t);
+  if (dir && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) {
+    const q = ((dir.quarter % 4) + 4) % 4;
+    if (q === 1) return recognized(tI());
+    if (q === 3) return recognized(tNeg(tI()));
+  }
   const small = tinyRealArgument(t);
   if (small) return small;
   const series = oddSeries(t, TAN_ODD, SERIES_WIDE, "tan");
@@ -2399,14 +2440,23 @@ function directedRealInfinity(t: Node, quarter: 0 | 2): boolean {
 
 /** Principal arcosh: ln(z + sqrt(z−1)·sqrt(z+1)). sqrt(z²−1) flips the real part for Re(z) < −1. */
 export function tArcosh(t: Node): Node {
+  // At t = 1, arcosh(1) = 0; without an early return, tLn(tAdd(t, tZero()))
+  // folds onto the shared tZero() node and stamps arcosh(t) onto it, which
+  // creates a cycle whenever t itself contains tZero() (e.g. sqrt(1)).
+  if (provenInteger(t) === BigInt(1) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) {
+    return recognized(tZero());
+  }
   // At t = ±1 one root is an exact 0 and the radical is 0. Multiplying that
   // computed 0 by sqrt(−2) is refused as a signed zero, which refused arcosh(−1) = iπ.
   const below = tSub(t, ONE);
   const above = tAdd(t, ONE);
   const rad = certifiedZeroSign(below) !== null || certifiedZeroSign(above) !== null ? tZero() : tMul(tSqrt(below), tSqrt(above));
-  const node = noteInvMeaning(tLn(tAdd(t, rad)), "acosh", t);
+  const raw = tLn(tAdd(t, rad));
+  // Never annotate the shared tZero() node or any node reachable inside t.
+  const canAnnotate = raw !== tZero() && !wouldCreateFactCycle(raw, t);
+  const node = canAnnotate ? noteInvMeaning(raw, "acosh", t) : raw;
   // The float product can land just below the cut. Exact keeps this circuit.
-  notePrecision(node, { kind: "arcosh", arg: t });
+  if (canAnnotate) notePrecision(node, { kind: "arcosh", arg: t });
   // arcosh(−∞) is +∞ + πi and arcosh(+∞) is +∞. The circuit is ∞ − ∞ and was certified undefined.
   if (realSignedInfinity(t) !== null || directedRealInfinity(t, 0) || directedRealInfinity(t, 2)) return markUnverified(node);
   return node;
@@ -2447,12 +2497,7 @@ export function tArtanh(t: Node): Node {
   const known = tightValue(t);
   // artanh z = z + z³/3: the dropped cubic is not exact, as in tSinh.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) {
-    const out = markSeries(t, SMALL_NOTE);
-    const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
-    if (err !== null) markSeriesError(out, err);
-    return out;
-  }
+  if (mag < 1e-6) return smallHyperbolic(t, "atanh", mag);
   return tArtanhClosed(t);
 }
 

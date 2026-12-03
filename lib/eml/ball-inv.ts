@@ -59,16 +59,28 @@ function ball(re: InvPart, im: InvPart): InvBall {
   return { re, im };
 }
 
+function downAbsDiff(a: Decimal, b: Decimal): Decimal {
+  const p = Math.max(30, a.sd() + 2);
+  const W = p === 30 ? DD : Decimal.clone({ precision: p, rounding: Decimal.ROUND_DOWN, minE: -9e15, maxE: 9e15 });
+  return new DD(new W(a).sub(b)).abs();
+}
+
+function upAbsDiff(a: Decimal, b: Decimal): Decimal {
+  const p = Math.max(30, a.sd() + 2);
+  const W = p === 30 ? DU : Decimal.clone({ precision: p, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
+  return new DU(new W(a).sub(b)).abs();
+}
+
 /** Lower bound of the distance from the rectangle to the point target+0i. */
 function distDown(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): Decimal {
-  const dx = Decimal.max(new DD(0), new DD(upAbs(x0.sub(target))).sub(new DU(rx)));
-  const dy = Decimal.max(new DD(0), new DD(upAbs(y0)).sub(new DU(ry)));
+  const dx = Decimal.max(new DD(0), downAbsDiff(x0, target).sub(new DU(rx)));
+  const dy = Decimal.max(new DD(0), new DD(y0).abs().sub(new DU(ry)));
   return new DD(dx).mul(dx).add(new DD(dy).mul(dy)).sqrt();
 }
 
 /** Upper bound of the distance from the rectangle to target+0i. */
 function distUp(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): Decimal {
-  const dx = new DU(upAbs(x0.sub(target))).add(new DU(rx));
+  const dx = upAbsDiff(x0, target).add(new DU(rx));
   const dy = new DU(upAbs(y0)).add(new DU(ry));
   return dx.mul(dx).add(dy.mul(dy)).sqrt();
 }
@@ -78,7 +90,7 @@ function deltaUp(rx: Decimal, ry: Decimal): Decimal {
 }
 
 function touches(x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal, target: Decimal): boolean {
-  return upAbs(x0.sub(target)).lte(new DU(rx)) && upAbs(y0).lte(new DU(ry));
+  return downAbsDiff(x0, target).lte(new DU(rx)) && new DD(y0).abs().lte(new DU(ry));
 }
 
 /** h(R) = 2·asin(√(R/2)), rounded up. R is already an upper bound, and 0 ≤ R ≤ 2. */
@@ -108,15 +120,10 @@ function acosReal(W: Decimal.Constructor, x: Decimal): Decimal {
 const clog = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
   const rr = new W(re);
   const ii = new W(im);
-  const mag = rr.mul(rr).add(ii.mul(ii)).sqrt();
+  const mag = W.hypot(rr, ii);
   let arg = W.atan2(ii, rr);
   if (ii.isZero() && rr.isNeg()) arg = W.acos(-1).neg();
   return { re: mag.ln(), im: arg };
-};
-
-const cexp = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
-  const m = new W(re).exp();
-  return { re: m.mul(new W(im).cos()), im: m.mul(new W(im).sin()) };
 };
 
 const cmul = (a: C, b: C, W: Decimal.Constructor): C => ({
@@ -124,10 +131,24 @@ const cmul = (a: C, b: C, W: Decimal.Constructor): C => ({
   im: new W(a.re).mul(b.im).add(new W(a.im).mul(b.re)),
 });
 
+/**
+ * Algebraic complex square root avoiding polar cos(±π/2) rounding dust when
+ * re < 0 and 0 < |im| < 10^(-W), matching clog's lower-bank convention on (-∞, 0].
+ */
 const csqrt = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
-  if (im.isZero() && !re.isNeg()) return { re: new W(re).sqrt(), im: new W(0) };
-  const l = clog(re, im, W);
-  return cexp(l.re.div(2), l.im.div(2), W);
+  const x = new W(re);
+  const y = new W(im);
+  if (y.isZero()) {
+    return !x.isNeg() ? { re: x.sqrt(), im: new W(0) } : { re: new W(0), im: x.neg().sqrt().neg() };
+  }
+  const r = W.hypot(x, y);
+  if (!x.isNeg()) {
+    const u = r.add(x).div(2).sqrt();
+    return { re: u, im: y.div(u.mul(2)) };
+  }
+  const vMag = r.sub(x).div(2).sqrt();
+  const v = y.isNeg() ? vMag.neg() : vMag;
+  return { re: y.div(v.mul(2)), im: v };
 };
 
 function asinPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
@@ -158,6 +179,17 @@ function disc(v: C, rho: Decimal, reExact: InvPart | null, imExact: InvPart | nu
   return ball(reExact ?? partBall(v.re, rho), imExact ?? partBall(v.im, rho));
 }
 
+const piCache = new Map<number, Decimal>();
+function piAt(P: number): Decimal {
+  let hit = piCache.get(P);
+  if (!hit) {
+    const B = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+    hit = B.acos(-1);
+    piCache.set(P, hit);
+  }
+  return hit;
+}
+
 /**
  * Enclosure of f on one rectangle. `refuse` is an Im −0 on a cut. `fallback`
  * means the circuit walk should decide (the rectangle is outside these rules).
@@ -171,6 +203,7 @@ export function encloseInv(
   reExact: boolean,
   imExact: boolean,
   P: number,
+  piB?: Decimal,
 ): InvAnswer {
   if (!x0.isFinite() || !y0.isFinite() || !rx.isFinite() || !ry.isFinite()) return { kind: "fallback" };
   const im0 = exactZero(y0, ry, imExact);
@@ -205,17 +238,19 @@ export function encloseInv(
   if (fn === "atan") {
     if (!re0) return { kind: "fallback" };
     if (x0.isNeg()) return { kind: "refuse" };
-    const yLo = new DD(y0).sub(new DU(ry));
-    const yHi = new DU(y0).add(new DU(ry));
+    // Outward-rounded endpoints: DF (toward −∞) for yLo, DC (toward +∞) for yHi.
+    const yLo = new DF(y0).sub(new DU(ry));
+    const yHi = new DC(y0).add(new DU(ry));
     const above = yLo.gt(1);
     const below = yHi.lt(-1);
     if (!above && !below) return { kind: "fallback" };
     const sgn = above ? 1 : -1;
+    const gap = above ? new DF(yLo).sub(1) : new DF(yHi.neg()).sub(1);
+    if (!gap.gt(0)) return { kind: "fallback" };
     const y = new (Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }))(y0);
     const ratio = y.add(1).div(y.sub(1));
     const halfLn = ratio.ln().div(2);
-    const gap = new DD(y0).abs().sub(new DU(1));
-    const slope = gap.gt(0) ? new DU(1).div(gap) : new DU(1);
+    const slope = new DU(1).div(new DD(gap).mul(new DD(gap).add(2)));
     const e = charge(P, halfLn, new DU(0)).add(new DU(ry).mul(slope));
     return { kind: "balls", balls: [ball(partQ(sgn > 0 ? QHALF : QNEGHALF), partBall(halfLn, e))] };
   }
@@ -229,20 +264,28 @@ export function encloseInv(
     const R = distUp(x0, y0, rx, ry, target);
     if (R.gt(2)) return { kind: "fallback" };
     const h = hoelder(R);
+    const zero = new Decimal(0);
+    const tenU = new DU(10).pow(2 - P);
+    // Compute π and ±π/2 on B (precision P), not default 20-digit Decimal, and charge
+    // the P-digit center rounding error to the radius.
+    const piBall = (c: Decimal): InvPart => partBall(c, new DU(h).add(upAbs(c).mul(tenU)));
     if (fn === "acos") {
-      const c = hitPos ? new Decimal(0) : new Decimal(-1).acos();
-      return { kind: "balls", balls: [ball(partBall(c, h), partBall(new Decimal(0), h))] };
+      if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
+      const pi = piB ?? piAt(P);
+      return { kind: "balls", balls: [ball(piBall(pi), partBall(zero, h))] };
     }
     if (fn === "asin") {
-      const c = hitPos ? new Decimal(1).asin() : new Decimal(-1).asin();
-      return { kind: "balls", balls: [ball(partBall(c, h), partBall(new Decimal(0), h))] };
+      const pi = piB ?? piAt(P);
+      const half = pi.div(2);
+      return { kind: "balls", balls: [ball(piBall(hitPos ? half : half.neg()), partBall(zero, h))] };
     }
     if (fn === "acosh") {
-      if (hitPos) return { kind: "balls", balls: [ball(partBall(new Decimal(0), h), partBall(new Decimal(0), h))] };
+      if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
+      if (imNeg0) return { kind: "refuse" };
       const imPos = y0.gt(ry);
       const imNeg = y0.isNeg() && y0.abs().gt(ry);
-      const pi = new Decimal(-1).acos();
-      const one = (neg: boolean): InvBall => ball(partBall(new Decimal(0), h), partBall(neg ? pi.neg() : pi, h));
+      const pi = piB ?? piAt(P);
+      const one = (neg: boolean): InvBall => ball(partBall(zero, h), piBall(neg ? pi.neg() : pi));
       if (imNeg) return { kind: "balls", balls: [one(true)] };
       if (imPos || im0) return { kind: "balls", balls: [one(false)] };
       return { kind: "balls", balls: [one(false), one(true)] };
@@ -251,6 +294,7 @@ export function encloseInv(
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
   if (cut && imNeg0) return { kind: "refuse" };
+
   if (cut && onReal) {
     const side = cutValue(fn, x0, P);
     if (!side) return { kind: "fallback" };

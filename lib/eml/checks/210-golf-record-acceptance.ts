@@ -74,7 +74,7 @@ function constantTarget(id: string): { re: number; im: number } | null {
 }
 
 const checkModule: CheckModule = {
-  id: 205,
+  id: 210,
   weight: 2579,
   run(ctx) {
     if (BASELINE_IDS.length !== BASELINE_ACCEPTED) {

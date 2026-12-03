@@ -324,6 +324,8 @@ export type BesideSum = { huge: Node; other: Node; op: "add" | "sub" };
 const besideTable = new WeakMap<Node, BesideSum>();
 
 export function noteBesideSum(node: Node, huge: Node, other: Node, op: "add" | "sub"): void {
+  recordFactEdge(node, huge);
+  recordFactEdge(node, other);
   besideTable.set(node, { huge, other, op });
 }
 
@@ -935,6 +937,13 @@ export function derivePow(out: Node, a: Node, b: Node): Node {
 const PROVEN_INT_DIGITS_MAX = 12_000;
 
 /**
+ * The largest exact integer product or power a circuit keeps: twice the largest literal
+ * (1e1000000), so a literal and its square stay exact and a chain of products or a huge
+ * integer power stops before building multi-million-digit BigInts.
+ */
+export const CIRCUIT_INT_DIGITS_MAX = 2_100_000;
+
+/**
  * Whether a product of two proven integers stays within `maxDigits` decimal digits,
  * judged from the hex lengths (linear time) before multiplying.
  */
@@ -942,6 +951,22 @@ export function intProductFits(ia: bigint, ib: bigint, maxDigits = PROVEN_INT_DI
   const ha = (ia < BigInt(0) ? -ia : ia).toString(16).length;
   const hb = (ib < BigInt(0) ? -ib : ib).toString(16).length;
   return (ha + hb - 2) * 1204 <= maxDigits * 1000;
+}
+
+/**
+ * Whether `ia ** ib` (for `ib >= 0`) stays within `maxDigits` decimal digits,
+ * judged from the bit length of `ia` (linear time) before exponentiating.
+ */
+export function intPowerFits(ia: bigint, ib: bigint, maxDigits = PROVEN_INT_DIGITS_MAX): boolean {
+  if (ib <= BigInt(0)) return maxDigits >= 1;
+  const abs = ia < BigInt(0) ? -ia : ia;
+  if (abs <= BigInt(1)) return maxDigits >= 1;
+  if (ib === BigInt(1)) return !exceedsDigits(abs, maxDigits);
+  if (ib > BigInt(maxDigits) * BigInt(4)) return false;
+  const hex = abs.toString(16);
+  const lead = parseInt(hex[0] ?? "1", 16);
+  const bits = (hex.length - 1) * 4 + Math.floor(Math.log2(lead)) + 1;
+  return BigInt(bits) * ib * BigInt(30103) <= BigInt(maxDigits) * BigInt(100_000);
 }
 
 /**
@@ -1137,14 +1162,54 @@ export function exactGaussianOf(node: Node): Gaussian | null {
  * shortcut stays refused.
  */
 export type SeriesMeaning = {
-  fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+  fn: "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
   arg: Node;
   /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
   side?: "U" | "L";
 };
 const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
 
+let maxUpwardTargetId = 0;
+
+function recordFactEdge(node: Node, target: Node): void {
+  if (target.id >= node.id && target.id > maxUpwardTargetId) {
+    maxUpwardTargetId = target.id;
+  }
+}
+
+/** True when `target` can already reach `node` through EML gates or recorded fact links. */
+export function wouldCreateFactCycle(node: Node, target: Node): boolean {
+  if (target === node) return true;
+  if (node.id > target.id && node.id > maxUpwardTargetId) return false;
+  const seen = new Set<Node>();
+  const stack: Node[] = [target];
+  while (stack.length) {
+    const cur = stack.pop() as Node;
+    if (cur === node) return true;
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.type === "eml" && cur.a && cur.b) {
+      stack.push(cur.a, cur.b);
+    }
+    const beside = besideTable.get(cur);
+    if (beside) stack.push(beside.huge, beside.other);
+    for (const m of seriesMeaningsOf(cur)) if (m.arg !== cur) stack.push(m.arg);
+    for (const m of invMeaningsOf(cur)) stack.push(m.arg);
+    for (const m of meaningsOf(cur)) {
+      stack.push(m.arg);
+      if (m.y) stack.push(m.y);
+    }
+  }
+  return false;
+}
+
 export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
+  // Direct self-loops (arg === node) are intentional on single-use series shortcuts;
+  // ball-engine, ball-report, and wire handle m.arg === n, while multi-node cycles are forbidden.
+  if (arg !== node) {
+    if (wouldCreateFactCycle(node, arg)) return node;
+    recordFactEdge(node, arg);
+  }
   const list = seriesMeanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
   seriesMeanings.set(node, list);
@@ -1165,6 +1230,8 @@ export type InvMeaning = { fn: InvFn; arg: Node };
 const invMeanings = new WeakMap<Node, InvMeaning[]>();
 
 export function noteInvMeaning(node: Node, fn: InvFn, arg: Node): Node {
+  if (wouldCreateFactCycle(node, arg)) return node;
+  recordFactEdge(node, arg);
   const list = invMeanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg)) list.push({ fn, arg });
   invMeanings.set(node, list);
@@ -1200,6 +1267,9 @@ export type Meaning = { fn: MeaningFn; arg: Node; y?: Node };
 const meanings = new WeakMap<Node, Meaning[]>();
 
 export function noteMeaning(node: Node, fn: MeaningFn, arg: Node, y?: Node): Node {
+  if (wouldCreateFactCycle(node, arg) || (y && wouldCreateFactCycle(node, y))) return node;
+  recordFactEdge(node, arg);
+  if (y) recordFactEdge(node, y);
   const list = meanings.get(node) ?? [];
   if (!list.some((m) => m.fn === fn && m.arg === arg && m.y === y)) list.push(y ? { fn, arg, y } : { fn, arg });
   meanings.set(node, list);

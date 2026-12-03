@@ -125,6 +125,8 @@ const MAX_BRANCHES = 8;
 const WORD_I = "111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E";
 const WORD_PI = "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E";
 const WORD_IPI = "111111E1EEEE11E1E1EEE";
+/** `1/2-strict` (31 tokens, Lean `Eml.Records.evalRpn_half_strict`). */
+const WORD_HALF = "111E111111EEE1EE11E1EEE1E1EEE1E";
 const WORD_MAX = WORD_PI.length;
 
 /**
@@ -1414,7 +1416,7 @@ export function engineEnclose(
     for (const b of balls) {
       let cur = b;
       for (const m of meanings) {
-        const args = memo.get(m.arg);
+        const args = m.arg === n ? [b] : memo.get(m.arg);
         if (!args) fail("series-arg");
         for (const a of args as Ball[]) {
           if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
@@ -1667,7 +1669,7 @@ export function engineEnclose(
     if (!args) return null;
     const out: Ball[] = [];
     for (const a of args) {
-      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P);
+      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
       if (ans.kind === "refuse") return "refuse";
       if (ans.kind === "fallback") return null;
       // The key names the function as well as the argument: acos(z) and acosh(z) share an
@@ -1693,7 +1695,7 @@ export function engineEnclose(
       // before pulling other meanings.
       const invs = invMeaningsOf(n);
       if (invs.length) {
-        const invPending = invs.filter((m) => !memo.has(m.arg));
+        const invPending = invs.filter((m) => m.arg !== n && !memo.has(m.arg));
         if (invPending.length) {
           if (frame.invArgs) return { ok: false, reason: "missingChild" };
           stack.push({ n, seen: frame.seen, args: frame.args, invArgs: true });
@@ -1715,7 +1717,7 @@ export function engineEnclose(
       // A marked integer or a beside-sum is decided without its gates, so pulling the arg
       // would walk a subtree that shortcut skips.
       const pending: Node[] = [];
-      for (const m of seriesMeaningsOf(n)) if (!memo.has(m.arg)) pending.push(m.arg);
+      for (const m of seriesMeaningsOf(n)) if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
       if (!isMarkedExactInt(n) && !(n.type === "eml" && besideSumOf(n))) {
         for (const m of meaningsOf(n)) {
           if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
@@ -1841,7 +1843,7 @@ export function engineEnclose(
         const wb = words.get(n.b);
         const word = wa !== undefined && wb !== undefined && wa.length + wb.length + 1 <= WORD_MAX ? wa + wb + "E" : undefined;
         if (word !== undefined) words.set(n, word);
-        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : null;
+        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : word === WORD_HALF ? leaf("0.5", 0) : null;
         if (known) {
           put(n, [known]);
           continue;

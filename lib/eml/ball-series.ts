@@ -49,7 +49,7 @@ import Decimal from "decimal.js";
  * All bound arithmetic runs on positive numbers with ROUND_UP (upper bounds) and
  * ROUND_DOWN for the one lower bound, 1 − ρ, so every bound rounds outward.
  */
-export type SeriesFn = "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "cosm1" | "negcosm1";
+export type SeriesFn = "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1";
 
 export type SeriesPart = { v: Decimal; r: Decimal };
 export type SeriesBall = {
@@ -117,8 +117,12 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
   switch (fn) {
     case "sin":
       return { n: alt ? -B1 : B1, d: factorial(n) };
+    case "sinh":
+      return { n: B1, d: factorial(n) };
     case "arctan":
       return { n: alt ? -B1 : B1, d: BigInt(n) };
+    case "atanh":
+      return { n: B1, d: BigInt(n) };
     case "arcsin":
       return { n: binom2k(k), d: BigInt(4) ** BigInt(k) * BigInt(n) };
     case "tan":
