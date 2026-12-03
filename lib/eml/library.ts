@@ -685,7 +685,11 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   const node = userSumBuild(a, b, sub);
   // Preserve crude series-shortcut error bounds even if algebraic cancellation (e.g. a − (a + c) → −c)
   // dropped the shortcut node from the resulting DAG.
-  if (inheritedErr !== undefined) markSeriesError(node, inheritedErr);
+  // An operand passed straight through (a + 0, 0 + a) already carries its own bounds in
+  // its gates. Marking its top node would widen it, here and wherever else it is held:
+  // asin(10^(−240))^3 + 0 read "0 to 718 digits" instead of 1×10^−720.
+  const passed = node === a || node === b;
+  if (inheritedErr !== undefined && !passed) markSeriesError(node, inheritedErr);
   if (!isUnverified(node) && !isExactUnsure(node)) {
     const exact = exactRationalOf(node);
     const f = factsOf(node);
@@ -714,9 +718,11 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   if (!same && !negation && !refused) {
     const zeros = signedZeroSum(a, b, sub);
     if (zeros) return zeros;
-    if (exactZero(b)) return a;
-    if (!sub && exactZero(a)) return b;
-    if (sub && exactZero(a)) return tNeg(b);
+    // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
+    // on the circuit, so the sum carries the bound instead of dropping it.
+    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
+    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;

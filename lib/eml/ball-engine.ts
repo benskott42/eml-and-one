@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, builtSubOf, builtSumOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
@@ -1445,9 +1445,9 @@ export function engineEnclose(
       const arms: { left: Node; right: Node }[] = [];
       const noted = precisionNoteOf(n);
       if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push(noted);
-      const sum = builtSumOf(n);
+      const sum = sumOperandsOf(n);
       if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
-      const sub = builtSubOf(n);
+      const sub = subOperandsOf(n);
       // naiveSub (eml(ln x, exp y)) is not a rotation: its gate walk handles
       // exact real ±∞ operands directly (same-sign infinities fail inside gate()).
       if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push(sub);
@@ -1744,7 +1744,7 @@ export function engineEnclose(
       // (a·10^k ± b·10^k)/10^k, and a −0 factor makes that walk log −0 and overflow.
       // The node's value is the recorded sum or difference. The operands sit outside
       // the shell, the same way a beside-sum's small term does.
-      const scaled = carryZero && isTwoScaled(n) ? (builtSumOf(n) ?? builtSubOf(n)) : undefined;
+      const scaled = carryZero && isTwoScaled(n) ? (sumOperandsOf(n) ?? subOperandsOf(n)) : undefined;
       if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
       else if (scaled) {
         const left = memo.get(scaled.left);
@@ -1756,7 +1756,7 @@ export function engineEnclose(
           stack.push({ n: scaled.left, seen: false });
           continue;
         }
-        const adding = builtSumOf(n) !== undefined;
+        const adding = sumOperandsOf(n) !== undefined;
         // addBall and subBall need finite operands. An infinite one is refused,
         // not handed to the rotation, which certifies the wrong sign.
         if (left.some(nonFiniteBall) || right.some(nonFiniteBall)) fail("nonfinite");

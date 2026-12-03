@@ -309,6 +309,22 @@ export function noteBuiltSub(node: Node, left: Node, right: Node): Node {
   return learn(node, { builtFrom: { realSub: { left, right, gen: expressionGen } } });
 }
 
+/**
+ * The operands of a real sum or difference this node was built as, however long ago.
+ * For evaluators (the ball engine, the worker wire). The note is a statement about the
+ * node's own gates, so it stays true after later compiles. builtSumOf / builtSubOf
+ * expire so that a builder cannot pick up another expression's notes; when evaluators
+ * read through them, a node evaluated after any other compile lost its notes, and
+ * (1/0)−(π/3+3π/2) was certified −∞i.
+ */
+export function sumOperandsOf(node: Node): { left: Node; right: Node } | undefined {
+  return factsOf(node).builtFrom?.realSum;
+}
+
+export function subOperandsOf(node: Node): { left: Node; right: Node } | undefined {
+  return factsOf(node).builtFrom?.realSub;
+}
+
 export function builtSumOf(node: Node): { left: Node; right: Node } | undefined {
   const s = factsOf(node).builtFrom?.realSum;
   return s && s.gen === expressionGen ? s : undefined;
