@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **"Copy link" shares what is on screen:** the link is made from the top value and the x, y and z it was read with, not from the expression box. After Undo, drop, swap, a key press or a field edit it could load a different number. A value too long for a link now says so and copies nothing, and an empty screen shares no expression.
+
 ## 1.2.0 — 2026-12-04
 
 The ball engine is now the only exact engine in the app, and several wrong answers are fixed.
