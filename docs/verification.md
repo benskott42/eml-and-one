@@ -18,7 +18,7 @@ the cases each mode still gets wrong or refuses.
 1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
    the ball engine, below. The float result is never patched toward the exact one; a
    disagreement is shown.
-2. **The check suite** (`npm run eml:check`, 71 modules in `lib/eml/checks/`, run in CI in six
+2. **The check suite** (`npm run eml:check`, 76 modules in `lib/eml/checks/`, run in CI in six
    shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
    regressions from every review and fuzz round.
@@ -45,14 +45,16 @@ The check suite, the golden corpus, and the nightly fuzz run the ball engine by 
   cut just below −1), 204 (`tArcosh(sqrt(1))` fact-cycle OOM guard), 205 (`atan` imaginary-cut
   outward rounding and `distDown` bounds), 206 (`tPow` integer-power expansion cap against huge
   `BigInt` hangs), and 207 (`P`-digit `π` / `±π/2` branch-point Hölder disc centers in
-  `ball-inv.ts`). Check 189 (`189-ball-soundness-selftest.ts`) validates all 6,200 reference rows
+  `ball-inv.ts`), 208 (adversarial containment), 209 (ball containment), 210 (golf record
+  acceptance), 211 (huge integer labels), and 212 (results independent of compile order). Check 189 (`189-ball-soundness-selftest.ts`) validates all 6,200 reference rows
   and runs a deterministic 430-row stratified sample of `cexp`/`cln` enclosures by default
   (`EML_FULL_189=1` runs all 6,000 complex rows).
 - **Golden output**, in-process (`npm run eml:golden`) and through the worker wire
   (`npm run eml:golden -- --wire`). CI runs each as four shards. A change to the stored text
   fails until it is reviewed.
 - **The nightly fuzz** (`.github/workflows/fuzz.yml`). One fixed seed (`1`) and three fresh seeds.
-  `fuzz.ts` fails if the in-process result and the worker-wire result disagree. `tools/fuzz/oracle.py`
+  `fuzz.ts` fails if the in-process result and the worker-wire result disagree, or if an
+  expression reads differently after others have been compiled. `tools/fuzz/oracle.py`
   then checks every certified finite value against 2,500-digit mpmath, each part on its own, so a
   dropped tiny part is a failure. When a `dps=2500` check disagrees, `oracle.py` re-evaluates at
   nearby precisions (`2501`–`2543` via `is_mpmath_cut_flip`) and skips as `cut_flips` only when
@@ -85,7 +87,7 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
 - **A certificate checker.** `Eml.Cert.certify` evaluates a constant word symbolically, with
   interval bounds the Lean kernel can check; `certify_sound` is proved once, so a certified word
   needs no proof of its own.
-- **Ball-engine arithmetic & enclosure soundness.** Four modules prove soundness of the ball
+- **Ball-engine arithmetic & enclosure soundness.** Five modules prove soundness of the ball
   engine's mathematical algorithms under directed rounding:
   - `Eml.BallSoundness`: midpoint-radius `RBall`/`CBall` arithmetic, complex `exp` and `lowerLog`
     (off-cut MVT and cut-straddling candidates), EML gate/circuit containment
@@ -100,8 +102,10 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
     across all 9 elementary series (`sin`, `sinh`, `cosm1`, `negcosm1`, `atanh`, `arctan`,
     `arcsin`, `tan`, `tanh`) and `asinAsym` (Theorem A) tail bounds for `|z| ≥ 2`
     (`lib/eml/ball-series.ts`).
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,223 declarations** across `Eml.*`
-  modules as of PR #178, `lean.yml` run `46882568551`) for `sorry` and custom axioms: only Lean's
+  - `Eml.BallTrigSoundness`: trigonometric range reduction, `atan2` argument reduction, rational
+    `π`-multiple wrapping, and the closed-image rules R and I.
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,385 declarations** across `Eml.*`
+  modules as of PR #182, `lean.yml` run `46928613023`) for `sorry` and custom axioms: only Lean's
   standard three are used.
 
 The link to the site is checked by script: `scripts/lean-bridge-check.ts` compiles each key in
