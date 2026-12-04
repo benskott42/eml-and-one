@@ -3,7 +3,8 @@ name: Nightly engine fuzz
 # Differential fuzzing of the exact engine against 2,500-digit mpmath
 # (tools/fuzz/README.md). Every certified-wrong value found so far came from a
 # sweep like this, so it runs every night on fresh seeds plus one fixed seed.
-# fuzz.ts fails on an in-process vs worker-wire disagreement; oracle.py fails
+# fuzz.ts fails on an in-process vs worker-wire disagreement, or on a result
+# that changes when later expressions are compiled before it is read; oracle.py fails
 # on a certified finite value that differs from mpmath by more than 1e-10.
 
 on:
@@ -47,7 +48,7 @@ jobs:
           # Slot 0 is the fixed seed 1 (a regression baseline); the others are new every run.
           if [ "${{ matrix.slot }}" = "0" ]; then echo "seed=1" >> "$GITHUB_OUTPUT";
           else echo "seed=$(( ${{ github.run_number }} * 10 + ${{ matrix.slot }} ))" >> "$GITHUB_OUTPUT"; fi
-      - name: Fuzz (in-process vs worker wire)
+      - name: Fuzz (in-process vs worker wire, immediate vs delayed)
         env:
           FUZZ_COUNT: ${{ github.event.inputs.count || '1000' }}
         run: |
