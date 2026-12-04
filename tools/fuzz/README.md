@@ -32,6 +32,8 @@ npx tsx tools/fuzz/containment.ts --count 500 --seed 201 --json /tmp/containment
 python3 tools/fuzz/containment-oracle.py /tmp/containment.json
 ```
 
+A miss is rechecked at 5,000 and 10,000 digits before it is reported: mpmath's rounding dust (`sqrt(tan(pi))` is exactly 0) shrinks as the precision grows, while a real miss keeps its size.
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):
