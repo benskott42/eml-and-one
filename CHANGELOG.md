@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 1.2.0 — 2026-12-04
+
+The ball engine is now the only exact engine in the app, and several wrong answers are fixed.
+
+**Wrong certified values fixed since 1.1.1.** Update if you rely on 1.1.0 or 1.1.1 output.
+
+- `acos(−i) − acosh(−i)`, and most differences of two different inverse functions of one argument, certified `0` (#158; in 1.1.0 and 1.1.1).
+- `asin` and `atanh` of a real value just below −1 certified an exact 0 imaginary part (#160; in 1.1.0 and 1.1.1).
+- `(1/0) − (π/3 + 3π/2)` showed `−∞i`; it now reads "couldn't verify" (#186; was on the live site).
+- A wire bug certified `1` for an `acosh` quotient (#157; introduced after 1.1.1 and never released).
+- Three enclosures that could miss the true value: `atan` near its imaginary cuts (#171), the `π` centres used at branch points (#179), and `acosh` just off its cut, which could land on the wrong side (#183).
+
+**Changes**
+
+- **The ball engine is the only shipped exact engine** (PR #162): the engine toggle is gone, `?engine=` is ignored, and the stored `eml-engine` setting is removed. The point engine stays in the source as a test oracle. On 108 rows of the 3,275-row corpus the ball engine says less than the point engine did; they are listed in `docs/known-limitations.md`. Checks 209 and 210.
+- **Share links and a precision ladder** (PR #181): "Copy link" encodes the expression and view, and the ball panel compares enclosures from 40 to 480 digits.
+- **Results no longer depend on what was compiled earlier** (PR #186): sum and difference notes no longer expire for the evaluators, and adding zero no longer weakens its operand (check 212).
+- **Very large integers compile quickly** (PR #185): labels past about 2,000 digits are exact hex, shown as `≈d.ddd×10^N`; one 774-character input drops from about 13 s to 1 s (check 211).
+- **Tiny arguments** (PR #183): tiny `exp` and trig arguments no longer build huge integers; `acosh` refuses a signed-zero case at −1 (check 208).
+- **Fuzzing** (PRs #184, #187): the oracle rechecks a mismatch at 5,000 digits before reporting it, and the nightly also reads each expression after others have compiled.
+- **Lean** (PR #182): `Eml.BallTrigSoundness` covers trigonometric range reduction, `atan2`, and the Rule R/I snaps; 2,385 declarations audited.
+
 - **Wave 2 ball-engine fixes, random-precision fuzzing, UI explorer, and Lean minimality (PRs #174–#179):**
   - **Capped huge integer-power expansion in `tPow`** (PR #174, `7112eaf`): added `intPowerFits` with `CIRCUIT_INT_DIGITS_MAX = 2_100_000` in `lib/eml/facts.ts` and `lib/eml/library.ts` to avoid multi-million-digit `BigInt` hangs caught by `parse-fuzz` (`12345678967890123456789012345E67890 **2.5e+3` taking `12,484 ms` on `fuzz.yml` run `46810283859` seed `123`); pinned by check `206` (`lib/eml/checks/206-huge-pow-budget.ts`).
   - **Random-precision ball-containment property fuzzer** (PR #175, `f34f8fe`): added `tools/fuzz/containment.ts` and `tools/fuzz/containment-oracle.py` (documented in `tools/fuzz/README.md`) to test `engineEnclose` across random precisions `P ∈ [40, 60, 80, 120, 180, 240, 320, 480]` and `words ∈ [true, false]` against 2,500-digit `mpmath`, and wired `--count 250` per matrix slot into `.github/workflows/fuzz.yml`.
