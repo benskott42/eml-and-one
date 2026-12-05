@@ -41,8 +41,6 @@ const BUGS: Record<string, string> = {
   "((1+10^(-130))-1)+i/2": "wire-real-drop: real part ~1e-130 dropped; fix owned by bigfixer",
   "((1+10^(-130))-1)+i*(1+10^(-130))/2": "wire-real-drop: real part ~1e-130 dropped; fix owned by bigfixer",
   "((1+10^(-136))-1)+i*3/2": "wire-real-drop: real part ~1e-136 dropped; fix owned by bigfixer",
-  "sinh(1e-7)-1e-7": "folded-zero: certified 0",
-  "artanh(1e-7)-1e-7": "folded-zero: certified 0",
   "1-cos(sqrt(1/10^130))": "roundtrip+cache-second: pack/unpack text mismatch, and a repeat eval certifies 0",
   "cos(1e100)": "cache-second: fresh eval is argument too large; the repeat certifies it",
   "sin(1e22)": "cache-second: fresh eval is argument too large; the repeat certifies it",
