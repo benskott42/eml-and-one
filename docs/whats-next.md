@@ -1,13 +1,12 @@
-# What's next — after v1.2.0 (2026-12-04)
+# What's next — after v1.2.1 (2026-12-05)
 
 History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open.
 
 ## Where things stand
 
 - The ball engine is the only exact engine in the app (#162). The point engine is a test oracle.
-- The last order-dependence bug found is fixed (#186), and the nightly now reads expressions after
-  later compiles as well (#187).
-- Merged branches and the old `cursor/*` branches have been cleared out.
+- 1.2.1 fixes wrong answers near branch cuts (#195, #200) and answers that depended on how an
+  expression was entered (#199).
 
 ## Watch
 
@@ -19,10 +18,11 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 ## Open work
 
-1. **Remove the legacy point engine.** Nothing shipped reaches it, but checks and tools still call
-   it. Map what depends on it first (`lib/eml/exact.ts`, checks, `tools/ball-measure`,
-   `docs/design/ball-engine.md` §6(c)), then delete in stages. This is the largest simplification
-   available.
+0. **Still wrong: sum notes lost through typed words and reloaded press strings.** `x + π` or `x − π` read at
+   `x = 1/0` can show `−∞i` that way. Also open from #199: a symbolic `x − x` row shows the program
+   for `0` although the value is refused.
+1. **Remove the legacy point engine.** Stage 1 is done (#197): checks judge the ball engine, and
+   check 216 lists what still imports the old one; that list may only shrink.
 2. **Display wording for tiny parts.** `asin(cosh(10^-236·(1+i)))` prints
    `1.570796326795 + (0 to 118 digits)i`. Whether to write `|Im| < 10^-N` instead is undecided
    (Ben's call). Related: after other keys are pressed on it, `10^(-100)*i` can show its zero real
