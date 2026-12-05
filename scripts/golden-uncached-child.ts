@@ -1,10 +1,10 @@
 /**
- * Loaded with EML_NOCACHE=1 already in the environment, so exact.ts reads it
- * at module load. Evaluates each expression twice on the same node.
+ * Started with EML_NOCACHE=1 already in the environment. Evaluates each
+ * expression twice on the same node, with the shipped (ball) engine.
  */
 import { compileExpression } from "../lib/eml/parse";
 import { reportNode } from "../lib/eml/packed-eval";
-import { reportText } from "../lib/eml/exact";
+import { reportText } from "../lib/eml/report";
 
 function shown(node: ReturnType<typeof compileExpression>): string {
   const report = reportNode(node);
