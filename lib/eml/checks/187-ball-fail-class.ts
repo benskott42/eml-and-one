@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
-import { exactPayload, reportText } from "../exact";
+import { exactPayload, reportText } from "../report";
 import { invMeaningsOf } from "../facts";
 import { tArccos, tArcosh, tArcsin, tArctan, tArtanh } from "../library";
 import { V, type Node } from "../node";

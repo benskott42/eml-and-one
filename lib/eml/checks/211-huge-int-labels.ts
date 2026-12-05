@@ -1,10 +1,10 @@
 import { entry } from "../../../components/calculator/entry";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
-import { formatExact } from "../exact";
 import { intLabel, showIntLabel } from "../int-label";
 import { reportUnpacked } from "../packed-eval";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -41,8 +41,8 @@ const checkModule: CheckModule = {
       const app = ballExactReport(c.node, c.numbers, { maxNodes: 80_000 });
       const packed = packCircuit(c.node);
       const wire = reportUnpacked(packed.tokens, packed.root, 80_000, c.numbers, undefined, "ball").report;
-      const a = app.unverified ? "refused" : formatExact(app.value);
-      const w = wire.unverified ? "refused" : formatExact(wire.value);
+      const a = app.unverified ? "refused" : shown(app);
+      const w = wire.unverified ? "refused" : shown(wire);
       if (a !== want || w !== want) ctx.fail("FAIL check 211", source, "app", a, "wire", w, "want", want);
     }
 
