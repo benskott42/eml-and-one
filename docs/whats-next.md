@@ -23,11 +23,11 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
    it. Map what depends on it first (`lib/eml/exact.ts`, checks, `tools/ball-measure`,
    `docs/design/ball-engine.md` §6(c)), then delete in stages. This is the largest simplification
    available.
-2. **Display wording for tiny parts.** `asin(cosh(10^-200·(1+i)))` prints
+2. **Display wording for tiny parts.** `asin(cosh(10^-236·(1+i)))` prints
    `1.570796326795 + (0 to 118 digits)i`. Whether to write `|Im| < 10^-N` instead is undecided
    (Ben's call). Related: after other keys are pressed on it, `10^(-100)*i` can show its zero real
    part as "0 to 298 digits", which is true but untidy.
-3. **Where the ball engine says less.** The 108 accepted downgrades and the refusals of correct
+3. **Where the ball engine says less.** The 67 accepted downgrades and the refusals of correct
    values are listed in [known-limitations.md](known-limitations.md). A refusal is not a wrong answer.
 
 ## Product and outreach (needs Ben's approval)
