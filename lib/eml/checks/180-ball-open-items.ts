@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ballExactReport } from "../ball-report";
-import { reportText, type ExactReport } from "../exact";
+import { reportText, type ExactReport } from "../report";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
 import { openCases } from "../../../tools/ball-measure/corpus";

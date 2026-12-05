@@ -175,9 +175,9 @@ function generateGolden(includeHeavy: boolean, wireMode: boolean): string {
 }
 
 /**
- * EML_NOCACHE is read when exact.ts loads. A child started with the variable
- * already set is the check that the flag is real: the cached repeat of
- * 1-cos(sqrt(1/10^130)) certifies 0, and the uncached repeat must not.
+ * A fresh child started with EML_NOCACHE=1 reads each source twice on one node
+ * and the two readings must match. The child runs the shipped ball engine, which
+ * does not read the flag, so this checks repeat stability.
  */
 function checkUncached(): void {
   const sources = ["1+1", "sqrt(-0)", "1-cos(sqrt(1/10^130))"];
@@ -196,7 +196,7 @@ function checkUncached(): void {
     rows: { source: string; first: string; second: string }[];
   };
   if (body.nocache !== "1") {
-    throw new Error("EML_NOCACHE was not set in the child that loads exact.ts");
+    throw new Error("EML_NOCACHE was not set in the uncached child");
   }
   for (const row of body.rows) {
     if (row.first !== row.second) {

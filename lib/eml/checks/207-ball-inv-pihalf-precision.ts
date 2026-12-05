@@ -2,17 +2,13 @@ import Decimal from "decimal.js";
 import { engineEnclose } from "../ball-engine";
 import { encloseInv } from "../ball-inv";
 import { ballExactReport } from "../ball-report";
-import { formatExact, type ExactReport } from "../exact";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 const D1000 = Decimal.clone({ precision: 1000, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
-
-function shown(report: ExactReport): string {
-  return report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, "");
-}
 
 function containsRef(v: Decimal | string, r: Decimal | string, target: Decimal): boolean {
   const err = new D1000(v).sub(target).abs();
@@ -69,7 +65,7 @@ const checkModule: CheckModule = {
     }> = [
       { source: "cos(asin(cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
       { source: "cos(asin(1 + 1e-200))", wantRe: zero1000, wantIm: sqrt1p200, wantShown: "1.414213562373×10^−100i", require120: false },
-      { source: "sin(acos(1 - 1e-200))", wantRe: sqrt1m200, wantIm: zero1000, wantShown: "1.414213562373×10^−100", require120: false },
+      { source: "sin(acos(1 - 1e-200))", wantRe: sqrt1m200, wantIm: zero1000, wantShown: "1.414213562373×10^−100 + (0 to 377 digits)i", require120: false },
       { source: "cos(asin(-cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
     ];
 

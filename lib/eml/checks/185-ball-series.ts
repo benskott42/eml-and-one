@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { ballExactReport } from "../ball-report";
 import { seriesCoefficient, seriesEnclose, type SeriesFn } from "../ball-series";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { compileExpression } from "../parse";
 import type { CheckModule } from "./_types";
 

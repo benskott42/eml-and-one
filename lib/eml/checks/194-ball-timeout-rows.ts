@@ -3,7 +3,7 @@ import path from "node:path";
 import Decimal from "decimal.js";
 import { ballExactReport } from "../ball-report";
 import { partsText, type ExactPart, type ExactParts } from "../exact-parts";
-import { reportText, type ExactReport } from "../exact";
+import { reportText, type ExactReport } from "../report";
 import { EmlLimitError, V, type Node } from "../node";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";

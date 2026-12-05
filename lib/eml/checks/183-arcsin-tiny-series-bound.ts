@@ -1,6 +1,7 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport, formatExact, reportText } from "../exact";
+import { exactReport, formatExact } from "../exact";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 
 /**
