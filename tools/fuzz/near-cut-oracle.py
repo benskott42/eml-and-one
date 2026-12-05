@@ -22,7 +22,8 @@ budget. A row fails only when one of these holds:
      |truth| <= 1e-470*|value|. A "0 to N digits" part needs |truth| < 10^(-N).
      The same alternate-precision acceptance applies.
 
-  C. Any thrown error other than the named timeout or the named node cap.
+  C. Any thrown error other than the named timeout or the named node cap,
+     or a certified part whose shown text does not parse.
 
 Nothing is allowlisted.
 
@@ -222,9 +223,17 @@ def _report_holds(report: dict, want: mp.mpc) -> bool:
     return bool(real and imag)
 
 
-def _report_unparsed(report: dict) -> bool:
-    scale = mp.mpf(1)
-    return any(_part_holds(report["parts"][name], mp.mpf(0), scale) is None for name in ("re", "im"))
+def unparsed_parts(report: dict) -> list[str]:
+    """Certified parts whose shown text is not a number. A bound has no text."""
+    found = []
+    for name in ("re", "im"):
+        part = report["parts"][name]
+        if part.get("kind") == "bound":
+            continue
+        text = str(part.get("text", ""))
+        if _parse_shown(text) is None:
+            found.append(f"{name}:{text}")
+    return found
 
 
 def enclosure_class(row: dict, want: mp.mpc) -> str:
@@ -242,11 +251,14 @@ def enclosure_class(row: dict, want: mp.mpc) -> str:
 
 
 def report_rule(report: dict, want: mp.mpc) -> str | None:
-    """'B' when a certified part excludes the truth. Unverified and singular do not count."""
+    """'B' when a certified part excludes the truth. 'C' when its text does not parse.
+
+    An unverified report and a singular report do not count.
+    """
     if report.get("unverified") or report.get("singular") or not report.get("parts"):
         return None
-    if _report_unparsed(report):
-        return None
+    if unparsed_parts(report):
+        return "C"
     if _report_holds(report, want):
         return None
     for alt in unstable_alts(report["source"], want):
@@ -305,8 +317,11 @@ def criterion(rows: list, reports: list) -> tuple[list, int, list]:
             if source not in thrown:
                 oracle_errors.append(f"ORACLE-ERROR {source}: mpmath value is not finite")
             continue
-        if report_rule(report, want) == "B":
+        ruled = report_rule(report, want)
+        if ruled == "B":
             fails.append(("B", source, "certified part excludes mpmath"))
+        elif ruled == "C":
+            fails.append(("C", source, "unparsed shown text " + ", ".join(unparsed_parts(report))))
     return fails, mixed, oracle_errors
 
 
@@ -354,6 +369,42 @@ def self_test() -> int:
         ("right+wrong whose report refuses", [row([right, wrong])], [refused], False, ""),
         ("right+wrong whose report certifies the right bank", [row([right, wrong])], [good], False, ""),
         ("wide ball that contains the truth", [row([wide])], [refused], False, ""),
+        (
+            "exact-on-cut ball kept by the alternate-precision recheck",
+            [
+                {
+                    "source": "sqrt(cos(pi*(1+i)))",
+                    "P": 120,
+                    "words": True,
+                    "ok": True,
+                    "finite": True,
+                    # 2,500 digits lands on the negative imaginary bank. The alternate
+                    # precisions land on this positive bank, so the ball passes only
+                    # because that recheck runs.
+                    "balls": [_ball("0", "3.404695768424", "1e-6", False)],
+                }
+            ],
+            [{"source": "sqrt(cos(pi*(1+i)))", "unverified": True, "singular": None, "parts": None}],
+            False,
+            "",
+        ),
+        (
+            "certified report whose shown text does not parse",
+            [row([right])],
+            [
+                {
+                    "source": source,
+                    "unverified": False,
+                    "singular": None,
+                    "parts": {
+                        "re": {"kind": "digits", "text": "1.38629436112"},
+                        "im": {"kind": "digits", "text": "???"},
+                    },
+                }
+            ],
+            True,
+            "C",
+        ),
     )
     problems = []
     for name, rows, reports, must_fail, rule in cases:
