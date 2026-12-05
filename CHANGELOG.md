@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Wrong certified values fixed (in 1.1.0, 1.1.1 and 1.2.0):** next to a branch cut, a series shortcut gave both sides' enclosures one internal key and the engine kept only one of them. `(ln(−4 + i·((π − e^(−2000)) − π)) + sin(10^(−300)))·1` was certified with `+πi` instead of `−πi`. Such inputs now read "couldn't verify" (check 217).
+
 ## 1.2.0 — 2026-12-04
 
 The ball engine is now the only exact engine in the app, and several wrong answers are fixed.
