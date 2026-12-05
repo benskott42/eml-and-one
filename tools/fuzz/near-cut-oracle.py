@@ -26,10 +26,36 @@ import mpmath as mp
 
 import oracle
 
+# exp(-2000) is about 10^(-869). Fewer digits than that round (pi±exp(-N))-pi
+# onto the cut, and the sign of the offset flips. 100 and 500 digits do; 900 does not.
+if mp.mp.dps <= 870:
+    print(
+        f"near-cut oracle dps={mp.mp.dps} does not exceed 870; exp(-2000) would collapse",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
 # Calls the point oracle's table does not define. log is tLogBase, ln(value)/ln(base).
 # hypot is tHypot's complex path, the principal square root of the sum of squares.
 oracle.ENV["log"] = lambda base, value: mp.log(value) / mp.log(base)
 oracle.ENV["hypot"] = lambda a, b: mp.sqrt(a**2 + b**2)
+
+# The same source is enclosed at three precisions. Cache the mpmath value per
+# working precision so the dust recheck is not repeated for each of them.
+_raw_eval = oracle.eval_mp
+_eval_cache: dict[tuple[int, str], mp.mpc] = {}
+
+
+def _cached_eval(source: str):
+    key = (mp.mp.dps, source)
+    hit = _eval_cache.get(key)
+    if hit is None:
+        hit = _raw_eval(source)
+        _eval_cache[key] = hit
+    return hit
+
+
+oracle.eval_mp = _cached_eval
 
 _spec = importlib.util.spec_from_file_location(
     "containment_oracle", Path(__file__).with_name("containment-oracle.py")

@@ -103,12 +103,14 @@ jobs:
         env:
           GOLDEN_SHARD: ${{ matrix.shard }}/4
 
-  # Fixed near-cut expressions (tools/fuzz/near-cut.ts). Same checkout, Node, and
-  # mpmath pin as the nightly containment job. A missed ball or a wrong cut sign
-  # fails this job; the list is the expression, the ball, and the mpmath value.
+  # Near-cut fixture (tools/fuzz/fixtures/near-cut-vectors.json) plus the
+  # generator in tools/fuzz/near-cut.ts. Same checkout, Node, and mpmath pin as
+  # the nightly containment job. A certificate that misses the table, or a ball
+  # on the wrong side of a cut, fails this job. The fixture line is the id and
+  # the expression. Exact-on-cut rows may refuse; a wrong certificate may not.
   near-cut:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,11 +124,13 @@ jobs:
       - name: Near-cut branch signs
         run: |
           set +e
+          npx tsx tools/fuzz/near-cut-fixture.ts
+          fix=$?
           npx tsx tools/fuzz/near-cut.ts --json near-cut.json
           gen=$?
           python3 tools/fuzz/near-cut-oracle.py near-cut.json
           oracle=$?
-          exit $(( gen || oracle ))
+          exit $(( fix || gen || oracle ))
 
   site:
     runs-on: ubuntu-latest

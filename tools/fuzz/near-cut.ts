@@ -19,6 +19,14 @@
  * The cancelled pi is what makes the tiny offset appear inside the engine.
  * c is on the cut, at each finite branch point, and just past that point.
  *
+ * A bare call often returns one ball per bank, so a later check that accepts
+ * any ball misses a wrong sign. Each call is also composed three ways that
+ * drop the other bank on main: `f+1`, `f-1`, and `(f+sin(10^(-300)))*1`.
+ * Two of those compositions are fixed seeds, the reported atanh and ln failures.
+ * The point table also includes the shapes those failures use: magnitude
+ * 10^300, powers `^(1/2)` and `^(1/3)`, `hypot(z, 1)`, and a real-leading
+ * offset on an imaginary-axis cut.
+ *
  * Precisions are the exact-mode ladder 120, 240, 480. `words` stays on, which is
  * `engineEnclose`'s default. A finite ball is handed to the containment oracle.
  *
@@ -42,10 +50,14 @@ type CutPoint = {
   expr: string;
 };
 
+type OffsetKind = "imag" | "real" | "lead";
+
 type CutFn = {
   name: string;
   points: readonly CutPoint[];
   wrap: (arg: string) => string;
+  /** Default is the imaginary offset and the same offset on the real part. `lead` is bump+c. */
+  forms?: readonly OffsetKind[];
 };
 
 /** (−∞, 0]. `1` is just past the branch point, off the cut. */
@@ -53,6 +65,9 @@ const NEGATIVE_RAY: readonly CutPoint[] = [
   { role: "on-cut", expr: "-4" },
   { role: "on-cut", expr: "-2" },
   { role: "on-cut", expr: "-1" },
+  { role: "on-cut", expr: "-8" },
+  { role: "on-cut", expr: "-10^300" },
+  { role: "on-cut", expr: "-10^(-300)" },
   { role: "branch-point", expr: "0" },
   { role: "branch-point", expr: "-0" },
   { role: "just-past", expr: "1" },
@@ -64,6 +79,8 @@ const REAL_OUTER: readonly CutPoint[] = [
   { role: "on-cut", expr: "-2" },
   { role: "on-cut", expr: "2" },
   { role: "on-cut", expr: "4" },
+  { role: "on-cut", expr: "10^300" },
+  { role: "on-cut", expr: "-10^300" },
   { role: "branch-point", expr: "-1" },
   { role: "branch-point", expr: "1" },
   { role: "just-past", expr: "-0.5" },
@@ -74,6 +91,7 @@ const REAL_OUTER: readonly CutPoint[] = [
 const ACOSH_CUT: readonly CutPoint[] = [
   { role: "on-cut", expr: "-4" },
   { role: "on-cut", expr: "-2" },
+  { role: "on-cut", expr: "-10^300" },
   { role: "on-cut", expr: "-0.5" },
   { role: "on-cut", expr: "0" },
   { role: "on-cut", expr: "0.5" },
@@ -88,10 +106,22 @@ const IMAG_OUTER: readonly CutPoint[] = [
   { role: "on-cut", expr: "-2*i" },
   { role: "on-cut", expr: "2*i" },
   { role: "on-cut", expr: "4*i" },
+  { role: "on-cut", expr: "i*2" },
+  { role: "on-cut", expr: "i*(-2)" },
+  { role: "on-cut", expr: "i*10^300" },
   { role: "branch-point", expr: "-i" },
   { role: "branch-point", expr: "i" },
   { role: "just-past", expr: "-0.5*i" },
   { role: "just-past", expr: "0.5*i" },
+];
+
+/**
+ * Imaginary bases whose square, plus 1, lands on the negative axis.
+ * The near-cut offset is the real part: hypot(d + 3i, 1) = sqrt((d+3i)²+1).
+ */
+const HYPOT_SUM: readonly CutPoint[] = [
+  { role: "on-cut", expr: "3*i" },
+  { role: "on-cut", expr: "10^150*i" },
 ];
 
 /** Imaginary axis, the cut of hypot(z, 0) = sqrt(z²). */
@@ -107,15 +137,18 @@ const FUNCTIONS: readonly CutFn[] = [
   { name: "ln", points: NEGATIVE_RAY, wrap: (arg) => `ln(${arg})` },
   { name: "sqrt", points: NEGATIVE_RAY, wrap: (arg) => `sqrt(${arg})` },
   { name: "pow", points: NEGATIVE_RAY, wrap: (arg) => `((${arg})^i)` },
+  { name: "pow-half", points: NEGATIVE_RAY, wrap: (arg) => `(${arg})^(1/2)` },
+  { name: "pow-third", points: NEGATIVE_RAY, wrap: (arg) => `(${arg})^(1/3)` },
   { name: "log-value", points: NEGATIVE_RAY, wrap: (arg) => `log(2,${arg})` },
   { name: "log-base", points: NEGATIVE_RAY, wrap: (arg) => `log(${arg},2)` },
   { name: "asin", points: REAL_OUTER, wrap: (arg) => `asin(${arg})` },
   { name: "acos", points: REAL_OUTER, wrap: (arg) => `acos(${arg})` },
   { name: "atanh", points: REAL_OUTER, wrap: (arg) => `atanh(${arg})` },
   { name: "acosh", points: ACOSH_CUT, wrap: (arg) => `acosh(${arg})` },
-  { name: "atan", points: IMAG_OUTER, wrap: (arg) => `atan(${arg})` },
-  { name: "asinh", points: IMAG_OUTER, wrap: (arg) => `asinh(${arg})` },
+  { name: "atan", points: IMAG_OUTER, forms: ["imag", "real", "lead"], wrap: (arg) => `atan(${arg})` },
+  { name: "asinh", points: IMAG_OUTER, forms: ["imag", "real", "lead"], wrap: (arg) => `asinh(${arg})` },
   { name: "hypot", points: IMAG_AXIS, wrap: (arg) => `hypot(${arg},0)` },
+  { name: "hypot-sum", points: HYPOT_SUM, forms: ["real", "lead"], wrap: (arg) => `hypot(${arg},1)` },
 ];
 
 type Sample = {
@@ -127,28 +160,62 @@ function bump(sign: "+" | "-", n: number): string {
   return `((pi${sign}exp(-${n}))-pi)`;
 }
 
-/** Imaginary offset, then the same bump on the real part. */
+/**
+ * Reported wrong signs on main. Kept as these exact strings even if the
+ * point table changes. `+1`, `-1`, and `+sin(10^(-300))*1` are also applied
+ * to every other sample below.
+ */
+const SEEDS: readonly Sample[] = [
+  { category: "seed", source: "atanh(2+i*((pi+exp(-2000))-pi))+1" },
+  { category: "seed", source: "(ln(-4+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1" },
+];
+
+function pushSample(out: Sample[], seen: Set<string>, sample: Sample, allowExisting: boolean): void {
+  if (seen.has(sample.source)) {
+    if (allowExisting) return;
+    throw new Error(`duplicate near-cut expression: ${sample.source}`);
+  }
+  seen.add(sample.source);
+  out.push(sample);
+}
+
+/** Imaginary offset, the same bump on the real part, then the compositions that collapse a cut. */
 function nearCutSamples(): Sample[] {
   const out: Sample[] = [];
   const seen = new Set<string>();
+  for (const seed of SEEDS) pushSample(out, seen, seed, false);
   for (const fn of FUNCTIONS) {
     for (const point of fn.points) {
       for (const n of NS) {
         for (const sign of SIGNS) {
           const cancelled = bump(sign, n);
-          const args = [
-            { kind: "imag", arg: `${point.expr}+i*${cancelled}` },
-            { kind: "real", arg: `${point.expr}+${cancelled}` },
-          ];
-          for (const { kind, arg } of args) {
+          const forms = fn.forms ?? (["imag", "real"] as const);
+          for (const kind of forms) {
+            const arg =
+              kind === "imag"
+                ? `${point.expr}+i*${cancelled}`
+                : kind === "real"
+                  ? `${point.expr}+${cancelled}`
+                  : `${cancelled}+${point.expr}`;
             const source = fn.wrap(arg);
-            if (seen.has(source)) throw new Error(`duplicate near-cut expression: ${source}`);
-            seen.add(source);
-            out.push({ category: `${fn.name}:${point.role}:${kind}:${sign}:${n}`, source });
+            const category = `${fn.name}:${point.role}:${kind}:${sign}:${n}`;
+            pushSample(out, seen, { category, source }, false);
+            // +1 and -1 drop atanh's correct bank. The sin shortcut, then *1, drops ln's.
+            pushSample(out, seen, { category: `${category}:plus-one`, source: `${source}+1` }, true);
+            pushSample(out, seen, { category: `${category}:minus-one`, source: `${source}-1` }, true);
+            pushSample(
+              out,
+              seen,
+              { category: `${category}:plus-sin`, source: `(${source}+sin(10^(-300)))*1` },
+              true,
+            );
           }
         }
       }
     }
+  }
+  for (const seed of SEEDS) {
+    if (!seen.has(seed.source)) throw new Error(`seed missing: ${seed.source}`);
   }
   return out;
 }
@@ -194,6 +261,10 @@ function compJson(c: BallCompOut): CompJson {
 
 const jsonOut = parseJsonOut(process.argv.slice(2));
 const cases = nearCutSamples();
+if (process.argv.includes("--list")) {
+  for (const item of cases) console.log(item.source);
+  process.exit(0);
+}
 const rows: ContainmentRow[] = [];
 
 let finite = 0;
