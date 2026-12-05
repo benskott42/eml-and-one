@@ -108,8 +108,8 @@ function envKey(env: Record<string, BallValue>): string {
     .join(";");
 }
 
-function cachedEnclose(root: Node, env: Record<string, BallValue>, envText: string, facts: string, P: number, budget: { maxNodes?: number; deadline: number; words: boolean; signed?: boolean }): BallEncloseResult {
-  const key = `${P}|${budget.words ? "w" : "g"}|${budget.signed ? "z" : ""}|${budget.maxNodes ?? ""}|${envText}|${facts}`;
+function cachedEnclose(root: Node, env: Record<string, BallValue>, envText: string, facts: string, P: number, budget: { maxNodes?: number; deadline: number; words: boolean; signed?: boolean; cut?: boolean }): BallEncloseResult {
+  const key = `${P}|${budget.words ? "w" : "g"}|${budget.signed ? "z" : ""}|${budget.cut ? "c" : ""}|${budget.maxNodes ?? ""}|${envText}|${facts}`;
   let byKey = encCache.get(root);
   const hit = byKey?.get(key);
   if (hit) return hit;
@@ -204,6 +204,15 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   return { kind: "bound", n };
 }
 
+const PI_40 = Decimal.clone({ precision: 40 }).acos(-1);
+const UP_40 = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
+
+/** A finite candidate whose whole imaginary interval is within 10^(−6) of +π or of −π. */
+function onPiBank({ re, im }: BallOut): boolean {
+  if (!re.v.isFinite() || !im.v.isFinite() || !im.r.isFinite()) return false;
+  return new UP_40(im.v).abs().sub(PI_40).abs().add(im.r).lt("1e-6");
+}
+
 function refused(ln0: boolean, reason: string): ExactReport {
   return { value: { re: new Decimal(NaN), im: new Decimal(NaN) }, singular: null, touchedLn0: ln0, unverified: true, engine: "ball", text: "—", ballReason: reason };
 }
@@ -240,6 +249,20 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   if (first < 0) first = BALL_LADDER.length - 1;
   let ln0 = false;
   let reason = "undecided";
+  // The branch-cut note (the point report's nearCut): a finite result whose imaginary part
+  // is within 10^(−6) of ±π and came from ln on the negative real axis. It is read after
+  // the decision, by a separate gate walk, so it changes no value and no certificate.
+  // A walk that fails or runs out of time leaves the note off.
+  const nearCut = (balls: BallOut[], P: number): boolean => {
+    if (!balls.every(onPiBank)) return false;
+    try {
+      const trace = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: false, cut: true });
+      return trace.ok && trace.cutIm === true;
+    } catch (err) {
+      if (err instanceof EmlLimitError) return false;
+      throw err;
+    }
+  };
   // Two sound enclosures of the same circuit: with the operation words applied directly
   // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
   // need. Each certificate is proved on its own, so the first one that decides is printed.
@@ -262,7 +285,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular({ ...decided, touchedLn0: ln0 });
+      return ballSingular({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) });
     }
   }
   // The ordinary word walk sends an exact −0 to the gates, and a word whose
@@ -289,7 +312,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular({ ...decided, touchedLn0: ln0 });
+      return ballSingular({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) });
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
