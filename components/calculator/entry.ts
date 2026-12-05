@@ -21,6 +21,9 @@ import { readScalar } from "@/components/keyTables";
 
 export type Mode = "float" | "exact";
 
+/** The text of the x, y and z fields a value was read from. */
+export type FieldTexts = Partial<Record<"x" | "y" | "z", string>>;
+
 export type Entry = {
   value: C;
   text: string;
@@ -30,6 +33,10 @@ export type Entry = {
   caption: string;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  /** What the user submitted to make this value. Absent once a key has been pressed on it. */
+  source?: { expr: string } | { prog: string };
+  /** The field texts read by `source`, carried to every value built from it. The share link sends these. */
+  fieldTexts?: FieldTexts;
   /** True when the caption combines items with conflicting x/y bindings, so referenceExpression cannot match it. */
   skipAgreement?: boolean;
   /** True when exact/float evaluation refused to certify this entry (kept separate from user notices like rotation). */
@@ -407,6 +414,16 @@ export function entry(
   if (boundNodes) item.boundNodes = boundNodes;
   if (skipAgreement) item.skipAgreement = true;
   return item;
+}
+
+/** The field texts of two operands. A field they read differently is left out. */
+export function mergeFieldTexts(a?: FieldTexts, b?: FieldTexts): FieldTexts | undefined {
+  if (!a || !b) return a ?? b;
+  const merged: FieldTexts = { ...a, ...b };
+  for (const name of ["x", "y", "z"] as const) {
+    if (a[name] !== undefined && b[name] !== undefined && a[name] !== b[name]) delete merged[name];
+  }
+  return merged;
 }
 
 export function valuesOf(xText: string, yText: string, zText?: string): Record<string, C> {
