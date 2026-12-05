@@ -164,7 +164,7 @@ Adaptive loop, one place, replacing every retry:
 
 1. Start at 120, or at the decade hint when that is higher. Stop at 480.
 2. Enclose at that precision. The deadlines are the ones the Chrome job already uses: 15 s for an ordinary value, 30 s for a slow one.
-3. If the claim is decided (shared digit text, a labelled "0 to N digits", a nonzero or a sign, a cut, or an overflow), stop. A ball that still contains 0 is not an exact 0.
+3. If the claim is decided (shared digit text, a labelled "0 to N digits", a nonzero or a sign, a cut, or an overflow), stop. A ball that still contains 0 is not an exact 0. One exception: a "0 to N digits" accepted below 480 is enclosed once more at 480, for at most 2 s, and that reading is printed unless it fails or says less.
 4. Still ambiguous at 480, or the deadline fired: "couldn't verify".
 
 No second policy for dust versus residue versus a hidden component.
