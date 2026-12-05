@@ -12,6 +12,7 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 - **The nightly fuzz** (`.github/workflows/fuzz.yml`). It has found real wrong certificates that the
   fixed corpus did not contain. Before merging an engine or wire change, run several fresh seeds.
+
 ## Open work
 
 0. **Program words at infinite fields are refused, not computed.** A word has none of the notes a typed
