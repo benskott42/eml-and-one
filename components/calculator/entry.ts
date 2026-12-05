@@ -13,6 +13,7 @@ import {
   describe,
   evaluateReport,
   rpnTokens,
+  substituteFields,
 } from "@/lib/eml/node";
 import { agreementNote } from "@/lib/eml/parse";
 import { exactScreen, finiteLossMessage, underflowDisclosure } from "@/lib/eml/history";
@@ -30,6 +31,8 @@ export type Entry = {
   caption: string;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  /** The circuit that is evaluated when `node` reads a variable: the field circuits in place (operands.ts). */
+  target?: Node;
   /** True when the caption combines items with conflicting x/y bindings, so referenceExpression cannot match it. */
   skipAgreement?: boolean;
   /** True when exact/float evaluation refused to certify this entry (kept separate from user notices like rotation). */
@@ -280,6 +283,7 @@ export function noteFor(item: Entry): string | null {
   const facts = factsOf(item.node);
   const number = facts.number;
   const unverified = isUnverifiedEntry(item);
+  const evaluated = item.target ?? item.node;
   // floatDiffers and shownSingular are rendered in their own .ti-lcd-flag lines above .ti-lcd-note.
   const bits = [
     facts.program,
@@ -288,14 +292,14 @@ export function noteFor(item: Entry): string | null {
     item.pendingExact ? exactScreen("computing").note : null,
     item.cancelled ? exactScreen("cancelled").note : null,
     unverified && !item.notice?.split(" · ").includes("couldn't verify") ? "couldn't verify" : null,
-    !item.pendingExact && !item.cancelled && !unverified ? exactFractionNote(item.node) : null,
+    !item.pendingExact && !item.cancelled && !unverified ? exactFractionNote(evaluated) : null,
     item.notice,
     item.overflowed ? "overflow" : null,
     underflowDisclosure(item.value, item.underflowed === true),
     item.nearCut ? "on or very near the branch cut" : null,
     item.mode === "exact" && !item.pendingExact && !item.cancelled && !unverified ? boundNote(item.exactParts) : null,
-    seriesShortcutNote(item.node),
-    recognizedNote(item.node),
+    seriesShortcutNote(evaluated),
+    recognizedNote(evaluated),
     facts.pure ? "pure" : null,
     !item.pendingExact && !item.cancelled && !unverified && !item.skipAgreement
       ? agreementText(item.caption, item.value, item.bound ?? {}, item.text)
@@ -401,8 +405,12 @@ export function entry(
   bound?: Record<string, C>,
   boundNodes?: Record<string, Node>,
   skipAgreement?: boolean,
+  built?: Node,
 ): Entry {
-  const item: Entry = { node, caption, watch: watchSerial++, ...runNode(node, mode, bound) };
+  // A loaded word has no keys to repeat: it is read with the field circuits in place.
+  const target = built ?? (boundNodes ? substituteFields(node, boundNodes) : undefined);
+  const item: Entry = { node, caption, watch: watchSerial++, ...runNode(target ?? node, mode, bound) };
+  if (target && target !== node) item.target = target;
   if (bound) item.bound = bound;
   if (boundNodes) item.boundNodes = boundNodes;
   if (skipAgreement) item.skipAgreement = true;

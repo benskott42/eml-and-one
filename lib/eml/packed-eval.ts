@@ -6,7 +6,7 @@
 import type { C } from "./complex";
 import { ballExactReport } from "./ball-report";
 import type { ExactReport, Z } from "./report";
-import { isolateCircuit, substitute, type Node } from "./node";
+import { isolateCircuit, substituteFields, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
 /** Explicit engine argument for tests and tools (docs/design/ball-engine.md). Shipped callers leave the default. */
@@ -47,7 +47,7 @@ export function reportNode(
   envNodes?: Record<string, Node>,
   engine: ExactEngineName = defaultExactEngine(),
 ): ExactReport {
-  const target = envNodes && Object.keys(envNodes).length > 0 ? substitute(node, envNodes) : node;
+  const target = envNodes && Object.keys(envNodes).length > 0 ? substituteFields(node, envNodes) : node;
   return engineReport(target, env, { maxNodes }, engine);
 }
 

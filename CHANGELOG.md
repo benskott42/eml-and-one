@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Answers no longer depend on how an expression was entered**: keys on a loaded program `x` are pressed on the field values (`x + π` at `x = 1/0` read `−∞i`, and `x − x` at `x = ∞` read `0`); and a zero such as `i·0`, whose signs are not tracked, is refused the same way from the x field, stack keys and program words (`cos(2)·x` read `−0`). Check 218.
+
 ## 1.2.0 — 2026-12-04
 
 The ball engine is now the only exact engine in the app, and several wrong answers are fixed.
