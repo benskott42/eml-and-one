@@ -10,21 +10,38 @@
  * the value, and the truth has to lie inside the bound.
  *
  * A miss prints the id and the expression, then the process exits 1.
+ *
+ * Certified-count floors, measured on this table:
+ * 169 when lib/eml/checks/217-ball-branch-candidate-keys.ts is absent
+ * (engine at 6b8f131). 139 when that file is present (PR #195, 449ff00):
+ * thirty rows that were certified become refusals. The floor is the one
+ * for the tree under test. A certified count below it fails, so an engine
+ * that refuses every row fails.
+ *
+ * A thrown timeout (FIXTURE_DEADLINE_MS) or a thrown node-cap hit (MAX_NODES)
+ * is a refusal. Any other thrown error fails the row.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Decimal from "decimal.js";
 import { ballExactReport } from "../../lib/eml/ball-report";
 import type { ExactPart } from "../../lib/eml/exact-parts";
 import { compileExpression } from "../../lib/eml/parse";
+import { FIXTURE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
 
 Decimal.set({ precision: 50 });
 
 const REL = new Decimal("1e-6");
-const FLOOR = new Decimal("1e-300");
-const DEADLINE_MS = 30_000;
-const MAX_NODES = 80_000;
+const TINY = new Decimal("1e-300");
+/** 6b8f131, no checks/217-ball-branch-candidate-keys.ts. */
+const FLOOR_MAIN = 169;
+/** That file present: PR #195 head 449ff00. */
+const FLOOR_WITH_195 = 139;
+const PR195_MARKER = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../lib/eml/checks/217-ball-branch-candidate-keys.ts",
+);
 
 type Row = {
   id: string;
@@ -57,7 +74,7 @@ function containsTruth(
   parts: { re: ExactPart; im: ExactPart } | undefined,
 ): boolean {
   const mag = wantRe.mul(wantRe).plus(wantIm.mul(wantIm)).sqrt();
-  const scale = Decimal.max(mag, FLOOR);
+  const scale = Decimal.max(mag, TINY);
   return componentOk(parts?.re, gotRe, wantRe, scale) && componentOk(parts?.im, gotIm, wantIm, scale);
 }
 
@@ -81,12 +98,16 @@ for (const row of rows) {
   }
   let report: ReturnType<typeof ballExactReport>;
   try {
-    report = ballExactReport(node, {}, { maxNodes: MAX_NODES, deadline: performance.now() + DEADLINE_MS });
+    report = ballExactReport(node, {}, { maxNodes: MAX_NODES, deadline: performance.now() + FIXTURE_DEADLINE_MS });
   } catch (err) {
+    const limit = namedLimitRefusal(err);
+    if (limit) {
+      refused += 1;
+      console.error(`REFUSED ${row.id} ${limit}`);
+      continue;
+    }
     const reason = err instanceof Error ? err.message : String(err);
-    // A timeout is a refusal, not a signed certificate.
-    refused += 1;
-    console.error(`REFUSED ${row.id} ${reason}`);
+    violations.push(`VIOLATION ${row.id} ${row.src}\n  error: ${reason}`);
     continue;
   }
   if (report.unverified) {
@@ -107,8 +128,12 @@ for (const row of rows) {
   );
 }
 
+const floor = existsSync(PR195_MARKER) ? FLOOR_WITH_195 : FLOOR_MAIN;
+if (certified < floor) {
+  violations.push(`VIOLATION certified=${certified} below floor ${floor}`);
+}
 console.log(
-  `near-cut fixture: rows=${rows.length} on-cut=${onCut} certified=${certified} refused=${refused} violations=${violations.length}`,
+  `near-cut fixture: rows=${rows.length} on-cut=${onCut} certified=${certified} floor=${floor} refused=${refused} violations=${violations.length}`,
 );
 for (const line of violations) console.log(line);
 process.exit(violations.length > 0 ? 1 : 0);

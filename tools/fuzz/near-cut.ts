@@ -38,6 +38,7 @@ import type Decimal from "decimal.js";
 import { engineEnclose, type BallCompOut } from "../../lib/eml/ball-engine";
 import { structuralRefusal } from "../../lib/eml/ball-report";
 import { compileExpression } from "../../lib/eml/parse";
+import { ENCLOSE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
 
 const PRECISIONS = [120, 240, 480] as const;
 const NS = [50, 300, 2000] as const;
@@ -239,6 +240,8 @@ type ContainmentRow = {
   ok: boolean;
   finite?: boolean;
   reason?: string;
+  /** A thrown error that is not the named deadline or the named node cap. */
+  error?: boolean;
   balls?: BallJson[];
 };
 
@@ -284,7 +287,7 @@ for (const item of cases) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error(`ERROR ${item.source}: ${reason}`);
     for (const P of PRECISIONS) {
-      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason });
+      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason, error: true });
     }
     continue;
   }
@@ -307,8 +310,8 @@ for (const item of cases) {
     try {
       const enc = engineEnclose(node, {}, P, {
         words: true,
-        maxNodes: 80_000,
-        deadline: performance.now() + 20_000,
+        maxNodes: MAX_NODES,
+        deadline: performance.now() + ENCLOSE_DEADLINE_MS,
       });
       if (!enc.ok) {
         refused += 1;
@@ -334,10 +337,16 @@ for (const item of cases) {
         balls: enc.balls.map((b) => ({ re: compJson(b.re), im: compJson(b.im) })),
       });
     } catch (err) {
+      const limit = namedLimitRefusal(err);
+      if (limit) {
+        refused += 1;
+        rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason: limit });
+        continue;
+      }
       errors += 1;
       const reason = err instanceof Error ? err.message : String(err);
       console.error(`ERROR P=${P} ${item.source}: ${reason}`);
-      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason });
+      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason, error: true });
     }
   }
 }

@@ -47,7 +47,7 @@ npx tsx tools/fuzz/near-cut.ts --json /tmp/near-cut.json
 python3 tools/fuzz/near-cut-oracle.py /tmp/near-cut.json
 ```
 
-The oracle is the containment ball test, including the 5,000 / 10,000 digit recheck. A ball that misses mpmath, or an enclosure whose every centre is on the other side of a branch jump, fails the run and prints the expression. Refusals are counted. Nothing is allowlisted.
+The oracle judges every ball. A ball that contains the mpmath value never fails, radius included. It fails only when the interval excludes the truth, which includes a sign that is certainly wrong. A row with one right ball and one wrong ball fails. A tiny miss is rechecked at 5,000 and 10,000 digits. `python3 tools/fuzz/near-cut-oracle.py --self-test` checks a synthetic all-right row and a synthetic right-and-wrong row. The fixture fails if the certified count drops below the floor for the engine under test (169 at 6b8f131, 139 with PR #195). A thrown error is a refusal only for the named deadline or the named node cap.
 
 ## Input robustness (`parse-fuzz.ts`)
 

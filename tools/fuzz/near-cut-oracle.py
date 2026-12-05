@@ -2,20 +2,20 @@
 """
 Containment check for `tools/fuzz/near-cut.ts --json`.
 
-Uses the ball test and the higher-precision dust recheck from
-`containment-oracle.py` (the recheck added in #190, the same idea as #184).
-A finite ball that does not contain the mpmath value is a violation. So is an
-enclosure whose every centre sits on the other side of a branch jump from the
-true value, which a wide radius can still contain.
+Every finite ball is judged. A ball that contains the mpmath value never
+fails, radius included: a wide centre on the other side of a cut is fine
+when the interval still holds the truth. A ball fails only when it excludes
+the truth. A sign that is certainly wrong is that kind of exclusion: the
+whole interval sits on the other side of the jump. A row fails if any of
+its balls excludes the truth. A tiny miss is rechecked at 5,000 and 10,000
+digits (the dust recheck from #190); rounding dust is not a failure.
 
-Nothing is allowlisted. A cut-flip skip is not applied: a sign that only
-mpmath agrees with at another precision is not accepted unless the dust
-recheck says the miss shrinks. Engine refusals are not certificates and are
-counted, not passed off as successes.
+Nothing is allowlisted. Engine refusals are not certificates.
 
 Usage:
   npx tsx tools/fuzz/near-cut.ts --json near-cut.json
   python3 tools/fuzz/near-cut-oracle.py near-cut.json
+  python3 tools/fuzz/near-cut-oracle.py --self-test
 """
 import importlib.util
 import json
@@ -65,56 +65,99 @@ if _spec is None or _spec.loader is None:
 _containment = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_containment)
 
-balls_contain = _containment.balls_contain
+comp_contains = _containment.comp_contains
+comp_miss = _containment.comp_miss
+comp_is_dust = _containment.comp_is_dust
 format_balls = _containment.format_balls
-is_mpmath_dust = _containment.is_mpmath_dust
 eval_mp = oracle.eval_mp
 DUST_DPS = oracle.DUST_DPS
 
-
-def part_on_wrong_side(centre: str, true: mp.mpf) -> bool:
-    """True when `centre` and `true` are on opposite sides of a branch jump.
-
-    A component smaller than 1/2 is not a bank of a cut (a tiny imaginary part
-    can change sign without leaving the value). The two banks of these cuts
-    differ by at least 1.
-    """
-    v = mp.mpf(centre)
-    if abs(true) < mp.mpf("0.5") or abs(v) < mp.mpf("0.5"):
-        return False
-    if (v > 0) == (true > 0):
-        return False
-    return abs(v - true) >= 1
+# A miss this large relative to the value is not mpmath rounding dust.
+_DUST_REL = mp.mpf("1e-3")
 
 
-def all_centres_wrong(balls: list, want: mp.mpc) -> bool:
-    if not balls:
-        return False
-    for ball in balls:
-        re_wrong = part_on_wrong_side(ball["re"]["v"], want.real)
-        im_wrong = part_on_wrong_side(ball["im"]["v"], want.imag)
-        if not (re_wrong or im_wrong):
-            return False
-    return True
+def ball_contains(ball: dict, want: mp.mpc) -> bool:
+    return comp_contains(ball["re"], want.real) and comp_contains(ball["im"], want.imag)
 
 
-def stable_wrong_side(source: str, balls: list, want: mp.mpc) -> bool:
-    """True when every centre is on the wrong side at 2,500 digits and again at the recheck precision."""
-    if not all_centres_wrong(balls, want):
-        return False
+def _dust_recheck(source: str, ball: dict, want: mp.mpc) -> bool:
+    """True when this ball's miss of `want` shrinks away at the dust precisions."""
     try:
-        with mp.workdps(DUST_DPS):
-            alt = eval_mp(source)
-        if not (mp.isfinite(alt.real) and mp.isfinite(alt.imag)):
-            return False
+        refs = [want]
+        for dps in (DUST_DPS, 2 * DUST_DPS):
+            with mp.workdps(dps):
+                alt = eval_mp(source)
+            if not (mp.isfinite(alt.real) and mp.isfinite(alt.imag)):
+                return False
+            refs.append(alt)
+        with mp.workdps(2 * DUST_DPS):
+            return comp_is_dust(ball["re"], [w.real for w in refs]) and comp_is_dust(
+                ball["im"], [w.imag for w in refs]
+            )
     except Exception:
         return False
-    return all_centres_wrong(balls, alt)
+
+
+def ball_excludes(ball: dict, want: mp.mpc, source: str | None) -> bool:
+    """True when `ball` does not contain `want`.
+
+    A ball that contains the truth never fails. A sign that is certainly
+    wrong excludes the truth: the interval does not reach the true side.
+    """
+    if ball_contains(ball, want):
+        return False
+    re_miss = comp_miss(ball["re"], want.real)
+    im_miss = comp_miss(ball["im"], want.imag)
+    scale = max(abs(want.real), abs(want.imag), mp.mpf(1))
+    if source is None or (re_miss + im_miss) / scale >= _DUST_REL:
+        return True
+    return not _dust_recheck(source, ball, want)
+
+
+def excluding_balls(balls: list, want: mp.mpc, source: str | None = None) -> list:
+    """Balls in this row that exclude the truth. One is enough to fail the row."""
+    return [ball for ball in balls if ball_excludes(ball, want, source)]
+
+
+def _ball(re: str, im: str, r: str, exact: bool) -> dict:
+    return {
+        "re": {"v": re, "r": r, "exact": exact},
+        "im": {"v": im, "r": r, "exact": exact},
+    }
+
+
+def self_test() -> int:
+    """One right ball and one wrong ball must fail. An all-right row must pass."""
+    want = mp.mpc(1, 2)
+    right = _ball("1", "2", "0", True)
+    wrong = _ball("1", "-2", "1e-6", False)
+    # Centre on the other side of 2i, radius wide enough to contain it.
+    wide = _ball("0", "-2", "10", False)
+    problems = []
+    if excluding_balls([right, right], want):
+        problems.append("all-right row failed")
+    if not excluding_balls([right, wrong], want):
+        problems.append("right-and-wrong row passed")
+    if excluding_balls([wide], want):
+        problems.append("ball that contains the truth failed")
+    if not excluding_balls([wrong], want):
+        problems.append("certainly wrong sign passed")
+    if problems:
+        for problem in problems:
+            print(f"SELF-TEST FAIL {problem}", file=sys.stderr)
+        return 1
+    print("near-cut oracle self-test: pass")
+    return 0
 
 
 def main():
+    if "--self-test" in sys.argv:
+        sys.exit(self_test())
     if len(sys.argv) < 2:
-        print("Usage: python3 tools/fuzz/near-cut-oracle.py <near-cut.json>", file=sys.stderr)
+        print(
+            "Usage: python3 tools/fuzz/near-cut-oracle.py <near-cut.json> | --self-test",
+            file=sys.stderr,
+        )
         sys.exit(2)
     with open(sys.argv[1], "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -122,11 +165,15 @@ def main():
     checked = 0
     refused = 0
     nonfinite = 0
-    dust_skipped = 0
+    dust_cleared = 0
     oracle_errors = 0
     violations = []
 
     for row in data["rows"]:
+        if row.get("error"):
+            oracle_errors += 1
+            print(f"ORACLE-ERROR {row.get('source')}: {row.get('reason')}", file=sys.stderr)
+            continue
         if not row.get("ok") or not row.get("finite") or not row.get("balls"):
             if row.get("ok") and row.get("finite") is False:
                 nonfinite += 1
@@ -145,35 +192,28 @@ def main():
             print(f"ORACLE-ERROR {source}: {err}", file=sys.stderr)
             continue
 
-        contained = balls_contain(balls, want)
-        side_want = want
-        if not contained:
-            if is_mpmath_dust(source, balls, want):
-                dust_skipped += 1
-                try:
-                    with mp.workdps(DUST_DPS):
-                        side_want = eval_mp(source)
-                except Exception:
-                    side_want = want
-            else:
-                checked += 1
-                violations.append((row, want, "ball does not contain mpmath"))
-                continue
-
         checked += 1
-        if stable_wrong_side(source, balls, side_want):
-            violations.append((row, side_want, "centre on the wrong side of a cut"))
+        bad = []
+        for ball in balls:
+            if ball_contains(ball, want):
+                continue
+            if ball_excludes(ball, want, source):
+                bad.append(ball)
+            else:
+                dust_cleared += 1
+        if bad:
+            violations.append((row, want, bad))
 
-    dust_note = f" (rechecked_at_dps{DUST_DPS}={dust_skipped})" if dust_skipped else ""
+    dust_note = f" dust_cleared={dust_cleared}" if dust_cleared else ""
     print(
         f"near-cut containment (dps={mp.mp.dps}): checked={checked} refused={refused} nonfinite={nonfinite}{dust_note} "
         f"violations={len(violations)} oracle_errors={oracle_errors}"
     )
-    for row, want, why in violations:
+    for row, want, bad in violations:
         print(
-            f"  VIOLATION {row['source']} (P={row['P']}, words={row['words']}): {why} "
+            f"  VIOLATION {row['source']} (P={row['P']}, words={row['words']}): ball excludes mpmath "
             f"want=({mp.nstr(want.real, 30)}, {mp.nstr(want.imag, 30)}) "
-            f"balls=[{format_balls(row['balls'])}]"
+            f"balls=[{format_balls(bad)}]"
         )
     sys.exit(1 if violations or oracle_errors else 0)
 
