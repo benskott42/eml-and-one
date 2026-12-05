@@ -2,7 +2,7 @@ import { entry, type Entry } from "../../../components/calculator/entry";
 import { pressBinary, pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { variableRpnFromNode } from "../export";
 import { V, nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";

@@ -1,10 +1,11 @@
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
 import { knownValue, tagValue } from "./lowering";
-import { E, ONE, V, freshInput, input, notePrecision,precisionNoteOf, type Node } from "./node";
+import { E, ONE, V, freshInput, freshOne, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
 /** A circuit sent to the exact worker. PostMessage keeps signed zeros. */
 export type Wire =
-  | { i: number; k: "1" }
+  /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
+  | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
   | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1; cz?: 1 }
   | {
@@ -110,7 +111,7 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
     if (frame.n.type !== "eml" || !frame.n.a || !frame.n.b) {
       const i = tokens.length;
       idOf.set(frame.n, i);
-      if (frame.n.type === "one") tokens.push({ i, k: "1" });
+      if (frame.n.type === "one") tokens.push(frame.n === ONE ? { i, k: "1" } : { i, k: "1", own: 1 });
       else if (frame.n.type === "var") tokens.push({ i, k: "v", n: frame.n.name });
       else if (frame.n.type === "input") {
         // JSON drops Infinity, which is how the fresh worker receives a circuit.
@@ -263,7 +264,7 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
 export function unpackCircuit(tokens: Wire[], root: number): Node {
   const nodes: Node[] = [];
   for (const tok of tokens) {
-    if (tok.k === "1") nodes[tok.i] = ONE;
+    if (tok.k === "1") nodes[tok.i] = tok.own ? freshOne() : ONE;
     else if (tok.k === "v") nodes[tok.i] = V(tok.n);
     else if (tok.k === "in") {
       const re = tok.nfr === 1 ? Infinity : tok.nfr === -1 ? -Infinity : tok.re;
