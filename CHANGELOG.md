@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Exact mode shows "on or very near the branch cut" again (`ln(−1)`, `ln(−2)`): the ball engine never set `nearCut` (check 214). No values or digits change.
+- **Wrong certified values fixed (in 1.1.0, 1.1.1 and 1.2.0):** next to a branch cut, a series shortcut gave both sides' enclosures one internal key and the engine kept only one of them. `(ln(−4 + i·((π − e^(−2000)) − π)) + sin(10^(−300)))·1` was certified with `+πi` instead of `−πi`. Such inputs now read "couldn't verify" (check 217).
+- **A tiny `sinh` or `atanh` no longer changes its operand**: below 10^(−6) the key wrote its series error bound onto the value it was pressed on, so after Undo `10^(−100)·i` read `(0 to 298 digits) + 1×10^−100i` and `10^(−7)` read "couldn't verify". The result now has its own node, and `sinh(1e-7) − 1e-7` reads `0 to 19 digits` instead of refusing (check 213). The worker now keeps each such node's own `1` apart, so a square root of `sinh(z) − atanh(z)` is not certified `0` there, and `atanh(exp(−1000))/exp(−1000) − 1` now refuses instead of certifying `0`.
 - **"Copy link" shares what is on screen:** the link is made from the top value and the x, y and z it was read with, not from the expression box. After Undo, drop, swap, a key press or a field edit it could load a different number. A value too long for a link now says so and copies nothing, and an empty screen shares no expression.
 
 ## 1.2.0 — 2026-12-04

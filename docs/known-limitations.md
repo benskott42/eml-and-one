@@ -82,6 +82,8 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
+The block is the 2026-12-01 measurement and is not re-measured. Since then one row has closed: `atanh((10^(-100)*i))` now reads `1×10^−100i` under the ball engine (check 213).
+
 ```gap-rows
 mpmath 1.4.1
 rows 3275

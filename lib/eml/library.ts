@@ -43,7 +43,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, isSeriesShortcut, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1823,19 +1823,16 @@ export function tSigmoid(t: Node): Node {
 
 /**
  * Linear shortcut for tiny `sinh` / `atanh` (|z| < 10^(−6)), where the dropped cubic is dust.
- * Keeps `t` itself for the single-use `eml` case with a known error scale so `sinh(1e-7) − 1e-7`
- * hits the folded-zero refusal without building a full subtraction circuit; wraps in `1·t` when
- * `t` is a leaf (leaves are interned and have no wire `ser` field), is already a series shortcut
- * (nested/shared `sinh(sinh(t))`, `sinh(t) + atanh(t)`), or has no error scale (so `(sinh(t)+1) − (t+1)`
- * cannot fold to an exact 0).
+ * The result is the circuit 1·t, never `t` itself: the series marks and the error bound belong
+ * to the result, and `t` may be a stack value that must read as it did before the key press.
+ * The 1 is a fresh one, so the node is not the one a user's 1·t, or the other function of the
+ * same t, would build; wire.ts keeps it apart in the worker.
  */
 function smallHyperbolic(t: Node, fn: "sinh" | "atanh", mag: number): Node {
   const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
-  const wrapped = t.type !== "eml" || isSeriesShortcut(t) || err === null;
-  const base = wrapped ? rawMul(ONE, t) : t;
-  const out = noteSeriesMeaning(markSeries(base, SMALL_NOTE), fn, t);
+  const out = noteSeriesMeaning(markSeries(rawMul(freshOne(), t), SMALL_NOTE), fn, t);
   if (err !== null) markSeriesError(out, err);
-  return wrapped ? noteFn(out, fn, t) : out;
+  return noteFn(out, fn, t);
 }
 
 export function tSinh(t: Node): Node {

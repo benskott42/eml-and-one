@@ -1095,9 +1095,22 @@ export function engineEnclose(
     return ims.length === 1 ? [{ re, im: ims[0] as Comp, key }] : ims.map((im) => ({ re, im }));
   };
 
+  /** Every value and every exactness claim of y is already x's, so keeping x alone loses nothing. */
+  const covers = (x: Comp, y: Comp): boolean => {
+    if (x === y) return true;
+    if ((x.key !== undefined && x.key !== y.key) || (x.q !== undefined && (y.q === undefined || !qEq(x.q, y.q)))) return false;
+    if (x.exact || !x.v.isFinite() || !y.v.isFinite()) return x.exact && y.exact && x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg();
+    const gap = up(Decimal.max(new WU(x.v).sub(new WU(y.v)), new WU(y.v).sub(new WU(x.v))));
+    return gap.add(y.r).lte(x.r);
+  };
+
   /** One ball holding both, when they nearly coincide (two branches that exp brought back together). */
   const unite = (a: Ball, b: Ball): Ball | null => {
-    if (a.key !== undefined && a.key === b.key) return a;
+    // An equal key alone does not drop a candidate: the ball kept has to hold the other one.
+    if (a.key !== undefined && a.key === b.key) {
+      if (covers(a.re, b.re) && covers(a.im, b.im)) return a;
+      if (covers(b.re, a.re) && covers(b.im, a.im)) return b;
+    }
     const part = (x: Comp, y: Comp): Comp | null => {
       if (x.exact && y.exact) return x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg() ? x : null;
       if (x.q !== undefined && y.q !== undefined && qEq(x.q, y.q)) return x;
@@ -1392,8 +1405,16 @@ export function engineEnclose(
     const extra = num.div(den);
     const onAxis = im0 || isExactZero(a.re);
     const widen = (c: Comp): Comp => (c.v.isFinite() ? { v: c.v, r: c.r.add(extra), exact: false } : c);
-    return { re: onAxis ? cur.re : widen(cur.re), im: widen(cur.im), key: atom(`A${cur.key ?? 0}`) };
+    // No key: hullSeries gives the node's ball its own.
+    return { re: onAxis ? cur.re : widen(cur.re), im: widen(cur.im) };
   };
+  /**
+   * The key of a node's ball that is a value of its own. A key names one value, so only a
+   * node with one candidate gets one. Several candidates are alternatives for the value,
+   * and one key for all of them let a gate keep the first and drop the rest, which
+   * certified ln(−4 − i·e^(−2000)) with +iπ.
+   */
+  const ownKey = (name: string, candidates: number): { key?: number } => (candidates === 1 ? { key: atom(name) } : {});
   /**
    * A shortcut that recorded what it stands for, f(arg) (facts.ts noteSeriesMeaning): the
    * hull of the circuit's ball and f's Taylor enclosure on each candidate of arg's ball
@@ -1433,7 +1454,7 @@ export function engineEnclose(
           cur = { re: hullComp(cur.re, g.re, g.reZero), im: hullComp(cur.im, g.im, g.imZero) };
         }
       }
-      out.push({ re: cur.re, im: cur.im, key: atom(`H${n.id}`) });
+      out.push({ re: cur.re, im: cur.im, ...ownKey(`H${n.id}`, balls.length) });
     }
     return out;
   };
@@ -1641,6 +1662,7 @@ export function engineEnclose(
         if (!c.v.isFinite()) return c;
         return { v: c.v, r: c.r.add(extra), exact: false };
       };
+      const candidates = balls.length;
       balls = balls.map((b) => {
         let extra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
         if (rem.cube) {
@@ -1651,7 +1673,7 @@ export function engineEnclose(
         // the dropped tail is real, so an exact 0 imag is not widened into a bound.
         const shortcutNote = seriesShortcutText(n);
         const keepIm = keepRealIm || ((shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT) && isExactZero(b.im));
-        return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), key: atom(`W${n.id}`) };
+        return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), ...ownKey(`W${n.id}`, candidates) };
       });
     }
     memo.set(n, applyMeanings(n, balls));
