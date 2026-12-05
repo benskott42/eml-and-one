@@ -13,46 +13,12 @@ Usage:
   python3 tools/fuzz/containment-oracle.py containment.json
 """
 import json
-import re
 import sys
 import mpmath as mp
 
-mp.mp.dps = 2500
-
-ENV = {
-    "mpf": mp.mpf,
-    "pi": mp.pi,
-    "e": mp.e,
-    "i": mp.mpc(0, 1),
-    "inf": mp.inf,
-    "exp": mp.exp,
-    "ln": mp.log,
-    "sqrt": mp.sqrt,
-    "sin": mp.sin,
-    "cos": mp.cos,
-    "tan": mp.tan,
-    "sinh": mp.sinh,
-    "cosh": mp.cosh,
-    "tanh": mp.tanh,
-    "asin": mp.asin,
-    "acos": mp.acos,
-    "atan": mp.atan,
-    "asinh": mp.asinh,
-    "acosh": mp.acosh,
-    "atanh": mp.atanh,
-}
-
-NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_])")
-
-# Alternate precisions used ONLY when a dps=2500 point check misses all balls.
-# An expression that lands on a branch cut can pick up tiny rounding dust in
-# mpmath whose sign flips across precisions, jumping between the two banks.
-ALT_DPS = (2501, 2507, 2513, 2521, 2531, 2543)
-
-
-def eval_mp(source: str):
-    py_expr = NUM_RE.sub(r"mpf('\1')", source).replace("^", "**")
-    return mp.mpc(eval(py_expr, {"__builtins__": {}}, ENV))
+# Shared with the point oracle beside this file: the expression evaluator and the
+# recheck precisions. Importing it also sets mp.mp.dps = 2500.
+from oracle import ALT_DPS, DUST_DPS, eval_mp
 
 
 def comp_contains(comp: dict, w: mp.mpf) -> bool:
@@ -101,6 +67,47 @@ def is_mpmath_cut_flip(source: str, balls: list, want: mp.mpc) -> bool:
     return False
 
 
+def comp_miss(comp: dict, w: mp.mpf) -> mp.mpf:
+    """How far `w` lies outside the component's interval (its centre, when exact)."""
+    diff = abs(w - mp.mpf(comp["v"]))
+    return diff if comp["exact"] else max(diff - mp.mpf(comp["r"]), mp.mpf(0))
+
+
+def comp_is_dust(comp: dict, refs: list) -> bool:
+    """True if the component holds once mpmath's rounding dust is out of the way.
+
+    `refs` is the part's value at dps=2500, DUST_DPS and twice DUST_DPS. Either
+    both higher precisions fall inside, or the miss keeps shrinking with the
+    precision: a root lifts dust above the exact tolerance (sqrt(sqrt(tan(pi)))
+    is still ~1e-1250 at dps=5000), but its exponent doubles with the digits,
+    while a real miss keeps its size.
+    """
+    if all(comp_contains(comp, w) for w in refs[1:]):
+        return True
+    low, mid, high = (comp_miss(comp, w) for w in refs)
+    return low < 1 and mid <= low ** 1.5 and high <= mid ** 1.5
+
+
+def is_mpmath_dust(source: str, balls: list, want: mp.mpc) -> bool:
+    """True if the dps=2500 miss of every ball was mpmath's rounding dust, not the engine's."""
+    try:
+        refs = [want]
+        for dps in (DUST_DPS, 2 * DUST_DPS):
+            with mp.workdps(dps):
+                alt = eval_mp(source)
+            if not (mp.isfinite(alt.real) and mp.isfinite(alt.imag)):
+                return False
+            refs.append(alt)
+        with mp.workdps(2 * DUST_DPS):
+            return any(
+                comp_is_dust(b["re"], [w.real for w in refs])
+                and comp_is_dust(b["im"], [w.imag for w in refs])
+                for b in balls
+            )
+    except Exception:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python3 tools/fuzz/containment-oracle.py <containment.json>", file=sys.stderr)
@@ -111,6 +118,7 @@ def main():
     checked = 0
     skipped = 0
     cut_skipped = 0
+    dust_skipped = 0
     violations = []
 
     for row in data["rows"]:
@@ -131,11 +139,17 @@ def main():
         elif is_mpmath_cut_flip(row["source"], balls, want):
             skipped += 1
             cut_skipped += 1
+        elif is_mpmath_dust(row["source"], balls, want):
+            # Still checked: it passed, against the more precise references.
+            checked += 1
+            dust_skipped += 1
         else:
             checked += 1
             violations.append((row, want))
 
     cut_note = f" (cut_flips={cut_skipped})" if cut_skipped else ""
+    if dust_skipped:
+        cut_note += f" (rechecked_at_dps{DUST_DPS}={dust_skipped})"
     print(
         f"mpmath containment oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped}{cut_note} violations={len(violations)}"
     )
