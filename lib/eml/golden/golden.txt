@@ -128,7 +128,7 @@ expr: arcsin(1e-5)-1e-5 | exact: 1.666666666742×10^−16 | exact-notes: certifi
 expr: arcsin(2) | exact: 1.570796326795 − 1.316957896925i | exact-notes: certified | float: 1.57079632679 − 1.31695789692i | float-notes: ln0 | press: 1073+ | round-trip: OK
 expr: arctan(10^(-45))-10^(-45) | exact: −3.333333333333×10^−136 | exact-notes: certified,ln0,series-shortcut | float: 8.326673×10^−61 ≈ | float-notes: ln0,differs-from-exact | press: 104787+ | round-trip: OK
 expr: arctan(3*10^(-45))-3*10^(-45) | exact: −9×10^−135 | exact-notes: certified,ln0,series-shortcut | float: −9.466331×10^−74i | float-notes: ln0,differs-from-exact | press: 106415+ | round-trip: OK
-expr: artanh(1e-7)-1e-7 | exact: — | exact-notes: couldn't verify,series-shortcut | float: 0 | float-notes:  | press: 11 | round-trip: OK | # KNOWN-BUG folded-zero: certified 0
+expr: artanh(1e-7)-1e-7 | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
 expr: asinh(1e200) | exact: 461.210165779369 | exact-notes: certified,ln0,series-shortcut | float: 461.210165779 ≈ | float-notes: ln0 | press: 278777+ | round-trip: OK
 expr: cos(10^(-200)) | exact: 1 | exact-notes: certified,ln0 | float: 1 | float-notes: ln0 | press: 2779+ | round-trip: OK
 expr: cos(10^(-50)) | exact: 1 | exact-notes: certified,ln0 | float: 1 | float-notes: ln0 | press: 2507+ | round-trip: OK
@@ -184,9 +184,9 @@ expr: sin(1e22) | exact: −0.852200849767 | exact-notes: certified,ln0 | float:
 expr: sin(1e22)+1 | exact: — | exact-notes: couldn't verify | float: 1 − 0.5i | float-notes: ln0,underflowed | press: 10163+ | round-trip: OK
 expr: sin(9e-13+1e-120*i) | exact: 9×10^−13 + 1×10^−120i | exact-notes: certified,ln0 | float: 9×10^−13 ≈ | float-notes: ln0,differs-from-exact | press: 74319+ | round-trip: OK
 expr: sinh(0.00005*i) | exact: 0.00005i | exact-notes: certified,ln0 | float: 0.0000499999999792i ≈ | float-notes: ln0 | press: 8709+ | round-trip: OK
-expr: sinh(1e-7)-1e-7 | exact: — | exact-notes: couldn't verify,series-shortcut | float: 0 | float-notes:  | press: 11 | round-trip: OK | # KNOWN-BUG folded-zero: certified 0
-expr: sinh(1e-7*i)-1e-7*i | exact: — | exact-notes: couldn't verify,series-shortcut | float: 0 | float-notes:  | press: 11 | round-trip: OK
-expr: sinh(5e-7)-5e-7 | exact: — | exact-notes: couldn't verify,series-shortcut | float: 0 | float-notes:  | press: 11 | round-trip: OK
+expr: sinh(1e-7)-1e-7 | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
+expr: sinh(1e-7*i)-1e-7*i | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,im:0-to-19-digits,ln0,series-shortcut | float: 0 | float-notes: ln0 | press: 3881+ | round-trip: OK
+expr: sinh(5e-7)-5e-7 | exact: 0 to 16 digits | exact-notes: certified,re:0-to-16-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3849+ | round-trip: OK
 expr: sqrt(-0) | exact: −0 | exact-notes: certified | float: −0 | float-notes:  | press: N/A | round-trip: OK
 expr: sqrt(2) | exact: 1.414213562373 | exact-notes: certified | float: 1.41421356237 | float-notes:  | press: 61+ | round-trip: OK
 expr: tan(10^(-20)) | exact: 1×10^−20 | exact-notes: certified,ln0,series-shortcut | float: 1×10^−20 ≈ | float-notes: ln0 | press: 244403+ | round-trip: OK
