@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type C } from "@/lib/eml/complex";
-import { nodeToEmlExpr } from "@/lib/eml/export";
 import { captionName } from "@/lib/eml/format";
 import {
   BINARY_KEYS,
@@ -13,7 +12,6 @@ import {
   constantNode,
 } from "@/lib/eml/library";
 import { E, ONE, type Node, evaluateReport, input as inputNode, nodeFromRpn, substitute } from "@/lib/eml/node";
-import { pressPreviewForNode } from "@/lib/eml/presses";
 import table from "@/lib/eml/best-known.json";
 import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
 import { INITIAL_X, INITIAL_Y, INITIAL_Z, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
@@ -28,6 +26,7 @@ import {
   entry,
   failure,
   floatUnreliable,
+  mergeFieldTexts,
   noteFor,
   programDigits,
   resultError,
@@ -40,7 +39,7 @@ import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/componen
 import { exactEngineName } from "@/components/calculator/exactEngine";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
 import { type PrecisionOption } from "@/components/calculator/BallCertPanel";
-import { buildShareUrl, parseShareParams } from "@/components/calculator/shareUrl";
+import { buildShareUrl, parseShareParams, shareTarget } from "@/components/calculator/shareUrl";
 import { CircuitInspector } from "@/components/calculator/CircuitInspector";
 import { RecordsPanel } from "@/components/calculator/RecordsPanel";
 import { FunctionGallery } from "@/components/calculator/FunctionGallery";
@@ -152,6 +151,14 @@ function mergeOperands(x: Entry, y: Entry): {
   };
 }
 
+const NO_LINK = "No link was copied: this value is too long to put in one.";
+
+/** A rebuilt row keeps its notice and what its share link is made from. */
+function keepOrigin(rebuilt: Entry, item: Entry): Entry {
+  const kept: Entry = { ...rebuilt, source: item.source, fieldTexts: item.fieldTexts };
+  return item.notice ? { ...kept, notice: item.notice } : kept;
+}
+
 const EXAMPLES = [
   { label: "e", expr: "e" },
   { label: "π", expr: "pi" },
@@ -177,7 +184,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
   const [ballPrecision, setBallPrecision] = useState<PrecisionOption>(120);
   const [ladderOpen, setLadderOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const exprEditedRef = useRef(false);
   const twoButtons = useSyncExternalStore(subscribeTwoButtons, readTwoButtons, () => false);
   // Drop a sticky engine choice from an older build. The query string is ignored.
   useEffect(() => {
@@ -279,7 +285,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           await new Promise((resolve) => setTimeout(resolve, 0));
           if (cancel) return;
           const rebuilt = entry(item.node, item.caption, mode, item.bound, item.boundNodes, item.skipAgreement);
-          stack.push(item.notice ? { ...rebuilt, notice: item.notice } : rebuilt);
+          stack.push(keepOrigin(rebuilt, item));
         }
       } catch (err) {
         error = failure(err);
@@ -294,6 +300,8 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           caption: item.caption,
           bound: item.bound,
           boundNodes: item.boundNodes,
+          source: item.source,
+          fieldTexts: item.fieldTexts,
           skipAgreement: item.skipAgreement,
           notice: item.notice,
           value: { re: Number.NaN, im: Number.NaN },
@@ -340,7 +348,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         queueRef.current.push(() => pushNode(node, caption, tapeLabel));
         return;
       }
-      exprEditedRef.current = false;
       try {
         const item = entry(node, caption, modeRef.current);
         pushEntry(item, tapeLabel, noteFor(item));
@@ -365,7 +372,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         queueRef.current.push(() => pushScalar(text, tapeLabel));
         return;
       }
-      exprEditedRef.current = false;
       try {
         const node = readScalar(text, tapeLabel === "y" ? "y" : tapeLabel === "z" ? "z" : "x");
         const item = {
@@ -385,7 +391,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyEml());
       return;
     }
-    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let x: Entry;
@@ -409,7 +414,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       const merged = mergeOperands(x, y);
       const node = E(merged.xNode, merged.yNode);
       const caption = clip(`eml(${x.caption}, ${y.caption})`);
-      const item = entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement);
+      const item = {
+        ...entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement),
+        fieldTexts: mergeFieldTexts(x.fieldTexts, y.fieldTexts),
+      };
       commit({
         stack: [...rest, item],
         tape: [...current.tape, "E"],
@@ -430,7 +438,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyUnary(id, label));
       return;
     }
-    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let arg: Entry;
@@ -448,7 +455,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       }
       const node = applyUnaryNode(id, arg.node);
       const caption = clip(unaryCaption(id, label, arg.caption));
-      const item = entry(node, caption, modeRef.current, arg.bound, arg.boundNodes, arg.skipAgreement);
+      const item = { ...entry(node, caption, modeRef.current, arg.bound, arg.boundNodes, arg.skipAgreement), fieldTexts: arg.fieldTexts };
       commit({
         stack: [...rest, item],
         tape: [...current.tape, label],
@@ -465,7 +472,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => applyBinary(id, label));
       return;
     }
-    exprEditedRef.current = false;
     const current = stateRef.current.model;
     try {
       let x: Entry;
@@ -489,7 +495,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       const merged = mergeOperands(x, y);
       const node = applyBinaryNode(id, merged.xNode, merged.yNode);
       const caption = clip(binaryCaption(id, x.caption, y.caption));
-      const item = entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement);
+      const item = {
+        ...entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement),
+        fieldTexts: mergeFieldTexts(x.fieldTexts, y.fieldTexts),
+      };
       commit({
         stack: [...rest, item],
         tape: [...current.tape, label],
@@ -507,7 +516,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       return;
     }
     const text = source.trim();
-    exprEditedRef.current = true;
     setExpr(text);
     const current = stateRef.current.model;
     if (!text) {
@@ -526,7 +534,9 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       if (job !== jobRef.current) return;
       try {
         const { node, numbers } = compileSubmission(text, xText, yText, zText);
-        const item = { ...entry(node, text, modeRef.current), bound: numbers };
+        const fields = { x: xText, y: yText, z: zText };
+        const fieldTexts = Object.fromEntries(Object.entries(fields).filter(([name]) => name in numbers));
+        const item: Entry = { ...entry(node, text, modeRef.current), bound: numbers, source: { expr: text }, fieldTexts };
         dispatch({ type: "FINISH_SUBMIT", item, tapeLabel: text });
       } catch (err) {
         dispatch({ type: "FAIL_PENDING", pendingNote, fallbackNote: current.note, error: failure(err) });
@@ -616,7 +626,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
             built.push(item);
           } else {
             const rebuilt = entry(item.node, item.caption, modeNow, item.bound, item.boundNodes, item.skipAgreement);
-            built.push(item.notice ? { ...rebuilt, notice: item.notice } : rebuilt);
+            built.push(keepOrigin(rebuilt, item));
           }
         }
       } catch (err) {
@@ -645,7 +655,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => clearAll());
       return;
     }
-    exprEditedRef.current = false;
     setExpr("");
     const current = stateRef.current.model;
     if (current.stack.length === 0 && current.tape.length === 0 && current.note === null && current.error === null) {
@@ -656,16 +665,24 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     commit({ ...EMPTY, tape: [] });
   }
 
-  function showProgram(node: Node, caption: string, replace: boolean, notice?: string | null, bound?: Record<string, C>, boundNodes?: Record<string, Node>) {
+  function showProgram(
+    node: Node,
+    caption: string,
+    replace: boolean,
+    origin: Pick<Entry, "source" | "fieldTexts">,
+    notice?: string | null,
+    bound?: Record<string, C>,
+    boundNodes?: Record<string, Node>,
+  ) {
     if (stateRef.current.busy) {
-      queueRef.current.push(() => showProgram(node, caption, replace, notice, bound, boundNodes));
+      queueRef.current.push(() => showProgram(node, caption, replace, origin, notice, bound, boundNodes));
       return;
     }
     const job = (jobRef.current += 1);
     const previous = stateRef.current.model;
     const mode = modeRef.current;
     if (mode === "exact") {
-      const item = { ...entry(node, caption, mode, bound, boundNodes), notice };
+      const item = { ...entry(node, caption, mode, bound, boundNodes), ...origin, notice };
       const rest = replace && previous.stack.length > 0 ? previous.stack.slice(0, -1) : previous.stack;
       commit({
         stack: [...rest, item],
@@ -681,7 +698,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (job !== jobRef.current) return;
       try {
-        const built = entry(node, caption, mode, bound, boundNodes);
+        const built = { ...entry(node, caption, mode, bound, boundNodes), ...origin };
         const item = notice ? { ...built, notice } : built;
         dispatch({
           type: "FINISH_SHOW_PROGRAM",
@@ -706,11 +723,11 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => loadProgramText(source));
       return;
     }
-    exprEditedRef.current = false;
     try {
       const parsed = parseProgramInput(source);
       if (parsed.kind === "index") {
-        showProgram(unrankProgram(parsed.index), `program #${parsed.index.toString()}`, false);
+        const number = parsed.index.toString();
+        showProgram(unrankProgram(parsed.index), `program #${number}`, false, { source: { prog: `#${number}` } });
         return;
       }
       const from = parsed.rotatedFrom;
@@ -739,7 +756,11 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       }
       const bound = Object.keys(numbers).length > 0 ? numbers : undefined;
       const boundNodes = Object.keys(varNodes).length > 0 ? varNodes : undefined;
-      showProgram(nodeFromRpn(parsed.word.split("")), parsed.word, false, notice, bound, boundNodes);
+      const { xText, yText, zText } = textRef.current;
+      const fields = { x: xText, y: yText, z: zText };
+      const fieldTexts = Object.fromEntries(Object.entries(fields).filter(([name]) => name in varNodes));
+      const origin = { source: { prog: parsed.word }, fieldTexts };
+      showProgram(nodeFromRpn(parsed.word.split("")), parsed.word, false, origin, notice, bound, boundNodes);
     } catch (err) {
       fail(failure(err));
     }
@@ -750,7 +771,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       queueRef.current.push(() => stepLoaded(delta));
       return;
     }
-    exprEditedRef.current = false;
     const top = stateRef.current.model.stack[stateRef.current.model.stack.length - 1];
     let index = BigInt(0);
     if (top) {
@@ -769,7 +789,8 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       return;
     }
     try {
-      showProgram(unrankProgram(index), `program #${index.toString()}`, Boolean(top));
+      const source = { prog: `#${index.toString()}` };
+      showProgram(unrankProgram(index), `program #${index.toString()}`, Boolean(top), { source });
     } catch (err) {
       fail(failure(err));
     }
@@ -860,38 +881,17 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     return () => window.clearTimeout(id);
   }, [copiedLink]);
 
-  const buildCurrentShareUrl = useCallback(() => {
-    if (typeof window === "undefined") return "";
-    const currentTop = stateRef.current.model.stack[stateRef.current.model.stack.length - 1];
-    let shareExpr: string | null = null;
-    let shareProg: string | null = null;
-    const trimmedExpr = expr.trim();
-
-    if (currentTop) {
-      if (currentTop.caption === trimmedExpr && trimmedExpr) {
-        shareExpr = trimmedExpr;
-      } else if (exprEditedRef.current && trimmedExpr) {
-        shareExpr = trimmedExpr;
-      } else if (currentTop.caption.startsWith("program #")) {
-        shareProg = currentTop.caption.slice("program ".length);
-      } else {
-        const preview = pressPreviewForNode(currentTop.node);
-        if (preview && preview.copyable && preview.full.length <= 2000) {
-          shareProg = preview.full.replace(/0/g, "E");
-        } else {
-          shareExpr = nodeToEmlExpr(currentTop.node) ?? (trimmedExpr || null);
-        }
-      }
-    } else if (trimmedExpr) {
-      shareExpr = trimmedExpr;
+  const copyShareLink = useCallback(() => {
+    const current = stateRef.current.model;
+    const target = shareTarget(current.stack[current.stack.length - 1], { x: xText, y: yText, z: zText });
+    if (!target) {
+      setCopiedLink(false);
+      dispatch({ type: "SET_ERROR", error: NO_LINK });
+      return;
     }
-
-    return buildShareUrl(window.location.href, {
-      expr: shareExpr,
-      prog: shareProg,
-      xText,
-      yText,
-      zText,
+    if (current.error === NO_LINK) dispatch({ type: "SET_ERROR", error: null });
+    const url = buildShareUrl(window.location.href, {
+      ...target,
       mode,
       engine: "ball",
       inspectorOpen,
@@ -899,15 +899,11 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
       ballPrecision,
       ladderOpen,
     });
-  }, [expr, xText, yText, zText, mode, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
-
-  const copyShareLink = useCallback(() => {
-    const url = buildCurrentShareUrl();
     if (!url) return;
     const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
     if (!clip) return;
     void clip.writeText(url).then(() => setCopiedLink(true)).catch(() => undefined);
-  }, [buildCurrentShareUrl]);
+  }, [dispatch, xText, yText, zText, mode, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
 
   const buried = model.stack.slice(-4, -1);
   const top = model.stack[model.stack.length - 1];
@@ -1103,7 +1099,6 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
               <input
                 value={expr}
                 onChange={(event) => {
-                  exprEditedRef.current = true;
                   setExpr(event.target.value);
                 }}
                 className="ti-field"

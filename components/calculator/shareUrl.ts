@@ -1,6 +1,9 @@
 import { INITIAL_X, INITIAL_Y, INITIAL_Z } from "@/components/keyTables";
 import { PRECISIONS, type PrecisionOption } from "./BallCertPanel";
-import type { Mode } from "./entry";
+import { compileSubmission } from "@/components/submitTurn";
+import { type Node, substitute } from "@/lib/eml/node";
+import { pressPreviewForNode } from "@/lib/eml/presses";
+import type { Entry, FieldTexts, Mode } from "./entry";
 
 export type ShareState = {
   expr?: string | null;
@@ -142,6 +145,66 @@ export function parseShareParams(search: string): ParsedShareParams {
   } catch {
     return empty;
   }
+}
+
+/** The longest program a link carries. */
+const MAX_LINK_PROGRAM = 2000;
+
+export type ShareTarget = { expr?: string; prog?: string; xText: string; yText: string; zText: string };
+
+/** Same gates over the same leaves. Node identity does not survive a second compile. */
+function sameCircuit(a: Node, b: Node): boolean {
+  const seen = new Set<string>();
+  const stack: [Node, Node][] = [[a, b]];
+  while (stack.length) {
+    const [p, q] = stack.pop() as [Node, Node];
+    const key = `${p.id},${q.id}`;
+    if (p === q || seen.has(key)) continue;
+    seen.add(key);
+    if (p.type === "eml" && q.type === "eml") stack.push([p.a, q.a], [p.b, q.b]);
+    else if (p.type === "var" && q.type === "var") {
+      if (p.name !== q.name) return false;
+    } else if (p.type === "input" && q.type === "input") {
+      if (p.label !== q.label || !Object.is(p.value.re, q.value.re) || !Object.is(p.value.im, q.value.im)) return false;
+    } else if (p.type !== "one" || q.type !== "one") return false;
+  }
+  return true;
+}
+
+/**
+ * What a link must carry to show `top` again, or null when no link can.
+ * It is read from the value itself, never from the expression or program box,
+ * which may since have moved on. `current` is what the x, y and z fields hold now.
+ */
+export function shareTarget(top: Entry | undefined, current: Required<FieldTexts>): ShareTarget | null {
+  const texts = { ...current, ...top?.fieldTexts };
+  const fields = { xText: texts.x, yText: texts.y, zText: texts.z };
+  if (!top) return fields;
+  const source = top.source;
+  if (source) {
+    if ("expr" in source) return { ...fields, expr: source.expr };
+    return source.prog.length <= MAX_LINK_PROGRAM ? { ...fields, prog: source.prog } : null;
+  }
+  // A key result. Its caption is used only if it compiles back to the very same circuit.
+  let node = top.node;
+  try {
+    // A key pressed on a loaded word of x, y or z leaves the letters in the circuit.
+    if (top.boundNodes) node = substitute(node, top.boundNodes);
+  } catch {
+    return null;
+  }
+  try {
+    if (sameCircuit(node, compileSubmission(top.caption, texts.x, texts.y, texts.z).node)) {
+      return { ...fields, expr: top.caption };
+    }
+  } catch {
+    /* the caption is clipped, or is not in the expression language */
+  }
+  const presses = pressPreviewForNode(node);
+  if (presses && presses.copyable && !presses.usesVariables && presses.full.length <= MAX_LINK_PROGRAM) {
+    return { ...fields, prog: presses.full.replace(/0/g, "E") };
+  }
+  return null;
 }
 
 export function buildShareUrl(baseHref: string, state: ShareState): string {
