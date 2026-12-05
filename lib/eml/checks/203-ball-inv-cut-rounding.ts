@@ -1,8 +1,8 @@
 import { ballExactReport } from "../ball-report";
-import { formatExact, type ExactReport } from "../exact";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -22,10 +22,6 @@ const ROWS: ReadonlyArray<readonly [string, string]> = [
   ["acos(-1-10^-100)", "3.14159265359 − 1.414213562373×10^−50i"],
   ["asin(-1+10^-100)", "−1.570796326795"],
 ];
-
-function shown(report: ExactReport): string {
-  return report.unverified ? "unverified" : formatExact(report.value).replace(/​/g, "");
-}
 
 const checkModule: CheckModule = {
   id: 203,

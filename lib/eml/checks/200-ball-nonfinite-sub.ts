@@ -1,8 +1,8 @@
 import { ballExactReport } from "../ball-report";
-import { formatExact, type ExactReport } from "../exact";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -38,10 +38,6 @@ const REFUSED_ROWS: readonly string[] = [
   "((inf)+(ln(0)))",
   "((inf)+(-inf))",
 ];
-
-function shown(report: ExactReport): string {
-  return report.unverified ? "unverified" : formatExact(report.value);
-}
 
 const checkModule: CheckModule = {
   id: 200,

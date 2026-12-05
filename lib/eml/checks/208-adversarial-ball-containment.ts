@@ -3,18 +3,14 @@ import { fastAtan2, fastCosSin, fastExp } from "../ball-elem";
 import { engineEnclose } from "../ball-engine";
 import { encloseInv } from "../ball-inv";
 import { ballExactReport } from "../ball-report";
-import { formatExact, type ExactReport } from "../exact";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 const D1000 = Decimal.clone({ precision: 1000, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
 type C1000 = { re: Decimal; im: Decimal };
-
-function shown(report: ExactReport): string {
-  return report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, "");
-}
 
 function containsRef(v: Decimal | string, r: Decimal | string, target: Decimal): boolean {
   return new D1000(v).sub(target).abs().lte(new D1000(r));

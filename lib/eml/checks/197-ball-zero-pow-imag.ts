@@ -1,5 +1,5 @@
 import { ballExactReport } from "../ball-report";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";

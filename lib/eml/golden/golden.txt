@@ -156,7 +156,7 @@ expr: exp(ln(1e-400))-1e-400 | exact: 0 | exact-notes: certified,ln0 | float: �
 expr: exp(ln(ln(0))*i) | exact: — | exact-notes: couldn't verify | float: — | float-notes: unverified | press: 93+ | round-trip: OK
 expr: i | exact: i | exact-notes: certified,ln0 | float: i | float-notes: ln0 | press: 57+ | round-trip: OK
 expr: inf+1 | exact: ∞ | exact-notes: singular:passed through a non-finite value | float: ∞ | float-notes:  | press: N/A | round-trip: OK
-expr: ln(-1) | exact: 3.14159265359i | exact-notes: certified,ln0 | float: 3.14159265359i | float-notes: ln0,near-cut | press: 21 | round-trip: OK
+expr: ln(-1) | exact: 3.14159265359i | exact-notes: certified,ln0,near-cut | float: 3.14159265359i | float-notes: ln0,near-cut | press: 21 | round-trip: OK
 expr: ln(-2-10^(-110)*i) | exact: 0.69314718056 − 3.14159265359i | exact-notes: certified,ln0 | float: 0.69314718056 + 3.14159265359i | float-notes: ln0,near-cut,differs-from-exact | press: 829+ | round-trip: OK
 expr: ln(-2-10^(-112)*i) | exact: 0.69314718056 − 3.14159265359i | exact-notes: certified,ln0 | float: 0.69314718056 + 3.14159265359i | float-notes: ln0,near-cut,differs-from-exact | press: 457+ | round-trip: OK
 expr: ln(-2-10^(-115)*i) | exact: 0.69314718056 − 3.14159265359i | exact-notes: certified,ln0 | float: 0.69314718056 + 3.14159265359i | float-notes: ln0,near-cut,differs-from-exact | press: 937+ | round-trip: OK
