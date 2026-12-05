@@ -12,10 +12,6 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 - **The nightly fuzz** (`.github/workflows/fuzz.yml`). It has found real wrong certificates that the
   fixed corpus did not contain. Before merging an engine or wire change, run several fresh seeds.
-- **The delayed pass is a weak net for infinite sums.** Against the engine before #186 it failed on
-  one seed of four, because the generator rarely builds the sums that trigger the bug. Check 212
-  pins the known cases. Generating more infinite sums in that pass would strengthen it.
-
 ## Open work
 
 0. **Program words at infinite fields are refused, not computed.** A word has none of the notes a typed
