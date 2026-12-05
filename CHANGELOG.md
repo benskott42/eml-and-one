@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A bound accepted at 240 digits is tried again at 480.** `−5−10^(−300)·i` read `−5 + (0 to 237 digits)i` and now reads `−5 − 1×10^−300i`. A part that really may be 0 keeps its bound with a larger `N` (about 470 where it was about 230). The 240-digit answer stays when the 480-digit enclosure fails, says less, or takes more than 2 s. A part that would grow by more than 40 characters, such as `−5` turning into `−5.000…` with hundreds of digits, keeps its short form while the other part still gains. On the 3,275-row corpus the rows where the ball says less than the point engine fall from 108 to 67. Check 215.
+
 ## 1.2.1 — 2026-12-05
 
 Fixes wrong answers. Update from 1.2.0.
