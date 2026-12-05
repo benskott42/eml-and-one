@@ -1,11 +1,13 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport, formatExact, type ExactReport } from "../exact";
+import { exactReport } from "../exact";
 import { builtSubOf, builtSumOf } from "../facts";
 import { precisionNoteOf, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import type { ExactReport } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import { isolateCircuit } from "../node";
+import { shown as screenText } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -47,7 +49,7 @@ const ROWS: ReadonlyArray<readonly [string, string | null]> = [
 ];
 
 function shown(report: ExactReport): string | null {
-  return report.unverified ? null : formatExact(report.value).replace(/​/g, "");
+  return report.unverified ? null : screenText(report);
 }
 
 function noteCount(root: Node): number {

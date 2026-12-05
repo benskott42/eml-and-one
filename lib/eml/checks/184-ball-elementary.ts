@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, isqrt } from "../ball-elem";
 import { ballExactReport } from "../ball-report";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { compileExpression } from "../parse";
 import type { CheckModule } from "./_types";
 
