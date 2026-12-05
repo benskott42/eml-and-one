@@ -28,7 +28,9 @@
  * offset on an imaginary-axis cut.
  *
  * Precisions are the exact-mode ladder 120, 240, 480. `words` stays on, which is
- * `engineEnclose`'s default. A finite ball is handed to the containment oracle.
+ * `engineEnclose`'s default. Each source also gets one `ballExactReport` at the
+ * fixture budget. The oracle fails a row only when every ball excludes the
+ * truth, a certified report part excludes it, or a throw is not the named limit.
  *
  * Usage:
  *   npx tsx tools/fuzz/near-cut.ts --json near-cut.json
@@ -36,9 +38,10 @@
 import { writeFileSync } from "node:fs";
 import type Decimal from "decimal.js";
 import { engineEnclose, type BallCompOut } from "../../lib/eml/ball-engine";
-import { structuralRefusal } from "../../lib/eml/ball-report";
+import { ballExactReport, structuralRefusal } from "../../lib/eml/ball-report";
+import type { ExactParts } from "../../lib/eml/exact-parts";
 import { compileExpression } from "../../lib/eml/parse";
-import { ENCLOSE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
+import { ENCLOSE_DEADLINE_MS, FIXTURE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
 
 const PRECISIONS = [120, 240, 480] as const;
 const NS = [50, 300, 2000] as const;
@@ -245,6 +248,19 @@ type ContainmentRow = {
   balls?: BallJson[];
 };
 
+/** One screen report per source. Unverified and singular are refusals, not certificates. */
+type ScreenReport = {
+  source: string;
+  unverified: boolean;
+  singular: string | null;
+  parts?: ExactParts;
+  /** Named timeout or node cap. A refusal. */
+  reason?: string;
+  /** A thrown error that is not that named limit. */
+  error?: boolean;
+  throw?: string;
+};
+
 function parseJsonOut(argv: string[]): string {
   let jsonOut = "";
   for (let i = 0; i < argv.length; i += 1) {
@@ -262,6 +278,27 @@ function compJson(c: BallCompOut): CompJson {
   return { v: decimalString(c.v), r: decimalString(c.r), exact: c.exact };
 }
 
+function screenReport(source: string, node: ReturnType<typeof compileExpression>): ScreenReport {
+  try {
+    const report = ballExactReport(node, {}, {
+      maxNodes: MAX_NODES,
+      deadline: performance.now() + FIXTURE_DEADLINE_MS,
+    });
+    return {
+      source,
+      unverified: report.unverified === true,
+      singular: report.singular,
+      ...(report.parts ? { parts: report.parts } : {}),
+    };
+  } catch (err) {
+    const limit = namedLimitRefusal(err);
+    if (limit) return { source, unverified: true, singular: null, reason: limit };
+    const thrown = err instanceof Error ? err.message : String(err);
+    console.error(`ERROR report ${source}: ${thrown}`);
+    return { source, unverified: true, singular: null, throw: thrown, error: true };
+  }
+}
+
 const jsonOut = parseJsonOut(process.argv.slice(2));
 const cases = nearCutSamples();
 if (process.argv.includes("--list")) {
@@ -269,6 +306,7 @@ if (process.argv.includes("--list")) {
   process.exit(0);
 }
 const rows: ContainmentRow[] = [];
+const reports: ScreenReport[] = [];
 
 let finite = 0;
 let nonfinite = 0;
@@ -287,8 +325,9 @@ for (const item of cases) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error(`ERROR ${item.source}: ${reason}`);
     for (const P of PRECISIONS) {
-      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason, error: true });
+      rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason });
     }
+    reports.push({ source: item.source, unverified: true, singular: null, throw: reason, error: true });
     continue;
   }
   const refusal = structuralRefusal(node);
@@ -304,6 +343,9 @@ for (const item of cases) {
         reason: `structural:${refusal}`,
       });
     }
+    const structuralReport = screenReport(item.source, node);
+    if (structuralReport.error) errors += 1;
+    reports.push(structuralReport);
     continue;
   }
   for (const P of PRECISIONS) {
@@ -349,6 +391,9 @@ for (const item of cases) {
       rows.push({ category: item.category, source: item.source, P, words: true, ok: false, reason, error: true });
     }
   }
+  const report = screenReport(item.source, node);
+  if (report.error) errors += 1;
+  reports.push(report);
 }
 
 const elapsedMs = Math.round(performance.now() - t0);
@@ -359,7 +404,7 @@ console.log(
 if (jsonOut) {
   writeFileSync(
     jsonOut,
-    `${JSON.stringify({ count: cases.length, elapsedMs, finite, nonfinite, refused, structural, errors, rows }, null, 2)}\n`,
+    `${JSON.stringify({ count: cases.length, elapsedMs, finite, nonfinite, refused, structural, errors, rows, reports }, null, 2)}\n`,
     "utf8",
   );
 }

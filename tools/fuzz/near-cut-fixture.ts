@@ -11,17 +11,15 @@
  *
  * A miss prints the id and the expression, then the process exits 1.
  *
- * Certified-count floors, measured on this table:
- * 169 when lib/eml/checks/217-ball-branch-candidate-keys.ts is absent
- * (engine at 6b8f131). 139 when that file is present (PR #195, 449ff00):
- * thirty rows that were certified become refusals. The floor is the one
- * for the tree under test. A certified count below it fails, so an engine
- * that refuses every row fails.
+ * The certified-count floor is 135: 139 certificates on this table with PR #195,
+ * minus the 4 wrong atanh certificates. An atanh fix that refuses those four
+ * stays at the floor and stays green. A certified count below the floor fails,
+ * so an engine that refuses every row fails.
  *
  * A thrown timeout (FIXTURE_DEADLINE_MS) or a thrown node-cap hit (MAX_NODES)
  * is a refusal. Any other thrown error fails the row.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Decimal from "decimal.js";
@@ -34,14 +32,8 @@ Decimal.set({ precision: 50 });
 
 const REL = new Decimal("1e-6");
 const TINY = new Decimal("1e-300");
-/** 6b8f131, no checks/217-ball-branch-candidate-keys.ts. */
-const FLOOR_MAIN = 169;
-/** That file present: PR #195 head 449ff00. */
-const FLOOR_WITH_195 = 139;
-const PR195_MARKER = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../lib/eml/checks/217-ball-branch-candidate-keys.ts",
-);
+/** 139 certificates with PR #195, minus the 4 wrong atanh certificates. */
+const CERTIFIED_FLOOR = 135;
 
 type Row = {
   id: string;
@@ -128,7 +120,7 @@ for (const row of rows) {
   );
 }
 
-const floor = existsSync(PR195_MARKER) ? FLOOR_WITH_195 : FLOOR_MAIN;
+const floor = CERTIFIED_FLOOR;
 if (certified < floor) {
   violations.push(`VIOLATION certified=${certified} below floor ${floor}`);
 }
