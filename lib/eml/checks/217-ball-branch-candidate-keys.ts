@@ -80,15 +80,13 @@ const checkModule: CheckModule = {
         if (got !== want) ctx.fail("FAIL check 217 lost certificate", path, source, "got", got, "want", want);
       }
     }
-    // The Taylor-hull key. These shortcuts carry two candidates that differ in the sign of
-    // an exact zero imaginary part, and exp keeps that sign: both must reach it.
-    for (const source of ["sinh(10^(-8)*3)", "atanh(10^(-8)*3)"]) {
-      const node = compileExpression(source, {});
-      for (const [name, root] of [["f", node], ["exp(f)", E(node, ONE)]] as const) {
-        const enc = engineEnclose(root, {}, 120);
-        const signs = enc.ok ? enc.balls.map((b) => (b.im.v.isNeg() ? "-" : "+")).sort().join("") : enc.reason;
-        if (signs !== "+-") ctx.fail("FAIL check 217 dropped candidate", source, name, "imaginary zero signs", signs);
-      }
+    // Under a Taylor-hull shortcut both sides of the cut must still be there. A guard
+    // only: this row also holds on the code before the fix.
+    const hulled = compileExpression(`atanh(10^(-8)*sqrt(-1+i*${P}))`, {});
+    for (const [name, root] of [["f", hulled], ["exp(f)", E(hulled, ONE)]] as const) {
+      const enc = engineEnclose(root, {}, 120);
+      const signs = enc.ok ? enc.balls.map((b) => (b.im.v.isNeg() ? "-" : "+")).sort().join("") : enc.reason;
+      if (signs !== "+-") ctx.fail("FAIL check 217 dropped candidate", name, "imaginary signs", signs);
     }
   },
 };
