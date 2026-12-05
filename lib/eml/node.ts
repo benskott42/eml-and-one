@@ -1,5 +1,5 @@
 import { type C, C1, eml } from "./complex";
-import { dependsOnUnverified, isUnverified, noteDependsUnverified } from "./facts";
+import { dependsOnUnverified, isComplexZero, isUnverified, markUnverified, noteDependsUnverified } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
 let readArcoshExact: ArcoshExact | null = null;
@@ -803,6 +803,28 @@ export function substitute(root: Node, bindings: Record<string, Node>): Node {
       return E(a, b);
     }
     return n;
+  });
+}
+
+/**
+ * A program word read with the x, y and z field circuits in place. A word has no
+ * builder to guard it, so one that reads a zero with untracked signed parts (i·0)
+ * is refused: ln of it printed −∞ + πi.
+ */
+export function substituteFields(root: Node, bindings: Record<string, Node>): Node {
+  return isolateCircuit(() => {
+    let signless = false;
+    const out = walkPost<Node>(root, (n, a, b) => {
+      if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
+        const bound = substitute(n, bindings);
+        if (isComplexZero(bound)) signless = true;
+        return bound;
+      }
+      // A part with no variable keeps its own nodes, and the facts a builder put on them.
+      return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
+    });
+    // The word that is only the variable is the field's own circuit.
+    return signless && root.type === "eml" ? markUnverified(out) : out;
   });
 }
 

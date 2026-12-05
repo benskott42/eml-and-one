@@ -6,7 +6,7 @@ import { type C } from "@/lib/eml/complex";
 import { type ExactParts, readParts, zeroBoundOf } from "@/lib/eml/exact-parts";
 import { beyondFloatBound } from "@/lib/eml/float-bound";
 import { formatC } from "@/lib/eml/format";
-import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
+import { EmlLimitError, substituteFields, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
 import { type Entry, failure, isUnverifiedEntry } from "@/components/calculator/entry";
@@ -167,7 +167,7 @@ export function useExactJobs({
     const run = ({ ballExactReport, exactPayload }: ExactEngine, request: number, node: Node, bound: Record<string, C>, boundNodes: Record<string, Node> | undefined) => {
       if (!exactJobs.current.has(request)) return;
       try {
-        const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
+        const target = boundNodes && Object.keys(boundNodes).length > 0 ? substituteFields(node, boundNodes) : node;
         const report = ballExactReport(target, bound, { maxNodes: 80_000 });
         // The worker posts exactPayload of its report too, so both paths give the screen the same answer.
         finishExact(request, exactPayload(report));
@@ -294,7 +294,7 @@ export function useExactJobs({
               inflight.current[kind].delete(request);
               continue;
             }
-            deliver(request, row.node, row.bound ?? {}, row.boundNodes);
+            deliver(request, row.target ?? row.node, row.bound ?? {}, row.target ? undefined : row.boundNodes);
           }
         };
         exactWorkers.current[kind] = created;
@@ -316,16 +316,16 @@ export function useExactJobs({
       const request = ++exactSerial.current;
       const kind: JobKind = fill ? "fill" : "compare";
       const bound = item.bound ?? {};
-      const boundNodes = item.boundNodes;
+      const circuit = item.target ?? item.node;
+      const boundNodes = item.target ? undefined : item.boundNodes;
       exactJobs.current.set(request, { watch: item.watch, kind, floated: item.value });
       inflight.current[kind].set(request, item.watch);
       const worker = ensure(kind);
       if (!worker) {
-        const node = item.node;
-        window.setTimeout(() => deliver(request, node, bound, boundNodes), 0);
+        window.setTimeout(() => deliver(request, circuit, bound, boundNodes), 0);
         continue;
       }
-      const packed = packCircuit(item.node);
+      const packed = packCircuit(circuit);
       const env: Record<string, { re: number; im: number }> = {};
       for (const [name, value] of Object.entries(bound)) env[name] = { re: value.re, im: value.im };
       let envNodes: PackedEnvNodes | undefined;

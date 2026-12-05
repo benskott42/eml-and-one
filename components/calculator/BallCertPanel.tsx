@@ -9,7 +9,7 @@ import {
 } from "@/lib/eml/ball-engine";
 import { structuralRefusal } from "@/lib/eml/ball-report";
 import { type C } from "@/lib/eml/complex";
-import { EmlLimitError, substitute, type Node } from "@/lib/eml/node";
+import { EmlLimitError, substituteFields, type Node } from "@/lib/eml/node";
 
 export const PRECISIONS = [40, 80, 120, 240, 480] as const;
 export type PrecisionOption = (typeof PRECISIONS)[number];
@@ -229,7 +229,7 @@ function runBallEnclosure(
   words: boolean,
 ): EvalSnapshot {
   const key = `${node.id}:${precision}:${words ? "w" : "g"}`;
-  const target = boundNodes && Object.keys(boundNodes).length > 0 ? substitute(node, boundNodes) : node;
+  const target = boundNodes && Object.keys(boundNodes).length > 0 ? substituteFields(node, boundNodes) : node;
   const refusal = structuralRefusal(target);
   const t0 = performance.now();
   if (refusal) {
