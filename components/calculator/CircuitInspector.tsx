@@ -51,6 +51,7 @@ function CircuitInspectorBody({
   exactParts,
   bound,
   boundNodes,
+  target,
   ballOpen,
   onToggleBallOpen,
   ballPrecision,
@@ -62,6 +63,8 @@ function CircuitInspectorBody({
   exactParts?: ExactParts;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  /** The circuit that was evaluated, when `node` reads a variable (operands.ts). */
+  target?: Node;
   ballOpen?: boolean;
   onToggleBallOpen?: (open: boolean) => void;
   ballPrecision?: PrecisionOption;
@@ -273,9 +276,9 @@ function CircuitInspectorBody({
       ) : null}
 
       <BallCertPanel
-        node={node}
+        node={target ?? node}
         bound={bound}
-        boundNodes={boundNodes}
+        boundNodes={target ? undefined : boundNodes}
         open={ballOpen}
         onToggleOpen={onToggleBallOpen}
         precision={ballPrecision}
@@ -423,6 +426,7 @@ export function CircuitInspector({
   exactParts,
   bound,
   boundNodes,
+  target,
   open,
   onToggleOpen,
   ballOpen,
@@ -436,6 +440,8 @@ export function CircuitInspector({
   exactParts?: ExactParts;
   bound?: Record<string, C>;
   boundNodes?: Record<string, Node>;
+  /** The circuit that was evaluated, when `node` reads a variable (operands.ts). */
+  target?: Node;
   open?: boolean;
   onToggleOpen?: (open: boolean) => void;
   ballOpen?: boolean;
@@ -453,6 +459,7 @@ export function CircuitInspector({
         exactParts={exactParts}
         bound={bound}
         boundNodes={boundNodes}
+        target={target}
         ballOpen={ballOpen}
         onToggleBallOpen={onToggleBallOpen}
         ballPrecision={ballPrecision}
