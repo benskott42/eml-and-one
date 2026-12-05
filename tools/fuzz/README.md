@@ -35,6 +35,17 @@ python3 tools/fuzz/containment-oracle.py /tmp/containment.json
 
 A miss is rechecked at 5,000 and 10,000 digits before it is reported: mpmath's rounding dust (`sqrt(tan(pi))` is exactly 0) shrinks as the precision grows, while a real miss keeps its size.
 
+## Near-cut signs (`near-cut.ts` + `near-cut-oracle.py`)
+
+One expression for every branch cut in `lib/eml/library.ts`, at three sizes of a cancelled offset `(pi ± exp(-N)) - pi` with `N ∈ {50, 300, 2000}`. The offset sits on the imaginary part, and again on the real part. `c` is on the cut, at each finite branch point, and just past it. Precisions are 120, 240 and 480, with `words` on.
+
+```bash
+npx tsx tools/fuzz/near-cut.ts --json /tmp/near-cut.json
+python3 tools/fuzz/near-cut-oracle.py /tmp/near-cut.json
+```
+
+The oracle is the containment ball test, including the 5,000 / 10,000 digit recheck. A ball that misses mpmath, or an enclosure whose every centre is on the other side of a branch jump, fails the run and prints the expression. Refusals are counted. Nothing is allowlisted.
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):
