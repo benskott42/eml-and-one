@@ -108,7 +108,7 @@ class BallFail extends Error {
 
 export type BallCompOut = { v: Decimal; r: Decimal; exact: boolean };
 export type BallOut = { re: BallCompOut; im: BallCompOut };
-export type BallEncloseResult = { ok: true; balls: BallOut[]; ln0: boolean } | { ok: false; reason: string };
+export type BallEncloseResult = { ok: true; balls: BallOut[]; ln0: boolean; cutIm?: boolean } | { ok: false; reason: string };
 
 export type BallValue = { re: Decimal | number; im: Decimal | number };
 
@@ -483,10 +483,13 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number; words?: boolean; signed?: boolean } = {},
+  budget: { maxNodes?: number; deadline?: number; words?: boolean; signed?: boolean; cut?: boolean } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
-  const useWords = budget.words !== false;
+  // `cut` asks where the root's imaginary part came from (cutIm below). It walks
+  // every gate: no operation words and no inverse templates, which skip them.
+  const traceCut = budget.cut === true;
+  const useWords = !traceCut && budget.words !== false;
   let sawLn0 = false;
   const deadline = budget.deadline ?? 0;
   const P = Math.max(precision, 40);
@@ -1652,6 +1655,28 @@ export function engineEnclose(
       });
     }
     memo.set(n, applyMeanings(n, balls));
+    if (traceCut) cutOf.set(n, imFromCut(n));
+  };
+  /** Nodes whose imaginary part comes from the lower-cut convention (filled only under `cut`). */
+  const cutOf = new Map<Node, boolean>();
+  /**
+   * The point engine's rule (exact.ts exactEml, passState.gateCutIm) read from balls. A gate
+   * eml(a, b) with a nonzero imaginary part carries the cut when it takes ln of a negative
+   * real (an exact 0 imaginary part, or one that is itself from the cut and whose ball
+   * cannot be told from 0), or when a already carries it into exp.
+   */
+  const imFromCut = (n: Node): boolean => {
+    if (n.type !== "eml" || isMarkedExactInt(n)) return false;
+    const beside = besideSumOf(n);
+    if (beside) return cutOf.get(beside.huge) === true || cutOf.get(beside.other) === true;
+    const value = memo.get(n);
+    const y = memo.get(n.b);
+    if (!value || !y || !value.every((v) => v.im.v.isFinite() && !isExactZero(v.im))) return false;
+    const negativeReal = (c: Ball): boolean => {
+      const negative = c.re.v.isNeg() && (c.re.exact || c.re.v.abs().gt(c.re.r));
+      return negative && (isExactZero(c.im) || (cutOf.get(n.b) === true && c.im.v.abs().lte(c.im.r)));
+    };
+    return y.every(negativeReal) || cutOf.get(n.a) === true;
   };
   const fromInv = (p: InvPart): Comp => {
     if (p.q) return fromQ({ n: p.q.n, d: p.q.d });
@@ -1693,7 +1718,7 @@ export function engineEnclose(
       // An inverse-trig template is decided directly from its marked argument without
       // walking its gates (or library meanings that are not on the wire), so check it
       // before pulling other meanings.
-      const invs = invMeaningsOf(n);
+      const invs = traceCut ? [] : invMeaningsOf(n);
       if (invs.length) {
         const invPending = invs.filter((m) => m.arg !== n && !memo.has(m.arg));
         if (invPending.length) {
@@ -1866,5 +1891,5 @@ export function engineEnclose(
     throw err;
   }
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
-  return { ok: true, balls: out, ln0: sawLn0 };
+  return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }

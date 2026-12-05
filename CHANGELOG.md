@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exact mode shows "on or very near the branch cut" again (`ln(−1)`, `ln(−2)`): the ball engine never set `nearCut` (check 214). No values or digits change.
+
 ## 1.2.0 — 2026-12-04
 
 The ball engine is now the only exact engine in the app, and several wrong answers are fixed.
