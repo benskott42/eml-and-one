@@ -7,11 +7,9 @@ import {
   BINARY_KEYS,
   CONSTANT_KEYS,
   UNARY_KEYS,
-  applyBinaryNode,
-  applyUnaryNode,
   constantNode,
 } from "@/lib/eml/library";
-import { E, ONE, type Node, evaluateReport, input as inputNode, nodeFromRpn, substitute } from "@/lib/eml/node";
+import { ONE, type Node, evaluateReport, nodeFromRpn } from "@/lib/eml/node";
 import table from "@/lib/eml/best-known.json";
 import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
 import { INITIAL_X, INITIAL_Y, INITIAL_Z, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
@@ -48,108 +46,10 @@ import { LabPanel } from "@/components/calculator/LabPanel";
 import { ComplexMap } from "@/components/calculator/ComplexMap";
 import { CopyNumber, Fold, GolfPanel, KeyButton, PressLine } from "@/components/calculator/widgets";
 import { compileSubmission, nextTurn } from "@/components/submitTurn";
+import { pressBinary, pressUnary } from "@/components/calculator/operands";
 
 /** False in the static HTML and during hydration, true once React owns the keys. */
 const subscribeNothing = () => () => {};
-
-function usedVars(root: Node): Set<string> {
-  const vars = new Set<string>();
-  const seen = new Set<Node>();
-  const stack: Node[] = [root];
-  while (stack.length) {
-    const n = stack.pop();
-    if (!n || seen.has(n)) continue;
-    seen.add(n);
-    if (n.type === "var") vars.add(n.name);
-    else if (n.type === "eml") {
-      if (n.a) stack.push(n.a);
-      if (n.b) stack.push(n.b);
-    }
-  }
-  return vars;
-}
-
-function sameC(a: C | undefined, b: C | undefined): boolean {
-  if (!a || !b) return a === b;
-  return Object.is(a.re, b.re) && Object.is(a.im, b.im);
-}
-
-/**
- * Combine two stack operands without clobbering variable bindings or losing exact
- * variable circuits (`boundNodes`). When both operands refer to the same variable
- * with different bindings, each operand substitutes its own binding so both stay true.
- */
-function mergeOperands(x: Entry, y: Entry): {
-  xNode: Node;
-  yNode: Node;
-  bound?: Record<string, C>;
-  boundNodes?: Record<string, Node>;
-  skipAgreement: boolean;
-} {
-  const xVars = usedVars(x.node);
-  const yVars = usedVars(y.node);
-  const bound: Record<string, C> = {};
-  const boundNodes: Record<string, Node> = {};
-  const subX: Record<string, Node> = {};
-  const subY: Record<string, Node> = {};
-  let skipAgreement = Boolean(x.skipAgreement || y.skipAgreement);
-
-  const names = new Set<string>([
-    ...xVars,
-    ...yVars,
-    ...Object.keys(x.bound ?? {}),
-    ...Object.keys(y.bound ?? {}),
-    ...Object.keys(x.boundNodes ?? {}),
-    ...Object.keys(y.boundNodes ?? {}),
-  ]);
-
-  for (const name of names) {
-    const xUses = xVars.has(name);
-    const yUses = yVars.has(name);
-    const xb = x.bound?.[name];
-    const yb = y.bound?.[name];
-    const xn = x.boundNodes?.[name];
-    const yn = y.boundNodes?.[name];
-    const differs = (xb && yb && !sameC(xb, yb)) || (xn && yn && xn !== yn);
-
-    if (xUses && yUses) {
-      if (differs) {
-        if (xn) subX[name] = xn;
-        else if (xb) subX[name] = inputNode(xb, name);
-        if (yn) subY[name] = yn;
-        else if (yb) subY[name] = inputNode(yb, name);
-        skipAgreement = true;
-      } else {
-        if (xb ?? yb) bound[name] = (xb ?? yb) as C;
-        if (xn ?? yn) boundNodes[name] = (xn ?? yn) as Node;
-      }
-    } else if (xUses) {
-      if (xb) bound[name] = xb;
-      if (xn) boundNodes[name] = xn;
-      if (differs) skipAgreement = true;
-    } else if (yUses) {
-      if (yb) bound[name] = yb;
-      if (yn) boundNodes[name] = yn;
-      if (differs) skipAgreement = true;
-    } else if (differs) {
-      // Neither circuit uses a var leaf, but the two captions had different x/y values
-      // (e.g. "x" pushed at x=2 plus "x" pushed at x=5 -> caption "x + x").
-      skipAgreement = true;
-    } else if (xb ?? yb) {
-      bound[name] = (xb ?? yb) as C;
-    }
-  }
-
-  const xNode = Object.keys(subX).length > 0 ? substitute(x.node, subX) : x.node;
-  const yNode = Object.keys(subY).length > 0 ? substitute(y.node, subY) : y.node;
-  return {
-    xNode,
-    yNode,
-    bound: Object.keys(bound).length > 0 ? bound : undefined,
-    boundNodes: Object.keys(boundNodes).length > 0 ? boundNodes : undefined,
-    skipAgreement,
-  };
-}
 
 const NO_LINK = "No link was copied: this value is too long to put in one.";
 
@@ -284,7 +184,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           if (cancel) return;
           await new Promise((resolve) => setTimeout(resolve, 0));
           if (cancel) return;
-          const rebuilt = entry(item.node, item.caption, mode, item.bound, item.boundNodes, item.skipAgreement);
+          const rebuilt = entry(item.node, item.caption, mode, item.bound, item.boundNodes, item.skipAgreement, item.target);
           stack.push(keepOrigin(rebuilt, item));
         }
       } catch (err) {
@@ -300,6 +200,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           caption: item.caption,
           bound: item.bound,
           boundNodes: item.boundNodes,
+          target: item.target,
           source: item.source,
           fieldTexts: item.fieldTexts,
           skipAgreement: item.skipAgreement,
@@ -411,11 +312,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         dispatch({ type: "SET_ERROR", error: "EML needs two values. The older one is x, the top one is y." });
         return;
       }
-      const merged = mergeOperands(x, y);
-      const node = E(merged.xNode, merged.yNode);
+      const pressed = pressBinary("eml", x, y);
       const caption = clip(`eml(${x.caption}, ${y.caption})`);
       const item = {
-        ...entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement),
+        ...entry(pressed.node, caption, modeRef.current, pressed.bound, pressed.boundNodes, pressed.skipAgreement, pressed.target),
         fieldTexts: mergeFieldTexts(x.fieldTexts, y.fieldTexts),
       };
       commit({
@@ -453,9 +353,9 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         };
         rest = [];
       }
-      const node = applyUnaryNode(id, arg.node);
+      const pressed = pressUnary(id, arg);
       const caption = clip(unaryCaption(id, label, arg.caption));
-      const item = { ...entry(node, caption, modeRef.current, arg.bound, arg.boundNodes, arg.skipAgreement), fieldTexts: arg.fieldTexts };
+      const item = { ...entry(pressed.node, caption, modeRef.current, arg.bound, arg.boundNodes, arg.skipAgreement, pressed.target), fieldTexts: arg.fieldTexts };
       commit({
         stack: [...rest, item],
         tape: [...current.tape, label],
@@ -492,11 +392,10 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         fail("Push a second value. The older one is x and the top one is y.");
         return;
       }
-      const merged = mergeOperands(x, y);
-      const node = applyBinaryNode(id, merged.xNode, merged.yNode);
+      const pressed = pressBinary(id, x, y);
       const caption = clip(binaryCaption(id, x.caption, y.caption));
       const item = {
-        ...entry(node, caption, modeRef.current, merged.bound, merged.boundNodes, merged.skipAgreement),
+        ...entry(pressed.node, caption, modeRef.current, pressed.bound, pressed.boundNodes, pressed.skipAgreement, pressed.target),
         fieldTexts: mergeFieldTexts(x.fieldTexts, y.fieldTexts),
       };
       commit({
@@ -625,7 +524,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           if (item.mode === modeNow && !item.pendingExact) {
             built.push(item);
           } else {
-            const rebuilt = entry(item.node, item.caption, modeNow, item.bound, item.boundNodes, item.skipAgreement);
+            const rebuilt = entry(item.node, item.caption, modeNow, item.bound, item.boundNodes, item.skipAgreement, item.target);
             built.push(keepOrigin(rebuilt, item));
           }
         }
@@ -1220,6 +1119,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           exactParts={top && top.mode === "exact" && !top.pendingExact && !top.cancelled ? top.exactParts : undefined}
           bound={top?.bound}
           boundNodes={top?.boundNodes}
+          target={top?.target}
           open={inspectorOpen}
           onToggleOpen={setInspectorOpen}
           ballOpen={ballOpen}

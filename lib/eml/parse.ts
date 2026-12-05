@@ -57,8 +57,8 @@ import {
 } from "./library";
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
-import { E, ONE, EmlError, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, gaussianArith, gaussianPow, isExactUnsure, isUnverified, learn, markExactUnsure, markProvenReal, markUnverified } from "./facts";
+import { E, ONE, EmlError, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
+import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -568,7 +568,10 @@ function operandsOf(ast: Ast): Ast[] {
  */
 function guardComplexZero(ast: Ast, out: Node): Node {
   foldedNodes.set(ast, out);
-  if (ast.k === "n") return out;
+  if (ast.k === "n") {
+    if (isComplexZero(out)) complexZeros.add(ast);
+    return out;
+  }
   const args = operandsOf(ast);
   const parts = args.map((arg) => foldedNodes.get(arg)).filter((node): node is Node => node !== undefined);
   if (parts.length !== args.length || isUnverified(out) || isExactUnsure(out)) return out;
@@ -576,7 +579,14 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   const zero = (node: Node) => certifiedZeroSign(node);
   const outZero = zero(out) !== null;
   const anyTainted = tainted.some(Boolean);
-  const refuse = (node: Node) => markUnverified(node);
+  // The raw word can hand back a leaf shared by value, or an operand a stack row
+  // still holds. The refusal goes on a copy, so it stays with this result.
+  const refuse = (node: Node) => {
+    if (node.type === "input") return markUnverified(freshInput(node.value, node.label));
+    if (!parts.includes(node)) return markUnverified(node);
+    taintCount += 1;
+    return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
+  };
   if (ast.k === "*") {
     const touched = anyTainted || parts.some((part) => nonRealFactor(part));
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
@@ -632,6 +642,37 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero) return refuse(rawMul(ONE, out));
   if (outZero) complexZeros.add(ast);
   return out;
+}
+
+/**
+ * The node carries the complex-zero mark out of its expression. The shared −0 leaf
+ * is copied first, so the mark stays off every other −0.
+ */
+function keepComplexZero(ast: Ast, node: Node): Node {
+  if (!complexZeros.has(ast) || certifiedZeroSign(node) === null) return node;
+  return markComplexZero(node.type === "input" ? freshInput(node.value, node.label) : node);
+}
+
+/**
+ * The parser's two operand guards, for a stack key: a refused operand refuses the
+ * result, and a zero with untracked signed parts keeps its mark or refuses.
+ * Without them i, 0, ×, cos(2), × certified what the typed product refuses.
+ */
+export function guardKey(name: string, args: Node[], out: Node): Node {
+  const leaves: Ast[] = args.map((node) => ({ k: "n", node }));
+  const [first, second] = leaves as [Ast, Ast];
+  const ast: Ast =
+    name === "add" ? { k: "+", args: leaves }
+    : name === "mul" ? { k: "*", args: leaves }
+    : name === "sub" ? { k: "bin", name: "-", args: [first, second] }
+    : name === "div" ? { k: "bin", name: "/", args: [first, second] }
+    : name === "pow" ? { k: "bin", name: "^", args: [first, second] }
+    : name === "minus" ? { k: "pre", name: "neg", arg: first }
+    : { k: "call", name, args: leaves };
+  for (let k = 0; k < args.length; k += 1) guardComplexZero(leaves[k] as Ast, args[k] as Node);
+  // x^0 is 1 even when the exponent's sign was refused (foldAstBuild).
+  const taken = name === "pow" && isZeroExponent(args[1] as Node) ? out : refuseFrom(args, out);
+  return keepComplexZero(ast, guardComplexZero(ast, taken));
 }
 
 /** The node each folded subexpression produced, for the parent's complex-zero guard. */
@@ -757,7 +798,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   const node = foldAst(root);
   const exact = complexGaussian(root, leaves);
   if (exact) learn(node, { gaussian: exact });
-  return node;
+  return keepComplexZero(root, node);
 }
 
 /** A literal as an exact rational: 10, 2.5, 1e-3. */
