@@ -21,6 +21,7 @@ python3 tools/fuzz/oracle.py /tmp/fuzz.json
 
 - `fuzz.ts` exits with `1` if any expression disagrees between in-process evaluation and worker-wire evaluation.
 - It then reads everything a second time, compiling 20 expressions before reading the first, and exits with `1` if any result differs from the immediate reading (`lateMismatches`). A result must not depend on what was compiled after it.
+- Last, it runs both readings over 200 generated sums and differences (`generateSumNoteCases` in `generate.ts`), and exits with `1` on either kind of mismatch (`noteWireMismatches`, `noteLateMismatches`). These rest on notes the compiler leaves on sum nodes, which the random trees rarely exercise: half have an infinite operand beside a sum with an angle such as `5π/4`, the rest are tiny (power-of-ten lifted) sums and huge integers beside non-integers. The count does not follow `--count`, and they take about 20 s per seed. They have their own seeded stream and run after everything else, so the other expressions, their results and the JSON `rows` (what `oracle.py` reads) are unchanged. The JSON report lists only their failures, as `noteFailures`; they are not checked against `mpmath`. Against the engine before PR #186, every one of 16 seeds tried failed.
 - `oracle.py` exits with `1` if any certified finite value differs from 2,500-digit `mpmath` by more than `1e-10` relative error. It also checks each part on its own: a part certified as exact 0 is wrong when the true part is above the 480-digit cap (`1e-470` relative to the value), and a nonzero part must match to `1e-10` of itself. The whole-value test cannot see a dropped tiny part (`-5` against `-5 - 1e-236 i`).
 
 ## Random-precision ball containment (`containment.ts` + `containment-oracle.py`)
@@ -31,6 +32,8 @@ Evaluates `engineEnclose` at a deterministic random precision `P ∈ [40, 60, 80
 npx tsx tools/fuzz/containment.ts --count 500 --seed 201 --json /tmp/containment.json
 python3 tools/fuzz/containment-oracle.py /tmp/containment.json
 ```
+
+A miss is rechecked at 5,000 and 10,000 digits before it is reported: mpmath's rounding dust (`sqrt(tan(pi))` is exactly 0) shrinks as the precision grows, while a real miss keeps its size.
 
 ## Input robustness (`parse-fuzz.ts`)
 

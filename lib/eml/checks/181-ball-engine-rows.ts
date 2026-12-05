@@ -58,8 +58,9 @@ const ROWS: Array<[string, string | null]> = [
   ["asinh(atan((10^(-100)*i)))", "1×10^−100i"],
   // Builder facts are not exact points: the as-is ball printed exact 0 here.
   ["1+((0.5*10^300)+3*10^400)", null],
-  // Series shortcuts are refused until they carry a remainder ball.
-  ["sinh(1e-7)-1e-7", null],
+  // sinh x − x is about 1.7×10^(−22). The shortcut's result is its own node with a remainder ball, so the difference is a bound.
+  ["sinh(1e-7)-1e-7", "0 to 19 digits"],
+  // A log of that bound is refused: the argument may be 0.
   ["ln(sinh(1e-100)-1e-100)", null],
   ["inf-inf", null],
 ];
