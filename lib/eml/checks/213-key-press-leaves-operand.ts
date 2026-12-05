@@ -1,5 +1,5 @@
 import { ballExactReport } from "../ball-report";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { applyBinaryNode, applyUnaryNode } from "../library";
 import type { Node } from "../node";
 import { reportUnpacked } from "../packed-eval";

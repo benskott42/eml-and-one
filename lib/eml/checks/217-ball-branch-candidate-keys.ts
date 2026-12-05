@@ -1,6 +1,6 @@
 import { engineEnclose } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
-import { reportText } from "../exact";
+import { reportText } from "../report";
 import { E, ONE, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";

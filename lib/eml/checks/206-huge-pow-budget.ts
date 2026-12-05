@@ -1,11 +1,12 @@
 import { entry } from "../../../components/calculator/entry";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
-import { exactPayload, formatExact } from "../exact";
 import { CIRCUIT_INT_DIGITS_MAX, intPowerFits, provenInteger } from "../facts";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import { exactPayload } from "../report";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -55,8 +56,8 @@ const checkModule: CheckModule = {
       const ball = ballExactReport(node, numbers, { maxNodes: 80_000 });
       const packed = packCircuit(node);
       const wire = reportUnpacked(packed.tokens, packed.root, 80_000, numbers, undefined, "ball").report;
-      const ballText = ball.unverified ? null : formatExact(ball.value);
-      const wireText = wire.unverified ? null : formatExact(wire.value);
+      const ballText = ball.unverified ? null : shown(ball);
+      const wireText = wire.unverified ? null : shown(wire);
       if (ballText !== want || wireText !== want) {
         ctx.fail(`FAIL ${source}: ball=${ballText} wire=${wireText} want=${want}`);
       }
@@ -75,7 +76,7 @@ const checkModule: CheckModule = {
     for (const [source, want] of exactCases) {
       const node = compileExpression(source, {});
       const ball = ballExactReport(node, {}, { maxNodes: 80_000 });
-      const got = ball.unverified ? null : formatExact(ball.value);
+      const got = ball.unverified ? null : shown(ball);
       if (got !== want) ctx.fail(`FAIL exact ${source}: got ${got}, want ${want}`);
     }
   },

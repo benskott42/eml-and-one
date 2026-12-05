@@ -1,9 +1,11 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport, formatExact, type ExactReport } from "../exact";
+import { exactReport } from "../exact";
 import { EmlLimitError, evaluateReport } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import type { ExactReport } from "../report";
 import { packCircuit } from "../wire";
+import { shown } from "./_shown";
 import type { CheckModule } from "./_types";
 
 /**
@@ -23,11 +25,13 @@ import type { CheckModule } from "./_types";
 
 const DEADLINE_MS = 2_000;
 
-const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string]> = [
+/** Source, the point engine's value, and the ball's screen text where it differs. */
+const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string, string?]> = [
   ["acos(atan((exp(800))))", "1.023227478548i"],
   ["acos((((2)*(exp(-300)))/(((1e-320))^(1))))", "438.213524119215i"],
   ["atan((exp(800)))", "1.570796326795"],
-  ["acos(1e190)", "438.184314849429i"],
+  // Re is exactly 0 (mpmath, 3,000 digits); the ball proves only a bound for it.
+  ["acos(1e190)", "438.184314849429i", "(0 to 231 digits) + 438.184314849429i"],
   ["acos(exp(500))", "500.69314718056i"],
 ];
 
@@ -39,15 +43,11 @@ const SIGNED_ZERO_REFUSALS: readonly string[] = [
   "i*(0*cos(2))",
 ];
 
-function shown(report: ExactReport): string {
-  return report.unverified ? "unverified" : formatExact(report.value);
-}
-
 const checkModule: CheckModule = {
   id: 199,
   weight: 2000,
   run(ctx) {
-    for (const [source, want] of TIMEOUT_ROWS) {
+    for (const [source, pointWant, ballWant = pointWant] of TIMEOUT_ROWS) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
 
@@ -73,6 +73,7 @@ const checkModule: CheckModule = {
         }
         const dt = performance.now() - t0;
         const got = shown(report);
+        const want = label.endsWith("-ball") ? ballWant : pointWant;
         if (got !== want) {
           ctx.fail("FAIL timeout-row value", label, source, got, "want", want);
         }
