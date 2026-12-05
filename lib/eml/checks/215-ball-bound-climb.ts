@@ -17,6 +17,10 @@ const RESOLVED: ReadonlyArray<readonly [string, string]> = [
   ["asin(atanh(((10^(-500))-(10^(-240)))))", "−1×10^−240"],
   ["atan(tan((exp(-1000))))", "5.075958897549×10^−435"],
   ["acosh((10^(-236)+10^(-236)*i))", "1×10^−236 + 1.570796326795i"],
+  // At 480 the other part would print hundreds of digits; it keeps the short 240 form.
+  ["((10^(-400))-((-0)-(0.1)))", "0.1 + (0 to 477 digits)i"],
+  ["((-5-10^(-300)*i)-(10^(-236)+10^(-236)*i))", "−5 − 1×10^−236i"],
+  ["((10^(-236)+10^(-236)*i)+((-0)-(1)))", "−1 + 1×10^−236i"],
 ];
 
 /** At 480 the real part of these is no longer decided, so the 240-digit answer stays. */

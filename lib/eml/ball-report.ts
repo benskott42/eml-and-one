@@ -322,7 +322,39 @@ function climbBound(held: ExactReport, P: number, root: Node, env: Record<string
   if (!enc.ok) return held;
   const deeper = decide(enc.balls, cap, true);
   if (typeof deeper === "string" || !keeps(held.parts as ExactParts, deeper.parts as ExactParts)) return held;
-  return { ...deeper, touchedLn0: held.touchedLn0 || enc.ln0 };
+  return { ...briefer(held, deeper), touchedLn0: held.touchedLn0 || enc.ln0 };
+}
+
+/** The most characters a part may grow by on the climb before the shorter one is printed. */
+const CLIMB_GROWTH = 40;
+
+/**
+ * More precision can turn a part that printed as −5 into −5.000… with hundreds of digits,
+ * because it now sees the value is not −5. Such a part keeps what `held` printed, which is
+ * still certified; the other part keeps its gain.
+ */
+function briefer(held: ExactReport, deeper: Omit<ExactReport, "touchedLn0">): Omit<ExactReport, "touchedLn0"> {
+  const was = held.parts as ExactParts;
+  const now = deeper.parts as ExactParts;
+  const grew = (k: "re" | "im") => {
+    const a = was[k];
+    const b = now[k];
+    return a.kind === "digits" && b.kind === "digits" && b.text.length > a.text.length + CLIMB_GROWTH;
+  };
+  const re = grew("re");
+  const im = grew("im");
+  if (!re && !im) return deeper;
+  const parts: ExactParts = { re: re ? was.re : now.re, im: im ? was.im : now.im };
+  const zeroBound = zeroBoundOf(parts);
+  return {
+    value: { re: re ? held.value.re : deeper.value.re, im: im ? held.value.im : deeper.value.im },
+    singular: deeper.singular,
+    engine: "ball",
+    text: partsText(parts),
+    digits: Math.min(held.digits as number, deeper.digits as number),
+    parts,
+    ...(zeroBound ? { zeroBound } : {}),
+  };
 }
 
 /** Whether `next` says at least what `held` says, part by part. */
