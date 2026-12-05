@@ -322,6 +322,215 @@ async function main() {
     view.close();
   }
 
+  // 7. Copy link must reproduce the value on screen, or say that it cannot
+  {
+    type Page = {
+      view: ReturnType<typeof installDom>["view"];
+      copied: string[];
+      screen: () => string;
+      press: (label: string) => Promise<void>;
+      type: (label: string, value: string) => Promise<void>;
+      compute: (source: string) => Promise<void>;
+      copy: () => Promise<URL | null>;
+      close: () => Promise<void>;
+    };
+
+    const open = async (url: string): Promise<Page> => {
+      const copied: string[] = [];
+      const { view, mount } = installDom(url, async (text) => {
+        copied.push(text);
+      });
+      const root = createRoot(mount);
+      await act(async () => {
+        root.render(<EmlCalculator />);
+      });
+      const settle = async () => {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+        await waitFor(
+          act,
+          () => !/comput/i.test(view.document.querySelector(".ti-lcd")?.textContent ?? ""),
+          "calculation to finish",
+          400,
+        );
+      };
+      const press = async (label: string) => {
+        const button = [...view.document.querySelectorAll("button")].find(
+          (b) => (b.querySelector(".ti-key-main")?.textContent ?? b.textContent)?.trim() === label,
+        ) ?? [...view.document.querySelectorAll("button")].find((b) => b.firstChild?.textContent?.trim() === label);
+        assert.ok(button instanceof view.HTMLButtonElement, `missing button ${label}`);
+        await act(async () => {
+          button.click();
+        });
+        await settle();
+      };
+      const type = async (label: string, value: string) => {
+        const field = [...view.document.querySelectorAll("label.ti-label")]
+          .find((l) => l.textContent?.trim() === label)
+          ?.querySelector("input");
+        assert.ok(field instanceof view.HTMLInputElement, `missing field ${label}`);
+        const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set;
+        assert.ok(setter);
+        await act(async () => {
+          // React reads a native "input" event once its value tracker sees a change.
+          const props = Object.entries(field).find(([key]) => key.startsWith("__reactProps"))?.[1] as {
+            onChange: (event: { target: { value: string } }) => void;
+          };
+          setter.call(field, value);
+          props.onChange({ target: { value } });
+        });
+      };
+      await settle();
+      return {
+        view,
+        copied,
+        screen: () => view.document.querySelector(".ti-lcd-result")?.textContent?.trim() ?? "",
+        press,
+        type,
+        compute: async (source) => {
+          await type("Expression, compiled into EML", source);
+          await press("Compute");
+        },
+        copy: async () => {
+          const before = copied.length;
+          const button = view.document.querySelector("button.ti-copy-link");
+          assert.ok(button instanceof view.HTMLButtonElement);
+          await act(async () => {
+            button.click();
+          });
+          return copied.length > before ? new URL(copied[copied.length - 1]!) : null;
+        },
+        close: async () => {
+          await act(async () => {
+            root.unmount();
+          });
+          view.close();
+        },
+      };
+    };
+
+    const failures: string[] = [];
+    // Runs the steps, copies, and loads the link in a new page: both screens must read the same.
+    const reproduces = async (name: string, steps: (page: Page) => Promise<void>, start = "http://localhost/") => {
+      try {
+        const page = await open(start);
+        await steps(page);
+        const shown = page.screen();
+        const link = await page.copy();
+        await page.close();
+        assert.ok(link, `nothing was copied for ${shown}`);
+        const loaded = await open(link.toString());
+        const reloaded = loaded.screen();
+        await loaded.close();
+        assert.equal(reloaded, shown, `link ${link.search}`);
+      } catch (err) {
+        failures.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+
+    for (const action of ["Undo", "drop", "swap"]) {
+      await reproduces(`compute, compute, ${action}`, async (p) => {
+        await p.compute("2+3");
+        await p.compute("7*7");
+        await p.press(action);
+        assert.equal(p.screen(), "5");
+      });
+    }
+    await reproduces("compute x+1, then change x", async (p) => {
+      await p.type("x", "2");
+      await p.compute("x+1");
+      await p.type("x", "5");
+      assert.equal(p.screen(), "3");
+    });
+    await reproduces("compute x+1, change x, press exp", async (p) => {
+      await p.type("x", "2");
+      await p.compute("x+1");
+      await p.type("x", "5");
+      await p.press("exp");
+    });
+    await reproduces("compute x+1, change x, push x, add", async (p) => {
+      await p.type("x", "2");
+      await p.compute("x+1");
+      await p.type("x", "5");
+      await p.press("push x");
+      await p.press("+");
+      assert.equal(p.screen(), "8");
+    });
+    await reproduces("load word x, change x", async (p) => {
+      await p.type("Program number (#110) or a word of 1 and E (11E); binary as 0b110", "x1E");
+      await p.press("Load");
+      await p.type("x", "2");
+    });
+    await reproduces("load word x, press exp", async (p) => {
+      await p.type("Program number (#110) or a word of 1 and E (11E); binary as 0b110", "x1E");
+      await p.press("Load");
+      await p.press("exp");
+    });
+    await reproduces("compute sin(1), press sin", async (p) => {
+      await p.compute("sin(1)");
+      await p.press("sin");
+    });
+    await reproduces("compute sin(2), press tan", async (p) => {
+      await p.compute("sin(2)");
+      await p.press("tan");
+    });
+    await reproduces("clear, 1, sin, sin", async (p) => {
+      await p.press("Clear");
+      await p.press("1");
+      await p.press("sin");
+      await p.press("sin");
+    });
+    // Mode switch and the undo rebuild keep what the link is made from.
+    await reproduces("compute x+1, hardware, change x, undo a push", async (p) => {
+      await p.type("x", "2");
+      await p.compute("x+1");
+      await p.press("hardware");
+      await p.press("1");
+      await p.press("exact");
+      await p.press("Undo");
+      await p.type("x", "5");
+      assert.equal(p.screen(), "3");
+    });
+    // Old links keep loading and copy back.
+    await reproduces("old prog link", async () => {}, "http://localhost/?prog=11E");
+    await reproduces("old expr link with x", async () => {}, "http://localhost/?expr=x%2B1&x=2&engine=point");
+
+    // Empty stack: the link carries no calculation.
+    try {
+      const page = await open("http://localhost/");
+      const link = await page.copy();
+      assert.equal(page.screen(), "0");
+      assert.ok(link, "nothing was copied");
+      assert.equal(link.searchParams.get("expr"), null);
+      assert.equal(link.searchParams.get("prog"), null);
+      await page.close();
+    } catch (err) {
+      failures.push(`fresh load: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // A value with no link: nothing is copied and the screen says so.
+    try {
+      const page = await open("http://localhost/");
+      await page.compute("sin(1)");
+      await page.press("sin");
+      await page.press("x²");
+      const link = await page.copy();
+      assert.equal(link, null, `copied ${link?.search}`);
+      assert.match(page.view.document.querySelector(".ti-lcd-error")?.textContent ?? "", /No link was copied/);
+      // The message goes once a link can be made again.
+      await page.press("drop");
+      await page.press("1");
+      assert.ok(await page.copy(), "nothing was copied");
+      assert.equal(page.view.document.querySelector(".ti-lcd-error"), null);
+      await page.close();
+    } catch (err) {
+      failures.push(`unencodable value: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    assert.deepEqual(failures, [], failures.join("\n"));
+  }
+
   console.log("ui-live-features tests passed");
 }
 
