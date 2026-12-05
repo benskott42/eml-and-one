@@ -6,6 +6,9 @@
  * A second, delayed pass compiles LATE_BATCH expressions before reading any of
  * them: a result must not depend on what was compiled after it. The immediate
  * pass cannot see that, and it once certified (1/0)−(π/3+3π/2) as −∞i.
+ * The random trees rarely build such a sum, so both passes then run again over
+ * generated infinite, tiny and huge sums (generate.ts, generateSumNoteCases).
+ * Those are not in the JSON rows the mpmath oracle reads.
  *
  * Usage:
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
@@ -17,7 +20,7 @@ import { engineReport } from "../../lib/eml/packed-eval";
 import type { Node } from "../../lib/eml/node";
 import { compileExpression } from "../../lib/eml/parse";
 import { packCircuit, unpackCircuit } from "../../lib/eml/wire";
-import { generateFuzzCases } from "./generate";
+import { generateFuzzCases, generateSumNoteCases } from "./generate";
 
 type FuzzRow = {
   category: string;
@@ -39,6 +42,9 @@ type FuzzRow = {
 
 /** How many expressions the delayed pass compiles before it reads the first. */
 const LATE_BATCH = 20;
+
+/** Extra sum and difference expressions per seed, whatever --count is: fewer can miss a lost note. */
+const NOTE_CASES = 200;
 
 function parseFlags(argv: string[]) {
   let count = 500;
@@ -77,105 +83,121 @@ function readBoth(node: Node, maxNodes: number, timeoutMs: number) {
 }
 
 const { count, seed, maxNodes, timeoutMs, jsonOut } = parseFlags(process.argv.slice(2));
-const cases = generateFuzzCases(count, seed);
-const rows: FuzzRow[] = [];
 
-let certified = 0;
-let unverified = 0;
-let singular = 0;
-let errors = 0;
-let wireMismatches = 0;
+/** Compile each expression and read it at once. */
+function readImmediate(cases: readonly { category: string; source: string }[]): FuzzRow[] {
+  return cases.map((item): FuzzRow => {
+    try {
+      const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
+      const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
+      return {
+        category: item.category,
+        source: item.source,
+        status: direct.status,
+        exact: direct.exact,
+        ...(direct.status === "certified" && directRep.value.re.isFinite() && directRep.value.im.isFinite()
+          ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
+          : {}),
+        ...(directRep.singular ? { singular: directRep.singular } : {}),
+        ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true } : {}),
+      };
+    } catch {
+      return { category: item.category, source: item.source, status: "error" };
+    }
+  });
+}
+
+/**
+ * Compile a batch, then read each, and mark the rows whose reading changed.
+ * `after` is compiled once the batch is, so that its last expression is delayed too.
+ */
+function readDelayed(rows: FuzzRow[], after?: string): void {
+  for (let at = 0; at < rows.length; at += LATE_BATCH) {
+    const batch = rows.slice(at, at + LATE_BATCH).map((row) => {
+      try {
+        return compileExpression(row.source, {});
+      } catch {
+        return null;
+      }
+    });
+    if (after !== undefined) compileExpression(after, {});
+    batch.forEach((node, k) => {
+      const row = rows[at + k];
+      // An expression that failed in the immediate pass is already counted there.
+      if (!row || row.status === "error") return;
+      let late: ReturnType<typeof readBoth> | null = null;
+      try {
+        if (node) late = readBoth(node, maxNodes, timeoutMs);
+      } catch {
+        late = null;
+      }
+      const wireStatus = row.wireMismatch ? row.wireStatus : row.status;
+      const wireExact = row.wireMismatch ? row.wireExact : row.exact;
+      const same =
+        late !== null &&
+        late.direct.status === row.status &&
+        late.direct.exact === row.exact &&
+        late.wire.status === wireStatus &&
+        late.wire.exact === wireExact;
+      if (same) return;
+      row.lateMismatch = true;
+      row.lateStatus = late?.direct.status ?? "error";
+      row.lateExact = late?.direct.exact;
+      row.lateWireStatus = late?.wire.status ?? "error";
+      row.lateWireExact = late?.wire.exact;
+    });
+  }
+}
 
 const t0 = performance.now();
 
-for (const item of cases) {
-  try {
-    const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
+const rows = readImmediate(generateFuzzCases(count, seed));
+readDelayed(rows);
 
-    const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
-    if (mismatch) wireMismatches += 1;
+// Run last, so that the engine state behind the rows above is what it is without these.
+const noteStart = performance.now();
+const noteRows = readImmediate(generateSumNoteCases(NOTE_CASES, seed));
+readDelayed(noteRows, "1");
+const noteMs = Math.round(performance.now() - noteStart);
 
-    if (direct.status === "certified") certified += 1;
-    else if (direct.status === "unverified") unverified += 1;
-    else singular += 1;
-
-    rows.push({
-      category: item.category,
-      source: item.source,
-      status: direct.status,
-      exact: direct.exact,
-      ...(direct.status === "certified" && directRep.value.re.isFinite() && directRep.value.im.isFinite()
-        ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
-        : {}),
-      ...(directRep.singular ? { singular: directRep.singular } : {}),
-      ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true } : {}),
-    });
-  } catch {
-    errors += 1;
-    rows.push({ category: item.category, source: item.source, status: "error" });
-  }
-}
-
-let lateMismatches = 0;
-for (let at = 0; at < cases.length; at += LATE_BATCH) {
-  const batch = cases.slice(at, at + LATE_BATCH).map((item) => {
-    try {
-      return compileExpression(item.source, {});
-    } catch {
-      return null;
-    }
-  });
-  batch.forEach((node, k) => {
-    const row = rows[at + k];
-    // An expression that failed in the immediate pass is already counted there.
-    if (!row || row.status === "error") return;
-    let late: ReturnType<typeof readBoth> | null = null;
-    try {
-      if (node) late = readBoth(node, maxNodes, timeoutMs);
-    } catch {
-      late = null;
-    }
-    const wireStatus = row.wireMismatch ? row.wireStatus : row.status;
-    const wireExact = row.wireMismatch ? row.wireExact : row.exact;
-    const same =
-      late !== null &&
-      late.direct.status === row.status &&
-      late.direct.exact === row.exact &&
-      late.wire.status === wireStatus &&
-      late.wire.exact === wireExact;
-    if (same) return;
-    lateMismatches += 1;
-    row.lateMismatch = true;
-    row.lateStatus = late?.direct.status ?? "error";
-    row.lateExact = late?.direct.exact;
-    row.lateWireStatus = late?.wire.status ?? "error";
-    row.lateWireExact = late?.wire.exact;
-  });
-}
+const tally = (status: FuzzRow["status"]) => rows.filter((r) => r.status === status).length;
+const certified = tally("certified");
+const unverified = tally("unverified");
+const singular = tally("singular");
+const errors = tally("error");
+const wireMismatches = rows.filter((r) => r.wireMismatch).length;
+const lateMismatches = rows.filter((r) => r.lateMismatch).length;
+const noteErrors = noteRows.filter((r) => r.status === "error").length;
+const noteWireMismatches = noteRows.filter((r) => r.wireMismatch).length;
+const noteLateMismatches = noteRows.filter((r) => r.lateMismatch).length;
 
 const elapsedMs = Math.round(performance.now() - t0);
 console.log(
-  `fuzz seed=${seed} count=${cases.length} (${elapsedMs}ms): certified=${certified} unverified=${unverified} singular=${singular} errors=${errors} wireMismatches=${wireMismatches} lateMismatches=${lateMismatches}`,
+  `fuzz seed=${seed} count=${rows.length} (${elapsedMs}ms): certified=${certified} unverified=${unverified} singular=${singular} errors=${errors} wireMismatches=${wireMismatches} lateMismatches=${lateMismatches}`,
+);
+console.log(
+  `sum notes count=${noteRows.length} (${noteMs}ms): errors=${noteErrors} wireMismatches=${noteWireMismatches} lateMismatches=${noteLateMismatches}`,
 );
 
-if (wireMismatches > 0) {
-  for (const row of rows.filter((r) => r.wireMismatch)) {
-    console.error(`WIRE MISMATCH ${row.source}: direct=${row.status}(${row.exact}) wire=${row.wireStatus}(${row.wireExact})`);
-  }
+const everyRow = [...rows, ...noteRows];
+
+for (const row of everyRow.filter((r) => r.wireMismatch)) {
+  console.error(`WIRE MISMATCH ${row.source}: direct=${row.status}(${row.exact}) wire=${row.wireStatus}(${row.wireExact})`);
 }
 
-for (const row of rows.filter((r) => r.lateMismatch)) {
+for (const row of everyRow.filter((r) => r.lateMismatch)) {
   console.error(
     `LATE MISMATCH ${row.source}: immediate=${row.status}(${row.exact}) delayed=${row.lateStatus}(${row.lateExact}) delayedWire=${row.lateWireStatus}(${row.lateWireExact})`,
   );
 }
 
 if (jsonOut) {
+  const noteFailures = noteRows.filter((r) => r.wireMismatch || r.lateMismatch);
   writeFileSync(
     jsonOut,
-    `${JSON.stringify({ seed, count: cases.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, lateMismatches, rows }, null, 2)}\n`,
+    `${JSON.stringify({ seed, count: rows.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, lateMismatches, noteCount: noteRows.length, noteErrors, noteWireMismatches, noteLateMismatches, noteFailures, rows }, null, 2)}\n`,
     "utf8",
   );
 }
 
-process.exit(wireMismatches > 0 || lateMismatches > 0 ? 1 : 0);
+process.exit(everyRow.some((r) => r.wireMismatch || r.lateMismatch) ? 1 : 0);

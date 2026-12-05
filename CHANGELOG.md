@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Exact mode shows "on or very near the branch cut" again (`ln(−1)`, `ln(−2)`): the ball engine never set `nearCut` (check 214). No values or digits change.
+- **"Copy link" shares what is on screen:** the link is made from the top value and the x, y and z it was read with, not from the expression box. After Undo, drop, swap, a key press or a field edit it could load a different number. A value too long for a link now says so and copies nothing, and an empty screen shares no expression.
 
 ## 1.2.0 — 2026-12-04
 
