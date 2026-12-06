@@ -99,12 +99,8 @@ void _everyKind;
 
 export type ClassifiedField = { field: string; reason: string };
 
-/**
- * Fields this mode does not strip as their own kind.
- * Series meanings, the exact-value facts, and lowering ranges are listed here and are not stripped.
- * A nested field is removed only with its measured parent.
- */
-export const UNCLASSIFIED_FIELDS: readonly ClassifiedField[] = [
+/** Fields this mode does not strip, and that are not a part of a measured kind. */
+export const TOP_LEVEL_UNCLASSIFIED: readonly ClassifiedField[] = [
   {
     field: "series-meaning",
     reason: "Not stripped. Read at lib/eml/ball-engine.ts:1441, lib/eml/ball-engine.ts:1794, and lib/eml/ball-report.ts:69.",
@@ -115,6 +111,10 @@ export const UNCLASSIFIED_FIELDS: readonly ClassifiedField[] = [
   { field: "angle", reason: "Not stripped. Exact-value fact at lib/eml/facts.ts:101." },
   { field: "imaginaryUnit", reason: "Not stripped. Exact-value fact at lib/eml/facts.ts:103." },
   { field: "lowering-range", reason: "Not stripped. Ranges and the float beside them at lib/eml/lowering.ts:56-58." },
+];
+
+/** Notes inside a measured kind, or notes that are not an independent strip. */
+export const NESTED_NOTES: readonly ClassifiedField[] = [
   { field: "infinity.maybe", reason: "Nested in the infinity fact. The harness strips infinity as one kind." },
   { field: "infinity.kind", reason: "Nested in the infinity fact. The harness strips infinity as one kind." },
   { field: "infinity.sign", reason: "Nested in the infinity fact. The harness strips infinity as one kind." },
@@ -137,6 +137,8 @@ export const UNCLASSIFIED_FIELDS: readonly ClassifiedField[] = [
     reason: "Structural registry of precision notes. Clearing it does not take the note off a node, and a later rebuild still finds it. Not an independent strip.",
   },
 ];
+
+export const UNCLASSIFIED_FIELDS: readonly ClassifiedField[] = [...TOP_LEVEL_UNCLASSIFIED, ...NESTED_NOTES];
 
 /** Permission and hint fields. The AC-3 strip removes them. This report does not measure them again. */
 export const NOT_OBLIGATION_FIELDS: readonly ClassifiedField[] = [

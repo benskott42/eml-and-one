@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CheckModule } from "./_types";
-import { NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, UNCLASSIFIED_FIELDS } from "../fact-strip";
+import { NESTED_NOTES, NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, TOP_LEVEL_UNCLASSIFIED, UNCLASSIFIED_FIELDS } from "../fact-strip";
 import { LOAD_BEARING_NOTE, OBLIGATION_COMMAND, STRIP_SET_NAME, namedStripRows } from "../../../tools/fuzz/strip-facts";
 
 /**
  * The load-bearing report matches the harness catalog. It does not re-run the
  * matrix. A kind the harness can strip is in the report, every load-bearing
- * kind names a fixture, and unclassified fields are the harness list.
+ * kind names a fixture, a kind with no stripped row is not exercised, and the
+ * top-level unclassified fields are separate from the nested notes.
  */
 const checkModule: CheckModule = {
   id: 228,
@@ -22,8 +23,15 @@ const checkModule: CheckModule = {
       rows?: number;
       note?: string;
       command?: string;
-      kinds?: { id?: string; fact?: string; class?: string; fixtures?: { fixtureId?: string; source?: string; fact?: string; before?: string; after?: string }[] }[];
+      kinds?: {
+        id?: string;
+        fact?: string;
+        class?: string;
+        counts?: { strippedRows?: number; different?: number };
+        fixtures?: { fixtureId?: string; source?: string; fact?: string; before?: string; after?: string }[];
+      }[];
       unclassified?: { field?: string; reason?: string }[];
+      nestedNotes?: { field?: string; reason?: string }[];
       notObligations?: { field?: string; reason?: string }[];
     };
     let markdown = "";
@@ -45,7 +53,13 @@ const checkModule: CheckModule = {
     OBLIGATION_KINDS.forEach((kind, i) => {
       const row = kinds[i];
       if (!row || row.id !== kind.id || row.fact !== kind.fact) ctx.fail("FAIL check 228 kind", kind.id, row?.id);
-      if (row?.class !== "load-bearing" && row?.class !== "not-load-bearing") ctx.fail("FAIL check 228 class", kind.id, row?.class);
+      const strippedRows = row?.counts?.strippedRows;
+      if (row?.class !== "load-bearing" && row?.class !== "not-load-bearing" && row?.class !== "not-exercised") {
+        ctx.fail("FAIL check 228 class", kind.id, row?.class);
+      }
+      if (strippedRows === 0 && row?.class !== "not-exercised") ctx.fail("FAIL check 228 not exercised", kind.id, row?.class);
+      if (row?.class === "not-exercised" && strippedRows !== 0) ctx.fail("FAIL check 228 exercised class", kind.id, strippedRows);
+      if (row?.class === "not-exercised" && !markdown.includes(`| ${kind.id} |`)) ctx.fail("FAIL check 228 markdown not exercised", kind.id);
       if (row?.class !== "load-bearing") return;
       const fixture = row.fixtures?.[0];
       if (!fixture?.fixtureId || !fixture.source || fixture.fact !== kind.fact || !fixture.before || !fixture.after) {
@@ -57,12 +71,25 @@ const checkModule: CheckModule = {
       }
     });
     const unclassified = report.unclassified ?? [];
-    if (unclassified.length !== UNCLASSIFIED_FIELDS.length) ctx.fail("FAIL check 228 unclassified count", unclassified.length);
-    UNCLASSIFIED_FIELDS.forEach((field, i) => {
+    if (unclassified.length !== TOP_LEVEL_UNCLASSIFIED.length) ctx.fail("FAIL check 228 unclassified count", unclassified.length);
+    TOP_LEVEL_UNCLASSIFIED.forEach((field, i) => {
       const row = unclassified[i];
       if (!row || row.field !== field.field || row.reason !== field.reason) ctx.fail("FAIL check 228 unclassified", field.field);
       if (!markdown.includes(field.field)) ctx.fail("FAIL check 228 markdown unclassified", field.field);
     });
+    const nested = report.nestedNotes ?? [];
+    if (nested.length !== NESTED_NOTES.length) ctx.fail("FAIL check 228 nested count", nested.length);
+    NESTED_NOTES.forEach((field, i) => {
+      const row = nested[i];
+      if (!row || row.field !== field.field || row.reason !== field.reason) ctx.fail("FAIL check 228 nested", field.field);
+      if (!markdown.includes(field.field)) ctx.fail("FAIL check 228 markdown nested", field.field);
+    });
+    const loadBearing = kinds.filter((kind) => kind.class === "load-bearing").length;
+    const notExercised = kinds.filter((kind) => kind.class === "not-exercised").length;
+    const resting = kinds.length - loadBearing - notExercised;
+    const summary = `${kinds.length} kinds: ${loadBearing} load-bearing, ${resting} not load-bearing, ${notExercised} not exercised, ${unclassified.length} top-level unclassified, ${nested.length} nested notes.`;
+    if (!markdown.includes(summary)) ctx.fail("FAIL check 228 summary", summary);
+    if (unclassified.length + nested.length !== UNCLASSIFIED_FIELDS.length) ctx.fail("FAIL check 228 unclassified split");
     const held = report.notObligations ?? [];
     if (held.length !== NOT_OBLIGATION_FIELDS.length) ctx.fail("FAIL check 228 held count", held.length);
     NOT_OBLIGATION_FIELDS.forEach((field, i) => {

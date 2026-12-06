@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import Decimal from "decimal.js";
 import { dropEnclosureCache } from "../../lib/eml/ball-report";
-import { NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, suspendObligation, suspendPermissionAndHints, UNCLASSIFIED_FIELDS } from "../../lib/eml/fact-strip";
+import { NESTED_NOTES, NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, suspendObligation, suspendPermissionAndHints, TOP_LEVEL_UNCLASSIFIED } from "../../lib/eml/fact-strip";
 import { KeyCheckTripwire } from "../../lib/eml/key-check";
 import { isolateCircuit, type Node } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
@@ -268,13 +268,17 @@ type KindCounts = Record<StripVerdict | "error", number> & { strippedRows: numbe
 
 type ObligationFixture = { fixtureId: string; source: string; fact: string; before: string; after: string };
 
+type ObligationClass = "load-bearing" | "not-load-bearing" | "not-exercised";
+
 type ObligationKindReport = {
   id: string;
   fact: string;
-  class: "load-bearing" | "not-load-bearing";
+  class: ObligationClass;
   counts: KindCounts;
   fixtures: ObligationFixture[];
 };
+
+type ClassifiedNote = { field: string; reason: string };
 
 export type ObligationReport = {
   set: string;
@@ -284,9 +288,16 @@ export type ObligationReport = {
   command: string;
   rule: string;
   kinds: ObligationKindReport[];
-  unclassified: { field: string; reason: string }[];
-  notObligations: { field: string; reason: string }[];
+  unclassified: ClassifiedNote[];
+  nestedNotes: ClassifiedNote[];
+  notObligations: ClassifiedNote[];
 };
+
+function kindClass(counts: KindCounts): ObligationClass {
+  if (counts.different > 0) return "load-bearing";
+  if (counts.strippedRows === 0) return "not-exercised";
+  return "not-load-bearing";
+}
 
 type RowKind = { verdict: StripVerdict | "error"; before: string; after: string; stripped: number };
 
@@ -330,9 +341,26 @@ function readObligationRow(row: StripRow): RowKind[] {
   }
 }
 
+function obligationSummary(report: ObligationReport): string {
+  const loadBearing = report.kinds.filter((kind) => kind.class === "load-bearing").length;
+  const notExercised = report.kinds.filter((kind) => kind.class === "not-exercised").length;
+  const resting = report.kinds.length - loadBearing - notExercised;
+  return `${report.kinds.length} kinds: ${loadBearing} load-bearing, ${resting} not load-bearing, ${notExercised} not exercised, ${report.unclassified.length} top-level unclassified, ${report.nestedNotes.length} nested notes.`;
+}
+
+function kindTable(kinds: readonly ObligationKindReport[]): string[] {
+  const lines = ["| Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |", "| --- | --- | --- | --- | --- | --- | --- | --- |"];
+  for (const kind of kinds) {
+    const c = kind.counts;
+    lines.push(`| ${kind.id} | ${kind.fact} | ${c.same} | ${c.weaker} | ${c.refined} | ${c.refused} | ${c.uncertified} | ${c.strippedRows} |`);
+  }
+  return lines;
+}
+
 function obligationMarkdown(report: ObligationReport): string {
   const loadBearing = report.kinds.filter((kind) => kind.class === "load-bearing");
   const resting = report.kinds.filter((kind) => kind.class === "not-load-bearing");
+  const notExercised = report.kinds.filter((kind) => kind.class === "not-exercised");
   const lines: string[] = [
     report.command,
     "",
@@ -345,7 +373,7 @@ function obligationMarkdown(report: ObligationReport): string {
     "",
     report.rule,
     "",
-    `${report.kinds.length} kinds: ${loadBearing.length} load-bearing, ${resting.length} not load-bearing, ${report.unclassified.length} unclassified fields.`,
+    obligationSummary(report),
     "",
     "## Load-bearing",
     "",
@@ -369,15 +397,27 @@ function obligationMarkdown(report: ObligationReport): string {
       lines.push(`Other fixture ids: ${kind.fixtures.slice(1).map((item) => item.fixtureId).join(", ")}.`, "");
     }
   }
-  lines.push("## Not load-bearing", "", "Stripping these changed no certified value. Counts are same, weaker, refined, refused, uncertified, and rows that carried the fact.", "");
-  lines.push("| Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |");
-  lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
-  for (const kind of resting) {
-    const c = kind.counts;
-    lines.push(`| ${kind.id} | ${kind.fact} | ${c.same} | ${c.weaker} | ${c.refined} | ${c.refused} | ${c.uncertified} | ${c.strippedRows} |`);
-  }
-  lines.push("", "## Unclassified", "", "These fields are not stripped as their own kind.", "");
+  lines.push(
+    "## Not load-bearing",
+    "",
+    "Stripping these changed no certified value. Counts are same, weaker, refined, refused, uncertified, and rows that carried the fact.",
+    "",
+    ...kindTable(resting),
+    "",
+    "## Not exercised",
+    "",
+    "The named set never carried these facts. Stripping them is not a measurement.",
+    "",
+    ...kindTable(notExercised),
+    "",
+    "## Unclassified",
+    "",
+    "These fields are not stripped, and they are not a part of a measured kind.",
+    "",
+  );
   for (const field of report.unclassified) lines.push(`- \`${field.field}\`: ${field.reason}`);
+  lines.push("", "## Nested notes", "", "These notes sit inside a measured kind, or they are not an independent strip. The harness does not measure them on their own.", "");
+  for (const field of report.nestedNotes) lines.push(`- \`${field.field}\`: ${field.reason}`);
   lines.push("", "## Not this report", "", "Permission and hint fields. The AC-3 strip removes them. They are not obligation kinds.", "");
   for (const field of report.notObligations) lines.push(`- \`${field.field}\`: ${field.reason}`);
   lines.push("");
@@ -411,7 +451,7 @@ export function runObligations(options: { rows: readonly StripRow[]; setName?: s
   });
   const kinds: ObligationKindReport[] = slots.map((slot) => ({
     ...slot,
-    class: slot.counts.different > 0 ? "load-bearing" : "not-load-bearing",
+    class: kindClass(slot.counts),
   }));
   const report: ObligationReport = {
     set: options.setName ?? "custom",
@@ -419,19 +459,15 @@ export function runObligations(options: { rows: readonly StripRow[]; setName?: s
     rows: options.rows.length,
     note: LOAD_BEARING_NOTE,
     command: OBLIGATION_COMMAND,
-    rule: "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not.",
+    rule: "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not. A kind the set never carries is not exercised.",
     kinds,
-    unclassified: UNCLASSIFIED_FIELDS.map((field) => ({ ...field })),
+    unclassified: TOP_LEVEL_UNCLASSIFIED.map((field) => ({ ...field })),
+    nestedNotes: NESTED_NOTES.map((field) => ({ ...field })),
     notObligations: NOT_OBLIGATION_FIELDS.map((field) => ({ ...field })),
   };
   const errors = kinds.reduce((sum, kind) => sum + kind.counts.error, 0);
-  const loadBearing = kinds.filter((kind) => kind.class === "load-bearing").length;
-  const lines = [
-    `obligations set ${report.set} rows ${report.rows} kinds ${kinds.length} load-bearing ${loadBearing} not-load-bearing ${kinds.length - loadBearing} unclassified ${report.unclassified.length} error-rows ${errors}`,
-    LOAD_BEARING_NOTE,
-  ];
+  const lines = [obligationSummary(report), LOAD_BEARING_NOTE];
   for (const kind of kinds) {
-    if (kind.counts.strippedRows === 0 && kind.class !== "load-bearing") continue;
     const fixture = kind.fixtures[0];
     lines.push(
       `${kind.class} ${kind.id} stripped-rows ${kind.counts.strippedRows} different ${kind.counts.different} weaker ${kind.counts.weaker} refused ${kind.counts.refused}${fixture ? ` fixture ${fixture.fixtureId}` : ""}`,

@@ -4,7 +4,7 @@
   "rows": 389,
   "note": "This report fixes nothing. It is not a stage-5 classification.",
   "command": "npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md",
-  "rule": "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not.",
+  "rule": "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not. A kind the set never carries is not exercised.",
   "kinds": [
     {
       "id": "beside-sum",
@@ -116,7 +116,7 @@
         "strippedRows": 0
       },
       "fixtures": [],
-      "class": "not-load-bearing"
+      "class": "not-exercised"
     },
     {
       "id": "built-one-plus",
@@ -244,7 +244,7 @@
         "strippedRows": 0
       },
       "fixtures": [],
-      "class": "not-load-bearing"
+      "class": "not-exercised"
     },
     {
       "id": "proven-real",
@@ -467,7 +467,9 @@
     {
       "field": "lowering-range",
       "reason": "Not stripped. Ranges and the float beside them at lib/eml/lowering.ts:56-58."
-    },
+    }
+  ],
+  "nestedNotes": [
     {
       "field": "infinity.maybe",
       "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
