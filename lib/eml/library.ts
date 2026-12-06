@@ -978,6 +978,15 @@ function directionOf(node: Node): { magnitude: Node; quarter: number } | null {
   return null;
 }
 
+/**
+ * Sign of a real pole (±1/±0), which directionOf does not record.
+ * Null when the node is not a pole, or when it is refused.
+ */
+function poleSignOf(node: Node): -1 | 1 | null {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  return poleSigns.get(node) ?? null;
+}
+
 /** Quarter 1 is +∞i and quarter 3 is −∞i. */
 function oddDirection(node: Node): boolean {
   const dir = directionOf(node);
@@ -1333,8 +1342,25 @@ function tMulBuild(a: Node, b: Node): Node {
   // left one is −∞, so ln(0)*2 comes out +∞. Negating makes the sign the
   // product of the two signs. An infinity on the right already has that sign.
   const direction = realDirection(b);
-  if (negativeRealInfinity(a) && direction !== null && direction !== 0) return tNeg(product);
-  return product;
+  const out = negativeRealInfinity(a) && direction !== null && direction !== 0 ? tNeg(product) : product;
+  // A pole times a finite real keeps the value and drops the pole sign, so
+  // (1/(π−π)·(−1))^3 read +∞. The sign is the product of the two signs.
+  return notePoleProduct(out, a, b);
+}
+
+/** Record the real-pole sign of a product. The circuit is unchanged. */
+function notePoleProduct(out: Node, a: Node, b: Node): Node {
+  if (isUnverified(out) || isExactUnsure(out) || dependsOnUnverified(out)) return out;
+  const pa = poleSignOf(a);
+  const pb = poleSignOf(b);
+  if (pa !== null && pb !== null) return notePoleSign(out, pa === pb ? 1 : -1);
+  const pole = pa ?? pb;
+  if (pole === null) return out;
+  const other = pa !== null ? b : a;
+  if (directionOf(other) || !factorIsReal(other)) return out;
+  const sign = nonzeroRealSign(other);
+  if (sign === null) return out;
+  return notePoleSign(out, pole === sign ? 1 : -1);
 }
 
 function naiveIndeterminate(pole: Node): Node {
@@ -1717,14 +1743,28 @@ export function tPow(a: Node, b: Node): Node {
   }
   // An integer power multiplies the quarter turn. ^2 was the only case, so
   // (∞i)^3 stayed the power word and came out a real infinity.
-  // A negative integer power is 0, the same zero as 1 over that infinity.
+  // A negative integer power is the same zero as 1 over that power. On the real
+  // axis the zero keeps its sign: (−∞)^(−1) is −0, and (−∞)^(−2) is +0.
+  // Off the axis it is the unsigned 0, the same 0 as 1/(∞i).
+  // directionOf misses a pole (±1/±0). The power word then drops the sign,
+  // so (−1/0)^3 printed +∞.
   // Any other exponent is not a quarter turn and must not be certified.
   const dir = directionOf(a);
-  if (dir) {
+  const pole = dir ? null : poleSignOf(a);
+  if (dir || pole !== null) {
     const exp = integerExponent(b);
-    if (exp !== null && exp > BigInt(0)) return rememberDirection(dir.magnitude, dir.quarter * Number(exp % BigInt(4)));
-    if (exp !== null && exp < BigInt(0)) return tZero();
-    return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+    const quarter = dir ? dir.quarter : pole === -1 ? 2 : 0;
+    if (exp !== null && exp > BigInt(0)) {
+      const magnitude = dir ? dir.magnitude : pole === -1 ? domainNeg(a) : a;
+      return rememberDirection(magnitude, quarter * Number(exp % BigInt(4)));
+    }
+    if (exp !== null && exp < BigInt(0)) {
+      const turn = Number((exp % BigInt(4) + BigInt(4)) % BigInt(4));
+      const q = ((((quarter % 4) + 4) % 4) * turn) % 4;
+      if (q === 2) return negativeZero();
+      return tZero();
+    }
+    if (dir) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
   }
   // (±i)^n is 1, i, −1 or −i. The power word leaves a residue: i^2 + 1 said "couldn't verify".
   const unit = factsOf(a).imaginaryUnit;
