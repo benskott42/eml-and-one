@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ballExactReport } from "../ball-report";
@@ -5,14 +6,14 @@ import type { ExactPart } from "../exact-parts";
 import { compileExpression } from "../parse";
 import { reportText, type ExactReport } from "../report";
 import { readingsAgree, type Reading } from "../../../tools/fuzz/same-reading";
-import { repoRoot } from "./_helpers";
+import { repoRoot, tsxCli } from "./_helpers";
 import type { CheckModule } from "./_types";
 
 /**
- * The nightly compared two true readings of one circuit as text. A clock that
- * jumps 1.5 s ends the 480-digit climb at the 240-digit bound; the next reading
- * finishes it. The comparator must treat that pair as one certificate, and must
- * still reject a value that is not inside the bound.
+ * The nightly compared a reading with a later reading of the same circuit as text.
+ * A clock that jumps 1.5 s ends the 480-digit climb at the 240-digit bound; the
+ * next reading finishes it. That later pair is one certificate. A value on the
+ * bound's endpoint is not inside it, and a different status is not the same reading.
  *
  * run-all.sh must name the ball it measures. compare.py reads the as-is
  * candidate balls; the engine scoreboard is run-engine.sh.
@@ -45,6 +46,18 @@ const checkModule: CheckModule = {
       if (!line.includes("--ball as-is")) ctx.fail(`FAIL run-all.sh: measure.ts line does not pass --ball as-is: ${line.trim()}`);
     }
     if (script.includes("--ball engine")) ctx.fail("FAIL run-all.sh: --ball engine has no candidate balls for compare.py");
+    const measureSrc = readFileSync(path.join(repoRoot, "tools/ball-measure/measure.ts"), "utf8");
+    if (!measureSrc.includes("[--ball as-is|pure|engine]")) ctx.fail("FAIL measure.ts usage does not list as-is, pure, and engine");
+    const measure = (ball: string) =>
+      spawnSync(
+        process.execPath,
+        [tsxCli, path.join(repoRoot, "tools/ball-measure/measure.ts"), "--corpus", "open", "--limit", "1", "--no-today", "--ball", ball],
+        { cwd: repoRoot, encoding: "utf8" },
+      );
+    const accepted = measure("as-is");
+    if (accepted.status !== 0) ctx.fail(`FAIL measure.ts --ball as-is exited ${accepted.status}: ${accepted.stderr}`);
+    const rejected = measure("nope");
+    if (rejected.status === 0) ctx.fail("FAIL measure.ts accepted --ball nope");
 
     const node = compileExpression("(-11-10^(-300)*i)", {});
     const real = performance.now.bind(performance);
@@ -76,6 +89,13 @@ const checkModule: CheckModule = {
       ctx.fail("FAIL same-reading: −7 and −8 agreed");
     }
     if (readingsAgree(loose, certified(digits("−7"), zero, "−7"))) ctx.fail("FAIL same-reading: an exact 0 agreed with a bound");
+    // |part| < 10^(−n) is strict. 10^(−n) itself is the endpoint, not inside.
+    const endpoint = certified(digits("−7"), digits("1×10^−237"), "−7 + 1×10^−237i");
+    if (readingsAgree(loose, endpoint)) ctx.fail("FAIL same-reading: 10^(−237) is the endpoint of a 237-digit bound");
+    // Equal text does not survive a different status. Dropping the status check would agree here.
+    if (readingsAgree(loose, { status: "unverified", exact: loose.exact, parts: loose.parts })) {
+      ctx.fail("FAIL same-reading: certified and unverified agreed");
+    }
   },
 };
 

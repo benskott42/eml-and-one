@@ -10,9 +10,10 @@
  * generated infinite, tiny and huge sums (generate.ts, generateSumNoteCases).
  * Those are not in the JSON rows the mpmath oracle reads.
  *
- * A certified reading that only tightens a "0 to N digits" bound (the 480-digit
- * climb runs out of its 2 s cap, then a later reading finishes it) is the same
- * certificate. The parts used for that comparison are not written to the JSON.
+ * The page and the worker, read at the same moment, must print the same text.
+ * A later reading may only tighten a "0 to N digits" bound: the 480-digit climb
+ * runs out of its 2 s cap, then the delayed pass finishes it. That pair is one
+ * certificate. The parts used for it are not written to the JSON.
  *
  * Usage:
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
@@ -116,7 +117,7 @@ function readImmediate(cases: readonly { category: string; source: string }[], p
     const fixtureId = `${prefix}-${i}`;
     try {
       const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
-      const mismatch = !readingsAgree(direct, wire);
+      const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
       return {
         category: item.category,
         source: item.source,
