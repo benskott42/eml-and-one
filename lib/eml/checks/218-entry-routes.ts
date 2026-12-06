@@ -65,6 +65,9 @@ const wordOf = (source: string): string => {
 /** Main this filed list was measured on. Later stages re-measure; they do not edit the readings. */
 const FILED_ON = "8f1e362dfa61491d38cd4af3b54e438e5103508b";
 
+/** One certified-value disagreement. An empty JSON array is `never[]`; this type keeps zero rows assignable. */
+type FiledDisagreement = { fixtureId: string; certified: readonly string[] };
+
 type Fields = { x: string; y: string; z: string };
 const PLAIN: Fields = { x: "2", y: "2", z: "3" };
 
@@ -345,7 +348,8 @@ const checkModule: CheckModule = {
     expect("keys cos(2)*(-0)", shown(key("mul", push("cos(2)"), push("-0"))), "0");
 
     if (filedList.measuredOn !== FILED_ON) ctx.fail("FAIL check 218 filed list names a different main", filedList.measuredOn);
-    const filedById = new Map(filedList.rows.map((row) => [row.fixtureId, [...row.certified].sort()]));
+    const filedRows: readonly FiledDisagreement[] = filedList.rows;
+    const filedById = new Map(filedRows.map((row) => [row.fixtureId, [...row.certified].sort()]));
     if (filedById.size !== filedList.rows.length) ctx.fail("FAIL check 218 duplicate filed fixture id");
     const seen = new Set<string>();
     const counts: Record<(typeof ROUTE_NAMES)[number] | "field-x" | "field-y" | "field-z", number> = {
