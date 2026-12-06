@@ -36,7 +36,7 @@ const ROWS: Array<[string, string]> = [
   ["((-1)+cos(acos((-0))))", "−1"],
   ["asin(((pi)-(-i)))", "1.248543032813 + 1.86711439316i"],
   ["(acosh(((-1)+(exp(-300))))/acos(((-1)-(-0))))", "0.999999999999999999999999999999999999999999999999999999999999999997i"],
-  ["acos(((pi)/(pi)))", "0 to 118 digits"],
+  ["acos(((pi)/(pi)))", "0 to 238 digits"],
 ];
 
 const WORDS: Array<[(z: Node) => Node, string, number, string]> = [
@@ -73,7 +73,7 @@ const checkModule: CheckModule = {
     // acos(π/3) has an Im −0 candidate, so the template declines and the walk runs.
     // The imaginary digits are the value; the real part is a bound around 0.
     const cut = ballExactReport(compileExpression("acos(pi/3)", {}), {}, { maxNodes: 80_000, deadline: performance.now() + 20_000 });
-    if (reportText(cut) !== "(0 to 233 digits) + 0.306042108613i") ctx.fail(`FAIL fail-class cut: acos(pi/3) got ${cut.unverified ? cut.ballReason : reportText(cut)}`);
+    if (reportText(cut) !== "(0 to 473 digits) + 0.306042108613i") ctx.fail(`FAIL fail-class cut: acos(pi/3) got ${cut.unverified ? cut.ballReason : reportText(cut)}`);
     const z = V("z");
     for (const [fn, name, len, hash] of WORDS) {
       const root = fn(z);

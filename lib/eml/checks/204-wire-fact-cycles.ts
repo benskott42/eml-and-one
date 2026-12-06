@@ -20,7 +20,7 @@ const ACOSH_ONE_CASES: ReadonlyArray<readonly [string, string]> = [
   ["acosh(sqrt(1))", "0"],
   ["acosh(0+sqrt(1))", "0"],
   // The value is 0 (mpmath, 3,000 digits); the ball proves only a bound for this spelling.
-  ["acosh(cos(0))", "0 to 118 digits"],
+  ["acosh(cos(0))", "0 to 238 digits"],
   ["acosh(1+0)", "0"],
   ["acosh(1)", "0"],
 ];

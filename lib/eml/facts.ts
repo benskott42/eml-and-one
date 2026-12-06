@@ -127,6 +127,12 @@ export type Facts = {
    * Crosses the wire as `rl`.
    */
   real?: boolean;
+  /**
+   * A zero built from a non-real factor, such as i·0 (parse.ts guardComplexZero). Its
+   * signed parts are not tracked, so the mark follows the node into a later expression:
+   * the x field, a stack key, or a program word. Crosses the wire as `cz`.
+   */
+  complexZero?: boolean;
 };
 
 export type WireFacts = {
@@ -148,6 +154,7 @@ export type WireFacts = {
   shell?: 1;
   lc?: 1;
   rl?: 1;
+  cz?: 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -277,6 +284,7 @@ export function learn(node: Node, facts: Facts): Node {
     next.builtFrom = { ...prev?.builtFrom, ...facts.builtFrom };
   }
   if (facts.real) next.real = true;
+  if (facts.complexZero) next.complexZero = true;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -290,7 +298,8 @@ export function learn(node: Node, facts: Facts): Node {
     next.scale ||
     next.recognized ||
     next.builtFrom ||
-    next.real
+    next.real ||
+    next.complexZero
   ) {
     table.set(node, next);
   }
@@ -589,6 +598,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.refused?.unverified) target.unver = 1;
   if (f.refused?.exactUnsure) target.xu = 1;
   if (f.real) target.rl = 1;
+  if (f.complexZero) target.cz = 1;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -633,6 +643,16 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.cap) noteLostTiny(node);
   if (source.dec !== undefined) noteDecade(node, source.dec);
   if (source.rl) markProvenReal(node);
+  if (source.cz) markComplexZero(node);
+}
+
+/** Record that the node is a zero whose signed parts are not tracked (see Facts.complexZero). */
+export function markComplexZero(node: Node): Node {
+  return learn(node, { complexZero: true });
+}
+
+export function isComplexZero(node: Node): boolean {
+  return factsOf(node).complexZero === true;
 }
 
 /** Record that the parser proved this node's value real (see Facts.real). */

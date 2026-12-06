@@ -1730,7 +1730,7 @@ export function tPow(a: Node, b: Node): Node {
     // A float power is not the integer it may round to: 8^(3.3333333333333333e−1) is not 2.
     // A positive real to a real power is a positive real, even where float64 shows 0 or ∞.
     noteRealSign(node, 1);
-    if (Number.isFinite(re) && re !== 0) tagValue(node, { re, im: 0 });
+    if (Number.isFinite(re) && re !== 0) tagFloat(node, { re, im: 0 });
     else if (re === 0) {
       const log10 = Math.log10(va.re) * vb.re;
       const decade = Math.floor(log10 + 1e-10);
@@ -1754,7 +1754,8 @@ export function tSqr(t: Node): Node {
   // A square that underflowed to 0 is not the integer 0.
   const tiny = (x: number, y: number) => x !== 0 && y !== 0 && x * y === 0;
   if (tiny(v.re, v.re) || tiny(v.im, v.im) || tiny(v.re, v.im)) return node;
-  return tagValue(node, { re: v.re * v.re - v.im * v.im, im: 2 * v.re * v.im });
+  const square = { re: v.re * v.re - v.im * v.im, im: 2 * v.re * v.im };
+  return provenInteger(t) !== undefined ? tagValue(node, square) : tagFloat(node, square);
 }
 
 export const tMinusOne = memo(() => tagReal(programNode("-1"), -1));
@@ -1766,6 +1767,20 @@ export const tHalf = memo(() => noteExactDecimal(tagReal(programNode("1/2"), 0.5
 export const tThree = memo(() => tagReal(programNode("3"), 3));
 
 export const tTwoThirds = memo(() => tDiv(tTwo(), tThree()));
+
+/**
+ * Tag a value computed in float64. A real result that lands on a whole number is
+ * tagged only when the exact rational is that number: a point is read as the exact
+ * value, and 2^(10^(−30)) was the point 1, so its arccos was a certified 0. Past 2^53
+ * every float is a whole number; there the point only gives the magnitude.
+ */
+function tagFloat(node: Node, value: { re: number; im: number }): Node {
+  if (value.im === 0 && Number.isSafeInteger(value.re)) {
+    const q = exactRationalOf(node);
+    if (!q || q.d !== BigInt(1) || q.n !== BigInt(value.re)) return node;
+  }
+  return tagValue(node, value);
+}
 
 export function tSqrt(t: Node): Node {
   const v = t.type === "input" ? t.value : knownValue(t);
@@ -1794,7 +1809,7 @@ export function tSqrt(t: Node): Node {
   if (v.im === 0 && v.re >= 0) {
     // Only the root of a proven integer square is that integer: sqrt(4.0000000000000001e0) is not 2.
     const root = Math.sqrt(v.re);
-    return provenInteger(t) !== undefined && root * root === v.re ? tagReal(node, root) : tagValue(node, { re: root, im: 0 });
+    return provenInteger(t) !== undefined && root * root === v.re ? tagReal(node, root) : tagFloat(node, { re: root, im: 0 });
   }
   const ax = Math.abs(v.re);
   const ay = Math.abs(v.im);
@@ -2477,15 +2492,18 @@ function artanhAboveOne(t: Node): Node {
 }
 
 function tArtanhClosed(t: Node): Node {
-  const known = tightValue(t);
   // artanh(±1) is ±∞, kept as ln 0 so it has a direction. The quotient of square
   // roots divides by a 0 and gives an infinity with none, which i·artanh(1) turned
   // into a real ∞.
   const unit = provenInteger(t);
   if (unit === BigInt(1)) return tNeg(tLn(tZero()));
   if (unit === BigInt(-1)) return tLn(tZero());
-  if (known && imagZero(known) && known.re > 1) return noteFn(artanhAboveOne(t), "atanh", t);
-  if (known && imagZero(known) && known.re < -1) return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
+  // The real-axis circuit is for a proven real with the whole range past ±1. A range
+  // midpoint read Im ∈ [0, 5·10^(−324)] as 0, and atanh(2 + e^(−2000) i) took the other bank.
+  const re = realBounds(t);
+  const real = provenImagSign(t) === 0;
+  if (real && re && re.lo > 1) return noteFn(artanhAboveOne(t), "atanh", t);
+  if (real && re && re.hi < -1) return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
   // Log(√(1+z) / √(1−z)) with the principal √ and Log. It equals ½(ln(1+z) − ln(1−z))
   // (DLMF 4.37.24, mpmath's atanh) exactly: half a difference of two Args in (−π, π]
   // stays inside (−π, π), so no 2πi is lost. ½·Log((1+z)/(1−z)) put a real above 1 on
@@ -2599,6 +2617,14 @@ export function tMaxReal(a: Node, b: Node): Node {
 }
 
 export function tHypot(a: Node, b: Node): Node {
+  // A refused operand's float and rational are placeholders, often 0. Taking one as a
+  // zero dropped that operand: 2^hypot((10^400+π)−(10^400+e), 0·(1+i)) certified 1.
+  const refused = (n: Node) => isUnverified(n) || isExactUnsure(n) || dependsOnUnverified(n);
+  if (refused(a) || refused(b)) {
+    // Float mode keeps its own reading when neither operand is more than exact-unsure.
+    const node = rawMul(a, b);
+    return dependsOnUnverified(a) || dependsOnUnverified(b) ? markUnverified(node) : markExactUnsure(node);
+  }
   const ra = exactRationalOf(a);
   const rb = exactRationalOf(b);
   if (ra && rb) {
@@ -2732,7 +2758,7 @@ function literalNodeBuild(text: string): Node {
     const whole = digits.replace(/0+$/, "") || "0";
     const shift = expAdj + (digits.length - whole.length);
     const integral = shift >= 0 && Number.isSafeInteger(numeric) && BigInt(whole) * BigInt(10) ** BigInt(shift) === BigInt(Math.abs(numeric));
-    return integral ? tagReal(signed, numeric) : tagValue(signed, { re: numeric, im: 0 });
+    return integral ? tagReal(signed, numeric) : tagFloat(signed, { re: numeric, im: 0 });
   }
   if (/^[+-]?\d+$/.test(trimmed)) {
     return digitsToInteger(trimmed.startsWith("-") ? -1 : 1, trimmed.replace(/^[+-]/, ""));

@@ -1,5 +1,5 @@
 import { type C, C1, eml } from "./complex";
-import { dependsOnUnverified, isUnverified, noteDependsUnverified } from "./facts";
+import { dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
 let readArcoshExact: ArcoshExact | null = null;
@@ -803,6 +803,42 @@ export function substitute(root: Node, bindings: Record<string, Node>): Node {
       return E(a, b);
     }
     return n;
+  });
+}
+
+/** Infinite, undefined, or possibly either. A value that only overflows float64 (exp(1000), 10^400) is finite. */
+function fieldMayBeInfinite(field: Node): boolean {
+  if (mayBeInfinite(field)) return true;
+  const value = evaluateReport(field).value;
+  if (Number.isFinite(value.re) && Number.isFinite(value.im)) return false;
+  return factsOf(field).infinity?.kind !== "overflow" && provenInteger(field) === undefined;
+}
+
+/**
+ * A program word read with the x, y and z field circuits in place. A word has no
+ * builder to guard it, so one that reads a zero with untracked signed parts (i·0)
+ * is refused: ln of it printed −∞ + πi. Exact mode also refuses one that reads an
+ * infinite field: its gates have none of the notes a typed sum or product gets, so
+ * x + 1 at x = 1/0 printed −∞i.
+ */
+export function substituteFields(root: Node, bindings: Record<string, Node>): Node {
+  return isolateCircuit(() => {
+    let signless = false;
+    let infinite = false;
+    const out = walkPost<Node>(root, (n, a, b) => {
+      if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
+        const bound = substitute(n, bindings);
+        if (isComplexZero(bound)) signless = true;
+        if (fieldMayBeInfinite(bound)) infinite = true;
+        return bound;
+      }
+      // A part with no variable keeps its own nodes, and the facts a builder put on them.
+      return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
+    });
+    // The word that is only the variable is the field's own circuit.
+    if (root.type !== "eml") return out;
+    if (signless) return markUnverified(out);
+    return infinite ? markExactUnsure(out) : out;
   });
 }
 

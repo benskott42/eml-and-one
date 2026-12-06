@@ -1,13 +1,13 @@
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
 import { knownValue, tagValue } from "./lowering";
-import { E, ONE, V, freshOne, input, notePrecision, precisionNoteOf, type Node } from "./node";
+import { E, ONE, V, freshInput, freshOne, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
 /** A circuit sent to the exact worker. PostMessage keeps signed zeros. */
 export type Wire =
   /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
   | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
-  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1 }
+  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1; cz?: 1 }
   | {
       i: number;
       k: "E";
@@ -52,6 +52,8 @@ export type Wire =
       unver?: 1;
       /** Exact mode cannot certify this value; float keeps its own. */
       xu?: 1;
+      /** A zero whose signed parts are not tracked (facts.ts isComplexZero). */
+      cz?: 1;
       /** Built from a ln 0, pole, or division by 0: an ∞ − ∞ here can be the value. */
       inf?: 1;
       /**
@@ -267,7 +269,9 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
     else if (tok.k === "in") {
       const re = tok.nfr === 1 ? Infinity : tok.nfr === -1 ? -Infinity : tok.re;
       const im = tok.nfi === 1 ? Infinity : tok.nfi === -1 ? -Infinity : tok.im;
-      const node = input({ re, im }, tok.label);
+      // A finite input leaf is shared by its value. A signless or refused mark must not
+      // reach every other −0.
+      const node = tok.cz || tok.unver || tok.xu ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
       unpackFacts(node, tok);
       nodes[tok.i] = node;
     }

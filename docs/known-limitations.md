@@ -12,7 +12,7 @@ Phase-free infinities do not make subtraction or addition work at b = 0. sub(5, 
 
 ## Float
 
-Float is a hardware view of the same gates. It is not patched toward the exact value. The screen compares the real and imaginary parts separately. With 12 digits shown, a relative error of about 5×10^(−12) or larger on either component is flagged, and so is a component that float dropped. Within one working precision, a residual smaller than about 10^(−(digits−8)) relative to its operands is treated as 0. That precision starts at 120 digits and rises, up to 480, when the rounding would hide a value. It is not a fixed snap at 10^(−112). A known magnitude of 10^(−432) still resolves. 10^(−433) is past the cap, and the screen says it could not verify. A power such as 10^(−400) records its decade when that still fits in 480 digits, and division carries that decade, so ln(1+10^(−400)), 0−10^(−400), and 0−1/10^400 keep the small term instead of a confident 0. Past that cap, 0−10^(−500) is negation and still prints the value. A logarithm the circuit collapses, such as ln(1−10^(−500)) or ln(1±exp(−1000)), says it could not verify instead of a confident 0. An exact 0 times a finite factor stays a certified 0. A finite result far below a value past float range is refused unless an enclosure of the circuit confirms it: ln(10^400), ln(10^(−400)), √(4×10^(−400)), hypot(−10^(−200), 3×10^(−200)), hypot(10^160, −1), hypot(10^400, 10^400), hypot(10^(−400), 10^400), and (exp(800)+1)−exp(800) are certified; (exp(1200)+1)−exp(1200) is past the 480-digit cap and stays refused. A sum, difference, product, quotient, or small integer power of decimal and integer literals that comes to 0, such as 0.1 + 0.2 − 0.3, 1/10 + 2/10 − 3/10, 0.1·3 − 0.3, 0.5² − 0.25, 1/3 + 2/3 − 1, or (2/3)² − 4/9, is tracked as an exact rational in `facts.ts` and resolves to an exact 0 (up to 200-digit numerators and denominators). Deep towers whose extra term is absorbed past working precision (e.g. `111E1E1E1EE11EE`, which differs from −1 by about 10^(−1656520), or `1111EE1E1E1EE11EE`, which differs by about 4.4×10^(−116)) or whose intermediate exponential overflows/underflows the decimal range (e.g. `111E1E1E1E1EE1E`) are refused ("could not verify") rather than certified as exact integers. Words whose displayed imaginary part comes from the lower-cut convention on the negative real axis (e.g. `111111E1EEEE11E1E1EEE` and `ln(−1)`) carry the "on or very near the branch cut" note in exact mode as well as float mode. A compare that hits the node limit says the same, and a too-large circuit does not also say it left the finite numbers. A zero that a series shortcut produced is not certified. An infinity whose finite partner a gate drops, such as ln(ln(0))·i (−π + i∞) or exp of it (no limit), is not certified; so is any value computed from one, finite or not, even where it is right, such as 1/(ln(ln(0))·i).
+Float is a hardware view of the same gates. It is not patched toward the exact value. The screen compares the real and imaginary parts separately. With 12 digits shown, a relative error of about 5×10^(−12) or larger on either component is flagged, and so is a component that float dropped. Within one working precision, a residual smaller than about 10^(−(digits−8)) relative to its operands is treated as 0. That precision starts at 120 digits and rises, up to 480, when the rounding would hide a value. It is not a fixed snap at 10^(−112). A known magnitude of 10^(−432) still resolves. 10^(−433) is past the cap, and the screen says it could not verify. A power such as 10^(−400) records its decade when that still fits in 480 digits, and division carries that decade, so ln(1+10^(−400)), 0−10^(−400), and 0−1/10^400 keep the small term instead of a confident 0. Past that cap, 0−10^(−500) is negation and still prints the value. A logarithm the circuit collapses, such as ln(1−10^(−500)) or ln(1±exp(−1000)), says it could not verify instead of a confident 0. An exact 0 times a finite factor stays a certified 0. A finite result far below a value past float range is refused unless an enclosure of the circuit confirms it: ln(10^400), ln(10^(−400)), √(4×10^(−400)), hypot(−10^(−200), 3×10^(−200)), hypot(10^160, −1), hypot(10^400, 10^400), hypot(10^(−400), 10^400), and (exp(800)+1)−exp(800) are certified; (exp(1200)+1)−exp(1200) is past the 480-digit cap and stays refused. A sum, difference, product, quotient, or small integer power of decimal and integer literals that comes to 0, such as 0.1 + 0.2 − 0.3, 1/10 + 2/10 − 3/10, 0.1·3 − 0.3, 0.5² − 0.25, 1/3 + 2/3 − 1, or (2/3)² − 4/9, is tracked as an exact rational in `facts.ts` and resolves to an exact 0 (up to 200-digit numerators and denominators). Deep towers whose extra term is absorbed past working precision (e.g. `111E1E1E1EE11EE`, which differs from −1 by about 10^(−1656520), or `1111EE1E1E1EE11EE`, which differs by about 4.4×10^(−116)) or whose intermediate exponential overflows/underflows the decimal range (e.g. `111E1E1E1E1EE1E`) are refused ("could not verify") rather than certified as exact integers. Words whose displayed imaginary part comes from the lower-cut convention on the negative real axis (e.g. `111111E1EEEE11E1E1EEE` and `ln(−1)`) carry the "on or very near the branch cut" note in exact mode as well as float mode. A compare that hits the node limit says the same, and a too-large circuit does not also say it left the finite numbers. A zero that a series shortcut produced is not certified. A program word loaded or typed as words is not certified when an x, y or z field it reads is infinite or undefined, or may be, even where its gates give the right value, such as e^x at x = ∞; typing the expression still reads it. An infinity whose finite partner a gate drops, such as ln(ln(0))·i (−π + i∞) or exp of it (no limit), is not certified; so is any value computed from one, finite or not, even where it is right, such as 1/(ln(ln(0))·i).
 
 These float results stay wrong, and the flag is what publishes that. There is no second float formula for them:
 
@@ -80,113 +80,72 @@ What stays open:
 
 ## Ball says less than the retired point engine, 2026-12-01
 
-Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
+Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
 The block is the 2026-12-01 measurement and is not re-measured. Since then one row has closed: `atanh((10^(-100)*i))` now reads `1×10^−100i` under the ball engine (check 213).
 
 ```gap-rows
 mpmath 1.4.1
 rows 3275
-W1 42
+W1 1
 W2 56
 W3 10
 class	source	point	ball
-W1	i*((10^200+i)/(10^200-i)-1)	−2×10^−200 − 2×10^−400i	−2×10^−200 + (0 to 230 digits)i
-W1	((10^200+i)/(10^200-i)-1)*i	−2×10^−200 − 2×10^−400i	−2×10^−200 + (0 to 230 digits)i
-W1	((10^200+i)/(10^200-i)-1)	−2×10^−400 + 2×10^−200i	(0 to 230 digits) + 2×10^−200i
-W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 235 digits) + 0.5i
-W1	(tan((1))+(-5-10^(-300)*i))	−3.442592275345 − 1×10^−300i	−3.442592275345 + (0 to 230 digits)i
-W1	asin(atanh(((10^(-500))-(10^(-240)))))	−1×10^−240	0 to 231 digits
-W1	(((-5-10^(-300)*i))^(-1))	−0.2 + 4×10^−302i	−0.2 + (0 to 235 digits)i
-W1	(((0.3)/(-5-10^(-300)*i))+tan((-0)))	−0.06 + 1.2×10^−302i	−0.06 + (0 to 235 digits)i
-W1	tan(((-5-10^(-300)*i)*(2)))	−0.648360827459 − 2.840743525167×10^−300i	−0.648360827459 + (0 to 234 digits)i
-W1	(-5-10^(-300)*i)	−5 − 1×10^−300i	−5 + (0 to 237 digits)i
-W1	((10^(-236)+10^(-236)*i)+((1+10^(-16))/(-5-10^(-300)*i)))	−0.20000000000000002 + 1×10^−236i	−0.20000000000000002 + (0 to 234 digits)i
-W1	atanh((10^300))	1×10^−300 − 1.570796326795i	(0 to 231 digits) − 1.570796326795i
-W1	((-1)-(-5-10^(-300)*i))	4 + 1×10^−300i	4 + (0 to 235 digits)i
-W1	tanh(((10^(-236)+10^(-236)*i)+(1-10^(-200))))	0.761594155956 + 4.19974341614×10^−237i	0.761594155956 + (0 to 233 digits)i
-W1	((10^(-100)*i)/((0.1)*(-5-10^(-300)*i)))	−4×10^−401 − 2×10^−100i	(0 to 333 digits) − 2×10^−100i
-W1	((((-5-10^(-300)*i)/(3)))^(3))	−4.62962962963 − 2.777777777778×10^−300i	−4.62962962963 + (0 to 233 digits)i
-W1	((10^(-236)+10^(-236)*i)+((-0)-(1)))	−1 + 1×10^−236i	−1 + (0 to 235 digits)i
-W1	sin((-5-10^(-300)*i))	0.958924274663 − 2.836621854632×10^−301i	0.958924274663 + (0 to 233 digits)i
-W1	((-1)/(-5-10^(-300)*i))	0.2 − 4×10^−302i	0.2 + (0 to 238 digits)i
-W1	((-5-10^(-300)*i)-(10^(-236)+10^(-236)*i))	−5 − 1×10^−236i	−5 + (0 to 234 digits)i
-W1	sin(((-1)+(10^(-236)+10^(-236)*i)))	−0.841470984808 + 5.403023058681×10^−237i	−0.841470984808 + (0 to 235 digits)i
-W1	(((2)/(1-10^(-200)))+((-5-10^(-300)*i)/(2)))	−0.5 − 5×10^−301i	−0.49999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999998 + (0 to 233 digits)i
-W1	((3)*(-5-10^(-300)*i))	−15 − 3×10^−300i	−15 + (0 to 236 digits)i
-W1	((-5-10^(-300)*i)/(1))	−5 − 1×10^−300i	−5 + (0 to 237 digits)i
-W1	acos((10^(-236)+10^(-236)*i))	1.570796326795 − 1×10^−236i	1.570796326795 + (0 to 231 digits)i
-W1	(((-5-10^(-300)*i)*(1-10^(-200)))*((3)+(2)))	−25 − 5×10^−300i	−25 + (0 to 234 digits)i
-W1	tan(((1-10^(-200))-(-5-10^(-300)*i)))	−0.291006191385 + 1.084684603424×10^−300i	−0.291006191385 + (0 to 233 digits)i
-W1	tanh((-5-10^(-300)*i))	−0.999909204263 − 1.815832309438×10^−304i	−0.999909204263 + (0 to 236 digits)i
-W1	((-5-10^(-300)*i)-(0.5))	−5.5 − 1×10^−300i	−5.5 + (0 to 234 digits)i
-W1	((1)+tanh((-5-10^(-300)*i)))	0.000090795737 − 1.815832309438×10^−304i	0.000090795737 + (0 to 236 digits)i
-W1	cosh(((-5-10^(-300)*i)+(1+10^(-16))))	27.308232836016 + 2.728991719713×10^−299i	27.308232836016 + (0 to 230 digits)i
-W1	(((1-10^(-200))-(-1))-acos((10^(-236)+10^(-236)*i)))	0.429203673205 + 1×10^−236i	0.429203673205 + (0 to 231 digits)i
-W1	sinh(((-5-10^(-300)*i)/(0.1)))	−2.592352764294×10^21 − 2.592352764294×10^−278i	−2.592352764294×10^21 + (0 to 212 digits)i
-W1	((-5-10^(-300)*i)+(1))	−4 − 1×10^−300i	−4 + (0 to 234 digits)i
-W1	acos(((1+10^(-16))/(-5-10^(-300)*i)))	1.772154247585 − 4.082482904639×10^−302i	1.772154247585 + (0 to 231 digits)i
-W1	cosh(atan((-5-10^(-300)*i)))	2.101000478591 + 7.10675465327×10^−302i	2.101000478591 + (0 to 230 digits)i
-W1	(cos((-0))-cosh((-5-10^(-300)*i)))	−73.209948524788 − 7.420321057779×10^−299i	−73.209948524788 + (0 to 230 digits)i
-W1	(ln((-1+10^(-120)*i))*((3)+(-1)))	1×10^−240 + 6.28318530718i	(0 to 236 digits) + 6.28318530718i
-W1	sin(cos((-5-10^(-300)*i)))	0.279873350769 + 9.206027170326×10^−301i	0.279873350769 + (0 to 232 digits)i
-W1	acosh((10^(-236)+10^(-236)*i))	1×10^−236 + 1.570796326795i	(0 to 231 digits) + 1.570796326795i
-W1	((0.1)-(-5-10^(-300)*i))	5.1 + 1×10^−300i	5.1 + (0 to 235 digits)i
-W1	(((-1-10^(-120)*i))^(i))	23.140692632779 + 1.157034631639×10^−239i	23.140692632779 + (0 to 235 digits)i
-W2	(sin(1e-50)-1e-50)*1e150	−0.166666666667	−0.166666666667 + (0 to 84 digits)i
-W2	4*i+0.5*i	4.5i	(0 to 235 digits) + 4.5i
-W2	0.00005*i+4*i	4.00005i	(0 to 235 digits) + 4.00005i
-W2	6*i+(-6*i)	0	0 to 234 digits
-W2	(sin((1))-((3)*(exp(-1000))))	0.841470984808	0.841470984808 + (0 to 234 digits)i
+W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 475 digits) + 0.5i
+W2	(sin(1e-50)-1e-50)*1e150	−0.166666666667	−0.166666666667 + (0 to 324 digits)i
+W2	4*i+0.5*i	4.5i	(0 to 475 digits) + 4.5i
+W2	0.00005*i+4*i	4.00005i	(0 to 475 digits) + 4.00005i
+W2	6*i+(-6*i)	0	0 to 474 digits
+W2	(sin((1))-((3)*(exp(-1000))))	0.841470984808	0.841470984808 + (0 to 474 digits)i
 W2	(((-1))^(0.5))	i	(0 to 236 digits) + i
 W2	(((10^(-500))+(10^(-240)))*((10^(-130))+(0.1)))	1×10^−241	1×10^−241 + (0 to 478 digits)i
-W2	((((3*pi/2)-(pi/2)))^(0.5))	1.772453850906	1.772453850906 + (0 to 235 digits)i
+W2	((((3*pi/2)-(pi/2)))^(0.5))	1.772453850906	1.772453850906 + (0 to 475 digits)i
 W2	cos((((-1))^(0.5)))	1.543080634815	1.543080634815 + (0 to 236 digits)i
-W2	((1+i)+(-1))	i	(0 to 235 digits) + i
-W2	(((pi/4)/(ln(0)))-((pi/6)/(-i)))	−0.523598775598i	(0 to 235 digits) − 0.523598775598i
-W2	acosh((pi/4))	0.667457216028i	(0 to 235 digits) + 0.667457216028i
-W2	ln((((-i))^(0.5)))	−0.785398163397i	(0 to 236 digits) − 0.785398163397i
+W2	((1+i)+(-1))	i	(0 to 475 digits) + i
+W2	(((pi/4)/(ln(0)))-((pi/6)/(-i)))	−0.523598775598i	(0 to 475 digits) − 0.523598775598i
+W2	acosh((pi/4))	0.667457216028i	(0 to 475 digits) + 0.667457216028i
+W2	ln((((-i))^(0.5)))	−0.785398163397i	(0 to 476 digits) − 0.785398163397i
 W2	((10^(-400))-(1e-320))	−1×10^−320	−1×10^−320 + (0 to 477 digits)i
-W2	((-2+10^(-20)*i)+(2))	1×10^−20i	(0 to 235 digits) + 1×10^−20i
-W2	(acosh((2))+sqrt((1e-50)))	1.316957896925	1.316957896925 + (0 to 238 digits)i
+W2	((-2+10^(-20)*i)+(2))	1×10^−20i	(0 to 475 digits) + 1×10^−20i
+W2	(acosh((2))+sqrt((1e-50)))	1.316957896925	1.316957896925 + (0 to 478 digits)i
 W2	((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))	0.999948053256	0.999948053256 + (0 to 124 digits)i
-W2	(((-i)+(pi/6))+(i))	0.523598775598	0.523598775598 + (0 to 236 digits)i
+W2	(((-i)+(pi/6))+(i))	0.523598775598	0.523598775598 + (0 to 476 digits)i
 W2	atanh((10^(-100)*i))	1×10^−100i	(0 to 298 digits) + 1×10^−100i
-W2	acosh(((0.3)*((0.2)-(0.1))))	1.540791824971i	(0 to 235 digits) + 1.540791824971i
-W2	acos(((pi)*(3*pi/2)))	3.386929439036i	(0 to 229 digits) + 3.386929439036i
-W2	(((pi/2)-(3*pi/2))-(pi/3))	−4.188790204786	−4.188790204786 + (0 to 236 digits)i
-W2	(asinh((1.5))+exp((3)))	21.280300140475	21.280300140475 + (0 to 233 digits)i
-W2	((acosh((pi/4)))^(-1))	−1.498223370706i	(0 to 234 digits) − 1.498223370706i
-W2	((10^(-400))-((-0)-(0.1)))	0.1	0.1 + (0 to 237 digits)i
-W2	(acosh((-1))+(10^(-100)*i))	3.14159265359i	(0 to 235 digits) + 3.14159265359i
+W2	acosh(((0.3)*((0.2)-(0.1))))	1.540791824971i	(0 to 475 digits) + 1.540791824971i
+W2	acos(((pi)*(3*pi/2)))	3.386929439036i	(0 to 469 digits) + 3.386929439036i
+W2	(((pi/2)-(3*pi/2))-(pi/3))	−4.188790204786	−4.188790204786 + (0 to 476 digits)i
+W2	(asinh((1.5))+exp((3)))	21.280300140475	21.280300140475 + (0 to 473 digits)i
+W2	((acosh((pi/4)))^(-1))	−1.498223370706i	(0 to 474 digits) − 1.498223370706i
+W2	((10^(-400))-((-0)-(0.1)))	0.1	0.1 + (0 to 477 digits)i
+W2	(acosh((-1))+(10^(-100)*i))	3.14159265359i	(0 to 475 digits) + 3.14159265359i
 W2	(sinh(atanh((exp(-300))))-(10^(-240)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 388 digits)i
 W2	(((10^(-500))+(10^(-240)))/(((10^(-130)))^(1)))	1×10^−110	1×10^−110 + (0 to 347 digits)i
-W2	((-2-10^(-20)*i)+(-2+10^(-20)*i))	−4	−4 + (0 to 235 digits)i
-W2	(exp((-inf))+((pi)*(pi/4)))	2.467401100272	2.467401100272 + (0 to 235 digits)i
-W2	acos((((pi)+(0.3))*acosh((1.5))))	1.867173071883i	(0 to 225 digits) + 1.867173071883i
-W2	(acosh((((0.2))^(-1)))+(pi/2))	3.863227996356	3.863227996356 + (0 to 236 digits)i
-W2	tanh(((3*pi/2)+(pi/2)))	0.99999302534	0.99999302534 + (0 to 234 digits)i
-W2	((-2-10^(-20)*i)*(-2+10^(-20)*i))	4.0000000000000000000000000000000000000001	4.0000000000000000000000000000000000000001 + (0 to 236 digits)i
-W2	((((0.1))^(-1))+acos((-0)))	11.570796326795	11.570796326795 + (0 to 236 digits)i
+W2	((-2-10^(-20)*i)+(-2+10^(-20)*i))	−4	−4 + (0 to 475 digits)i
+W2	(exp((-inf))+((pi)*(pi/4)))	2.467401100272	2.467401100272 + (0 to 475 digits)i
+W2	acos((((pi)+(0.3))*acosh((1.5))))	1.867173071883i	(0 to 465 digits) + 1.867173071883i
+W2	(acosh((((0.2))^(-1)))+(pi/2))	3.863227996356	3.863227996356 + (0 to 476 digits)i
+W2	tanh(((3*pi/2)+(pi/2)))	0.99999302534	0.99999302534 + (0 to 474 digits)i
+W2	((-2-10^(-20)*i)*(-2+10^(-20)*i))	4.0000000000000000000000000000000000000001	4.0000000000000000000000000000000000000001 + (0 to 476 digits)i
+W2	((((0.1))^(-1))+acos((-0)))	11.570796326795	11.570796326795 + (0 to 476 digits)i
 W2	(acos((10^(-130)))-((exp(-1000))-(0.5)))	2.070796326795	2.070796326795 + (0 to 388 digits)i
-W2	acosh(((-2+10^(-20)*i)*(-2-10^(-20)*i)))	2.063437068896	2.063437068896 + (0 to 231 digits)i
-W2	(tanh((-1))+(1e-50))	−0.761594155956	−0.761594155956 + (0 to 238 digits)i
+W2	acosh(((-2+10^(-20)*i)*(-2-10^(-20)*i)))	2.063437068896	2.063437068896 + (0 to 471 digits)i
+W2	(tanh((-1))+(1e-50))	−0.761594155956	−0.761594155956 + (0 to 478 digits)i
 W2	((((-1))^(0.5))*(10^(-500)))	1×10^−500i	(0 to 736 digits) + 1×10^−500i
-W2	cos(((-i)*(pi)))	11.591953275522	11.591953275522 + (0 to 233 digits)i
+W2	cos(((-i)*(pi)))	11.591953275522	11.591953275522 + (0 to 473 digits)i
 W2	atan((atanh((exp(-300)))+(1e-320)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 387 digits)i
-W2	acosh(((1+10^(-16))*(0.5)))	1.047197551197i	(0 to 234 digits) + 1.047197551197i
+W2	acosh(((1+10^(-16))*(0.5)))	1.047197551197i	(0 to 475 digits) + 1.047197551197i
 W2	(asinh((exp(-300)))-(exp(-1000)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 907 digits)i
 W2	(((((10^(-400))/(-1))*((1e-320)+(exp(-1000)))))^(0.5))	1×10^−360i	(0 to 832 digits) + 1×10^−360i
-W2	(asinh((3))+(((1e-320))^(0)))	2.818446459232	2.818446459232 + (0 to 233 digits)i
-W2	((1+i)/(-1-i))	−1	−1 + (0 to 240 digits)i
-W2	asin(((-1)+(1+i)))	0.88137358702i	(0 to 231 digits) + 0.88137358702i
-W2	(((10^(-236)+10^(-236)*i))^(2))	2×10^−472i	(0 to 703 digits) + 2×10^−472i
+W2	(asinh((3))+(((1e-320))^(0)))	2.818446459232	2.818446459232 + (0 to 473 digits)i
+W2	((1+i)/(-1-i))	−1	−1 + (0 to 480 digits)i
+W2	asin(((-1)+(1+i)))	0.88137358702i	(0 to 471 digits) + 0.88137358702i
+W2	(((10^(-236)+10^(-236)*i))^(2))	2×10^−472i	(0 to 943 digits) + 2×10^−472i
 W2	acosh((1e-320))	1.570796326795i	(0 to 475 digits) + 1.570796326795i
-W2	acos(((pi)/(pi)))	0	0 to 118 digits
-W2	acosh((((-1))^(i)))	1.527568947296i	(0 to 235 digits) + 1.527568947296i
+W2	acos(((pi)/(pi)))	0	0 to 238 digits
+W2	acosh((((-1))^(i)))	1.527568947296i	(0 to 475 digits) + 1.527568947296i
 W2	((((-1)-(1)))^(0.5))	1.414213562373i	(0 to 236 digits) + 1.414213562373i
-W2	(((-1+10^(-120)*i)-(0.1))+(-1-10^(-120)*i))	−2.1	−2.1 + (0 to 234 digits)i
-W2	((10^(-400))+(10^(-130)))	1×10^−130	1×10^−130 + (0 to 237 digits)i
+W2	(((-1+10^(-120)*i)-(0.1))+(-1-10^(-120)*i))	−2.1	−2.1 + (0 to 474 digits)i
+W2	((10^(-400))+(10^(-130)))	1×10^−130	1×10^−130 + (0 to 477 digits)i
 W2	((((((-1))^(0.5))/cosh((-i))))^(3))	−6.340004074776i	(0 to 233 digits) − 6.340004074776i
 W2	(((exp(800))+(10^(-240)))-(exp(-300)))	2.726374572113×10^347	2.726374572113×10^347 + (0 to 124 digits)i
 W3	((2)/(-2+10^(-20)*i))	−0.999999999999999999999999999999999999999975 − 5×10^−21i	−0.99999999999999999999999999999999999999998 − 5×10^−21i

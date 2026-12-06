@@ -61,14 +61,10 @@ const IMPORTS_EXACT: readonly string[] = [
   "lib/eml/checks/201-wire-sum-notes.ts",
   "lib/eml/checks/99-followups-and-recognitions.ts",
   "lib/eml/checks/_helpers.ts",
-  "lib/eml/golf-value.ts",
   "scripts/eml-golf-slow.ts",
   "scripts/eml-rebuild.ts",
   "scripts/fresh-exact.ts",
-  "scripts/wire-diagnostic-detailed.ts",
-  "scripts/wire-diagnostic.ts",
   "tools/ball-measure/measure.ts",
-  "tools/fuzz/fuzz.ts",
 ];
 
 /** Files that select the point engine: a "point" literal beside an import of packed-eval. */
