@@ -346,10 +346,14 @@ export function casinh(z: C): C {
 }
 
 /**
- * Principal arccosh. Real x < −1 keeps a positive real part and imag +π.
+ * Principal arccosh. A real on (−∞, 1] takes the upper bank, the value
+ * mpmath returns: x ≤ −1 is acosh(|x|) + iπ, and −1 < x < 1 is +i·acos(x).
+ * Unary minus leaves Im −0. That zero is still on the cut, so it is read
+ * as +0; a nonzero imaginary part keeps the side it came from.
  */
 export function cacosh(z: C): C {
   if (Number.isNaN(z.re) || Number.isNaN(z.im)) return { re: NaN, im: NaN };
+  if (Object.is(z.im, -0)) z = { re: z.re, im: 0 };
   const ax = Math.abs(z.re);
   const ay = Math.abs(z.im);
   if (ax > LARGE || ay > LARGE) {
