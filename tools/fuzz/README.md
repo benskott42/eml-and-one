@@ -60,7 +60,22 @@ EML_STRIP_MUTANT=weaker npx tsx tools/fuzz/strip-facts.ts
 EML_STRIP_MUTANT=bound-excludes npx tsx tools/fuzz/strip-facts.ts
 ```
 
-`bound-excludes` forges a 12-digit bound that does not contain the certified value. That exits 1. A bound that contains the value does not.
+`bound-excludes` forges a 12-digit bound that does not contain the certified value. That exits 1. A bound that contains the value does not. `EML_STRIP_MUTANT=stale` lists a row that did not change a certified value and exits 1.
+
+## Filed tripwire failures
+
+`lib/eml/checks/218-filed-negative-zero.json` is the route-agreement list. `tools/fuzz/fixtures/strip-filed.json` is the permission-strip list. `tools/fuzz/fixtures/key-check-filed.json` is the key-check list for `fuzz.ts`, `containment.ts`, and the 389-row strip set. Each list is exact: an unlisted failure exits 1, and a listed id that did not fail exits 1.
+
+```bash
+EML_218_MUTANT=1 EML_ONLY_BLOCK=218 npx tsx lib/eml/check.ts
+EML_218_MUTANT=swap EML_ONLY_BLOCK=218 npx tsx lib/eml/check.ts
+EML_STRIP_MUTANT=value npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_STRIP_MUTANT=stale npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_KEY_FILED_MUTANT=unlisted npx tsx tools/fuzz/fuzz.ts --count 1
+EML_KEY_FILED_MUTANT=stale npx tsx tools/fuzz/fuzz.ts --count 1
+EML_KEY_FILED_MUTANT=unlisted npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_KEY_FILED_MUTANT=stale npx tsx tools/fuzz/strip-facts.ts --limit 1
+```
 
 `--obligations` strips one obligation kind at a time over that same set and writes which kinds change a certified value. A weaker certificate or a refusal does not. The report fixes nothing and is not a stage-5 classification.
 

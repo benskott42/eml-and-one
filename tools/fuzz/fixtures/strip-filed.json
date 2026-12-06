@@ -1,0 +1,6 @@
+{
+  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+  "tripwire": "strip",
+  "note": "Different certified values from tools/fuzz/strip-facts.ts on the named 389-row set, measured on this main. Empty means that run found none. An unlisted fixture id exits 1. A listed id that did not fail exits 1. A weaker certificate or a refusal is not a failure.",
+  "rows": []
+}

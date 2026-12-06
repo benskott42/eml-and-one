@@ -15,6 +15,9 @@
  * certified row and the process exits 1. EML_STRIP_MUTANT=weaker forges a
  * refusal there and the process still exits 0. EML_STRIP_MUTANT=bound-excludes
  * forges a bound that does not contain the certified value and exits 1.
+ * EML_STRIP_MUTANT=stale lists a row that did not change a certified value
+ * and exits 1. A listed different value does not. A KeyCheckTripwire on this
+ * set is filed in fixtures/key-check-filed.json under strip, not here.
  *
  * `--obligations` strips one obligation kind at a time and writes the
  * load-bearing report. It does not change this default command.
@@ -25,19 +28,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import Decimal from "decimal.js";
 import { dropEnclosureCache } from "../../lib/eml/ball-report";
 import { NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, suspendObligation, suspendPermissionAndHints, UNCLASSIFIED_FIELDS } from "../../lib/eml/fact-strip";
+import { KeyCheckTripwire } from "../../lib/eml/key-check";
 import { isolateCircuit, type Node } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
 import { compileExpression } from "../../lib/eml/parse";
 import { reportText, type ExactReport } from "../../lib/eml/report";
 import { generateFuzzCases, generateSumNoteCases } from "./generate";
 import { FIXTURE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
+import { FILED_ON, filedGap } from "./filed-exact";
 import { certified, stripVerdict, type StripVerdict } from "./strip-rule";
 
 export const STRIP_SET_NAME = "generateFuzzCases(40,1)+generateSumNoteCases(40,1)+near-cut-vectors";
 const MEASURED_ON = "0d38072ec7fddbf383255e757631328171f1e37d";
 
 export type StripRow = { fixtureId: string; set: string; source: string };
-export type StripMutant = "value" | "weaker" | "bound-excludes";
+export type StripMutant = "value" | "weaker" | "bound-excludes" | "stale";
 
 export type StripResult = {
   exitCode: number;
@@ -124,6 +129,7 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
   };
   const different: StripResult["different"] = [];
   const recorded: { fixtureId: string; set: string; source: string; verdict: string; before: string; after: string }[] = [];
+  const keyHits: { fixtureId: string; source: string; observed: string }[] = [];
   let planted = false;
   for (const row of options.rows) {
     const outcome = (() => {
@@ -138,7 +144,7 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
           } finally {
             suspended.restore();
           }
-          if (options.mutant && !planted && certified(before)) {
+          if (options.mutant && options.mutant !== "stale" && !planted && certified(before)) {
             planted = true;
             after =
               options.mutant === "value" ? forgeDifferent(before) : options.mutant === "weaker" ? forgeRefusal(before) : forgeBoundExcludes(before);
@@ -153,29 +159,84 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
           return { verdict: stripVerdict(before, after), beforeText: textOf(before), afterText: textOf(after) };
         });
       } catch (err) {
+        if (err instanceof KeyCheckTripwire) {
+          keyHits.push({ fixtureId: row.fixtureId, source: row.source, observed: err.message });
+          log(`KEY CHECK ${row.fixtureId} ${row.source}: ${err.message}`);
+          return { verdict: "key" as const, beforeText: "key check", afterText: err.message };
+        }
         const reason = err instanceof Error ? err.message : String(err);
         log(`FAIL strip error ${row.fixtureId} ${reason}`);
         return { verdict: "error" as const, beforeText: "error", afterText: "error" };
       }
     })();
     const { verdict, beforeText, afterText } = outcome;
-    counts[verdict] += 1;
-    recorded.push({ fixtureId: row.fixtureId, set: row.set, source: row.source, verdict, before: beforeText, after: afterText });
-    if (verdict === "different") {
-      different.push({ fixtureId: row.fixtureId, source: row.source, before: beforeText, after: afterText });
-      log(`FAIL strip different certified value ${row.fixtureId} before ${beforeText} after ${afterText}`);
+    if (verdict === "key") {
+      recorded.push({ fixtureId: row.fixtureId, set: row.set, source: row.source, verdict: "key-check", before: beforeText, after: afterText });
+    } else {
+      counts[verdict] += 1;
+      recorded.push({ fixtureId: row.fixtureId, set: row.set, source: row.source, verdict, before: beforeText, after: afterText });
+      if (verdict === "different") different.push({ fixtureId: row.fixtureId, source: row.source, before: beforeText, after: afterText });
     }
   }
-  if (options.mutant && !planted) {
+  if (options.mutant && options.mutant !== "stale" && !planted) {
     counts.error += 1;
     log(`FAIL strip mutant found no certified row`);
   }
+  const filed = readStripFiled();
+  let listed = filed.rows;
+  if (filed.measuredOn !== MEASURED_ON) {
+    counts.error += 1;
+    log(`FAIL strip filed list names a different main ${filed.measuredOn}`);
+  }
+  if (options.mutant === "stale") {
+    const quiet = options.rows.find((row) => !different.some((item) => item.fixtureId === row.fixtureId));
+    const id = quiet?.fixtureId ?? "strip-stale-plant";
+    listed = [...listed, { fixtureId: id, source: quiet?.source ?? "", observed: "planted stale" }];
+    log(`STRIP MUTANT stale listed ${id} which did not change a certified value`);
+  }
+  const rowIds = new Set(options.rows.map((row) => row.fixtureId));
+  const listedHere = options.setName === STRIP_SET_NAME ? listed : listed.filter((row) => rowIds.has(row.fixtureId));
+  const gap = filedGap(
+    different.map((row) => row.fixtureId),
+    listedHere.map((row) => row.fixtureId),
+  );
+  const unlisted = new Set(gap.unlisted);
+  for (const row of different) {
+    if (unlisted.has(row.fixtureId)) log(`FAIL strip different certified value ${row.fixtureId} before ${row.before} after ${row.after}`);
+    else log(`FILED strip ${row.fixtureId} before ${row.before} after ${row.after}`);
+  }
+  for (const id of gap.stale) log(`FAIL strip stale ${id}`);
+  const keyFiled = readKeyStripFiled();
+  if (keyFiled.measuredOn !== FILED_ON) {
+    counts.error += 1;
+    log(`FAIL key check filed list names a different main ${keyFiled.measuredOn}`);
+  }
+  const keyListedHere = options.setName === STRIP_SET_NAME ? keyFiled.strip : keyFiled.strip.filter((row) => rowIds.has(row.fixtureId));
+  let keyListed = keyListedHere.map((row) => row.fixtureId);
+  const keyMutant = process.env.EML_KEY_FILED_MUTANT;
+  if (keyMutant === "unlisted") {
+    keyHits.push({ fixtureId: "key-unlisted-plant", source: "1", observed: "planted unlisted KeyCheckTripwire" });
+    log("KEY MUTANT unlisted planted key-unlisted-plant");
+  } else if (keyMutant === "stale") {
+    keyListed = [...keyListed, "key-stale-plant"];
+    log("KEY MUTANT stale listed key-stale-plant which did not trip");
+  } else if (keyMutant) {
+    counts.error += 1;
+    log(`FAIL key check unknown mutant ${keyMutant}`);
+  }
+  const keyGap = filedGap(
+    keyHits.map((hit) => hit.fixtureId),
+    keyListed,
+  );
+  for (const id of keyGap.unlisted) log(`FAIL key check unlisted ${id}`);
+  for (const id of keyGap.stale) log(`FAIL key check stale ${id}`);
   log(
     `strip set ${options.setName ?? "custom"} rows ${options.rows.length} ` +
       `same ${counts.same} weaker ${counts.weaker} refined ${counts.refined} refused ${counts.refused} ` +
       `uncertified ${counts.uncertified} different ${counts.different} error ${counts.error}`,
   );
-  const exitCode = counts.error > 0 ? 2 : counts.different > 0 ? 1 : 0;
+  const exitCode =
+    counts.error > 0 ? 2 : gap.unlisted.length > 0 || gap.stale.length > 0 || keyGap.unlisted.length > 0 || keyGap.stale.length > 0 ? 1 : 0;
   if (options.jsonPath) {
     writeFileSync(
       options.jsonPath,
@@ -388,6 +449,18 @@ function parseFlag(argv: readonly string[], flag: string): string {
   return "";
 }
 
+type StripFiledRow = { fixtureId: string; source?: string; observed?: string };
+
+function readStripFiled(): { measuredOn: string; rows: StripFiledRow[] } {
+  const path = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "strip-filed.json");
+  return JSON.parse(readFileSync(path, "utf8")) as { measuredOn: string; rows: StripFiledRow[] };
+}
+
+function readKeyStripFiled(): { measuredOn: string; strip: StripFiledRow[] } {
+  const path = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "key-check-filed.json");
+  return JSON.parse(readFileSync(path, "utf8")) as { measuredOn: string; strip: StripFiledRow[] };
+}
+
 function parseLimit(argv: readonly string[]): number | undefined {
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--limit" && argv[i + 1]) return Number(argv[i + 1]);
@@ -406,7 +479,7 @@ const invoked = process.argv[1] !== undefined && import.meta.url === pathToFileU
 if (invoked) {
   const argv = process.argv.slice(2);
   const mutantEnv = process.env.EML_STRIP_MUTANT;
-  const mutant = mutantEnv === "value" || mutantEnv === "weaker" || mutantEnv === "bound-excludes" ? mutantEnv : undefined;
+  const mutant = mutantEnv === "value" || mutantEnv === "weaker" || mutantEnv === "bound-excludes" || mutantEnv === "stale" ? mutantEnv : undefined;
   if (mutantEnv && !mutant) {
     console.error(`FAIL strip unknown mutant ${mutantEnv}`);
     process.exit(2);

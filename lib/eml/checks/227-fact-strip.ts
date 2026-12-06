@@ -33,7 +33,9 @@ const checkModule: CheckModule = {
     if (weaker.exitCode !== 0) ctx.fail("FAIL check 227 weaker mutant exit", weaker.exitCode, weaker.lines.join("\n"));
     const bound = runStrip({ rows, mutant: "bound-excludes", setName: "plant" });
     if (bound.exitCode !== 1) ctx.fail("FAIL check 227 bound-excludes mutant exit", bound.exitCode, bound.lines.join("\n"));
-    else console.log("check 227 strip rule: different value fails, a containing bound or a refusal does not");
+    const stale = runStrip({ rows, mutant: "stale", setName: "plant" });
+    if (stale.exitCode !== 1) ctx.fail("FAIL check 227 stale mutant exit", stale.exitCode, stale.lines.join("\n"));
+    else console.log("check 227 strip rule: unlisted difference fails, a stale filed id fails, a containing bound or a refusal does not");
   },
 };
 

@@ -4,6 +4,8 @@
   "rows": [
     {
       "fixtureId": "218-neg0-1-over-x-times-neg1",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
       "source": "1/(x*(-1))",
       "fields": { "x": "0" },
       "routes": {
@@ -22,6 +24,8 @@
     },
     {
       "fixtureId": "218-neg0-exp-1-over-x-times-neg1",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
       "source": "exp(1/(x*(-1)))",
       "fields": { "x": "0" },
       "routes": {
@@ -40,6 +44,8 @@
     },
     {
       "fixtureId": "218-neg0-1-over-xy",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
       "source": "1/(x*y)",
       "fields": { "x": "0", "y": "-1" },
       "routes": {

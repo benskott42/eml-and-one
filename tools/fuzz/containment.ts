@@ -8,12 +8,15 @@
  * Usage:
  *   npx tsx tools/fuzz/containment.ts [--count 500] [--seed 201] [--max-nodes 80000] [--json containment.json]
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import type Decimal from "decimal.js";
 import { engineEnclose, type BallCompOut } from "../../lib/eml/ball-engine";
 import { KeyCheckTripwire, syncKeyCheck } from "../../lib/eml/key-check";
 import { structuralRefusal } from "../../lib/eml/ball-report";
 import { compileExpression } from "../../lib/eml/parse";
+import { FILED_ON, filedGap } from "./filed-exact";
 import { generateFuzzCases } from "./generate";
 
 const PRECISIONS = [40, 60, 80, 120, 180, 240, 320, 480] as const;
@@ -97,7 +100,8 @@ let errors = 0;
 
 const t0 = performance.now();
 
-for (const item of cases) {
+const keyHits: { fixtureId: string; source: string; observed: string }[] = [];
+cases.forEach((item, i) => {
   const P = PRECISIONS[Math.floor(rand() * PRECISIONS.length)] as number;
   const words = rand() < 0.5;
   try {
@@ -113,7 +117,7 @@ for (const item of cases) {
         ok: false,
         reason: `structural:${refusal}`,
       });
-      continue;
+      return;
     }
 
     const enc = engineEnclose(node, {}, P, {
@@ -132,7 +136,7 @@ for (const item of cases) {
         ok: false,
         reason: enc.reason,
       });
-      continue;
+      return;
     }
 
     const allFinite =
@@ -151,7 +155,7 @@ for (const item of cases) {
         ok: true,
         finite: false,
       });
-      continue;
+      return;
     }
 
     finite += 1;
@@ -168,8 +172,11 @@ for (const item of cases) {
       })),
     });
   } catch (err) {
-    if (err instanceof KeyCheckTripwire) console.error(`KEY CHECK ${item.source}: ${err.message}`);
-    errors += 1;
+    if (err instanceof KeyCheckTripwire) {
+      const fixtureId = `containment-${i}`;
+      keyHits.push({ fixtureId, source: item.source, observed: err.message });
+      console.error(`KEY CHECK ${fixtureId} ${item.source}: ${err.message}`);
+    } else errors += 1;
     rows.push({
       category: item.category,
       source: item.source,
@@ -179,11 +186,11 @@ for (const item of cases) {
       reason: err instanceof Error ? err.message : String(err),
     });
   }
-}
+});
 
 const elapsedMs = Math.round(performance.now() - t0);
 console.log(
-  `containment seed=${seed} count=${cases.length} (${elapsedMs}ms): finite=${finite} nonfinite=${nonfinite} refused=${refused} structural=${structural} errors=${errors}`,
+  `containment seed=${seed} count=${cases.length} (${elapsedMs}ms): finite=${finite} nonfinite=${nonfinite} refused=${refused} structural=${structural} errors=${errors} keyChecks=${keyHits.length}`,
 );
 
 if (jsonOut) {
@@ -194,4 +201,18 @@ if (jsonOut) {
   );
 }
 
-process.exit(errors > 0 ? 1 : 0);
+const keyFiled = JSON.parse(readFileSync(`${dirname(fileURLToPath(import.meta.url))}/fixtures/key-check-filed.json`, "utf8")) as {
+  measuredOn: string;
+  containment: { fixtureId: string }[];
+};
+if (keyFiled.measuredOn !== FILED_ON) {
+  console.error(`FAIL key check filed list names a different main ${keyFiled.measuredOn}`);
+  process.exit(2);
+}
+const gap = filedGap(
+  keyHits.map((hit) => hit.fixtureId),
+  keyFiled.containment.map((row) => row.fixtureId),
+);
+for (const id of gap.unlisted) console.error(`FAIL key check unlisted ${id}`);
+for (const id of gap.stale) console.error(`FAIL key check stale ${id}`);
+process.exit(errors > 0 || gap.unlisted.length > 0 || gap.stale.length > 0 ? 1 : 0);
