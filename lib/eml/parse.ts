@@ -592,6 +592,12 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
     const hasZero = outZero || parts.some((part) => zero(part) !== null);
     if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
+    // (+0+0i)·i is −0+(+0)i (Annex G G.5.1). A real +0·i is +0i. Both fold to the
+    // shared +0 leaf, so a complex zero times ±i must not certify that leaf.
+    const taintedZero = parts.some((part, k) => tainted[k] === true && zero(part) !== null);
+    if (taintedZero && parts.some((part) => unitImagFactor(part) !== 0 || lowerImagFactor(part))) {
+      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    }
     // +0 times positive reals and at most one ±i is +0 in every grouping and algorithm.
     // A marked zero times −i is not: −i is −0 − i, and −0 − (±0) is either zero.
     let units = 0;
