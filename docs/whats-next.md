@@ -14,9 +14,6 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 - **The nightly fuzz** (`.github/workflows/fuzz.yml`). It has found real wrong certificates that the
   fixed corpus did not contain. Before merging an engine or wire change, run several fresh seeds.
-- **The nightly can fail with nothing wrong.** The 480-digit retry (#198) is capped at 2 s, so a slow
-  runner can read "0 to 230 digits" where a later reading shows 470. Both bounds are true; the fuzz
-  compares them as text.
 
 ## Open work
 

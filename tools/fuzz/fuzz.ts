@@ -10,12 +10,17 @@
  * generated infinite, tiny and huge sums (generate.ts, generateSumNoteCases).
  * Those are not in the JSON rows the mpmath oracle reads.
  *
+ * A certified reading that only tightens a "0 to N digits" bound (the 480-digit
+ * climb runs out of its 2 s cap, then a later reading finishes it) is the same
+ * certificate. The parts used for that comparison are not written to the JSON.
+ *
  * Usage:
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ExactParts } from "../../lib/eml/exact-parts";
 import { KeyCheckTripwire, syncKeyCheck } from "../../lib/eml/key-check";
 import { isolateCircuit } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
@@ -25,6 +30,7 @@ import { reportText } from "../../lib/eml/report";
 import { packCircuit, unpackCircuit } from "../../lib/eml/wire";
 import { FILED_ON, filedGap } from "./filed-exact";
 import { generateFuzzCases, generateSumNoteCases } from "./generate";
+import { readingsAgree, type Reading } from "./same-reading";
 
 type FuzzRow = {
   category: string;
@@ -42,6 +48,9 @@ type FuzzRow = {
   lateWireStatus?: string;
   lateWireExact?: string;
   lateMismatch?: boolean;
+  /** In-memory only. Stripped before the oracle JSON is written. */
+  parts?: ExactParts;
+  wireParts?: ExactParts;
 };
 
 /** How many expressions the delayed pass compiles before it reads the first. */
@@ -67,11 +76,12 @@ function parseFlags(argv: string[]) {
   return { count, seed, maxNodes, timeoutMs, jsonOut };
 }
 
-function summarizeReport(report: ReturnType<typeof engineReport>) {
-  if (report.unverified) return { status: "unverified" as const, exact: "—" };
+function summarizeReport(report: ReturnType<typeof engineReport>): Reading & { singular?: string } {
+  if (report.unverified) return { status: "unverified", exact: "—" };
   const exact = reportText(report).replace(/\u200b/g, "");
-  if (report.singular !== null) return { status: "singular" as const, exact, singular: report.singular };
-  return { status: "certified" as const, exact };
+  const parts = report.parts;
+  if (report.singular !== null) return { status: "singular", exact, singular: report.singular, ...(parts ? { parts } : {}) };
+  return { status: "certified", exact, ...(parts ? { parts } : {}) };
 }
 
 /** The page's reading of a node, then the worker's: packed now, unpacked in a fresh circuit. */
@@ -106,17 +116,18 @@ function readImmediate(cases: readonly { category: string; source: string }[], p
     const fixtureId = `${prefix}-${i}`;
     try {
       const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
-      const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
+      const mismatch = !readingsAgree(direct, wire);
       return {
         category: item.category,
         source: item.source,
-        status: direct.status,
+        status: direct.status as FuzzRow["status"],
         exact: direct.exact,
+        ...(direct.parts ? { parts: direct.parts } : {}),
         ...(direct.status === "certified" && directRep.value.re.isFinite() && directRep.value.im.isFinite()
           ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
           : {}),
         ...(directRep.singular ? { singular: directRep.singular } : {}),
-        ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true } : {}),
+        ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true, ...(wire.parts ? { wireParts: wire.parts } : {}) } : {}),
       };
     } catch (err) {
       if (err instanceof KeyCheckTripwire) noteKeyHit(fixtureId, item.source, err.message);
@@ -150,14 +161,15 @@ function readDelayed(rows: FuzzRow[], prefix: string, after?: string): void {
         if (err instanceof KeyCheckTripwire) noteKeyHit(`${prefix}-${at + k}`, row.source, err.message);
         late = null;
       }
-      const wireStatus = row.wireMismatch ? row.wireStatus : row.status;
-      const wireExact = row.wireMismatch ? row.wireExact : row.exact;
+      const wireReading: Reading = {
+        status: row.wireMismatch ? (row.wireStatus ?? row.status) : row.status,
+        exact: row.wireMismatch ? row.wireExact : row.exact,
+        parts: row.wireMismatch ? row.wireParts : row.parts,
+      };
       const same =
         late !== null &&
-        late.direct.status === row.status &&
-        late.direct.exact === row.exact &&
-        late.wire.status === wireStatus &&
-        late.wire.exact === wireExact;
+        readingsAgree({ status: row.status, exact: row.exact, parts: row.parts }, late.direct) &&
+        readingsAgree(wireReading, late.wire);
       if (same) return;
       row.lateMismatch = true;
       row.lateStatus = late?.direct.status ?? "error";
@@ -210,11 +222,18 @@ for (const row of everyRow.filter((r) => r.lateMismatch)) {
   );
 }
 
+function forOracle(row: FuzzRow): FuzzRow {
+  const copy = { ...row };
+  delete copy.parts;
+  delete copy.wireParts;
+  return copy;
+}
+
 if (jsonOut) {
-  const noteFailures = noteRows.filter((r) => r.wireMismatch || r.lateMismatch);
+  const noteFailures = noteRows.filter((r) => r.wireMismatch || r.lateMismatch).map(forOracle);
   writeFileSync(
     jsonOut,
-    `${JSON.stringify({ seed, count: rows.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, lateMismatches, noteCount: noteRows.length, noteErrors, noteWireMismatches, noteLateMismatches, noteFailures, rows }, null, 2)}\n`,
+    `${JSON.stringify({ seed, count: rows.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, lateMismatches, noteCount: noteRows.length, noteErrors, noteWireMismatches, noteLateMismatches, noteFailures, rows: rows.map(forOracle) }, null, 2)}\n`,
     "utf8",
   );
 }
