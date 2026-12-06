@@ -11,6 +11,7 @@
 import { writeFileSync } from "node:fs";
 import type Decimal from "decimal.js";
 import { engineEnclose, type BallCompOut } from "../../lib/eml/ball-engine";
+import { KeyCheckTripwire, syncKeyCheck } from "../../lib/eml/key-check";
 import { structuralRefusal } from "../../lib/eml/ball-report";
 import { compileExpression } from "../../lib/eml/parse";
 import { generateFuzzCases } from "./generate";
@@ -80,6 +81,10 @@ function compJson(c: BallCompOut): CompJson {
 }
 
 const { count, seed, maxNodes, timeoutMs, jsonOut } = parseFlags(process.argv.slice(2));
+// The key-check tripwire is on for fuzz and off for production. An explicit
+// EML_KEY_CHECK=0 leaves it off.
+if (process.env.EML_KEY_CHECK === undefined) process.env.EML_KEY_CHECK = "1";
+syncKeyCheck();
 const cases = generateFuzzCases(count, seed);
 const rand = mulberry32((seed ^ 0x9e3779b9) >>> 0);
 const rows: ContainmentRow[] = [];
@@ -163,6 +168,7 @@ for (const item of cases) {
       })),
     });
   } catch (err) {
+    if (err instanceof KeyCheckTripwire) console.error(`KEY CHECK ${item.source}: ${err.message}`);
     errors += 1;
     rows.push({
       category: item.category,

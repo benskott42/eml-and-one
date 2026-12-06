@@ -14,6 +14,7 @@
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
  */
 import { writeFileSync } from "node:fs";
+import { KeyCheckTripwire, syncKeyCheck } from "../../lib/eml/key-check";
 import { isolateCircuit } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
 import type { Node } from "../../lib/eml/node";
@@ -84,6 +85,12 @@ function readBoth(node: Node, maxNodes: number, timeoutMs: number) {
 
 const { count, seed, maxNodes, timeoutMs, jsonOut } = parseFlags(process.argv.slice(2));
 
+// The key-check tripwire is on for fuzz and off for production. An explicit
+// EML_KEY_CHECK=0 leaves it off.
+if (process.env.EML_KEY_CHECK === undefined) process.env.EML_KEY_CHECK = "1";
+syncKeyCheck();
+let keyCheckHits = 0;
+
 /** Compile each expression and read it at once. */
 function readImmediate(cases: readonly { category: string; source: string }[]): FuzzRow[] {
   return cases.map((item): FuzzRow => {
@@ -101,7 +108,11 @@ function readImmediate(cases: readonly { category: string; source: string }[]): 
         ...(directRep.singular ? { singular: directRep.singular } : {}),
         ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true } : {}),
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof KeyCheckTripwire) {
+        keyCheckHits += 1;
+        console.error(`KEY CHECK ${item.source}: ${err.message}`);
+      }
       return { category: item.category, source: item.source, status: "error" };
     }
   });
@@ -200,4 +211,4 @@ if (jsonOut) {
   );
 }
 
-process.exit(everyRow.some((r) => r.wireMismatch || r.lateMismatch) ? 1 : 0);
+process.exit(keyCheckHits > 0 || everyRow.some((r) => r.wireMismatch || r.lateMismatch) ? 1 : 0);
