@@ -1487,7 +1487,7 @@ export function engineEnclose(
   const memo = new Map<Node, Ball[]>();
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
-  const opFallback = new Set<Node>();
+  const opFallback = new Set<Node>(), signRead = new Set<Node>();
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -2005,6 +2005,14 @@ export function engineEnclose(
           // certify the wrong sign (ln(0) + a tiny prints +∞).
           const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
           if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
+          // div, inv and sqrt are proved only up to the sign of a zero. The gate
+          // walk subtracts ln of that zero from an exponential and rebuilds it as
+          // +0: ln drops the branch once the value is +∞, and exp(−∞) is +0.
+          // Mark the word. After its gates run, refuse only if that result reads
+          // the sign (an infinity, or a zero). A finite non-zero result did not.
+          const signlessZero = (bs: Ball[] | undefined) =>
+            !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some(negZeroPart);
+          if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(xs) || signlessZero(ys))) signRead.add(n);
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
@@ -2043,5 +2051,10 @@ export function engineEnclose(
     throw err;
   }
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
+  // A div, inv or sqrt read a zero the word does not sign. Its gates rebuild that
+  // zero as +0, so an infinity or a zero at the root would be the opposite sign.
+  // A finite non-zero did not read it: sqrt(10^(−240) + (−0)) stays 10^(−120).
+  const readsZeroSign = out.some(nonFiniteBall) || out.every((b) => isExactZero(b.re) && isExactZero(b.im));
+  if (signRead.size > 0 && readsZeroSign) return { ok: false, reason: "zero-sign" };
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }
