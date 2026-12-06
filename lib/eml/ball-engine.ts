@@ -1949,6 +1949,36 @@ export function engineEnclose(
     throw err;
   }
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
+  // The word carries both signs of an exact 0, and the screen would read that as +0.
+  // At the root only: a real ×, ÷ or negation whose signs are known prints the IEEE
+  // sign (sign bits XOR; negation flips). An intermediate 0 still carries both signs,
+  // so a later gate is unchanged. i·(+0) is not a real factor and stays +0+(+0)i.
+  const rootOp = ops.get(root);
+  if (rootOp && signRead.size === 0 && out.every((b) => isExactZero(b.re) && isExactZero(b.im))) {
+    const imagPlus = (b: Ball) => isExactZero(b.im) && !b.im.v.isNeg();
+    const realSign = (b: Ball): -1 | 1 | null => {
+      if (!finiteBall(b) || !imagPlus(b)) return null;
+      if (isExactZero(b.re)) return b.re.v.isNeg() ? -1 : 1;
+      if (b.re.v.abs().gt(b.re.r)) return b.re.v.isNeg() ? -1 : 1;
+      return null;
+    };
+    const agreed = (bs: Ball[] | undefined): -1 | 1 | null => {
+      if (!bs || bs.length === 0) return null;
+      const sign = realSign(bs[0] as Ball);
+      return sign !== null && bs.every((b) => realSign(b) === sign) ? sign : null;
+    };
+    const allZero = (bs: Ball[] | undefined) => !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re));
+    const sx = agreed(memo.get(rootOp.x));
+    const sy = rootOp.y ? agreed(memo.get(rootOp.y)) : null;
+    const xZero = allZero(memo.get(rootOp.x));
+    const yZero = rootOp.y ? allZero(memo.get(rootOp.y)) : false;
+    const negative =
+      rootOp.op === "neg" && sx !== null && xZero ? sx === 1
+      : rootOp.op === "mul" && sx !== null && sy !== null && (xZero || yZero) ? sx !== sy
+      : rootOp.op === "div" && sx !== null && sy !== null && xZero && !yZero ? sx !== sy
+      : null;
+    if (negative !== null) out = [{ re: negative ? NEG_ZERO : ZERO, im: ZERO }];
+  }
   // A div, inv or sqrt read a zero the word does not sign. Its gates rebuild that
   // zero as +0, so an infinity or a zero at the root would be the opposite sign.
   // A finite non-zero did not read it: sqrt(10^(−240) + (−0)) stays 10^(−120).
