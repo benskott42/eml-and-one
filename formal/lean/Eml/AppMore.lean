@@ -108,8 +108,8 @@ theorem abs_correct (a y : ℂ) :
   rw [absToks_eval, dirEmlMul_self, dirEmlSqrt_all, dirCNegOne_eq_negOne]
   change toC (dirEmlMul (.finite (-1)) (dirEmlMul (.finite (-1)) (.finite z))) = some z
   by_cases hz : z = 0
-  · subst hz
-    rw [dirEmlMul_negOne_zero, Eml.toC_dirEmlMul_negZero]
+  · rw [hz]
+    rw [dirEmlMul_negOne_zero, toC_dirEmlMul_negZero]
   · have hinner : dirEmlMul (.finite (-1)) (.finite z) = .finite ((-1) * z) :=
       dirEmlMul_eq_of_ne_zero (by norm_num) hz
     rw [hinner]
