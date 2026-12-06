@@ -35,6 +35,20 @@ python3 tools/fuzz/containment-oracle.py /tmp/containment.json
 
 A miss is rechecked at 5,000 and 10,000 digits before it is reported: mpmath's rounding dust (`sqrt(tan(pi))` is exactly 0) shrinks as the precision grows, while a real miss keeps its size.
 
+## Near-cut signs (`near-cut.ts` + `near-cut-oracle.py`)
+
+One expression for every branch cut in `lib/eml/library.ts`, at three sizes of a cancelled offset `(pi ± exp(-N)) - pi` with `N ∈ {50, 300, 2000}`. The offset sits on the imaginary part, and again on the real part. `c` is on the cut, at each finite branch point, and just past it, including magnitude `10^300`. Powers include `^i`, `^(1/2)`, and `^(1/3)`. `hypot(z, 1)` is sampled where `z²+1` meets the negative axis, and an imaginary-axis cut is also written with the offset first. Each call is also checked as `f+1`, `f-1`, and `(f+sin(10^(-300)))*1`, the compositions that collapse two cut banks to one sign. Two of those are fixed seeds: `atanh(2+i*((pi+exp(-2000))-pi))+1` and `(ln(-4+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1`. Precisions are 120, 240 and 480, with `words` on. The mpmath side is read at 2,500 digits, above the ~869 digits `exp(-2000)` needs.
+
+`fixtures/near-cut-vectors.json` is a separate checked-in table. `near-cut-fixture.ts` certifies each row with `ballExactReport`. An exact-on-cut row may refuse. Every certificate has to contain the table's value, sign included. A miss prints the id and the expression.
+
+```bash
+npx tsx tools/fuzz/near-cut-fixture.ts
+npx tsx tools/fuzz/near-cut.ts --json /tmp/near-cut.json
+python3 tools/fuzz/near-cut-oracle.py /tmp/near-cut.json
+```
+
+The generator also writes one `ballExactReport` per source, at the same node cap and deadline as the fixture. A row fails only when every ball excludes the truth, a certified report part excludes it, a certified part's shown text does not parse, or a throw is not the named deadline or the named node cap. A row with one ball on the truth and another off it does not fail on its own. A miss below 1e-3 relative is rechecked at 5,000 and 10,000 digits. A bank-sized miss is rechecked at the alternate precisions (`ALT_DPS`, 5,000, and 10,000): a ball or a certificate that matches a precision where mpmath itself changes bank is not a failure. `python3 tools/fuzz/near-cut-oracle.py --self-test` checks a right-and-wrong row whose report certifies the wrong bank, a single wrong ball, a right-and-wrong row whose report refuses, a right-and-wrong row whose report certifies the right bank, an exact-on-cut ball that passes only because of the alternate-precision recheck, and a certified report whose shown text does not parse. The fixture fails if the certified count drops below 135.
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):
