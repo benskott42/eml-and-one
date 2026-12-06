@@ -790,12 +790,38 @@ function signedZeroSum(a: Node, b: Node, sub: boolean): Node | null {
  */
 const realSigns = new WeakMap<Node, -1 | 1>();
 
+/** Drop the recorded real sign. The load-bearing harness calls this; nothing else does. */
+export function suspendRealSign(node: Node): { restore: () => void; stripped: boolean } {
+  const prev = realSigns.get(node);
+  if (prev === undefined) return { stripped: false, restore() {} };
+  realSigns.delete(node);
+  return {
+    stripped: true,
+    restore() {
+      realSigns.set(node, prev);
+    },
+  };
+}
+
 /**
  * The sign of a real pole the builders made: a nonzero real over a certified
  * ±0, and (±0)^(−n). The pole fact on the div word only knows an integer
  * numerator, so this record is what atan(1/0) and 1/0 − 2 read.
  */
 const poleSigns = new WeakMap<Node, -1 | 1>();
+
+/** Drop the recorded pole sign. The load-bearing harness calls this; nothing else does. */
+export function suspendPoleSign(node: Node): { restore: () => void; stripped: boolean } {
+  const prev = poleSigns.get(node);
+  if (prev === undefined) return { stripped: false, restore() {} };
+  poleSigns.delete(node);
+  return {
+    stripped: true,
+    restore() {
+      poleSigns.set(node, prev);
+    },
+  };
+}
 
 function notePoleSign(node: Node, sign: -1 | 1): Node {
   if (!isUnverified(node) && !isExactUnsure(node) && !dependsOnUnverified(node)) poleSigns.set(node, sign);
@@ -1446,6 +1472,19 @@ function propagateMulSeriesError(out: Node, a: Node, b: Node): Node {
 
 /** Operands of a quotient word, so a series-error check can read them after the float magnitude underflows. */
 const divOperands = new WeakMap<Node, { num: Node; den: Node }>();
+
+/** Drop the recorded quotient operands. The load-bearing harness calls this; nothing else does. */
+export function suspendDivOperands(node: Node): { restore: () => void; stripped: boolean } {
+  const prev = divOperands.get(node);
+  if (!prev) return { stripped: false, restore() {} };
+  divOperands.delete(node);
+  return {
+    stripped: true,
+    restore() {
+      divOperands.set(node, prev);
+    },
+  };
+}
 
 /**
  * |node| > 10^exp, from a finite magnitude or from ln of a known decade.

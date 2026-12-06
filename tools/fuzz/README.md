@@ -49,6 +49,42 @@ python3 tools/fuzz/near-cut-oracle.py /tmp/near-cut.json
 
 The generator also writes one `ballExactReport` per source, at the same node cap and deadline as the fixture. A row fails only when every ball excludes the truth, a certified report part excludes it, a certified part's shown text does not parse, or a throw is not the named deadline or the named node cap. A row with one ball on the truth and another off it does not fail on its own. A miss below 1e-3 relative is rechecked at 5,000 and 10,000 digits. A bank-sized miss is rechecked at the alternate precisions (`ALT_DPS`, 5,000, and 10,000): a ball or a certificate that matches a precision where mpmath itself changes bank is not a failure. `python3 tools/fuzz/near-cut-oracle.py --self-test` checks a right-and-wrong row whose report certifies the wrong bank, a single wrong ball, a right-and-wrong row whose report refuses, a right-and-wrong row whose report certifies the right bank, an exact-on-cut ball that passes only because of the alternate-precision recheck, and a certified report whose shown text does not parse. The fixture fails if the certified count drops below 135.
 
+## Permission and hint strip (`strip-facts.ts`)
+
+Re-reads one named set with the exact-integer permission, the recognized-word mark, library meanings, the decade hint, and precision notes removed. The set is `generateFuzzCases(40, seed 1)`, `generateSumNoteCases(40, seed 1)`, and every row of `fixtures/near-cut-vectors.json`. The reader is the shipped ball report. A different certified value exits 1. A weaker certificate or a refusal does not.
+
+```bash
+npx tsx tools/fuzz/strip-facts.ts --json tools/fuzz/fixtures/strip-facts-run.json
+EML_STRIP_MUTANT=value npx tsx tools/fuzz/strip-facts.ts
+EML_STRIP_MUTANT=weaker npx tsx tools/fuzz/strip-facts.ts
+EML_STRIP_MUTANT=bound-excludes npx tsx tools/fuzz/strip-facts.ts
+```
+
+`bound-excludes` forges a 12-digit bound that does not contain the certified value. That exits 1. A bound that contains the value does not. `EML_STRIP_MUTANT=stale` lists a row that did not change a certified value and exits 1.
+
+## Filed tripwire failures
+
+`lib/eml/checks/218-filed-negative-zero.json` is the route-agreement list. `tools/fuzz/fixtures/strip-filed.json` is the permission-strip list. `tools/fuzz/fixtures/key-check-filed.json` is the key-check list for `fuzz.ts`, `containment.ts`, and the 389-row strip set. Each list is exact: an unlisted failure exits 1, and a listed id that did not fail exits 1.
+
+```bash
+EML_218_MUTANT=1 EML_ONLY_BLOCK=218 npx tsx lib/eml/check.ts
+EML_218_MUTANT=swap EML_ONLY_BLOCK=218 npx tsx lib/eml/check.ts
+EML_STRIP_MUTANT=value npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_STRIP_MUTANT=stale npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_KEY_FILED_MUTANT=unlisted npx tsx tools/fuzz/fuzz.ts --count 1
+EML_KEY_FILED_MUTANT=stale npx tsx tools/fuzz/fuzz.ts --count 1
+EML_KEY_FILED_MUTANT=unlisted npx tsx tools/fuzz/strip-facts.ts --limit 1
+EML_KEY_FILED_MUTANT=stale npx tsx tools/fuzz/strip-facts.ts --limit 1
+```
+
+`--obligations` strips one obligation kind at a time over that same set and writes which kinds change a certified value. A weaker certificate or a refusal does not. The report fixes nothing and is not a stage-5 classification.
+
+```bash
+npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md
+```
+
+`.github/workflows/fact-tripwires.yml` runs the named strip with `EML_KEY_CHECK=1`, then that obligations command, and fails if the report differs from the commit. The job timeout is 90 minutes. It runs on pull requests that touch `lib/eml/**`, `tools/fuzz/**`, or the workflow, nightly at 05:23 UTC, and on `workflow_dispatch`. The dispatch input `plant` defaults to `none`. `unlisted` sets `EML_STRIP_MUTANT=value`. `stale-report` adds a line after the report is regenerated. `fact-tripwires-self-test` runs on pull requests and the nightly schedule. Its unlisted plant is `EML_STRIP_MUTANT=value --limit 1` (fuzz-0, through the filed-list check) and must exit 1 with `FAIL strip different certified value`. Its stale listing is `EML_STRIP_MUTANT=stale --limit 1` and must exit 1 with `FAIL strip stale`. Its stale report appends a line to the committed report and requires `git diff --exit-code` to exit 1. It does not regenerate the report. Pull requests also run it when `package.json` or `package-lock.json` changes.
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):

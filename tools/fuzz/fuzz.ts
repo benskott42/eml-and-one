@@ -13,13 +13,17 @@
  * Usage:
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { KeyCheckTripwire, syncKeyCheck } from "../../lib/eml/key-check";
 import { isolateCircuit } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
 import type { Node } from "../../lib/eml/node";
 import { compileExpression } from "../../lib/eml/parse";
 import { reportText } from "../../lib/eml/report";
 import { packCircuit, unpackCircuit } from "../../lib/eml/wire";
+import { FILED_ON, filedGap } from "./filed-exact";
 import { generateFuzzCases, generateSumNoteCases } from "./generate";
 
 type FuzzRow = {
@@ -84,9 +88,22 @@ function readBoth(node: Node, maxNodes: number, timeoutMs: number) {
 
 const { count, seed, maxNodes, timeoutMs, jsonOut } = parseFlags(process.argv.slice(2));
 
+// The key-check tripwire is on for fuzz and off for production. An explicit
+// EML_KEY_CHECK=0 leaves it off.
+if (process.env.EML_KEY_CHECK === undefined) process.env.EML_KEY_CHECK = "1";
+syncKeyCheck();
+const keyHits: { fixtureId: string; source: string; observed: string }[] = [];
+
+function noteKeyHit(fixtureId: string, source: string, observed: string): void {
+  if (keyHits.some((hit) => hit.fixtureId === fixtureId)) return;
+  keyHits.push({ fixtureId, source, observed });
+  console.error(`KEY CHECK ${fixtureId} ${source}: ${observed}`);
+}
+
 /** Compile each expression and read it at once. */
-function readImmediate(cases: readonly { category: string; source: string }[]): FuzzRow[] {
-  return cases.map((item): FuzzRow => {
+function readImmediate(cases: readonly { category: string; source: string }[], prefix: string): FuzzRow[] {
+  return cases.map((item, i): FuzzRow => {
+    const fixtureId = `${prefix}-${i}`;
     try {
       const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
       const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
@@ -101,7 +118,8 @@ function readImmediate(cases: readonly { category: string; source: string }[]): 
         ...(directRep.singular ? { singular: directRep.singular } : {}),
         ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true } : {}),
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof KeyCheckTripwire) noteKeyHit(fixtureId, item.source, err.message);
       return { category: item.category, source: item.source, status: "error" };
     }
   });
@@ -111,7 +129,7 @@ function readImmediate(cases: readonly { category: string; source: string }[]): 
  * Compile a batch, then read each, and mark the rows whose reading changed.
  * `after` is compiled once the batch is, so that its last expression is delayed too.
  */
-function readDelayed(rows: FuzzRow[], after?: string): void {
+function readDelayed(rows: FuzzRow[], prefix: string, after?: string): void {
   for (let at = 0; at < rows.length; at += LATE_BATCH) {
     const batch = rows.slice(at, at + LATE_BATCH).map((row) => {
       try {
@@ -128,7 +146,8 @@ function readDelayed(rows: FuzzRow[], after?: string): void {
       let late: ReturnType<typeof readBoth> | null = null;
       try {
         if (node) late = readBoth(node, maxNodes, timeoutMs);
-      } catch {
+      } catch (err) {
+        if (err instanceof KeyCheckTripwire) noteKeyHit(`${prefix}-${at + k}`, row.source, err.message);
         late = null;
       }
       const wireStatus = row.wireMismatch ? row.wireStatus : row.status;
@@ -151,13 +170,13 @@ function readDelayed(rows: FuzzRow[], after?: string): void {
 
 const t0 = performance.now();
 
-const rows = readImmediate(generateFuzzCases(count, seed));
-readDelayed(rows);
+const rows = readImmediate(generateFuzzCases(count, seed), "fuzz");
+readDelayed(rows, "fuzz");
 
 // Run last, so that the engine state behind the rows above is what it is without these.
 const noteStart = performance.now();
-const noteRows = readImmediate(generateSumNoteCases(NOTE_CASES, seed));
-readDelayed(noteRows, "1");
+const noteRows = readImmediate(generateSumNoteCases(NOTE_CASES, seed), "note");
+readDelayed(noteRows, "note", "1");
 const noteMs = Math.round(performance.now() - noteStart);
 
 const tally = (status: FuzzRow["status"]) => rows.filter((r) => r.status === status).length;
@@ -200,4 +219,33 @@ if (jsonOut) {
   );
 }
 
-process.exit(everyRow.some((r) => r.wireMismatch || r.lateMismatch) ? 1 : 0);
+const keyFiled = JSON.parse(
+  readFileSync(joinKeyFiled(), "utf8"),
+) as { measuredOn: string; fuzz: { fixtureId: string }[] };
+let listed = keyFiled.fuzz.map((row) => row.fixtureId);
+if (keyFiled.measuredOn !== FILED_ON) {
+  console.error(`FAIL key check filed list names a different main ${keyFiled.measuredOn}`);
+  process.exit(2);
+}
+const keyMutant = process.env.EML_KEY_FILED_MUTANT;
+if (keyMutant === "unlisted") {
+  noteKeyHit("key-unlisted-plant", "1", "planted unlisted KeyCheckTripwire");
+  console.error("KEY MUTANT unlisted planted key-unlisted-plant");
+} else if (keyMutant === "stale") {
+  listed = [...listed, "key-stale-plant"];
+  console.error("KEY MUTANT stale listed key-stale-plant which did not trip");
+} else if (keyMutant) {
+  console.error(`FAIL key check unknown mutant ${keyMutant}`);
+  process.exit(2);
+}
+const gap = filedGap(
+  keyHits.map((hit) => hit.fixtureId),
+  listed,
+);
+for (const id of gap.unlisted) console.error(`FAIL key check unlisted ${id}`);
+for (const id of gap.stale) console.error(`FAIL key check stale ${id}`);
+process.exit(gap.unlisted.length > 0 || gap.stale.length > 0 || everyRow.some((r) => r.wireMismatch || r.lateMismatch) ? 1 : 0);
+
+function joinKeyFiled(): string {
+  return `${dirname(fileURLToPath(import.meta.url))}/fixtures/key-check-filed.json`;
+}

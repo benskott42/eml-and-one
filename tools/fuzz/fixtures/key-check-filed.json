@@ -1,0 +1,8 @@
+{
+  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+  "tripwire": "226",
+  "note": "KeyCheckTripwire rows. fuzz is tools/fuzz/fuzz.ts --count 500 --seed 1. containment is tools/fuzz/containment.ts --count 500 --seed 201. strip is the 389-row strip set with EML_KEY_CHECK=1. Empty means that run found none. An unlisted fixture id exits 1. A listed id that did not trip exits 1.",
+  "fuzz": [],
+  "containment": [],
+  "strip": []
+}

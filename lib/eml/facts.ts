@@ -1316,3 +1316,157 @@ export function noteMeaning(node: Node, fn: MeaningFn, arg: Node, y?: Node): Nod
 export function meaningsOf(node: Node): readonly Meaning[] {
   return meanings.get(node) ?? [];
 }
+
+/**
+ * Take the permission facts off one node: the exact integer, the recognized-word
+ * mark, the decade hint, and the library meanings (including inverse meanings).
+ * Other facts stay. `restore` puts the same objects back.
+ */
+export function suspendNodePermissionFacts(node: Node): {
+  restore: () => void;
+  integer: boolean;
+  recognized: boolean;
+  decade: boolean;
+  meanings: number;
+  invMeanings: number;
+} {
+  const prev = table.get(node);
+  let integer = false;
+  let recognized = false;
+  let decade = false;
+  if (prev && (prev.integer !== undefined || prev.recognized === true || prev.scale?.decade !== undefined)) {
+    const next: Facts = { ...prev };
+    if (next.integer !== undefined) {
+      delete next.integer;
+      integer = true;
+    }
+    if (next.recognized === true) {
+      delete next.recognized;
+      recognized = true;
+    }
+    if (next.scale?.decade !== undefined) {
+      const scale = { ...next.scale };
+      delete scale.decade;
+      decade = true;
+      if (Object.keys(scale).length === 0) delete next.scale;
+      else next.scale = scale;
+    }
+    table.set(node, next);
+  }
+  const prevMeanings = meanings.get(node);
+  if (prevMeanings) meanings.delete(node);
+  const prevInv = invMeanings.get(node);
+  if (prevInv) invMeanings.delete(node);
+  return {
+    integer,
+    recognized,
+    decade,
+    meanings: prevMeanings?.length ?? 0,
+    invMeanings: prevInv?.length ?? 0,
+    restore() {
+      if (prev) table.set(node, prev);
+      else table.delete(node);
+      if (prevMeanings) meanings.set(node, prevMeanings);
+      else meanings.delete(node);
+      if (prevInv) invMeanings.set(node, prevInv);
+      else invMeanings.delete(node);
+    },
+  };
+}
+
+/** One recorded obligation the load-bearing report removes by itself. */
+export type ObligationKind =
+  | "beside-sum"
+  | "built-real-sum"
+  | "built-real-sub"
+  | "built-cos-arg"
+  | "built-exp-arg"
+  | "built-ln-arg"
+  | "built-sqrt-arg"
+  | "built-one-plus"
+  | "built-one-minus"
+  | "built-negation-of"
+  | "built-neg-of"
+  | "unverified"
+  | "exact-unsure"
+  | "depends-unverified"
+  | "complex-zero"
+  | "proven-real"
+  | "series-shortcut"
+  | "series-error"
+  | "lost-tiny"
+  | "two-scaled"
+  | "scaled-shell"
+  | "lifted-combine"
+  | "infinity"
+  | "imag-rational";
+
+function dropKey<T extends object>(obj: T, key: keyof T): boolean {
+  if (obj[key] === undefined) return false;
+  delete obj[key];
+  return true;
+}
+
+/**
+ * Remove one obligation kind from this node. `restore` puts the same objects back.
+ * A kind that is not on the node is a no-op.
+ */
+export function suspendNodeObligation(node: Node, kind: ObligationKind): { restore: () => void; stripped: boolean } {
+  const restores: Array<() => void> = [];
+  let stripped = false;
+  if (kind === "beside-sum") {
+    const prevBeside = besideTable.get(node);
+    if (prevBeside) {
+      besideTable.delete(node);
+      stripped = true;
+      restores.push(() => besideTable.set(node, prevBeside));
+    }
+  } else {
+    const prev = table.get(node);
+    if (prev) {
+      const next: Facts = { ...prev };
+      if (prev.scale) next.scale = { ...prev.scale };
+      if (prev.refused) next.refused = { ...prev.refused };
+      if (prev.builtFrom) next.builtFrom = { ...prev.builtFrom };
+      if (kind === "built-real-sum" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSum");
+      else if (kind === "built-real-sub" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSub");
+      else if (kind === "built-cos-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "cosArg");
+      else if (kind === "built-exp-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "expArg");
+      else if (kind === "built-ln-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "lnArg");
+      else if (kind === "built-sqrt-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "sqrtArg");
+      else if (kind === "built-one-plus" && next.builtFrom) stripped = dropKey(next.builtFrom, "onePlus");
+      else if (kind === "built-one-minus" && next.builtFrom) stripped = dropKey(next.builtFrom, "oneMinus");
+      else if (kind === "built-negation-of" && next.builtFrom) stripped = dropKey(next.builtFrom, "negationOf");
+      else if (kind === "built-neg-of" && next.builtFrom) stripped = dropKey(next.builtFrom, "negOf");
+      else if (kind === "unverified" && next.refused) stripped = dropKey(next.refused, "unverified");
+      else if (kind === "exact-unsure" && next.refused) stripped = dropKey(next.refused, "exactUnsure");
+      else if (kind === "depends-unverified" && next.refused) stripped = dropKey(next.refused, "dependsUnverified");
+      else if (kind === "series-shortcut" && next.scale) stripped = dropKey(next.scale, "seriesShortcut");
+      else if (kind === "series-error" && next.scale) stripped = dropKey(next.scale, "seriesErrorExp");
+      else if (kind === "lost-tiny" && next.scale) stripped = dropKey(next.scale, "lostTiny");
+      else if (kind === "two-scaled" && next.scale) stripped = dropKey(next.scale, "twoScaled");
+      else if (kind === "scaled-shell" && next.scale) stripped = dropKey(next.scale, "scaledShell");
+      else if (kind === "lifted-combine" && next.scale) stripped = dropKey(next.scale, "liftedCombine");
+      else if (kind === "complex-zero") stripped = dropKey(next, "complexZero");
+      else if (kind === "proven-real") stripped = dropKey(next, "real");
+      else if (kind === "infinity") stripped = dropKey(next, "infinity");
+      else if (kind === "imag-rational") stripped = dropKey(next, "imagRational");
+      if (stripped) {
+        if (next.scale && Object.keys(next.scale).length === 0) delete next.scale;
+        if (next.refused && Object.keys(next.refused).length === 0) delete next.refused;
+        if (next.builtFrom && Object.keys(next.builtFrom).length === 0) delete next.builtFrom;
+        table.set(node, next);
+        restores.push(() => {
+          if (prev) table.set(node, prev);
+          else table.delete(node);
+        });
+      }
+    }
+  }
+  return {
+    stripped,
+    restore() {
+      for (const restore of restores) restore();
+    },
+  };
+}

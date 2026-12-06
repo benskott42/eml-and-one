@@ -1,0 +1,66 @@
+{
+  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+  "note": "Measured on main 0d38072. A loaded word that reads a −0 field refuses (#208), so 1/x, exp(1/x), y/x, x^y, x/y, x*2, and x/x at a −0 field are not filed: the other routes certify one value. A −0 made inside the word still splits typed from loaded. Ruling C4 says the loaded route should refuse; that fix is not in this change. Each row maps the route to the text it certified. A swap of those texts fails check 218. Any disagreement whose fixture id is not listed here fails check 218.",
+  "rows": [
+    {
+      "fixtureId": "218-neg0-1-over-x-times-neg1",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+      "source": "1/(x*(-1))",
+      "fields": { "x": "0" },
+      "routes": {
+        "typed": "−∞",
+        "wire": "−∞",
+        "loaded": "∞",
+        "loaded-wire": "∞",
+        "keys": "−∞",
+        "keys-wire": "−∞",
+        "late": "−∞",
+        "late-wire": "−∞",
+        "share-typed": "−∞",
+        "share-keys": "−∞",
+        "share-loaded": "∞"
+      }
+    },
+    {
+      "fixtureId": "218-neg0-exp-1-over-x-times-neg1",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+      "source": "exp(1/(x*(-1)))",
+      "fields": { "x": "0" },
+      "routes": {
+        "typed": "0",
+        "wire": "0",
+        "loaded": "∞",
+        "loaded-wire": "∞",
+        "keys": "0",
+        "keys-wire": "0",
+        "late": "0",
+        "late-wire": "0",
+        "share-typed": "0",
+        "share-keys": "0",
+        "share-loaded": "∞"
+      }
+    },
+    {
+      "fixtureId": "218-neg0-1-over-xy",
+      "tripwire": "218",
+      "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+      "source": "1/(x*y)",
+      "fields": { "x": "0", "y": "-1" },
+      "routes": {
+        "typed": "−∞",
+        "wire": "−∞",
+        "loaded": "∞",
+        "loaded-wire": "∞",
+        "keys": "−∞",
+        "keys-wire": "−∞",
+        "late": "−∞",
+        "late-wire": "−∞",
+        "share-typed": "−∞",
+        "share-keys": "−∞",
+        "share-loaded": "∞"
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
 /**
@@ -483,7 +484,15 @@ export function engineEnclose(
   root: Node,
   env: Record<string, BallValue>,
   precision: number,
-  budget: { maxNodes?: number; deadline?: number; words?: boolean; signed?: boolean; cut?: boolean } = {},
+  budget: {
+    maxNodes?: number;
+    deadline?: number;
+    words?: boolean;
+    signed?: boolean;
+    cut?: boolean;
+    /** Plant two balls with one key and run the real merge or subtract. Check 226 only. */
+    keyProbe?: { op: "merge" | "sub"; a: KeyProbeBall; b: KeyProbeBall };
+  } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
   // `cut` asks where the root's imaginary part came from (cutIm below). It walks
@@ -654,6 +663,7 @@ export function engineEnclose(
   };
 
   const subBall = (a: Ball, b: Ball): Ball => {
+    if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
     const re = subComp(a.re, b.re);
     const im = subComp(a.im, b.im);
     // a − 0 is a itself, signed zeros and key included.
@@ -673,7 +683,10 @@ export function engineEnclose(
     return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: qNeg(c.q) } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
   };
   /** a + b as a − (−b); the negation is exact, signed zeros follow IEEE (−0 + −0 = −0). */
-  const addBall = (a: Ball, b: Ball): Ball => subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
+  const addBall = (a: Ball, b: Ball): Ball => {
+    if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
+    return subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
+  };
 
   /** cos and sin of an exact angle on an axis (0, ±1, signed zeros as exact mode snaps them), or null. */
   const axisTrig = (theta: Comp): { c: Decimal; s: Decimal } | null => {
@@ -1108,6 +1121,7 @@ export function engineEnclose(
   const unite = (a: Ball, b: Ball): Ball | null => {
     // An equal key alone does not drop a candidate: the ball kept has to hold the other one.
     if (a.key !== undefined && a.key === b.key) {
+      if (keyCheckEnabled()) guardSharedKey("merge", a, b);
       if (covers(a.re, b.re) && covers(a.im, b.im)) return a;
       if (covers(b.re, a.re) && covers(b.im, a.im)) return b;
     }
@@ -1730,6 +1744,19 @@ export function engineEnclose(
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
   try {
+    if (budget.keyProbe) {
+      const part = (center: string, radius: string): Comp => ({ v: new B(center), r: new DU(radius), exact: false });
+      const planted = (spec: KeyProbeBall): Ball => ({
+        re: part(spec.re[0], spec.re[1]),
+        im: part(spec.im[0], spec.im[1]),
+        key: atom("Kshared"),
+      });
+      const left = planted(budget.keyProbe.a);
+      const right = planted(budget.keyProbe.b);
+      if (budget.keyProbe.op === "sub") subBall(left, right);
+      else unite(left, right);
+      return { ok: true, balls: [], ln0: false };
+    }
     const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: root, seen: false }];
     let steps = 0;
     while (stack.length) {
@@ -1904,6 +1931,7 @@ export function engineEnclose(
     }
     out = memo.get(root);
   } catch (err) {
+    if (err instanceof KeyCheckTripwire) throw err;
     if (err instanceof BallFail) {
       if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error(err.stack);
       return { ok: false, reason: err.message };
