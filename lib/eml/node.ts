@@ -819,17 +819,21 @@ function fieldMayBeInfinite(field: Node): boolean {
  * builder to guard it, so one that reads a zero with untracked signed parts (i·0)
  * is refused: ln of it printed −∞ + πi. Exact mode also refuses one that reads an
  * infinite field: its gates have none of the notes a typed sum or product gets, so
- * x + 1 at x = 1/0 printed −∞i.
+ * x + 1 at x = 1/0 printed −∞i. It also refuses one that reads a −0 field: the gates
+ * do not carry that sign the way the builders do, so 1/x at x = −0 printed ∞.
  */
 export function substituteFields(root: Node, bindings: Record<string, Node>): Node {
   return isolateCircuit(() => {
     let signless = false;
     let infinite = false;
+    let negativeZero = false;
     const out = walkPost<Node>(root, (n, a, b) => {
       if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
         const bound = substitute(n, bindings);
         if (isComplexZero(bound)) signless = true;
         if (fieldMayBeInfinite(bound)) infinite = true;
+        // Every −0 a field can spell is this leaf. −10^(−400) is not one, though float reads −0.
+        if (bound.type === "input" && Object.is(bound.value.re, -0) && bound.value.im === 0) negativeZero = true;
         return bound;
       }
       // A part with no variable keeps its own nodes, and the facts a builder put on them.
@@ -838,7 +842,7 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     // The word that is only the variable is the field's own circuit.
     if (root.type !== "eml") return out;
     if (signless) return markUnverified(out);
-    return infinite ? markExactUnsure(out) : out;
+    return infinite || negativeZero ? markExactUnsure(out) : out;
   });
 }
 

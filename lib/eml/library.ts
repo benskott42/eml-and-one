@@ -2694,6 +2694,14 @@ export function tMaxReal(a: Node, b: Node): Node {
 }
 
 export function tHypot(a: Node, b: Node): Node {
+  // A refused operand's float and rational are placeholders, often 0. Taking one as a
+  // zero dropped that operand: 2^hypot((10^400+π)−(10^400+e), 0·(1+i)) certified 1.
+  const refused = (n: Node) => isUnverified(n) || isExactUnsure(n) || dependsOnUnverified(n);
+  if (refused(a) || refused(b)) {
+    // Float mode keeps its own reading when neither operand is more than exact-unsure.
+    const node = rawMul(a, b);
+    return dependsOnUnverified(a) || dependsOnUnverified(b) ? markUnverified(node) : markExactUnsure(node);
+  }
   const ra = exactRationalOf(a);
   const rb = exactRationalOf(b);
   if (ra && rb) {
