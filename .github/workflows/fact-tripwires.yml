@@ -29,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: fact-tripwires-${{ github.event_name }}-${{ github.event.inputs.plant || 'none' }}-${{ github.event.pull_request.number || github.ref }}
@@ -48,6 +49,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The pull request run starts the two plant proofs. A dispatched run does not start more.
+      - name: Dispatch the plant proofs
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          dispatch() {
+            curl -fsS -X POST \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/fact-tripwires.yml/dispatches" \
+              -d "{\"ref\":\"${GITHUB_HEAD_REF}\",\"inputs\":{\"plant\":\"$1\"}}"
+          }
+          dispatch unlisted
+          dispatch stale-report
       - run: npm ci
       - name: Strip the named set
         env:
