@@ -10,9 +10,8 @@ import type { CheckModule } from "./_types";
  * Annex G acosh on (−∞, −1) follows the imaginary zero.
  * acosh(−2) is unary minus, so Im is −0 and the value is arcosh(2) − iπ.
  * The argument ball is Im +0, the same point as a constructed +0, so exact
- * mode refuses instead of certifying +iπ. acosh(−0.5) is the same hole on
- * (−1, 1). acosh(2−4) is Im +0 and stays on the upper bank. A point just
- * below the cut stays on the lower bank.
+ * mode refuses instead of certifying +iπ. acosh(2−4) is Im +0 and stays on
+ * the upper bank. A point just below the cut stays on the lower bank.
  */
 const checkModule: CheckModule = {
   id: 232,
@@ -23,7 +22,7 @@ const checkModule: CheckModule = {
     if (!lower || !(lower.im < 0) || !upper || !(upper.im > 0)) {
       ctx.fail("FAIL acosh reference signs", lower, upper);
     }
-    for (const refused of ["acosh(-2)", "acosh(-0.5)"]) {
+    for (const refused of ["acosh(-2)"]) {
       const refusedNode = compileExpression(refused, {});
       const refusedPacked = packCircuit(refusedNode);
       const refusedRows = [

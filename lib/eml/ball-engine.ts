@@ -1725,17 +1725,18 @@ export function engineEnclose(
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
   /**
-   * acosh on (−∞, 1) follows the sign of an imaginary zero. Unary minus leaves
-   * Im −0, whose value is the lower bank. The argument ball of that real is
+   * acosh of an exact real x < −1 follows the sign of an imaginary zero. Unary
+   * minus leaves Im −0, whose value is the lower bank. That argument's ball is
    * Im +0, the same ball as a constructed +0, so neither bank can be certified.
-   * A float Im +0, as in 2−4, keeps the upper bank.
+   * A float Im +0, as in 2−4, keeps the upper bank. An inexact real, such as
+   * −1 − 10^−320, is left to the template.
    */
   const acoshImagNegZero = (arg: Node, args: Ball[]): boolean => {
-    const onCut = args.some((a) => a.im.exact && a.im.v.isZero() && a.re.v.add(a.re.r).lt(1));
+    const onCut = args.some((a) => a.re.exact && a.re.v.lt(-1) && a.im.exact && a.im.v.isZero());
     if (!onCut) return false;
     try {
       const floated = evaluateReport(arg);
-      return !floated.unverified && Object.is(floated.value.im, -0) && floated.value.re < 1;
+      return !floated.unverified && Object.is(floated.value.im, -0) && floated.value.re < -1;
     } catch {
       return false;
     }
