@@ -7,8 +7,8 @@ name: Fact tripwires
 # plant=none is the real run. plant=unlisted sets EML_STRIP_MUTANT=value.
 # plant=stale-report adds a line after the report is regenerated, so the diff fails.
 # fact-tripwires-self-test proves those plants on pull requests and the nightly run.
-# Its unlisted plant is the first row only: fuzz-0, through the real filed-list check.
-# Its stale plant edits the committed report and does not regenerate it.
+# Its strip plants are the first row only: fuzz-0, through the real filed-list check.
+# Its stale report edits the committed report and does not regenerate it.
 
 on:
   pull_request:
@@ -16,6 +16,8 @@ on:
       - "lib/eml/**"
       - "tools/fuzz/**"
       - ".github/workflows/fact-tripwires.yml"
+      - "package.json"
+      - "package-lock.json"
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
@@ -96,6 +98,22 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$out" | grep -F "FAIL strip different certified value"
+      - name: Stale strip listing
+        env:
+          EML_KEY_CHECK: "1"
+          EML_STRIP_MUTANT: stale
+        run: |
+          set +e
+          out=$(npx tsx tools/fuzz/strip-facts.ts --limit 1 2>&1)
+          code=$?
+          set -e
+          printf '%s\n' "$out"
+          echo "stale listing plant exit ${code}"
+          if [ "$code" -ne 1 ]; then
+            echo "stale listing plant exit ${code}, want 1" >&2
+            exit 1
+          fi
+          printf '%s\n' "$out" | grep -F "FAIL strip stale"
       - name: Stale report diff
         run: |
           printf '\n# planted stale report line\n' >> tools/fuzz/fact-tripwires-load-bearing.md
