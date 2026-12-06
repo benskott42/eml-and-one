@@ -25,7 +25,12 @@ budget. A row fails only when one of these holds:
   C. Any thrown error other than the named timeout or the named node cap,
      or a certified part whose shown text does not parse.
 
-Nothing is allowlisted.
+Nothing is allowlisted. asin and acos of a real x > 1 are the one
+exception to "the truth is mpmath": Annex G (n1570 G.6.2) takes the bank
+reached from above for Im +0, and mpmath's default bank is the other one.
+The expected value there is the conjugate of the mpmath value. A certificate
+of mpmath's bank on that ray is still a failure. Every other function,
+and asin/acos off the real axis, stays on mpmath.
 
 Usage:
   npx tsx tools/fuzz/near-cut.ts --json near-cut.json
@@ -168,16 +173,57 @@ def _misses_2500(ball: dict, want: mp.mpc, source: str | None) -> bool:
     return True
 
 
+# Sources whose expected value was replaced with the Annex G bank. The
+# alternate-precision recheck must not accept mpmath's other bank for these.
+_annex_real: set[str] = set()
+
+
+def _balanced(source: str, open_at: int) -> str | None:
+    """The inside of the parenthesis at `open_at`, or None if it does not close."""
+    depth = 0
+    for i in range(open_at, len(source)):
+        if source[i] == "(":
+            depth += 1
+        elif source[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return source[open_at + 1 : i]
+    return None
+
+
+def annex_g(source: str, hit: mp.mpc) -> mp.mpc:
+    """asin/acos of a real x > 1: Annex G Im +0, the conjugate of mpmath.
+
+    A real is Im +0. Off the axis, and on (−∞, −1], mpmath already matches
+    Annex G, so those values are left alone.
+    """
+    match = re.search(r"(?<![A-Za-z])(?:arcsin|arccos|asin|acos)\(", source)
+    if not match:
+        return hit
+    arg = _balanced(source, match.end() - 1)
+    if arg is None:
+        return hit
+    try:
+        z = eval_mp(arg)
+    except Exception:
+        return hit
+    if z.imag != 0 or not (z.real > 1):
+        return hit
+    _annex_real.add(source)
+    return mp.conj(hit)
+
+
 def ball_excludes(ball: dict, want: mp.mpc, source: str | None) -> bool:
     """True when `ball` excludes the truth, cut-flips included.
 
     It has to miss the 2,500-digit value and every alternate-precision value
     that disagrees with that value by more than 1e-10 relative. Containing
-    any one of those is enough to keep the ball.
+    any one of those is enough to keep the ball. An Annex G replacement does
+    not get that escape: mpmath's bank is the wrong one there.
     """
     if not _misses_2500(ball, want, source):
         return False
-    if source is None:
+    if source is None or source in _annex_real:
         return True
     for alt in unstable_alts(source, want):
         if ball_contains(ball, alt):
@@ -261,6 +307,8 @@ def report_rule(report: dict, want: mp.mpc) -> str | None:
         return "C"
     if _report_holds(report, want):
         return None
+    if report["source"] in _annex_real:
+        return "B"
     for alt in unstable_alts(report["source"], want):
         if _report_holds(report, alt):
             return None
@@ -288,6 +336,7 @@ def criterion(rows: list, reports: list) -> tuple[list, int, list]:
         if not (mp.isfinite(hit.real) and mp.isfinite(hit.imag)):
             seen_want[source] = None
             return None
+        hit = annex_g(source, hit)
         seen_want[source] = hit
         return hit
 

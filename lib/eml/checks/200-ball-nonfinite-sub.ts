@@ -16,8 +16,9 @@ import type { CheckModule } from "./_types";
  *    - ((-inf)-(inf)) -> −∞
  *    Same-sign infinities and indeterminate sums must stay refused/unverified:
  *    - ((inf)-(inf)), ((ln(0))-(ln(0))), ((inf)+(ln(0))), ((inf)+(-inf))
- * 2. Real `acos(x)` / `asin(x)` branch-cut sign in `ball-inv.ts` `cutValue`
- *    (specifically real `x < -1`, where `acos(x) = π - i·acosh(|x|)`).
+ * 2. Real `acos(x)` / `asin(x)` on the cut in `ball-inv.ts` `cutValue`.
+ *    Annex G: a real is Im +0. Both cuts then have positive imag for asin
+ *    and negative imag for acos. `x < -1` was already that bank.
  */
 
 const CERTIFIED_ROWS: ReadonlyArray<readonly [string, string]> = [
@@ -27,9 +28,9 @@ const CERTIFIED_ROWS: ReadonlyArray<readonly [string, string]> = [
   ["((-inf)-(inf))", "−∞"],
   ["acos(-2)", "3.14159265359 − 1.316957896925i"],
   ["acos((sqrt((1e-320))+((exp(-300))-(10^300))))", "3.14159265359 − 691.468675078774i"],
-  ["acos(2)", "1.316957896925i"],
+  ["acos(2)", "−1.316957896925i"],
   ["asin(-2)", "−1.570796326795 + 1.316957896925i"],
-  ["asin(2)", "1.570796326795 − 1.316957896925i"],
+  ["asin(2)", "1.570796326795 + 1.316957896925i"],
 ];
 
 const REFUSED_ROWS: readonly string[] = [

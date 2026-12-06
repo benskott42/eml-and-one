@@ -1415,8 +1415,8 @@
   "wrap": "plain",
   "side": 0,
   "re": "1.57079632679",
-  "im": "-1.31695789692",
-  "convention": "LOWER/LEFT limit"
+  "im": "1.31695789692",
+  "convention": "Annex G +0 (upper bank)"
  },
  {
   "id": "nc129",
@@ -1547,8 +1547,8 @@
   "wrap": "plain",
   "side": 0,
   "re": "1.57079632679",
-  "im": "-691.468675079",
-  "convention": "LOWER/LEFT limit"
+  "im": "691.468675079",
+  "convention": "Annex G +0 (upper bank)"
  },
  {
   "id": "nc141",
@@ -1712,8 +1712,8 @@
   "wrap": "plain",
   "side": 0,
   "re": "0",
-  "im": "1.31695789692",
-  "convention": "LOWER/LEFT limit"
+  "im": "-1.31695789692",
+  "convention": "Annex G +0 (upper bank)"
  },
  {
   "id": "nc156",
@@ -1844,8 +1844,8 @@
   "wrap": "plain",
   "side": 0,
   "re": "0",
-  "im": "691.468675079",
-  "convention": "LOWER/LEFT limit"
+  "im": "-691.468675079",
+  "convention": "Annex G +0 (upper bank)"
  },
  {
   "id": "nc168",

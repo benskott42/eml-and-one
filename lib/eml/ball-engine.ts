@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
@@ -1724,10 +1724,25 @@ export function engineEnclose(
     }
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
+  /** An exact real written as a decimal, rational, or integer. Its imag sign is +0. */
+  const exactRealOperand = (n: Node): boolean => {
+    if (provenInteger(n) !== undefined) return true;
+    const f = factsOf(n);
+    return f.integer !== undefined || f.decimal != null || f.rational != null;
+  };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
-    const args = memo.get(m.arg);
+    let args = memo.get(m.arg);
     if (!args) return null;
+    // A word for an exact real (a decimal, a rational, an integer) carries both
+    // imag zeros. The value is Im +0. Certifying both banks hulls them into an
+    // unsigned zero, so arcsin of a real just above 1 lost its sign. A lone −0
+    // stays: that operand really is the other bank.
+    if ((m.fn === "asin" || m.fn === "acos") && exactRealOperand(m.arg)) {
+      const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
+      const upper = args.filter((b) => !negZero(b));
+      if (upper.length > 0 && upper.length < args.length) args = upper;
+    }
     const out: Ball[] = [];
     for (const a of args) {
       const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
@@ -1777,8 +1792,9 @@ export function engineEnclose(
           continue;
         }
         const templ = invOf(invs[0] as InvMeaning);
-        // A cut the template will not certify (Im exactly −0) falls through to the
-        // gate walk. The walk is the round-10 enclosure, which had no wrong certificate.
+        // atanh and acosh refuse Im exactly −0 on a cut and fall through to the
+        // gate walk. asin and acos certify that sign (Annex G). The walk is the
+        // round-10 enclosure, which had no wrong certificate.
         if (Array.isArray(templ)) {
           put(n, templ);
           continue;

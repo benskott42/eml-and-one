@@ -660,7 +660,7 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL asin variable 3+4i", asinVarGot, asinVarExact);
       }
       both("asin above the cut", "arcsin(2+1e-18*i)", Math.PI / 2, Math.acosh(2), 1e-5);
-      both("asin(1e6)", "arcsin(1e6)", Math.PI / 2, -Math.acosh(1e6), 1e-6);
+      both("asin(1e6)", "arcsin(1e6)", Math.PI / 2, Math.acosh(1e6), 1e-6);
       const asinTiny = evaluate(compileExpression("arcsin(1e-300)", {}));
       const asinTinyExact = exactEvaluate(compileExpression("arcsin(1e-300)", {}));
       if (!relClose(asinTiny, c(1e-300), 1e-9) || !exactClose(asinTinyExact, "1e-300", 0, 12)) {
@@ -680,7 +680,7 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL arccos(1)", acosOne);
       }
       both("arccos(-1)", "arccos(-1)", Math.PI, 0, 1e-8);
-      both("arccos(1e8)", "arccos(1e8)", 0, Math.acosh(1e8), 1e-5);
+      both("arccos(1e8)", "arccos(1e8)", 0, -Math.acosh(1e8), 1e-5);
       const subCancel = evaluate(compileExpression("1-(1-2^-52)", {}));
       const subOther = evaluate(compileExpression("(1-2^-52)-1", {}));
       const subSum = evaluate(compileExpression("1-(1+2^-52)", {}));

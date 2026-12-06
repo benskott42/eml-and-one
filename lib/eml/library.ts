@@ -2315,15 +2315,15 @@ function minMagnitude(t: Node): number {
 }
 
 /**
- * √(1 − t), principal. On the real cut t > 1 the value is +i√(t − 1), the bank
- * reached from below (counter-clockwise, the same as mpmath). A proven sign of
- * Im t uses ∓i·√(t − 1). Otherwise −(t − 1).
+ * √(1 − t), principal. On the real cut t > 1 a real is Im +0, so the value is
+ * −i√(t − 1), the bank reached from above (Annex G). Im < 0 is +i√(t − 1).
+ * Otherwise −(t − 1).
  */
 function sqrtOneMinus(t: Node): Node {
   const re = realBounds(t);
   const side = provenImagSign(t);
   if (re && re.lo > 1 && side !== null) {
-    const turn = side > 0 ? tNeg(tI()) : tI();
+    const turn = side < 0 ? tI() : tNeg(tI());
     return tMul(turn, tSqrt(naiveSub(t, ONE)));
   }
   if (re && re.hi < 1 && rawSubtrahendOk(t)) return tSqrt(naiveSub(ONE, t));
@@ -2363,12 +2363,12 @@ function arcsinSeries(t: Node, box: number): Node {
 
 /**
  * Principal arcsin, the same circuit in both modes.
- * For a real x > 1, arcsin(x) = π/2 − i·arcosh(x). For x < −1 it is the odd
- * extension, −π/2 + i·arcosh(−x). A point just above the cut has positive
- * imaginary part. S = √(1 − t)·√(1 + t), not the square root of the product,
- * so each cut keeps its own side. A variable has no proven half-plane, so the
- * sign is csgn(ln(it + S) + 10i). A float disagreement next to the cut is
- * flagged against the exact value. It is not given another formula.
+ * Annex G: a real is Im +0, so arcsin(x) = π/2 + i·arcosh(x) for x > 1 and
+ * −π/2 + i·arcosh(−x) for x < −1. Im < 0 is the other bank. S = √(1 − t)·√(1 + t),
+ * not the square root of the product, so each cut keeps its own side. A variable
+ * has no proven half-plane, so the sign is csgn(ln(it + S) + 10i). A float
+ * disagreement next to the cut is flagged against the exact value. It is not
+ * given another formula.
  */
 export function tArcsin(t: Node): Node {
   const zero = oddAtZero(t);
@@ -2385,7 +2385,11 @@ export function tArcsin(t: Node): Node {
   const known = knownValue(t);
   if (known && (known.im === 0 || Object.is(known.im, -0)) && (known.re === 1 || known.re === -1)) {
     const half = tHalfOf(tPi());
-    return recognized(known.re < 0 ? tNeg(half) : half);
+    const value = known.re < 0 ? tNeg(half) : half;
+    // A real is Im +0, and ±π/2 already has that imag sign. Im −0 has to stay
+    // on the marked inverse so the ball can attach the other zero.
+    if (Object.is(known.im, -0)) return noteInvMeaning(rawMul(freshOne(), value), "asin", t);
+    return recognized(value);
   }
   if (provenInteger(t) === BigInt(0)) return recognized(tZero());
   const box = asinhBox(t);
@@ -2421,7 +2425,8 @@ export function tArcsin(t: Node): Node {
   }
   const re = realBounds(t);
   const side = provenImagSign(t);
-  const lower = side === 1 || (side === 0 && !!re && re.hi < 0);
+  // side === 0 is Im +0. On x > 1 that is the above bank, the same formula as Im > 0.
+  const lower = side === 1 || (side === 0 && !!re && (re.hi < 0 || re.lo > 1));
   // Asymptotic ±i(ln 2 + ln(∓iz)) drops O(1/z²); only switch once 1/z² is past 120 digits (|z| > 10^65).
   const minMag = minMagnitude(t);
   if (side !== null && minMag > 1e65) {
@@ -2432,7 +2437,7 @@ export function tArcsin(t: Node): Node {
   }
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
   const it = tMul(tI(), t);
-  const upper = side === -1 || (side === 0 && !!re && re.lo >= 0);
+  const upper = side === -1 || (side === 0 && !!re && re.lo >= 0 && !(re.lo > 1));
   if (lower) return noteFn(noteInvMeaning(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t), "asin", t);
   if (upper) return noteFn(noteInvMeaning(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t), "asin", t);
   const lnP = tLn(tAdd(it, rad));
@@ -2449,8 +2454,15 @@ function arccosNearOne(t: Node): Node {
 
 export function tArccos(t: Node): Node {
   const exact = knownValue(t);
-  if (exact && imagZero(exact) && exact.re === 1) return recognized(tZero());
-  if (exact && imagZero(exact) && exact.re === -1) return recognized(tPi());
+  // Annex G: acos(±1 + 0i) has imag −0, acos(±1 − 0i) has imag +0. The real
+  // shortcuts are that +0 imag. A real argument is Im +0, so it stays marked
+  // and the ball attaches −0. Im −0 is already the real value.
+  if (exact && imagZero(exact) && exact.re === 1) {
+    return Object.is(exact.im, -0) ? recognized(tZero()) : noteInvMeaning(recognized(tZero()), "acos", t);
+  }
+  if (exact && imagZero(exact) && exact.re === -1) {
+    return Object.is(exact.im, -0) ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
+  }
   // Near ±1 the range midpoint cannot tell 1 from 1 + 10^(−16): returning 0 printed
   // 0 for arccos(1 + 10^(−16)), which is 1.414×10^(−8) i. π/2 − arcsin cancels to a
   // zero exact mode cannot certify at 2/2, so near +1 the value is −i·Log(z + i·S),
@@ -2458,7 +2470,7 @@ export function tArccos(t: Node): Node {
   const known = tightValue(t);
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
   if (known && imagZero(known) && known.re === -1) return noteFn(tSub(tPi(), arccosNearOne(tNeg(t))), "acos", t);
-  // acos = π/2 − asin, so a real x > 1 has positive imaginary part.
+  // acos = π/2 − asin, so a real x > 1 has negative imaginary part (Annex G).
   return noteFn(noteInvMeaning(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t), "acos", t);
 }
 
@@ -2556,6 +2568,15 @@ export function tArsinh(t: Node): Node {
   if (unit) {
     const quarter = tMul(tI(), tHalfOf(tPi()));
     return recognized(unit === 1 ? quarter : tNeg(quarter));
+  }
+  // On (−i∞, −i), −i·asin(it) sits on arcsin's cut. Annex G's asin is the bank
+  // from above, and that substitution is the other bank of asinh (trap 6).
+  // Principal asinh(−yi) = −arcosh(y) − iπ/2.
+  const re = realBounds(t);
+  const im = rangeOf(t).im;
+  if (re && re.lo === 0 && re.hi === 0 && im && im.hi < -1) {
+    const y = tMul(tI(), t);
+    return noteFn(tSub(tNeg(tArcosh(y)), tMul(tI(), tHalfOf(tPi()))), "asinh", t);
   }
   const node = tMul(tNeg(tI()), tArcsin(tMul(tI(), t)));
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });

@@ -402,8 +402,10 @@ const checks: CheckModule[] = [
           ctx.fail("FAIL audit row", source, got, "want", want);
         }
       }
+      // Annex G: arcsin of a real above 1 has positive imag, so this adds ln(2e11)
+      // instead of cancelling it. 2·ln(2·10^11)·10^23 is about 5.204×10^24.
       const asym = show("(arcsin(1e11) + i*ln(2e11)) * 1e23");
-      if (!asym.startsWith("1.570796326795×10^23 + 2.5")) {
+      if (!asym.startsWith("1.570796326795×10^23 + 5.204")) {
         ctx.fail("FAIL arcsin asymptotic", asym);
       }
       if (decadeOf(literalNode("1.0000001e-240")) !== -240) {
