@@ -725,9 +725,20 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (zeros) return zeros;
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
-    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
-    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
-    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
+    // (+0) + (−0) is +0, and (+0) − (+0) is +0. Folding those to the other operand, or to
+    // its negation, is the negation word, and that word's sign is the other value.
+    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) {
+      if (!sub && negationMayBeNegZero(a)) return addPositiveZero(a);
+      return a;
+    }
+    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (negationMayBeNegZero(b)) return addPositiveZero(b);
+      return b;
+    }
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (mayBePositiveZero(b)) return tSub(a, b);
+      return tNeg(b);
+    }
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
@@ -754,6 +765,28 @@ function finiteReal(node: Node): boolean {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node) || mayBeInfinite(node) || nonFiniteFactor(node)) return false;
   if (certifiedZeroSign(node) !== null) return true;
   return factorIsReal(node) && (realSigns.has(node) || provenFinite(node));
+}
+
+/** −x where x may be +0, so −x may be −0. Adding +0 then is not the identity. */
+function negationMayBeNegZero(node: Node): boolean {
+  const inner = factsOf(node).builtFrom?.negOf;
+  if (!inner || inner.type !== "var") return false;
+  return certifiedZeroSign(inner) !== -1;
+}
+
+/** x, or −x, while the variable is still unbound: the binding may be +0. */
+function mayBePositiveZero(node: Node): boolean {
+  if (node.type === "var") return true;
+  const inner = factsOf(node).builtFrom?.negOf;
+  return !!inner && inner.type === "var" && certifiedZeroSign(inner) !== 1;
+}
+
+/**
+ * node + (+0) when node may be −0. Subtracting the integer 0 drops that −0
+ * (the sum is then the node). −(+0) is the minus program of the zero word.
+ */
+function addPositiveZero(node: Node): Node {
+  return naiveSub(node, applyProgram("minus", { x: programNode("0") }));
 }
 
 function exactZero(node: Node): boolean {

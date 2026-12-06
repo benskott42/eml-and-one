@@ -237,6 +237,26 @@ function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
   };
   return go(NAIVE_SUB_TMPL, n);
 }
+function matchNamed(n: Node, name: string): { op: string; x: Node; y?: Node } | null {
+  const found = OP_TMPLS.find(([op]) => op === name);
+  if (!found || n.type !== "eml") return null;
+  const [, t] = found;
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  if (go(t, n) && bind.x) return { op: name, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
+  return null;
+}
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   if (n.type !== "eml") return null;
@@ -1951,25 +1971,44 @@ export function engineEnclose(
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
   // The word carries both signs of an exact 0, and the screen would read that as +0.
   // At the root only: a real ×, ÷ or negation whose signs are known prints the IEEE
-  // sign (sign bits XOR; negation flips). An intermediate 0 still carries both signs,
-  // so a later gate is unchanged. i·(+0) is not a real factor and stays +0+(+0)i.
-  const rootOp = ops.get(root);
+  // sign (sign bits XOR; negation flips). The sign is the operation's, on a real
+  // factor: an exact 0 left by imaginary arithmetic is not one. An intermediate 0
+  // still carries both signs, so a later gate is unchanged. i·(+0) stays +0+(+0)i.
+  // mul's template also fits the negation word. Naming that word as negation is
+  // what flips a real +0. The hole is a constant 0 inside the word, so an
+  // imaginary that folded to the same word is the same −0; the key link
+  // refuses those fields instead of certifying them.
+  const rootOp = matchNamed(root, "neg") ?? ops.get(root);
   if (rootOp && signRead.size === 0 && out.every((b) => isExactZero(b.re) && isExactZero(b.im))) {
     const imagPlus = (b: Ball) => isExactZero(b.im) && !b.im.v.isNeg();
-    const realSign = (b: Ball): -1 | 1 | null => {
+    // Real means the operation stays on the real axis. A div or product that
+    // touches an imaginary is not a real factor, even when its ball is 0+0i.
+    const realNode = (node: Node): boolean => {
+      const bs = memo.get(node);
+      if (!bs || bs.length === 0 || bs.some((b) => !finiteBall(b))) return false;
+      if (node.type === "var" || node.type === "input" || node.type === "one") return bs.every(imagPlus);
+      const op = ops.get(node);
+      if (op?.op === "neg") return realNode(op.x);
+      if (op && (op.op === "mul" || op.op === "div" || op.op === "add" || op.op === "sub")) {
+        return !!op.y && realNode(op.x) && realNode(op.y);
+      }
+      return bs.every((b) => imagPlus(b) && (isExactZero(b.re) || b.re.v.abs().gt(b.re.r)));
+    };
+    const realSign = (b: Ball, exactOk: boolean): -1 | 1 | null => {
       if (!finiteBall(b) || !imagPlus(b)) return null;
-      if (isExactZero(b.re)) return b.re.v.isNeg() ? -1 : 1;
+      if (isExactZero(b.re)) return exactOk ? (b.re.v.isNeg() ? -1 : 1) : null;
       if (b.re.v.abs().gt(b.re.r)) return b.re.v.isNeg() ? -1 : 1;
       return null;
     };
-    const agreed = (bs: Ball[] | undefined): -1 | 1 | null => {
-      if (!bs || bs.length === 0) return null;
-      const sign = realSign(bs[0] as Ball);
-      return sign !== null && bs.every((b) => realSign(b) === sign) ? sign : null;
+    const agreed = (node: Node | undefined, bs: Ball[] | undefined): -1 | 1 | null => {
+      if (!node || !bs || bs.length === 0) return null;
+      const exactOk = realNode(node);
+      const sign = realSign(bs[0] as Ball, exactOk);
+      return sign !== null && bs.every((b) => realSign(b, exactOk) === sign) ? sign : null;
     };
     const allZero = (bs: Ball[] | undefined) => !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re));
-    const sx = agreed(memo.get(rootOp.x));
-    const sy = rootOp.y ? agreed(memo.get(rootOp.y)) : null;
+    const sx = agreed(rootOp.x, memo.get(rootOp.x));
+    const sy = rootOp.y ? agreed(rootOp.y, memo.get(rootOp.y)) : null;
     const xZero = allZero(memo.get(rootOp.x));
     const yZero = rootOp.y ? allZero(memo.get(rootOp.y)) : false;
     const negative =
@@ -1977,7 +2016,9 @@ export function engineEnclose(
       : rootOp.op === "mul" && sx !== null && sy !== null && (xZero || yZero) ? sx !== sy
       : rootOp.op === "div" && sx !== null && sy !== null && xZero && !yZero ? sx !== sy
       : null;
-    if (negative !== null) out = [{ re: negative ? NEG_ZERO : ZERO, im: ZERO }];
+    // A unanimous −0 is already the operation's sign. The XOR of a coarser reading
+    // would replace it with +0, and a later key link then refuses a value it had.
+    if (negative === true && out.some((b) => !b.re.v.isNeg())) out = [{ re: NEG_ZERO, im: ZERO }];
   }
   // A div, inv or sqrt read a zero the word does not sign. Its gates rebuild that
   // zero as +0, so an infinity or a zero at the root would be the opposite sign.

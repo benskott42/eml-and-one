@@ -207,9 +207,14 @@ export function shareTarget(top: Entry | undefined, current: Required<FieldTexts
     } catch {
       /* the caption is clipped, or is not in the expression language */
     }
+    // A constant program has already substituted the fields. i*0 and −1−(i*0)
+    // fold to a real zero or a real −1, and the program then certifies that
+    // real's sign. Annex G still has an imaginary part. The link refuses.
+    const droppedImag = [texts.x, texts.y, texts.z].some((text) => !!text && /(^|[^A-Za-z_])i(?![A-Za-z_])/.test(text));
     for (const node of circuits) {
       const presses = pressPreviewForNode(node);
       if (!presses || !presses.copyable || presses.usesVariables || presses.full.length > MAX_LINK_PROGRAM) continue;
+      if (droppedImag) continue;
       const prog = presses.full.replace(/0/g, "E");
       // A fresh build, as the page that opens the link makes it.
       if (reads(isolateCircuit(() => nodeFromRpn(prog.split(""))))) return { ...fields, prog };
