@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, cutImagOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
@@ -1724,24 +1724,35 @@ export function engineEnclose(
     }
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
-  /** An exact real written as a decimal, rational, or integer. Its imag sign is +0. */
-  const exactRealOperand = (n: Node): boolean => {
+  /** A real whose imag sign is +0: a decimal, a rational, an integer, or a word on the real axis. */
+  const realPositiveZero = (n: Node, balls: Ball[]): boolean => {
+    if (n.type === "input" || n.type === "var") return false;
+    if (cutImagOf(n) === -1) return false;
     if (provenInteger(n) !== undefined) return true;
     const f = factsOf(n);
-    return f.integer !== undefined || f.decimal != null || f.rational != null;
+    if (f.integer !== undefined || f.decimal != null || f.rational != null || f.real === true) return true;
+    // A word-built real (exp, a power) is not one of those facts. Its balls sit
+    // on the axis, and a −0 among them is the negation of +0, not the other bank.
+    return balls.length > 0 && balls.every((b) => b.im.exact && b.im.v.isZero() && b.re.v.isFinite());
   };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
     let args = memo.get(m.arg);
     if (!args) return null;
-    // A word for an exact real (a decimal, a rational, an integer) carries both
-    // imag zeros. The value is Im +0. Certifying both banks hulls them into an
-    // unsigned zero, so arcsin of a real just above 1 lost its sign. A lone −0
-    // stays: that operand really is the other bank.
-    if ((m.fn === "asin" || m.fn === "acos") && exactRealOperand(m.arg)) {
+    // A real is Im +0. Its word carries both imag zeros, including a word that
+    // is not a decimal, a rational, or an integer. Certifying both banks hulls
+    // them, and keeping only −0 is the lower bank. A lone −0 stays: that
+    // operand is the other bank. An input or a variable keeps the sign it was
+    // given. A real minus an imaginary +0 is stamped −0: the ball's +0 is the
+    // promotion, not that sign.
+    if (m.fn === "asin" || m.fn === "acos") {
       const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
-      const upper = args.filter((b) => !negZero(b));
-      if (upper.length > 0 && upper.length < args.length) args = upper;
+      if (cutImagOf(m.arg) === -1) {
+        args = args.map((b) => ({ ...b, im: NEG_ZERO }));
+      } else if (realPositiveZero(m.arg, args)) {
+        const upper = args.filter((b) => !negZero(b));
+        if (upper.length > 0 && upper.length < args.length) args = upper;
+      }
     }
     const out: Ball[] = [];
     for (const a of args) {

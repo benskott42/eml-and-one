@@ -54,9 +54,28 @@ const PARSED: [string, string][] = [
   ["arccos(-(1+2^(-52)))", "3.14159265359 − 2.107342425545×10^−8i"],
   // Not in the pin table. Same rule: asin(3+0i) = π/2 + i·arcosh(3).
   ["arcsin(3)", "1.570796326795 + 1.762747174039i"],
+  // Typed x−0i. The ball promotes these to +0; the sign is still −0 (G.5.2).
+  ["arcsin(2-0*i)", "1.570796326795 − 1.316957896925i"],
+  ["arcsin(2-i*0)", "1.570796326795 − 1.316957896925i"],
+  ["arcsin(2-0*i)+1", "2.570796326795 − 1.316957896925i"],
+  ["arcsin(2-i*sin(0))", "1.570796326795 − 1.316957896925i"],
+  ["arcsin(2-i*sin(pi))", "1.570796326795 − 1.316957896925i"],
+  ["arcsin(1+2^(-52)-0*i)", "1.570796326795 − 2.107342425545×10^−8i"],
+  ["arccos(1+2^(-52)-0*i)", "2.107342425545×10^−8i"],
+  ["arccos(2-0*i)", "1.316957896925i"],
+  ["arccos(2-i*0)", "1.316957896925i"],
+  ["arccos(2-i*(1-1))", "1.316957896925i"],
+  // A pure real just below −1 is Im +0: π minus a positive imag. A word-built
+  // −1−ε used to keep the other bank.
+  ["arccos(-1-10^(-16))", "3.14159265359 − 1.414213562373×10^−8i"],
+  ["arccos(-1-10^(-30))", "3.14159265359 − 1.414213562373×10^−15i"],
+  ["arccos(-1-10^(-60))", "3.14159265359 − 1.414213562373×10^−30i"],
+  ["arccos(-1-10^(-200))", "3.14159265359 − 1.414213562373×10^−100i"],
+  ["arccos(-1-2^(-60))", "3.14159265359 − 1.317089015965×10^−9i"],
+  ["arccos(-exp(10^(-20)))", "3.14159265359 − 1.414213562373×10^−10i"],
 ];
 
-/** Already-built x±0i. The typed `(-0)*i` sum is refused, so the sign is on the input. */
+/** Already-built x±0i. The typed `(-0)*i` sum is refused, so that sign is on the input. Typed `x-0*i` is in PARSED. */
 const BUILT: [string, number, number, string, string][] = [
   ["arcsin", 1, 0, "1.570796326795", "exact:0"],
   ["arcsin", 1, -0, "1.570796326795", "exact:−0"],

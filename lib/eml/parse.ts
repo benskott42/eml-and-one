@@ -54,6 +54,7 @@ import {
   userSub,
   userNeg,
   unaryBuilders,
+  noteCutImag,
 } from "./library";
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
@@ -630,6 +631,18 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     return overI ? tZero() : out;
   }
   if (!anyTainted) return out;
+  // A real minus an imaginary +0 is Im −0. The sum has already dropped that
+  // zero and kept the real, so the ball reads the promotion +0.
+  if (
+    ast.k === "bin" &&
+    ast.name === "-" &&
+    tainted[1] &&
+    !tainted[0] &&
+    certifiedZeroSign(parts[1] as Node) === 1 &&
+    realFactor(parts[0] as Node)
+  ) {
+    return noteCutImag(out);
+  }
   if (ast.k === "bin" && ast.name === "^") {
     // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
     if (outZero) complexZeros.add(ast);

@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isComplexZero, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -723,6 +723,11 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   if (!same && !negation && !refused) {
     const zeros = signedZeroSum(a, b, sub);
     if (zeros) return zeros;
+    // 2 − (0·i) is 2−0i (Annex G: a real meets only the real part, and negating
+    // imaginary +0 is −0). The product is the shared real +0, and dropping it
+    // leaves the integer, whose ball is the promotion +0. Keep the sign for the
+    // readers that branch on it. A lone real zero is still an identity.
+    if (sub && isComplexZero(b) && certifiedZeroSign(b) === 1 && realAxis(a)) return noteCutImag(a);
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
     if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
@@ -761,6 +766,26 @@ function exactZero(node: Node): boolean {
   if (provenInteger(node) === BigInt(0)) return true;
   const known = knownValue(node);
   return !!known && known.im === 0 && known.re === 0 && !Object.is(known.re, -0);
+}
+
+/** A real, or a value whose imaginary part is a proven zero. Not an imaginary zero. */
+function realAxis(node: Node): boolean {
+  if (isComplexZero(node) || isUnverified(node) || isExactUnsure(node)) return false;
+  if (provenInteger(node) !== undefined) return true;
+  const f = factsOf(node);
+  if (f.integer !== undefined || f.decimal != null || f.rational != null || f.real) return true;
+  const range = rangeOf(node);
+  return !!range.re && !!range.im && range.im.lo === 0 && range.im.hi === 0;
+}
+
+/**
+ * `real` with imaginary −0. Multiplying by a fresh 1 keeps the value and does
+ * not stamp the shared integer. The ball still promotes the zero; cutImag is
+ * what the inverse readers use.
+ */
+export function noteCutImag(real: Node): Node {
+  const copy = rawMul(freshOne(), real);
+  return learn(copy === real ? E(freshOne(), real) : copy, { cutImag: -1 });
 }
 
 /** A known −0 or 0. exactZero leaves −0 out, since −0 is not an identity of a sum. */
@@ -2463,13 +2488,14 @@ export function tArccos(t: Node): Node {
   if (exact && imagZero(exact) && exact.re === -1) {
     return Object.is(exact.im, -0) ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
   }
-  // Near ±1 the range midpoint cannot tell 1 from 1 + 10^(−16): returning 0 printed
+  // Near +1 the range midpoint cannot tell 1 from 1 + 10^(−16): returning 0 printed
   // 0 for arccos(1 + 10^(−16)), which is 1.414×10^(−8) i. π/2 − arcsin cancels to a
-  // zero exact mode cannot certify at 2/2, so near +1 the value is −i·Log(z + i·S),
-  // which is Log 1 = 0 there. Near −1, arccos z = π − arccos(−z).
+  // zero exact mode cannot certify at 2/2, so the value is −i·Log(z + i·S).
+  // Near −1, π − arccos(−z) is the other bank: negation flips Im +0 to −0, and
+  // Annex G's acos of the positive side is already negative imag, so the
+  // difference comes out positive. The ball template reads the argument.
   const known = tightValue(t);
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
-  if (known && imagZero(known) && known.re === -1) return noteFn(tSub(tPi(), arccosNearOne(tNeg(t))), "acos", t);
   // acos = π/2 − asin, so a real x > 1 has negative imaginary part (Annex G).
   return noteFn(noteInvMeaning(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t), "acos", t);
 }
