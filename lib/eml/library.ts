@@ -1205,9 +1205,35 @@ function rawProduct(parts: Node[]): Node {
   return parts.slice(1).reduce((acc, part) => rawMul(acc, part), first);
 }
 
+/**
+ * The same 1-and-EML tree. Hash-consing makes that one node inside a circuit.
+ * A field is built in an earlier circuit, so its integer 0 is a second copy.
+ */
+function sameShape(node: Node, pattern: Node): boolean {
+  if (node === pattern) return true;
+  if (node.type !== pattern.type) return false;
+  if (node.type === "eml" && pattern.type === "eml") return sameShape(node.a, pattern.a) && sameShape(node.b, pattern.b);
+  if (node.type === "var" && pattern.type === "var") return node.name === pattern.name;
+  if (node.type === "input" && pattern.type === "input") {
+    return Object.is(node.value.re, pattern.value.re) && Object.is(node.value.im, pattern.value.im);
+  }
+  return node.type === "one";
+}
+
 /** The integer 0 or an input +0. A computed zero is not one: folding it to the shared leaf changes a later sign. */
 function literalPositiveZero(node: Node): boolean {
   if (node === tZero()) return true;
+  // cos(x) at x = 0 multiplies this integer by i. Pointer equality misses the
+  // field's copy, and that product was refused. 0.1+0.2−0.3 is a different tree.
+  if (
+    provenInteger(node) === BigInt(0) &&
+    !isUnverified(node) &&
+    !isExactUnsure(node) &&
+    !dependsOnUnverified(node) &&
+    sameShape(node, tZero())
+  ) {
+    return true;
+  }
   return node.type === "input" && certifiedZeroSign(node) === 1;
 }
 
