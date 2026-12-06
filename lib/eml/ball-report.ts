@@ -240,7 +240,8 @@ function isPermanentFailure(reason: string): boolean {
     reason === "missingVar" ||
     reason === "indeterminate" ||
     reason === "nonfinite" ||
-    reason === "overflow"
+    reason === "overflow" ||
+    reason === "minmax"
   );
 }
 
@@ -279,9 +280,12 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // need. Each certificate is proved on its own, so the first one that decides is printed.
   // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
   // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  // minmax means an operand is off the real axis. The same gates are the principal
+  // square root of the real formula, and they would certify a complex value.
   let signBlocked = false;
+  let minmaxBlocked = false;
   for (const words of [true, false]) {
-    if (signBlocked) break;
+    if (signBlocked || minmaxBlocked) break;
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
@@ -289,6 +293,10 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = enc.reason;
         if (enc.reason === "zero-sign") {
           signBlocked = true;
+          break;
+        }
+        if (enc.reason === "minmax") {
+          minmaxBlocked = true;
           break;
         }
         if (isPermanentFailure(enc.reason)) break;
@@ -312,7 +320,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
   // after both normal enclosures refuse, so a row they decide is unchanged.
-  if (!signBlocked && performance.now() <= deadline) {
+  if (!signBlocked && !minmaxBlocked && performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });

@@ -46,7 +46,7 @@ import {
   installIntegerBuilder,
   markExactInt,
 } from "./lowering";
-import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
+import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
 import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
@@ -2718,18 +2718,88 @@ export function tAbsReal(t: Node): Node {
   return tAbs(t);
 }
 
+/**
+ * A finite real point whose value is safe to return as min or max.
+ * Certified ±0 come from the sign, not from `knownValue`: a computed point
+ * whose float is −0 is not a sign this engine will stand behind.
+ * Returns −0 for a certified negative zero, and null when the node is not
+ * that kind of point (a variable, a complex, an interval).
+ */
+function realExtremePoint(n: Node): number | null {
+  if (isUnverified(n) || isExactUnsure(n) || dependsOnUnverified(n)) return null;
+  const z = certifiedZeroSign(n);
+  if (z === -1) return -0;
+  if (z === 1) return 0;
+  if (!provenReal(n)) return null;
+  const v = knownValue(n);
+  if (!v || !Number.isFinite(v.re) || v.im !== 0 || Object.is(v.im, -0) || v.re === 0) return null;
+  return v.re;
+}
+
+/**
+ * IEEE min/max when both operands are known real points. The formula's |a − b|
+ * is the real absolute value, and that maps both zeros to +0, so min(+0, −0)
+ * and max(−0, −0) came out as +0. −0 is below +0: min takes −0 if either
+ * argument is −0, and max takes −0 only when both are.
+ */
+function pickExtreme(a: Node, b: Node, which: "min" | "max"): Node | null {
+  const ar = realExtremePoint(a);
+  const br = realExtremePoint(b);
+  if (ar === null || br === null) return null;
+  if (ar === 0 && br === 0) {
+    const neg = which === "min" ? Object.is(ar, -0) || Object.is(br, -0) : Object.is(ar, -0) && Object.is(br, -0);
+    return neg ? negativeZero() : tZero();
+  }
+  if (ar < br) return which === "min" ? a : b;
+  if (br < ar) return which === "min" ? b : a;
+  return which === "min" ? a : b;
+}
+
+function extremeFormula(a: Node, b: Node, which: "min" | "max"): Node {
+  return which === "min" ? tHalfOf(tSub(tAdd(a, b), tAbs(tSub(a, b)))) : tHalfOf(tAdd(tAdd(a, b), tAbs(tSub(a, b))));
+}
+
+/**
+ * The formula on two distinct variables. A known range or an identical operand
+ * folds it (a − a is 0, so min(z, z) became z, and a complex 1/(−i) took a
+ * shorter sum). Those folds are the real absolute value, and on a complex
+ * operand they certify a principal square root. Splicing the operands into the
+ * unspecialized word keeps the shape the enclosure recognizes.
+ */
+let canonMin: Node | null = null;
+let canonMax: Node | null = null;
+onCircuitIsolate(() => {
+  canonMin = null;
+  canonMax = null;
+});
+
+function canonicalExtreme(which: "min" | "max"): Node {
+  const cached = which === "min" ? canonMin : canonMax;
+  if (cached) return cached;
+  const built = extremeFormula(V("x"), V("y"), which);
+  if (which === "min") canonMin = built;
+  else canonMax = built;
+  return built;
+}
+
+function unspecializedExtreme(a: Node, b: Node, which: "min" | "max"): Node {
+  if (provenReal(a) && provenReal(b)) return extremeFormula(a, b, which);
+  if (a.type === "var" && b.type === "var" && a !== b) return extremeFormula(a, b, which);
+  return substitute(canonicalExtreme(which), { x: a, y: b });
+}
+
 /** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */
 export function tMinReal(a: Node, b: Node): Node {
   refuseComplex(a, "min");
   refuseComplex(b, "min");
-  return tHalfOf(tSub(tAdd(a, b), tAbs(tSub(a, b))));
+  return pickExtreme(a, b, "min") ?? unspecializedExtreme(a, b, "min");
 }
 
 /** max(a, b) = (a + b + |a − b|)/2 for real a, b (`Eml.AppMinMax.max_real_correct`). */
 export function tMaxReal(a: Node, b: Node): Node {
   refuseComplex(a, "max");
   refuseComplex(b, "max");
-  return tHalfOf(tAdd(tAdd(a, b), tAbs(tSub(a, b))));
+  return pickExtreme(a, b, "max") ?? unspecializedExtreme(a, b, "max");
 }
 
 export function tHypot(a: Node, b: Node): Node {

@@ -1,0 +1,130 @@
+import { entry, type Entry } from "../../../components/calculator/entry";
+import { readScalar } from "../../../components/keyTables";
+import { compileSubmission } from "../../../components/submitTurn";
+import { variableRpnFromNode } from "../export";
+import { EmlError, V, nodeFromRpn, type Node } from "../node";
+import { reportUnpacked } from "../packed-eval";
+import { compileExpression } from "../parse";
+import { reportText } from "../report";
+import { packCircuit } from "../wire";
+import type { CheckModule } from "./_types";
+
+/**
+ * min and max of a complex value were certified. A variable has no imaginary
+ * range, so the real formula was built anyway, and its principal square root
+ * is not min or max. A known real point now follows IEEE, including the sign
+ * of zero: the formula's absolute value had mapped both zeros to +0.
+ * hypot stays the principal square root. One neighbor is filed below.
+ */
+function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
+  const packed = packCircuit(item.target ?? item.node);
+  const bound = item.target ? undefined : item.boundNodes;
+  const envNodes = bound ? Object.fromEntries(Object.entries(bound).map(([name, node]) => [name, packCircuit(node)])) : undefined;
+  const report = reportUnpacked(packed.tokens, packed.root, 80_000, {}, envNodes).report;
+  return report.unverified ? "refused" : reportText(report).replace(/​/g, "");
+}
+
+function typed(source: string): string {
+  try {
+    return shown({ node: compileSubmission(source, "1", "2").node });
+  } catch (err) {
+    if (err instanceof EmlError) return "refused";
+    throw err;
+  }
+}
+
+function wordOf(source: string): string {
+  const word = variableRpnFromNode(compileExpression(source, { x: V("x") as Node, y: V("y") as Node }), 100_000);
+  if (!word) throw new Error(`no word for ${source}`);
+  return Array.isArray(word) ? word.join("") : word;
+}
+
+function word(source: string, x: string, y = "0"): string {
+  const text = wordOf(source);
+  const fields: Record<string, Node> = {};
+  if (text.includes("x")) fields.x = readScalar(x, "x");
+  if (text.includes("y")) fields.y = readScalar(y, "y");
+  return shown(entry(nodeFromRpn(text.split("")), text, "exact", {}, fields));
+}
+
+const checkModule: CheckModule = {
+  id: 239,
+  weight: 1000,
+  run(ctx) {
+    const expect = (label: string, got: string, want: string) => {
+      if (got !== want) ctx.fail("FAIL check 239", label, "got", got, "want", want);
+    };
+
+    // Complex operands, word route: the formula used to certify a principal value.
+    const complex = [
+      ["min(x,y)", "3+4*i", "5+12*i"],
+      ["max(x,y)", "3+4*i", "5+12*i"],
+      ["min(x,y)", "5+12*i", "3+4*i"],
+      ["min(x,y)", "i", "1"],
+      ["max(x,y)", "i", "1"],
+      ["max(x,y)", "1", "i"],
+      ["min(x,y)", "1+i", "1-i"],
+      ["max(x,y)", "1+i", "1-i"],
+      ["min(x,y)", "1+i", "2"],
+      ["max(x,y)", "1+i", "2"],
+      ["min(x,y)", "-i", "i"],
+      ["max(x,y)", "-i", "i"],
+      ["min(x,y)", "0", "3+4*i"],
+      ["max(x,y)", "0", "3+4*i"],
+      ["min(x,x)", "3+4*i", "0"],
+      ["max(x,-x)", "i", "0"],
+    ] as const;
+    for (const [source, x, y] of complex) expect(`word ${source} x=${x} y=${y}`, word(source, x, y), "refused");
+    // Neighbor: a complex pair that was not in the filed rows.
+    expect("word min(x,y) x=-2-3*i y=4", word("min(x,y)", "-2-3*i", "4"), "refused");
+
+    // Typed complexes with a proved imaginary part already refused. 1/(−i) does
+    // not: its range still contains a real, and the formula certified +i.
+    expect("typed min(3+4*i,5+12*i)", typed("min(3+4*i,5+12*i)"), "refused");
+    expect("typed max(3+4*i,5+12*i)", typed("max(3+4*i,5+12*i)"), "refused");
+    expect("typed min(1/(-i),2)", typed("min(1/(-i),2)"), "refused");
+    expect("typed max(1/(-i),2)", typed("max(1/(-i),2)"), "refused");
+    expect("word min(1/(-i),2)", word("min(1/(-i),2)", "0"), "refused");
+
+    // IEEE signed zeros. Plain 0 is +0.
+    const zeros: Array<[string, string]> = [
+      ["min(0,-0)", "−0"],
+      ["min(-0,0)", "−0"],
+      ["min(-0,-0)", "−0"],
+      ["max(-0,-0)", "−0"],
+      ["min(-0,5)", "−0"],
+      ["min(5,-0)", "−0"],
+      ["max(-0,-3)", "−0"],
+      ["max(-3,-0)", "−0"],
+      ["max(-0,-1)", "−0"],
+      ["max(0,-0)", "0"],
+      ["max(-0,0)", "0"],
+      ["min(-0,-3)", "−3"],
+      ["max(-0,5)", "5"],
+      ["min(3,4)", "3"],
+      ["max(3,4)", "4"],
+    ];
+    for (const [source, want] of zeros) expect(`typed ${source}`, typed(source), want);
+
+    // A word that reads a −0 field stays refused (check 223). Real words do not.
+    expect("word min(x,y) x=-0 y=0", word("min(x,y)", "-0", "0"), "refused");
+    expect("word min(x,y) x=3 y=4", word("min(x,y)", "3", "4"), "3");
+    expect("word max(x,y) x=3 y=4", word("max(x,y)", "3", "4"), "4");
+    expect("word min(x,y) x=-7 y=-3", word("min(x,y)", "-7", "-3"), "−7");
+
+    // hypot is the principal square root, scored against mpmath, not a refusal.
+    expect("hypot(3,4)", typed("hypot(3,4)"), "5");
+    expect("hypot(0,-0)", typed("hypot(0,-0)"), "0");
+    expect("hypot(-0,-0)", typed("hypot(-0,-0)"), "0");
+    expect("hypot(-0,-3)", typed("hypot(-0,-3)"), "3");
+    expect("hypot(i,1)", typed("hypot(i,1)"), "0");
+    expect("hypot(3*i,4*i)", typed("hypot(3*i,4*i)"), "5i");
+    expect("hypot(0,3+4*i)", typed("hypot(0,3+4*i)"), "3 + 4i");
+    expect("hypot(-3-4*i,0)", typed("hypot(-3-4*i,0)"), "3 + 4i");
+    expect("hypot(3+4*i,5+12*i)", typed("hypot(3+4*i,5+12*i)"), "5.715882461581 + 12.596480155766i");
+    expect("word hypot(x,y) x=3 y=4", word("hypot(x,y)", "3", "4"), "5");
+    expect("word hypot(x,y) x=3+4*i y=5+12*i", word("hypot(x,y)", "3+4*i", "5+12*i"), "5.715882461581 + 12.596480155766i");
+  },
+};
+
+export default checkModule;
