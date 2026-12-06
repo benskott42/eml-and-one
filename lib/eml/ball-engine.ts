@@ -224,6 +224,10 @@ function tmplOf(word: string): Tmpl {
   return st[0] as Tmpl;
 }
 const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
+/** x^(−1), the power word. An imaginary-zero reciprocal is replaced after these gates. */
+const POW_TMPL: Tmpl = tmplOf("1111yEE1EE11xE1EEE1EE1E1E");
+/** The program for −1 (`best-known.json`). The exponent of a reciprocal power. */
+const MINUS_ONE_TMPL: Tmpl = tmplOf("11111E1EEEE11EE");
 /** The short 11-token subtraction word `eml(ln x, exp y)` (lowering's naiveSub), not a rotation. */
 const NAIVE_SUB_TMPL: Tmpl = tmplOf("11xE1EEy1EE");
 function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
@@ -258,6 +262,35 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
     if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
   }
   return null;
+}
+
+function matchShape(t: Tmpl, n: Node): { x?: Node; y?: Node } | null {
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    // The power word's spine is E(…, 1). Check that leaf before the holey side,
+    // or every gate walks the whole word.
+    if (u.b.k === "1") return m.b.type === "one" && go(u.a, m.a);
+    if (u.a.k === "1") return m.a.type === "one" && go(u.b, m.b);
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  return go(t, n) ? bind : null;
+}
+
+/** The power word with exponent −1: x^(−1). Any other exponent is not this. */
+function matchPowMinusOne(n: Node): { x: Node; y: Node } | null {
+  if (n.type !== "eml") return null;
+  const bind = matchShape(POW_TMPL, n);
+  if (!bind?.x || !bind.y || !matchShape(MINUS_ONE_TMPL, bind.y)) return null;
+  return { x: bind.x, y: bind.y };
 }
 
 /** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
@@ -1431,6 +1464,109 @@ export function engineEnclose(
   };
 
   const memo = new Map<Node, Ball[]>();
+  /**
+   * Sign of an exact real zero, every candidate the same sign, imaginary part +0.
+   * A −0 imaginary part is not a real zero.
+   */
+  const realZeroSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length === 0) return null;
+    let sign: -1 | 1 | null = null;
+    for (const b of balls) {
+      if (!isExactZero(b.re) || !isExactZero(b.im) || b.im.v.isNeg()) return null;
+      const next: -1 | 1 = b.re.v.isNeg() ? -1 : 1;
+      if (sign === null) sign = next;
+      else if (sign !== next) return null;
+    }
+    return sign;
+  };
+  /** Sign of an exact finite pure imaginary, real part an exact zero of either sign. */
+  const imagAxisSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length === 0) return null;
+    let sign: -1 | 1 | null = null;
+    for (const b of balls) {
+      if (!isExactZero(b.re) || !b.im.exact || !b.im.r.isZero() || !b.im.v.isFinite() || b.im.v.isZero()) return null;
+      const next: -1 | 1 = b.im.v.isNeg() ? -1 : 1;
+      if (sign === null) sign = next;
+      else if (sign !== next) return null;
+    }
+    return sign;
+  };
+  const realFiniteSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length !== 1) return null;
+    const b = balls[0] as Ball;
+    if (!b.re.exact || !b.re.r.isZero() || !b.re.v.isFinite() || b.re.v.isZero()) return null;
+    if (!isExactZero(b.im) || b.im.v.isNeg()) return null;
+    return b.re.v.isNeg() ? -1 : 1;
+  };
+  const isExactNegOne = (balls: Ball[] | undefined): boolean => {
+    if (!balls || balls.length !== 1) return false;
+    const b = balls[0] as Ball;
+    return b.re.exact && b.re.r.isZero() && b.re.v.isNeg() && b.re.v.eq(-1) && isExactZero(b.im) && !b.im.v.isNeg();
+  };
+  /**
+   * Imaginary-part sign of a zero that is a real zero times a pure imaginary,
+   * or a real zero over a pure imaginary. Annex G keeps that product imaginary
+   * (G.5.1). The ball of the product does not: mulPart of an exact zero is +0,
+   * so both parts come out +0 and a later reciprocal reads a real +0.
+   */
+  const zeroImagSign = (node: Node): -1 | 1 | null => {
+    const m = matchOp(node);
+    if (!m?.y) return null;
+    const left = memo.get(m.x);
+    const right = memo.get(m.y);
+    if (!left || !right) return null;
+    const product = (real: Ball[], imag: Ball[]): -1 | 1 | null => {
+      const r = realZeroSign(real);
+      const s = imagAxisSign(imag);
+      if (r === null || s === null) return null;
+      return r === s ? 1 : -1;
+    };
+    if (m.op === "mul") return product(left, right) ?? product(right, left);
+    if (m.op === "div") {
+      const r = realZeroSign(left);
+      const s = imagAxisSign(right);
+      if (r === null || s === null) return null;
+      // (R·0) / (S·i) = −(R·S)·0 i.
+      return r === s ? -1 : 1;
+    }
+    return null;
+  };
+  /** Directed imaginary infinity: sign −1 is −∞i, sign +1 is +∞i. Real part +0. */
+  const imagInfinity = (sign: -1 | 1): Ball => ({ re: signedZero(false), im: infinite(sign < 0) });
+  /**
+   * The gates' reading of an imaginary zero: every part exact +0. A −0 or a
+   * second sign is the zero-sign refusal, left alone.
+   */
+  const collapsedPosZero = (bs: Ball[] | undefined): boolean =>
+    !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && !b.re.v.isNeg() && isExactZero(b.im) && !b.im.v.isNeg());
+  /**
+   * Reciprocal of that imaginary zero. 1/(P·0 i) is an infinity on the
+   * imaginary axis with the opposite sign. A div whose denominator collapsed
+   * to real +0 certifies a real ∞; a power x^(−1) does too, and it does not
+   * take the zero-sign refusal, so a multi-sign product is corrected there.
+   * mulBall stays the full complex product; only this read is corrected.
+   */
+  const imaginaryReciprocal = (opName: string, xNode: Node, yNode: Node | undefined, xs: Ball[] | undefined, ys: Ball[] | undefined): Ball | null => {
+    const flip = (p: -1 | 1): -1 | 1 => (p === 1 ? -1 : 1);
+    if (opName === "div" && xs && ys && yNode) {
+      if (!collapsedPosZero(ys)) return null;
+      const nSign = realFiniteSign(xs);
+      const p = zeroImagSign(yNode);
+      if (nSign === null || p === null) return null;
+      return imagInfinity(nSign === p ? -1 : 1);
+    }
+    if (opName === "inv" && xs) {
+      if (!collapsedPosZero(xs)) return null;
+      const p = zeroImagSign(xNode);
+      return p === null ? null : imagInfinity(flip(p));
+    }
+    if (opName === "pow" && ys) {
+      if (!isExactNegOne(ys)) return null;
+      const p = zeroImagSign(xNode);
+      return p === null ? null : imagInfinity(flip(p));
+    }
+    return null;
+  };
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
   const opFallback = new Set<Node>(), signRead = new Set<Node>();
@@ -1946,6 +2082,12 @@ export function engineEnclose(
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          const imag = imaginaryReciprocal(op.op, op.x, op.y, xs, ys);
+          if (imag) {
+            sawLn0 = true;
+            put(n, [{ ...imag, key: atom(`I${n.id}`) }]);
+            continue;
+          }
           // The signed enclosure's add and sub lemmas need finite operands. An
           // infinite operand must not reach this word's rotation gates: they
           // certify the wrong sign (ln(0) + a tiny prints +∞).
@@ -1979,6 +2121,19 @@ export function engineEnclose(
           continue;
         }
         const res = gate(a, b);
+        // x^(−1) is not an operation word. Its gates read an imaginary zero as
+        // real +0 and certify a real ∞. The base is already in memo.
+        if (useWords) {
+          const pow = matchPowMinusOne(n);
+          if (pow) {
+            const imag = imaginaryReciprocal("pow", pow.x, pow.y, memo.get(pow.x), memo.get(pow.y));
+            if (imag) {
+              sawLn0 = true;
+              put(n, [{ ...imag, key: atom(`I${n.id}`) }]);
+              continue;
+            }
+          }
+        }
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }
