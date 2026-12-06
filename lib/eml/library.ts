@@ -705,6 +705,15 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   return node;
 }
 
+/** a ± b is an exact 0 when both are the same recorded multiple of π or πi. */
+function angleDifferenceIsZero(a: Node, b: Node, sub: boolean): boolean {
+  const left = factsOf(a).angle;
+  const right = factsOf(b).angle;
+  if (!left || !right || left.unit !== right.unit) return false;
+  const sign = sub ? BigInt(-1) : BigInt(1);
+  return left.q.n * right.q.d + sign * right.q.n * left.q.d === BigInt(0);
+}
+
 function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   const same = a === b;
   const negation = !sub && isNegationPair(a, b);
@@ -733,6 +742,20 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
     if (left && right && right.inf && right.sign !== undefined && !left.inf && finiteReal(a)) return sub ? tNeg(b) : b;
   }
+  // Each key press rebuilds π, so π − π is two circuits, not one node minus itself.
+  // The angle fact is 0. After the working precision has been raised, the ball
+  // only bounds that circuit, and 1 over the bound is an untracked infinity.
+  if (
+    !negation &&
+    !refused &&
+    !dependsOnUnverified(a) &&
+    !dependsOnUnverified(b) &&
+    maxSeriesErrorExp(a) === undefined &&
+    maxSeriesErrorExp(b) === undefined &&
+    angleDifferenceIsZero(a, b, sub)
+  ) {
+    return tZero();
+  }
   const node = sub ? tSub(a, b) : tAdd(a, b);
   // Identical subtraction stays on the circuit so ∞ − ∞ is undefined, not 0.
   if (same && sub) return node;
@@ -746,6 +769,14 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
 }
 
 export function tInv(b: Node): Node {
+  // 1/(±∞) is a signed zero. Typed division returns it. The raw quotient word
+  // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
+  // reciprocal flipped. A real directed infinity takes the same path as 1/x.
+  const dir = directionOf(b);
+  if (dir) {
+    const quarter = ((dir.quarter % 4) + 4) % 4;
+    if (quarter === 0 || quarter === 2) return tDiv(ONE, b);
+  }
   return rawDiv(ONE, b);
 }
 
