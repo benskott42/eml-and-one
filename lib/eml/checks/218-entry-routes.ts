@@ -29,8 +29,12 @@ import type { CheckModule } from "./_types";
  * fail. A refusal next to a certificate does not, and the pins above keep their exact texts.
  * Check 220's infinite-field words are in the matrix. The #208 word-at-−0 cases are in it too.
  * 218-filed-negative-zero.json lists certified-value disagreements measured on the named main.
- * On main after #208 the loaded word refuses, so that list is empty. It waives nothing else.
+ * A loaded word that reads a −0 field refuses, so those rows are not filed. A −0 built
+ * inside the word still certifies two values; those rows are filed and not fixed here.
+ * The list waives nothing else. A route that certifies while every other route refuses
+ * is printed and counted. That is not a failure: certify versus refuse is not a disagreement.
  * `EML_218_MUTANT=1` changes the wire reading of one agreeing row so this check fails.
+ * `EML_218_MUTANT=z-sign` drops a leading minus on z for the typed route.
  */
 
 /** The screen's exact path: pack, post to the worker function, read the report. */
@@ -63,7 +67,7 @@ const wordOf = (source: string): string => {
 };
 
 /** Main this filed list was measured on. Later stages re-measure; they do not edit the readings. */
-const FILED_ON = "8f1e362dfa61491d38cd4af3b54e438e5103508b";
+const FILED_ON = "0d38072ec7fddbf383255e757631328171f1e37d";
 
 /** One certified-value disagreement. An empty JSON array is `never[]`; this type keeps zero rows assignable. */
 type FiledDisagreement = { fixtureId: string; certified: readonly string[] };
@@ -154,6 +158,14 @@ const MATRIX: MatrixRow[] = [
     key: bin("add", loadKey("z"), pushKey("1")),
     waivable: false,
   },
+  // A positive z hides a dropped minus. z+1 at z = −4 is −3; stripping the sign certifies 5.
+  {
+    fixtureId: "218-agree-z-neg",
+    source: "z+1",
+    f: { ...PLAIN, z: "-4" },
+    key: bin("add", loadKey("z"), pushKey("1")),
+    waivable: false,
+  },
   {
     fixtureId: "218-agree-1-over-x",
     source: "1/x",
@@ -173,6 +185,10 @@ const MATRIX: MatrixRow[] = [
       ["218-neg0-x-over-y", "x/y", { ...PLAIN, x: "-i", y: "-0" }, bin("div", loadKey("x"), loadKey("y"))],
       ["218-neg0-x-times-2", "x*2", { ...PLAIN, x: "-0" }, bin("mul", loadKey("x"), pushKey("2"))],
       ["218-neg0-x-over-x", "x/x", { ...PLAIN, x: "-0" }, bin("div", loadKey("x"), loadKey("x"))],
+      // A −0 built inside the word, not stored in the field. Loaded still certifies the other infinity.
+      ["218-neg0-1-over-x-times-neg1", "1/(x*(-1))", { ...PLAIN, x: "0" }, una("inv", bin("mul", loadKey("x"), pushKey("-1")))],
+      ["218-neg0-exp-1-over-x-times-neg1", "exp(1/(x*(-1)))", { ...PLAIN, x: "0" }, una("exp", una("inv", bin("mul", loadKey("x"), pushKey("-1"))))],
+      ["218-neg0-1-over-xy", "1/(x*y)", { ...PLAIN, x: "0", y: "-1" }, una("inv", bin("mul", loadKey("x"), loadKey("y")))],
     ] as const
   ).map(([fixtureId, source, f, key]) => ({ fixtureId, source, f, key, waivable: true })),
 ];
@@ -309,7 +325,7 @@ const ROUTE_NAMES = [
 
 const checkModule: CheckModule = {
   id: 218,
-  weight: 1700,
+  weight: 2200,
   run(ctx) {
     const expect = (label: string, got: string, want: string) => {
       if (got !== want) ctx.fail("FAIL check 218", label, "got", got, "want", want);
@@ -368,7 +384,8 @@ const checkModule: CheckModule = {
       "field-y": 0,
       "field-z": 0,
     };
-    const mutant = process.env.EML_218_MUTANT === "1";
+    const mutant = process.env.EML_218_MUTANT;
+    let loneCertifiers = 0;
     for (const row of MATRIX) {
       if (seen.has(row.fixtureId)) ctx.fail("FAIL check 218 duplicate matrix fixture", row.fixtureId);
       seen.add(row.fixtureId);
@@ -389,7 +406,10 @@ const checkModule: CheckModule = {
         "share-keys": linkValue(keyed, row.f) ?? "no-link",
         "share-loaded": linkValue(loaded, row.f) ?? "no-link",
       };
-      if (mutant && row.fixtureId === "218-agree-x-plus-1") readings.wire = "4";
+      if (mutant === "1" && row.fixtureId === "218-agree-x-plus-1") readings.wire = "4";
+      if (mutant === "z-sign" && row.f.z.startsWith("-")) {
+        readings.typed = app(typedNode(row.source, { ...row.f, z: row.f.z.replace(/^-/, "") }));
+      }
       for (const name of ROUTE_NAMES) {
         if (readings[name] === undefined) ctx.fail("FAIL check 218 route did not run", row.fixtureId, name);
         else counts[name] += 1;
@@ -398,6 +418,14 @@ const checkModule: CheckModule = {
       if (/\by\b/i.test(row.source)) counts["field-y"] += 1;
       if (/\bz\b/i.test(row.source)) counts["field-z"] += 1;
       const got = certifiedOf(readings);
+      // Certify-versus-refuse is not a disagreement. A route that certifies while every
+      // other route refuses used to disappear here; print it, and do not fail the check.
+      const certifying = ROUTE_NAMES.filter((name) => !CERTIFIED_SKIP.has(readings[name]));
+      const othersRefuse = ROUTE_NAMES.every((name) => name === certifying[0] || readings[name] === "refused");
+      if (certifying.length === 1 && othersRefuse) {
+        loneCertifiers += 1;
+        console.log("check 218 lone certifier", row.fixtureId, "certified", readings[certifying[0]], "on", certifying[0], readings);
+      }
       const listed = filedById.get(row.fixtureId);
       if (got.length > 1) {
         if (!row.waivable || !listed) ctx.fail("FAIL check 218 routes disagree", row.fixtureId, "certified", got, readings);
@@ -417,6 +445,7 @@ const checkModule: CheckModule = {
       `check 218 matrix: ${MATRIX.length} cases × ${ROUTE_NAMES.length} routes = ${readingsRun} readings ` +
         `(field x ${counts["field-x"]}, y ${counts["field-y"]}, z ${counts["field-z"]})`,
     );
+    console.log(`check 218 lone certifiers: ${loneCertifiers}`);
   },
 };
 
