@@ -108,7 +108,8 @@ function mulSt(a: St, b: St, an: Node, bn: Node): St {
       const sign = right === "clean" || right === "value" ? realSign(other) : null;
       if (sign === 1) return "plus0";
       if (sign === -1) return "dropped";
-      return "read";
+      // Not a real sign drop. 0/i is a different certificate (W14); the gates keep it.
+      return "value";
     }
     return null;
   };
@@ -127,7 +128,8 @@ function divSt(num: St, den: St, numN: Node, denN: Node): St {
     const sign = den === "clean" || den === "value" ? realSign(denN) : null;
     if (sign === 1) return "plus0";
     if (sign === -1) return "dropped";
-    return "read";
+    // A non-real denominator is not the real −0 case. Leave the gates.
+    return "value";
   }
   if (num === "value" || den === "value") return "value";
   return "clean";
