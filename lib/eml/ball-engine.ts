@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, subOperandsOf, sumOperandsOf, explicitImagZero, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
@@ -1730,7 +1730,7 @@ export function engineEnclose(
     if (!args) return null;
     const out: Ball[] = [];
     for (const a of args) {
-      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
+      const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi, explicitImagZero(m.arg) !== null);
       if (ans.kind === "refuse") return "refuse";
       if (ans.kind === "fallback") return null;
       // The key names the function as well as the argument: acos(z) and acosh(z) share an

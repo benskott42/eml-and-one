@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, explicitImagZero, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -2458,8 +2458,16 @@ export function tArccos(t: Node): Node {
   const known = tightValue(t);
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
   if (known && imagZero(known) && known.re === -1) return noteFn(tSub(tPi(), arccosNearOne(tNeg(t))), "acos", t);
-  // acos = π/2 − asin, so a real x > 1 has positive imaginary part.
-  return noteFn(noteInvMeaning(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t), "acos", t);
+  // A bare real stays on mpmath's bank: x > 1 has positive imaginary part.
+  // An explicit imaginary zero takes the Annex G side (the sign of that zero).
+  // The bare-real difference is not what gets negated: marking it acos would
+  // make the ball template put the other side back.
+  const imag = explicitImagZero(t);
+  const re = realBounds(t);
+  const bare = tSub(tHalfOf(tPi()), tArcsin(t));
+  if (imag === 1 && re && re.lo > 1) return noteFn(noteInvMeaning(tNeg(bare), "acos", t), "acos", t);
+  if (imag === -1 && re && re.hi < -1) return noteFn(noteInvMeaning(tAdd(tNeg(bare), tMul(tTwo(), tPi())), "acos", t), "acos", t);
+  return noteFn(noteInvMeaning(noteRealImage(bare, t, Math.acos, 2), "acos", t), "acos", t);
 }
 
 export function tArctan(t: Node): Node {
@@ -2595,14 +2603,17 @@ export function tArcosh(t: Node): Node {
 }
 
 /**
- * ½ ln|(1+x)/(1−x)| − iπ/2 for a real x > 1.
- * (1+x)/(1−x) is negative, and this cut's log of a negative real has argument −π,
- * so the half-turn is the lower bank. This matches mpmath's atanh.
- * C99 catanh of a real above 1, with a +0 imaginary part, returns +iπ/2.
+ * ½ ln|(1+x)/(1−x)| ∓ iπ/2 for a real x > 1.
+ * A bare real takes the lower bank, which is mpmath's atanh. An explicit Im +0
+ * takes the upper bank (Annex G); the caller marks that node, because this
+ * argument may be a negation whose sign is no longer the input's.
  */
-function artanhAboveOne(t: Node): Node {
+function artanhAboveOne(t: Node, upper = false): Node {
   const ratio = tDiv(tAdd(t, ONE), tSub(t, ONE));
-  return noteInvMeaning(tSub(tHalfOf(tLn(tAbs(ratio))), tMul(tI(), tHalfOf(tPi()))), "atanh", t);
+  const half = tHalfOf(tLn(tAbs(ratio)));
+  const turn = tMul(tI(), tHalfOf(tPi()));
+  const raw = upper ? tAdd(half, turn) : tSub(half, turn);
+  return upper ? raw : noteInvMeaning(raw, "atanh", t);
 }
 
 function tArtanhClosed(t: Node): Node {
@@ -2616,8 +2627,15 @@ function tArtanhClosed(t: Node): Node {
   // midpoint read Im ∈ [0, 5·10^(−324)] as 0, and atanh(2 + e^(−2000) i) took the other bank.
   const re = realBounds(t);
   const real = provenImagSign(t) === 0;
-  if (real && re && re.lo > 1) return noteFn(artanhAboveOne(t), "atanh", t);
-  if (real && re && re.hi < -1) return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
+  const imag = explicitImagZero(t);
+  if (real && re && re.lo > 1) {
+    if (imag === 1) return noteFn(noteInvMeaning(artanhAboveOne(t, true), "atanh", t), "atanh", t);
+    return noteFn(artanhAboveOne(t), "atanh", t);
+  }
+  if (real && re && re.hi < -1) {
+    if (imag === -1) return noteFn(noteInvMeaning(tNeg(artanhAboveOne(tNeg(t), true)), "atanh", t), "atanh", t);
+    return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
+  }
   // Log(√(1+z) / √(1−z)) with the principal √ and Log. It equals ½(ln(1+z) − ln(1−z))
   // (DLMF 4.37.24, mpmath's atanh) exactly: half a difference of two Args in (−π, π]
   // stays inside (−π, π), so no 2πi is lost. ½·Log((1+z)/(1−z)) put a real above 1 on

@@ -1,5 +1,5 @@
 import { type C, C1, eml } from "./complex";
-import { dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
+import { dependsOnUnverified, explicitImagZero, factsOf, invMeaningsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, noteInvMeaning, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
 let readArcoshExact: ArcoshExact | null = null;
@@ -841,17 +841,36 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     let signless = false;
     let infinite = false;
     let negativeZero = false;
+    const image = new Map<Node, Node>();
     const out = walkPost<Node>(root, (n, a, b) => {
+      let next: Node;
       if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
         const bound = substitute(n, bindings);
         if (isComplexZero(bound)) signless = true;
         if (fieldMayBeInfinite(bound)) infinite = true;
         // Every −0 a field can spell is this leaf. −10^(−400) is not one, though float reads −0.
         if (bound.type === "input" && Object.is(bound.value.re, -0) && bound.value.im === 0) negativeZero = true;
-        return bound;
+        next = bound;
+      } else if (n.type === "eml" && a && b && (a !== n.a || b !== n.b)) {
+        // A rebuilt gate drops the facts on the word. atanh and acos of an
+        // explicit imaginary zero are the exception: the ball template is what
+        // certifies the Annex G side, and the general formula does not.
+        next = E(a, b);
+      } else {
+        // A part with no variable keeps its own nodes, and the facts a builder put on them.
+        next = n;
       }
-      // A part with no variable keeps its own nodes, and the facts a builder put on them.
-      return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
+      if (next !== n) {
+        for (const m of invMeaningsOf(n)) {
+          if (m.fn !== "atanh" && m.fn !== "acos") continue;
+          const arg = image.get(m.arg);
+          if (!arg || arg.type !== "input" || explicitImagZero(arg) === null) continue;
+          const re = arg.value.re;
+          if (re > 1 || re < -1) noteInvMeaning(next, m.fn, arg);
+        }
+      }
+      image.set(n, next);
+      return next;
     });
     // The word that is only the variable is the field's own circuit.
     if (root.type !== "eml") return out;

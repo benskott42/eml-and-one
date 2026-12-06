@@ -8,7 +8,8 @@ import type { InvFn } from "./facts";
  * disc are the ones in the stage-2 notes: mpmath's side, Hölder h(R) =
  * 2·asin(√(R/2)), and the Lipschitz constant |f′| ≤ (d₊ d₋)^(−1/2) or
  * (d₊ d₋)^(−1) for atanh. A part that is an exact rational multiple of π
- * carries q. An input with Im exactly −0 on a cut is refused.
+ * carries q. An input with Im exactly −0 on a cut is refused, except atanh
+ * and acos of an explicit imaginary zero, which take the Annex G side.
  *
  * Point values off a cut are computed at P+24 digits. The charged centre
  * error is 10^(8−P)·(1+|f|), which covers a correctly rounded evaluation
@@ -193,6 +194,8 @@ function piAt(P: number): Decimal {
 /**
  * Enclosure of f on one rectangle. `refuse` is an Im −0 on a cut. `fallback`
  * means the circuit walk should decide (the rectangle is outside these rules).
+ * `annex` is an explicit imaginary ±0: atanh and acos then take the Annex G
+ * bank instead of refusing the −0 side or keeping mpmath's bank on +0.
  */
 export function encloseInv(
   fn: InvFn,
@@ -204,6 +207,7 @@ export function encloseInv(
   imExact: boolean,
   P: number,
   piB?: Decimal,
+  annex = false,
 ): InvAnswer {
   if (!x0.isFinite() || !y0.isFinite() || !rx.isFinite() || !ry.isFinite()) return { kind: "fallback" };
   const im0 = exactZero(y0, ry, imExact);
@@ -293,10 +297,15 @@ export function encloseInv(
   }
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
-  if (cut && imNeg0) return { kind: "refuse" };
+  const annexCut = annex && (fn === "atanh" || fn === "acos");
+  if (cut && imNeg0 && !annexCut) return { kind: "refuse" };
 
   if (cut && onReal) {
-    const side = cutValue(fn, x0, P);
+    // Annex G: the sign of an explicit imaginary zero picks the side. For both
+    // functions that is the opposite of mpmath's bank when x > 1 and Im is +0,
+    // or x < −1 and Im is −0.
+    const other = annexCut && ((x0.gt(1) && !imNeg0) || (x0.lt(-1) && imNeg0));
+    const side = cutValue(fn, x0, P, other);
     if (!side) return { kind: "fallback" };
     const dPos = distDown(x0, y0, rx, ry, new Decimal(1));
     const dNeg = distDown(x0, y0, rx, ry, new Decimal(-1));
@@ -416,8 +425,7 @@ function applyExact(fn: InvFn, x0: Decimal, v: C, rho: Decimal): InvBall {
   if (fn === "acos" && x0.lt(-1)) return ball(partQ(QONE), partBall(v.im, rho));
   if (fn === "acosh" && x0.gt(-1) && x0.lt(1)) return ball(partZero(false), partBall(v.im, rho));
   if (fn === "acosh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEG : QONE));
-  if (fn === "atanh" && x0.gt(1)) return ball(partBall(v.re, rho), partQ(QNEGHALF));
-  if (fn === "atanh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(QHALF));
+  if (fn === "atanh" && (x0.gt(1) || x0.lt(-1))) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEGHALF : QHALF));
   return disc(v, rho, null, null);
 }
 
