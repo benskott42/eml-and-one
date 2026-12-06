@@ -24,9 +24,9 @@ function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
   return report.unverified ? "refused" : reportText(report).replace(/​/g, "");
 }
 
-function typed(source: string): string {
+function typed(source: string, x = "1", y = "2"): string {
   try {
-    return shown({ node: compileSubmission(source, "1", "2").node });
+    return shown({ node: compileSubmission(source, x, y).node });
   } catch (err) {
     if (err instanceof EmlError) return "refused";
     throw err;
@@ -105,6 +105,23 @@ const checkModule: CheckModule = {
       ["max(3,4)", "4"],
     ];
     for (const [source, want] of zeros) expect(`typed ${source}`, typed(source), want);
+
+    // abs of a literal −0 is unchanged. abs of a −0 that min or max handed out
+    // refuses, and so does every path built on that abs. The direct rows above stay signed.
+    expect("typed abs(-0)", typed("abs(-0)"), "−0");
+    const composed = [
+      "abs(min(-0,0))",
+      "abs(min(0,-0))",
+      "abs(max(-0,-0))",
+      "1/abs(min(-0,0))",
+      "ln(abs(min(-0,0)))",
+      "-abs(min(-0,0))",
+      "sqrt(abs(min(-0,0)))",
+      "abs(min(-0,1))",
+      "abs(max(-0,-1))",
+    ];
+    for (const source of composed) expect(`typed ${source}`, typed(source), "refused");
+    expect("typed abs(min(x,y)) x=-0 y=0", typed("abs(min(x,y))", "-0", "0"), "refused");
 
     // A word that reads a −0 field stays refused (check 223). Real words do not.
     expect("word min(x,y) x=-0 y=0", word("min(x,y)", "-0", "0"), "refused");

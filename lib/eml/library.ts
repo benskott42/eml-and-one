@@ -2742,17 +2742,39 @@ function realExtremePoint(n: Node): number | null {
  * and max(−0, −0) came out as +0. −0 is below +0: min takes −0 if either
  * argument is −0, and max takes −0 only when both are.
  */
+/**
+ * A certified −0 that min or max produced. It is not the shared −0 leaf:
+ * abs of that leaf is already −0, and abs of this result must not be.
+ * The parser refuses abs of a node in this set. The node itself still prints −0.
+ */
+const minMaxNegZeros = new WeakSet<Node>();
+
+function extremeNegZero(): Node {
+  const node = freshInput({ re: -0, im: 0 }, "-0");
+  minMaxNegZeros.add(node);
+  return node;
+}
+
+/** True when `node` is a −0 that min or max handed out. Literal −0 is not. */
+export function isMinMaxNegZero(node: Node): boolean {
+  return minMaxNegZeros.has(node);
+}
+
+function handedExtreme(node: Node): Node {
+  return certifiedZeroSign(node) === -1 ? extremeNegZero() : node;
+}
+
 function pickExtreme(a: Node, b: Node, which: "min" | "max"): Node | null {
   const ar = realExtremePoint(a);
   const br = realExtremePoint(b);
   if (ar === null || br === null) return null;
   if (ar === 0 && br === 0) {
     const neg = which === "min" ? Object.is(ar, -0) || Object.is(br, -0) : Object.is(ar, -0) && Object.is(br, -0);
-    return neg ? negativeZero() : tZero();
+    return neg ? extremeNegZero() : tZero();
   }
-  if (ar < br) return which === "min" ? a : b;
-  if (br < ar) return which === "min" ? b : a;
-  return which === "min" ? a : b;
+  if (ar < br) return which === "min" ? handedExtreme(a) : handedExtreme(b);
+  if (br < ar) return which === "min" ? handedExtreme(b) : handedExtreme(a);
+  return handedExtreme(which === "min" ? a : b);
 }
 
 function extremeFormula(a: Node, b: Node, which: "min" | "max"): Node {
