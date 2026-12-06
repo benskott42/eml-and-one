@@ -1316,3 +1316,60 @@ export function noteMeaning(node: Node, fn: MeaningFn, arg: Node, y?: Node): Nod
 export function meaningsOf(node: Node): readonly Meaning[] {
   return meanings.get(node) ?? [];
 }
+
+/**
+ * Take the permission facts off one node: the exact integer, the recognized-word
+ * mark, the decade hint, and the library meanings (including inverse meanings).
+ * Other facts stay. `restore` puts the same objects back.
+ */
+export function suspendNodePermissionFacts(node: Node): {
+  restore: () => void;
+  integer: boolean;
+  recognized: boolean;
+  decade: boolean;
+  meanings: number;
+  invMeanings: number;
+} {
+  const prev = table.get(node);
+  let integer = false;
+  let recognized = false;
+  let decade = false;
+  if (prev && (prev.integer !== undefined || prev.recognized === true || prev.scale?.decade !== undefined)) {
+    const next: Facts = { ...prev };
+    if (next.integer !== undefined) {
+      delete next.integer;
+      integer = true;
+    }
+    if (next.recognized === true) {
+      delete next.recognized;
+      recognized = true;
+    }
+    if (next.scale?.decade !== undefined) {
+      const scale = { ...next.scale };
+      delete scale.decade;
+      decade = true;
+      if (Object.keys(scale).length === 0) delete next.scale;
+      else next.scale = scale;
+    }
+    table.set(node, next);
+  }
+  const prevMeanings = meanings.get(node);
+  if (prevMeanings) meanings.delete(node);
+  const prevInv = invMeanings.get(node);
+  if (prevInv) invMeanings.delete(node);
+  return {
+    integer,
+    recognized,
+    decade,
+    meanings: prevMeanings?.length ?? 0,
+    invMeanings: prevInv?.length ?? 0,
+    restore() {
+      if (prev) table.set(node, prev);
+      else table.delete(node);
+      if (prevMeanings) meanings.set(node, prevMeanings);
+      else meanings.delete(node);
+      if (prevInv) invMeanings.set(node, prevInv);
+      else invMeanings.delete(node);
+    },
+  };
+}

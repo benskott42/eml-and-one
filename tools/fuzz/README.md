@@ -49,6 +49,16 @@ python3 tools/fuzz/near-cut-oracle.py /tmp/near-cut.json
 
 The generator also writes one `ballExactReport` per source, at the same node cap and deadline as the fixture. A row fails only when every ball excludes the truth, a certified report part excludes it, a certified part's shown text does not parse, or a throw is not the named deadline or the named node cap. A row with one ball on the truth and another off it does not fail on its own. A miss below 1e-3 relative is rechecked at 5,000 and 10,000 digits. A bank-sized miss is rechecked at the alternate precisions (`ALT_DPS`, 5,000, and 10,000): a ball or a certificate that matches a precision where mpmath itself changes bank is not a failure. `python3 tools/fuzz/near-cut-oracle.py --self-test` checks a right-and-wrong row whose report certifies the wrong bank, a single wrong ball, a right-and-wrong row whose report refuses, a right-and-wrong row whose report certifies the right bank, an exact-on-cut ball that passes only because of the alternate-precision recheck, and a certified report whose shown text does not parse. The fixture fails if the certified count drops below 135.
 
+## Permission and hint strip (`strip-facts.ts`)
+
+Re-reads one named set with the exact-integer permission, the recognized-word mark, library meanings, the decade hint, and precision notes removed. The set is `generateFuzzCases(40, seed 1)`, `generateSumNoteCases(40, seed 1)`, and every row of `fixtures/near-cut-vectors.json`. The reader is the shipped ball report. A different certified value exits 1. A weaker certificate or a refusal does not.
+
+```bash
+npx tsx tools/fuzz/strip-facts.ts --json tools/fuzz/fixtures/strip-facts-run.json
+EML_STRIP_MUTANT=value npx tsx tools/fuzz/strip-facts.ts
+EML_STRIP_MUTANT=weaker npx tsx tools/fuzz/strip-facts.ts
+```
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):

@@ -359,6 +359,20 @@ export function precisionNoteOf(node: Node): PrecisionNote | undefined {
   return precisionNotes.get(node);
 }
 
+/**
+ * Drop this node's precision hint and put it back later. The structural registry
+ * is left alone, so a later rebuild of the same shape still finds the hint.
+ */
+export function suspendPrecisionNote(node: Node): () => void {
+  const had = precisionNotes.has(node);
+  const prev = precisionNotes.get(node);
+  if (had) precisionNotes.delete(node);
+  return () => {
+    if (had && prev) precisionNotes.set(node, prev);
+    else precisionNotes.delete(node);
+  };
+}
+
 /** Argument of sin, cos, or tan. tan is stored as a pole note. */
 export function trigArg(node: Node): Node | null {
   const note = precisionNotes.get(node);

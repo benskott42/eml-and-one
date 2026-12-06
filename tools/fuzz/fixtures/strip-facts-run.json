@@ -1,0 +1,3138 @@
+{
+  "set": "generateFuzzCases(40,1)+generateSumNoteCases(40,1)+near-cut-vectors",
+  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+  "rule": "A different certified value fails. A weaker certificate or a refusal does not.",
+  "stripped": [
+    "integer",
+    "recognized",
+    "meaning",
+    "invMeaning",
+    "decade",
+    "precisionNote"
+  ],
+  "rows": 389,
+  "counts": {
+    "same": 94,
+    "weaker": 16,
+    "refined": 4,
+    "refused": 78,
+    "uncertified": 197,
+    "different": 0,
+    "error": 0
+  },
+  "failures": [],
+  "readings": [
+    {
+      "fixtureId": "fuzz-0",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(1.5)",
+      "verdict": "same",
+      "before": "1.5",
+      "after": "1.5"
+    },
+    {
+      "fixtureId": "fuzz-1",
+      "set": "generateFuzzCases(40,1)",
+      "source": "asin(atanh(((10^(-500))-(10^(-240)))))",
+      "verdict": "weaker",
+      "before": "−1×10^−240",
+      "after": "0 to 239 digits"
+    },
+    {
+      "fixtureId": "fuzz-2",
+      "set": "generateFuzzCases(40,1)",
+      "source": "tan((3))",
+      "verdict": "weaker",
+      "before": "−0.142546543074",
+      "after": "−0.142546543074 + (0 to 475 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-3",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(0)",
+      "verdict": "same",
+      "before": "0",
+      "after": "0"
+    },
+    {
+      "fixtureId": "fuzz-4",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((-1)*((-1)*(0.2)))",
+      "verdict": "same",
+      "before": "0.2",
+      "after": "0.2"
+    },
+    {
+      "fixtureId": "fuzz-5",
+      "set": "generateFuzzCases(40,1)",
+      "source": "atan((1e-50))",
+      "verdict": "same",
+      "before": "1×10^−50",
+      "after": "1×10^−50"
+    },
+    {
+      "fixtureId": "fuzz-6",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(-1-10^(-120)*i)",
+      "verdict": "same",
+      "before": "−1 − 1×10^−120i",
+      "after": "−1 − 1×10^−120i"
+    },
+    {
+      "fixtureId": "fuzz-7",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sin((pi/2))",
+      "verdict": "same",
+      "before": "1",
+      "after": "1"
+    },
+    {
+      "fixtureId": "fuzz-8",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(-1-i)",
+      "verdict": "same",
+      "before": "−1 − i",
+      "after": "−1 − i"
+    },
+    {
+      "fixtureId": "fuzz-9",
+      "set": "generateFuzzCases(40,1)",
+      "source": "acos(((((0.5)+(10^400)))^(-1)))",
+      "verdict": "weaker",
+      "before": "1.570796326795",
+      "after": "1.570796326795 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-10",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(0.1)",
+      "verdict": "same",
+      "before": "0.1",
+      "after": "0.1"
+    },
+    {
+      "fixtureId": "fuzz-11",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((pi/2)/(pi/6))",
+      "verdict": "same",
+      "before": "3",
+      "after": "3"
+    },
+    {
+      "fixtureId": "fuzz-12",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sinh((0.5))",
+      "verdict": "same",
+      "before": "0.521095305494",
+      "after": "0.521095305494"
+    },
+    {
+      "fixtureId": "fuzz-13",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((2)/(10^(-130)))",
+      "verdict": "same",
+      "before": "2×10^130",
+      "after": "2×10^130"
+    },
+    {
+      "fixtureId": "fuzz-14",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sqrt((-1))",
+      "verdict": "same",
+      "before": "i",
+      "after": "i"
+    },
+    {
+      "fixtureId": "fuzz-15",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(-0)",
+      "verdict": "same",
+      "before": "−0",
+      "after": "−0"
+    },
+    {
+      "fixtureId": "fuzz-16",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(3)",
+      "verdict": "same",
+      "before": "3",
+      "after": "3"
+    },
+    {
+      "fixtureId": "fuzz-17",
+      "set": "generateFuzzCases(40,1)",
+      "source": "cosh(atan((0.1)))",
+      "verdict": "weaker",
+      "before": "1.004971033222",
+      "after": "1.004971033222 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-18",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sqrt((0.3))",
+      "verdict": "same",
+      "before": "0.547722557505",
+      "after": "0.547722557505"
+    },
+    {
+      "fixtureId": "fuzz-19",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(((inf))^(0))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "fuzz-20",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((-0)+((pi/6)-(((e))^(-1))))",
+      "verdict": "same",
+      "before": "0.155719334427",
+      "after": "0.155719334427"
+    },
+    {
+      "fixtureId": "fuzz-21",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sin((1e-320))",
+      "verdict": "same",
+      "before": "1×10^−320",
+      "after": "1×10^−320"
+    },
+    {
+      "fixtureId": "fuzz-22",
+      "set": "generateFuzzCases(40,1)",
+      "source": "cos((-2-10^(-20)*i))",
+      "verdict": "same",
+      "before": "−0.416146836547 − 9.092974268257×10^−21i",
+      "after": "−0.416146836547 − 9.092974268257×10^−21i"
+    },
+    {
+      "fixtureId": "fuzz-23",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sqrt(acosh((-i)))",
+      "verdict": "same",
+      "before": "1.158133318457 − 0.678158680767i",
+      "after": "1.158133318457 − 0.678158680767i"
+    },
+    {
+      "fixtureId": "fuzz-24",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sin(((pi/2)+(-1)))",
+      "verdict": "weaker",
+      "before": "0.540302305868",
+      "after": "0.540302305868 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-25",
+      "set": "generateFuzzCases(40,1)",
+      "source": "cos((((1e-50))^(-1)))",
+      "verdict": "weaker",
+      "before": "−0.613528608234",
+      "after": "−0.613528608234 + (0 to 423 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-26",
+      "set": "generateFuzzCases(40,1)",
+      "source": "acosh(((-1)+(-2+10^(-20)*i)))",
+      "verdict": "same",
+      "before": "1.762747174039 + 3.14159265359i",
+      "after": "1.762747174039 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "fuzz-27",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(3*pi/2)",
+      "verdict": "same",
+      "before": "4.712388980385",
+      "after": "4.712388980385"
+    },
+    {
+      "fixtureId": "fuzz-28",
+      "set": "generateFuzzCases(40,1)",
+      "source": "tanh((1+i))",
+      "verdict": "same",
+      "before": "1.083923327339 + 0.27175258532i",
+      "after": "1.083923327339 + 0.27175258532i"
+    },
+    {
+      "fixtureId": "fuzz-29",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(10^(-130))",
+      "verdict": "same",
+      "before": "1×10^−130",
+      "after": "1×10^−130"
+    },
+    {
+      "fixtureId": "fuzz-30",
+      "set": "generateFuzzCases(40,1)",
+      "source": "ln((((0.1))^(0)))",
+      "verdict": "same",
+      "before": "0",
+      "after": "0"
+    },
+    {
+      "fixtureId": "fuzz-31",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((-i)-(3*pi/2))",
+      "verdict": "same",
+      "before": "−4.712388980385 − i",
+      "after": "−4.712388980385 − i"
+    },
+    {
+      "fixtureId": "fuzz-32",
+      "set": "generateFuzzCases(40,1)",
+      "source": "sqrt(sqrt((e)))",
+      "verdict": "same",
+      "before": "1.284025416688",
+      "after": "1.284025416688"
+    },
+    {
+      "fixtureId": "fuzz-33",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(10^(-400))",
+      "verdict": "same",
+      "before": "1×10^−400",
+      "after": "1×10^−400"
+    },
+    {
+      "fixtureId": "fuzz-34",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((-1)/(-1))",
+      "verdict": "same",
+      "before": "1",
+      "after": "1"
+    },
+    {
+      "fixtureId": "fuzz-35",
+      "set": "generateFuzzCases(40,1)",
+      "source": "acosh(asinh((pi)))",
+      "verdict": "weaker",
+      "before": "1.233530339048",
+      "after": "1.233530339048 + (0 to 472 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-36",
+      "set": "generateFuzzCases(40,1)",
+      "source": "ln(exp((0.3)))",
+      "verdict": "same",
+      "before": "0.3",
+      "after": "0.3"
+    },
+    {
+      "fixtureId": "fuzz-37",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((tan((1)))^(3))",
+      "verdict": "weaker",
+      "before": "3.777521747833",
+      "after": "3.777521747833 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "fuzz-38",
+      "set": "generateFuzzCases(40,1)",
+      "source": "((-2+10^(-20)*i)+(2))",
+      "verdict": "refined",
+      "before": "(0 to 475 digits) + 1×10^−20i",
+      "after": "(0 to 476 digits) + 1×10^−20i"
+    },
+    {
+      "fixtureId": "fuzz-39",
+      "set": "generateFuzzCases(40,1)",
+      "source": "(((pi/3))^(2))",
+      "verdict": "same",
+      "before": "1.096622711232",
+      "after": "1.096622711232"
+    },
+    {
+      "fixtureId": "note-0",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(inf-((2)-(-3*pi/2)))+(e)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-1",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-130))+(exp(-1000)))*(-1)",
+      "verdict": "same",
+      "before": "−1×10^−130",
+      "after": "−1×10^−130"
+    },
+    {
+      "fixtureId": "note-2",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(-inf)+((-pi)-(3*pi/4))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-3",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(3*pi/2)-((10^400)-(-1))",
+      "verdict": "same",
+      "before": "−1×10^400",
+      "after": "−1×10^400"
+    },
+    {
+      "fixtureId": "note-4",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((pi/4)+(2*pi/3))-(-1/0)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-5",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-130))-(10^(-240)))/(10^(-500))",
+      "verdict": "same",
+      "before": "1×10^370",
+      "after": "1×10^370"
+    },
+    {
+      "fixtureId": "note-6",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-1)+(5*pi/2))-(inf+((0)+(7*pi/4)))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-7",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^1000)+(10^(-500)))",
+      "verdict": "same",
+      "before": "1×10^1000",
+      "after": "1×10^1000"
+    },
+    {
+      "fixtureId": "note-8",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "ln(0)-((10^30)+(2*pi/3))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-9",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-236)*i)-(-10^(-240)))-(10^(-500))",
+      "verdict": "same",
+      "before": "1×10^−240 + 1×10^−236i",
+      "after": "1×10^−240 + 1×10^−236i"
+    },
+    {
+      "fixtureId": "note-10",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((3*pi/2)+(7*pi/4))-(ln(0)+((-pi)-(4*pi/3)))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-11",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-10^400)+((10^400)-(4*pi/3)))-((-pi)+(2*pi/3))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-12",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(inf-((pi/6)-(5*pi/3)))-((pi)-(2*pi/3))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-13",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "atan((-10^(-240))-(10^(-130)))",
+      "verdict": "weaker",
+      "before": "−1×10^−130",
+      "after": "−1×10^−130 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "note-14",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "ln(-0)-((1)-(2*pi/3))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-15",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(i)-((10^400)-(10^400))",
+      "verdict": "same",
+      "before": "i",
+      "after": "i"
+    },
+    {
+      "fixtureId": "note-16",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-500))+(5*pi/3))-((1/0)+((3*pi/2)+(2*pi/3)))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-17",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "atan((10^(-400))+(-0))",
+      "verdict": "weaker",
+      "before": "1×10^−400",
+      "after": "1×10^−400 + (0 to 476 digits)i"
+    },
+    {
+      "fixtureId": "note-18",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "tanh(inf+((pi/2)-(4*pi/3)))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-19",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^400)+(4*pi/3))-((10^1000)+(pi/2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-20",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((3*pi/2)-(5*pi/2))-(-1/0)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-21",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-10^(-240))+(1e-320))",
+      "verdict": "same",
+      "before": "−1×10^−240",
+      "after": "−1×10^−240"
+    },
+    {
+      "fixtureId": "note-22",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(-1/0)+((i)-(3*pi/4))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-23",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^1000)+((pi/6)-(4*pi/3)))-(10^1000)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-24",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(inf+((2)-(3*pi/4)))-((e)-(5*pi/2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-25",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((1e-320)-(exp(-1000)))-(10^(-500))",
+      "verdict": "same",
+      "before": "1×10^−320",
+      "after": "1×10^−320"
+    },
+    {
+      "fixtureId": "note-26",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((pi/3)-(7*pi/4))-(-inf)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-27",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^400)+(3*pi/2))",
+      "verdict": "same",
+      "before": "1×10^400",
+      "after": "1×10^400"
+    },
+    {
+      "fixtureId": "note-28",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((pi/2)-(3*pi/2))-ln(-0)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-29",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "sqrt((10^(-240))+(-0))",
+      "verdict": "same",
+      "before": "1×10^−120",
+      "after": "1×10^−120"
+    },
+    {
+      "fixtureId": "note-30",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(ln(0)-((pi/4)-(3*pi/2)))-(i)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-31",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^1000)-(-pi))",
+      "verdict": "same",
+      "before": "1×10^1000",
+      "after": "1×10^1000"
+    },
+    {
+      "fixtureId": "note-32",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-1/0)+((10^400)-(-3*pi/2)))+(10^(-500))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-33",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-236)*i)-(10^(-240)))*(-0)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-34",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(ln(-0)+((-pi)-(4*pi/3)))+(pi/6)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-35",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-10^400)-((2)-(-3*pi/2)))-((1)+(5*pi/2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-36",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-1/0)+((2)+(4*pi/3)))+((i)+(-3*pi/2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-37",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((10^(-240))+(10^(-130)))-(10^(-500))",
+      "verdict": "same",
+      "before": "1×10^−130",
+      "after": "1×10^−130"
+    },
+    {
+      "fixtureId": "note-38",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "(0)-(inf+((10^30)-(4*pi/3)))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "note-39",
+      "set": "generateSumNoteCases(40,1)",
+      "source": "((-10^400)-(-1))-(-10^400)",
+      "verdict": "same",
+      "before": "1",
+      "after": "1"
+    },
+    {
+      "fixtureId": "nc000",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc001",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc002",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc003",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc004",
+      "set": "near-cut-vectors",
+      "source": "(ln(-4+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc005",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc006",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc007",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc008",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc009",
+      "set": "near-cut-vectors",
+      "source": "(ln(-4+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc010",
+      "set": "near-cut-vectors",
+      "source": "ln(-4+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1.38629436112 + 3.14159265359i",
+      "after": "1.38629436112 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "nc011",
+      "set": "near-cut-vectors",
+      "source": "ln(-0.25+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc012",
+      "set": "near-cut-vectors",
+      "source": "ln(-0.25+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc013",
+      "set": "near-cut-vectors",
+      "source": "ln(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc014",
+      "set": "near-cut-vectors",
+      "source": "(ln(-10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc015",
+      "set": "near-cut-vectors",
+      "source": "ln(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc016",
+      "set": "near-cut-vectors",
+      "source": "(ln(-10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc017",
+      "set": "near-cut-vectors",
+      "source": "ln(-10^300+i*(pi-pi))",
+      "verdict": "same",
+      "before": "690.775527898214 + 3.14159265359i",
+      "after": "690.775527898214 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "nc018",
+      "set": "near-cut-vectors",
+      "source": "ln(-10^(-300)+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc019",
+      "set": "near-cut-vectors",
+      "source": "ln(-10^(-300)+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc020",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc021",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc022",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc023",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc024",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1.38629436112 + 3.14159265359i",
+      "after": "1.38629436112 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "nc025",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "(0 to 477 digits) + 2i"
+    },
+    {
+      "fixtureId": "nc026",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc027",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "(0 to 477 digits) + 2i"
+    },
+    {
+      "fixtureId": "nc028",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc029",
+      "set": "near-cut-vectors",
+      "source": "(sqrt(-4+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc030",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 477 digits) − 2i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc031",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc032",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "(0 to 477 digits) − 2i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc033",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc034",
+      "set": "near-cut-vectors",
+      "source": "(sqrt(-4+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc035",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-4+i*(pi-pi))",
+      "verdict": "same",
+      "before": "2i",
+      "after": "2i"
+    },
+    {
+      "fixtureId": "nc036",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-0.25+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "(0 to 476 digits) + 0.5i"
+    },
+    {
+      "fixtureId": "nc037",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-0.25+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 476 digits) − 0.5i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc038",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "same",
+      "before": "(0 to 322 digits) + 1×10^150i",
+      "after": "(0 to 322 digits) + 1×10^150i"
+    },
+    {
+      "fixtureId": "nc039",
+      "set": "near-cut-vectors",
+      "source": "(sqrt(-10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc040",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "same",
+      "before": "(0 to 322 digits) − 1×10^150i",
+      "after": "(0 to 322 digits) − 1×10^150i"
+    },
+    {
+      "fixtureId": "nc041",
+      "set": "near-cut-vectors",
+      "source": "(sqrt(-10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc042",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-10^300+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1×10^150i",
+      "after": "1×10^150i"
+    },
+    {
+      "fixtureId": "nc043",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-10^(-300)+i*((pi+exp(-2000))-pi))",
+      "verdict": "weaker",
+      "before": "(0 to 622 digits) + 1×10^−150i",
+      "after": "0 to 149 digits"
+    },
+    {
+      "fixtureId": "nc044",
+      "set": "near-cut-vectors",
+      "source": "sqrt(-10^(-300)+i*((pi-exp(-2000))-pi))",
+      "verdict": "weaker",
+      "before": "0 to 149 digits",
+      "after": "(0 to 622 digits) − 1×10^−150i"
+    },
+    {
+      "fixtureId": "nc045",
+      "set": "near-cut-vectors",
+      "source": "√(-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "(0 to 477 digits) + 2i"
+    },
+    {
+      "fixtureId": "nc046",
+      "set": "near-cut-vectors",
+      "source": "√(-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 477 digits) − 2i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc047",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc048",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(1/2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc049",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(1/2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc050",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(1/2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc051",
+      "set": "near-cut-vectors",
+      "source": "((-4+i*((pi+exp(-2000))-pi))^(1/2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc052",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc053",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(1/2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc054",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(1/2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc055",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(1/2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc056",
+      "set": "near-cut-vectors",
+      "source": "((-4+i*((pi-exp(-2000))-pi))^(1/2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc057",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*(pi-pi))^(1/2)",
+      "verdict": "same",
+      "before": "2i",
+      "after": "2i"
+    },
+    {
+      "fixtureId": "nc058",
+      "set": "near-cut-vectors",
+      "source": "(-0.25+i*((pi+exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc059",
+      "set": "near-cut-vectors",
+      "source": "(-0.25+i*((pi-exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc060",
+      "set": "near-cut-vectors",
+      "source": "(-10^300+i*((pi+exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc061",
+      "set": "near-cut-vectors",
+      "source": "((-10^300+i*((pi+exp(-2000))-pi))^(1/2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc062",
+      "set": "near-cut-vectors",
+      "source": "(-10^300+i*((pi-exp(-2000))-pi))^(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc063",
+      "set": "near-cut-vectors",
+      "source": "((-10^300+i*((pi-exp(-2000))-pi))^(1/2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc064",
+      "set": "near-cut-vectors",
+      "source": "(-10^300+i*(pi-pi))^(1/2)",
+      "verdict": "same",
+      "before": "1×10^150i",
+      "after": "1×10^150i"
+    },
+    {
+      "fixtureId": "nc065",
+      "set": "near-cut-vectors",
+      "source": "(-10^(-300)+i*((pi+exp(-2000))-pi))^(1/2)",
+      "verdict": "same",
+      "before": "0 to 149 digits",
+      "after": "0 to 149 digits"
+    },
+    {
+      "fixtureId": "nc066",
+      "set": "near-cut-vectors",
+      "source": "(-10^(-300)+i*((pi-exp(-2000))-pi))^(1/2)",
+      "verdict": "same",
+      "before": "0 to 149 digits",
+      "after": "0 to 149 digits"
+    },
+    {
+      "fixtureId": "nc067",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^0.5",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc068",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^0.5",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc069",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi+exp(-2000))-pi))^(1/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc070",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi+exp(-2000))-pi))^(1/3)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc071",
+      "set": "near-cut-vectors",
+      "source": "((-8+i*((pi+exp(-2000))-pi))^(1/3)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc072",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi-exp(-2000))-pi))^(1/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc073",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi-exp(-2000))-pi))^(1/3)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc074",
+      "set": "near-cut-vectors",
+      "source": "((-8+i*((pi-exp(-2000))-pi))^(1/3)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc075",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*(pi-pi))^(1/3)",
+      "verdict": "same",
+      "before": "1 + 1.732050807569i",
+      "after": "1 + 1.732050807569i"
+    },
+    {
+      "fixtureId": "nc076",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(1/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc077",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(1/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc078",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi+exp(-2000))-pi))^(2/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc079",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi+exp(-2000))-pi))^(2/3)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc080",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi-exp(-2000))-pi))^(2/3)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc081",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*((pi-exp(-2000))-pi))^(2/3)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc082",
+      "set": "near-cut-vectors",
+      "source": "(-8+i*(pi-pi))^(2/3)",
+      "verdict": "same",
+      "before": "−2 + 3.464101615138i",
+      "after": "−2 + 3.464101615138i"
+    },
+    {
+      "fixtureId": "nc083",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(-1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc084",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(-1/2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc085",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(-1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc086",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(-1/2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc087",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*(pi-pi))^(-1/2)",
+      "verdict": "same",
+      "before": "(0 to 476 digits) − 0.5i",
+      "after": "(0 to 476 digits) − 0.5i"
+    },
+    {
+      "fixtureId": "nc088",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(101/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc089",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))^(101/2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc090",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(101/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc091",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))^(101/2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc092",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*(pi-pi))^(101/2)",
+      "verdict": "same",
+      "before": "(0 to 442 digits) + 2.535301200456×10^30i",
+      "after": "(0 to 442 digits) + 2.535301200456×10^30i"
+    },
+    {
+      "fixtureId": "nc093",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(1+i)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc094",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(1+i)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc095",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(1+i)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc096",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(1+i)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc097",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*(pi-pi))^(1+i)",
+      "verdict": "same",
+      "before": "−0.066483654018 − 0.055224040737i",
+      "after": "−0.066483654018 − 0.055224040737i"
+    },
+    {
+      "fixtureId": "nc098",
+      "set": "near-cut-vectors",
+      "source": "pow(-4+i*((pi+exp(-2000))-pi),1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc099",
+      "set": "near-cut-vectors",
+      "source": "pow(-4+i*((pi-exp(-2000))-pi),1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc100",
+      "set": "near-cut-vectors",
+      "source": "pow(-4+i*(pi-pi),1/2)",
+      "verdict": "same",
+      "before": "2i",
+      "after": "2i"
+    },
+    {
+      "fixtureId": "nc101",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi+exp(-2000))-pi))**(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc102",
+      "set": "near-cut-vectors",
+      "source": "(-4+i*((pi-exp(-2000))-pi))**(1/2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc103",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^3",
+      "verdict": "same",
+      "before": "−8 + (0 to 473 digits)i",
+      "after": "−8 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "nc104",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^3+1",
+      "verdict": "same",
+      "before": "−7 + (0 to 472 digits)i",
+      "after": "−7 + (0 to 472 digits)i"
+    },
+    {
+      "fixtureId": "nc105",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^3",
+      "verdict": "same",
+      "before": "−8 + (0 to 473 digits)i",
+      "after": "−8 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "nc106",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^3+1",
+      "verdict": "same",
+      "before": "−7 + (0 to 472 digits)i",
+      "after": "−7 + (0 to 472 digits)i"
+    },
+    {
+      "fixtureId": "nc107",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*(pi-pi))^3",
+      "verdict": "same",
+      "before": "−8",
+      "after": "−8"
+    },
+    {
+      "fixtureId": "nc108",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(-2)",
+      "verdict": "same",
+      "before": "0.25 + (0 to 475 digits)i",
+      "after": "0.25 + (0 to 475 digits)i"
+    },
+    {
+      "fixtureId": "nc109",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(-2)+1",
+      "verdict": "same",
+      "before": "1.25 + (0 to 474 digits)i",
+      "after": "1.25 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "nc110",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(-2)",
+      "verdict": "same",
+      "before": "0.25 + (0 to 475 digits)i",
+      "after": "0.25 + (0 to 475 digits)i"
+    },
+    {
+      "fixtureId": "nc111",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(-2)+1",
+      "verdict": "same",
+      "before": "1.25 + (0 to 474 digits)i",
+      "after": "1.25 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "nc112",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*(pi-pi))^(-2)",
+      "verdict": "same",
+      "before": "0.25",
+      "after": "0.25"
+    },
+    {
+      "fixtureId": "nc113",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(4/2)",
+      "verdict": "refined",
+      "before": "4 + (0 to 473 digits)i",
+      "after": "4 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "nc114",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi+exp(-2000))-pi))^(4/2)+1",
+      "verdict": "same",
+      "before": "5 + (0 to 473 digits)i",
+      "after": "5 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "nc115",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(4/2)",
+      "verdict": "weaker",
+      "before": "4 + (0 to 474 digits)i",
+      "after": "4 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "nc116",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*((pi-exp(-2000))-pi))^(4/2)+1",
+      "verdict": "same",
+      "before": "5 + (0 to 473 digits)i",
+      "after": "5 + (0 to 473 digits)i"
+    },
+    {
+      "fixtureId": "nc117",
+      "set": "near-cut-vectors",
+      "source": "(-2+i*(pi-pi))^(4/2)",
+      "verdict": "same",
+      "before": "4 + (0 to 474 digits)i",
+      "after": "4 + (0 to 474 digits)i"
+    },
+    {
+      "fixtureId": "nc118",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc119",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc120",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "1.570796326795 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc121",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc122",
+      "set": "near-cut-vectors",
+      "source": "(asin(2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc123",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc124",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc125",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "1.570796326795 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc126",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc127",
+      "set": "near-cut-vectors",
+      "source": "(asin(2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc128",
+      "set": "near-cut-vectors",
+      "source": "asin(2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1.570796326795 − 1.316957896925i",
+      "after": "1.570796326795 − 1.316957896925i"
+    },
+    {
+      "fixtureId": "nc129",
+      "set": "near-cut-vectors",
+      "source": "asin(-2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1.570796326795 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc130",
+      "set": "near-cut-vectors",
+      "source": "asin(-2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "−1.570796326795 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc131",
+      "set": "near-cut-vectors",
+      "source": "(asin(-2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc132",
+      "set": "near-cut-vectors",
+      "source": "asin(-2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1.570796326795 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc133",
+      "set": "near-cut-vectors",
+      "source": "asin(-2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "−1.570796326795 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc134",
+      "set": "near-cut-vectors",
+      "source": "(asin(-2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc135",
+      "set": "near-cut-vectors",
+      "source": "asin(-2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "−1.570796326795 + 1.316957896925i",
+      "after": "−1.570796326795 + 1.316957896925i"
+    },
+    {
+      "fixtureId": "nc136",
+      "set": "near-cut-vectors",
+      "source": "asin(10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 + 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc137",
+      "set": "near-cut-vectors",
+      "source": "(asin(10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc138",
+      "set": "near-cut-vectors",
+      "source": "asin(10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 − 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc139",
+      "set": "near-cut-vectors",
+      "source": "(asin(10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc140",
+      "set": "near-cut-vectors",
+      "source": "asin(10^300+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1.570796326795 − 691.468675078774i",
+      "after": "1.570796326795 − 691.468675078774i"
+    },
+    {
+      "fixtureId": "nc141",
+      "set": "near-cut-vectors",
+      "source": "asin(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1.570796326795 + 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc142",
+      "set": "near-cut-vectors",
+      "source": "asin(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1.570796326795 − 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc143",
+      "set": "near-cut-vectors",
+      "source": "arcsin(2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc144",
+      "set": "near-cut-vectors",
+      "source": "arcsin(2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.570796326795 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc145",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc146",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc147",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc148",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−1 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc149",
+      "set": "near-cut-vectors",
+      "source": "(acos(2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc150",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc151",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc152",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc153",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−1 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc154",
+      "set": "near-cut-vectors",
+      "source": "(acos(2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc155",
+      "set": "near-cut-vectors",
+      "source": "acos(2+i*(pi-pi))",
+      "verdict": "weaker",
+      "before": "1.316957896925i",
+      "after": "(0 to 473 digits) + 1.316957896925i"
+    },
+    {
+      "fixtureId": "nc156",
+      "set": "near-cut-vectors",
+      "source": "acos(-2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "3.14159265359 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc157",
+      "set": "near-cut-vectors",
+      "source": "acos(-2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "3.14159265359 − 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc158",
+      "set": "near-cut-vectors",
+      "source": "(acos(-2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc159",
+      "set": "near-cut-vectors",
+      "source": "acos(-2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "3.14159265359 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc160",
+      "set": "near-cut-vectors",
+      "source": "acos(-2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "3.14159265359 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc161",
+      "set": "near-cut-vectors",
+      "source": "(acos(-2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "3.14159265359 + 1.316957896925i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc162",
+      "set": "near-cut-vectors",
+      "source": "acos(-2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "3.14159265359 − 1.316957896925i",
+      "after": "3.14159265359 − 1.316957896925i"
+    },
+    {
+      "fixtureId": "nc163",
+      "set": "near-cut-vectors",
+      "source": "acos(10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 469 digits) − 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc164",
+      "set": "near-cut-vectors",
+      "source": "(acos(10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "1×10^−300 − 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc165",
+      "set": "near-cut-vectors",
+      "source": "acos(10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 469 digits) + 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc166",
+      "set": "near-cut-vectors",
+      "source": "(acos(10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "1×10^−300 + 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc167",
+      "set": "near-cut-vectors",
+      "source": "acos(10^300+i*(pi-pi))",
+      "verdict": "weaker",
+      "before": "691.468675078774i",
+      "after": "(0 to 470 digits) + 691.468675078774i"
+    },
+    {
+      "fixtureId": "nc168",
+      "set": "near-cut-vectors",
+      "source": "acos(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "3.14159265359 − 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc169",
+      "set": "near-cut-vectors",
+      "source": "acos(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "3.14159265359 + 691.468675078774i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc170",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc171",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc172",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc173",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc174",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi+exp(-2000))-pi)+i*2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc175",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc176",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc177",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc178",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc179",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi-exp(-2000))-pi)+i*2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc180",
+      "set": "near-cut-vectors",
+      "source": "atan((pi-pi)+i*2)",
+      "verdict": "same",
+      "before": "1.570796326795 + 0.549306144334i",
+      "after": "1.570796326795 + 0.549306144334i"
+    },
+    {
+      "fixtureId": "nc181",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*(-2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc182",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*(-2))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc183",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi+exp(-2000))-pi)+i*(-2))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc184",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*(-2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc185",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*(-2))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc186",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi-exp(-2000))-pi)+i*(-2))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc187",
+      "set": "near-cut-vectors",
+      "source": "atan((pi-pi)+i*(-2))",
+      "verdict": "same",
+      "before": "−1.570796326795 − 0.549306144334i",
+      "after": "−1.570796326795 − 0.549306144334i"
+    },
+    {
+      "fixtureId": "nc188",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*10^300)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc189",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi+exp(-2000))-pi)+i*10^300)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc190",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*10^300)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc191",
+      "set": "near-cut-vectors",
+      "source": "(atan(((pi-exp(-2000))-pi)+i*10^300)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc192",
+      "set": "near-cut-vectors",
+      "source": "atan((pi-pi)+i*10^300)",
+      "verdict": "same",
+      "before": "1.570796326795 + 1×10^−300i",
+      "after": "1.570796326795 + 1×10^−300i"
+    },
+    {
+      "fixtureId": "nc193",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi+exp(-2000))-pi)+i*(-10^300))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc194",
+      "set": "near-cut-vectors",
+      "source": "atan(((pi-exp(-2000))-pi)+i*(-10^300))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc195",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc196",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc197",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc198",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc199",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi+exp(-2000))-pi)+i*2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc200",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc201",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*2)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc202",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*2)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc203",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*2)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc204",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi-exp(-2000))-pi)+i*2)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc205",
+      "set": "near-cut-vectors",
+      "source": "asinh((pi-pi)+i*2)",
+      "verdict": "same",
+      "before": "1.316957896925 + 1.570796326795i",
+      "after": "1.316957896925 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc206",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*(-2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc207",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*(-2))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc208",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi+exp(-2000))-pi)+i*(-2))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc209",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*(-2))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc210",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*(-2))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc211",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi-exp(-2000))-pi)+i*(-2))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc212",
+      "set": "near-cut-vectors",
+      "source": "asinh((pi-pi)+i*(-2))",
+      "verdict": "same",
+      "before": "−1.316957896925 − 1.570796326795i",
+      "after": "−1.316957896925 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc213",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*10^300)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc214",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi+exp(-2000))-pi)+i*10^300)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc215",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*10^300)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc216",
+      "set": "near-cut-vectors",
+      "source": "(asinh(((pi-exp(-2000))-pi)+i*10^300)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc217",
+      "set": "near-cut-vectors",
+      "source": "asinh((pi-pi)+i*10^300)",
+      "verdict": "same",
+      "before": "691.468675078774 + 1.570796326795i",
+      "after": "691.468675078774 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc218",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi+exp(-2000))-pi)+i*(-10^300))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc219",
+      "set": "near-cut-vectors",
+      "source": "asinh(((pi-exp(-2000))-pi)+i*(-10^300))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc220",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.316957896925 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc221",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "2.316957896925 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc222",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "1.316957896925 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc223",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "0.316957896925 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc224",
+      "set": "near-cut-vectors",
+      "source": "(acosh(-2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc225",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc226",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "2.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc227",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "1.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc228",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "0.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc229",
+      "set": "near-cut-vectors",
+      "source": "(acosh(-2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "1.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc230",
+      "set": "near-cut-vectors",
+      "source": "acosh(-2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1.316957896925 + 3.14159265359i",
+      "after": "1.316957896925 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "nc231",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) + 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc232",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1 + 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc233",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) + 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc234",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−1 + 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc235",
+      "set": "near-cut-vectors",
+      "source": "(acosh(0.5+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc236",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) − 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc237",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1 − 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc238",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "(0 to 471 digits) − 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc239",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−1 − 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc240",
+      "set": "near-cut-vectors",
+      "source": "(acosh(0.5+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "1×10^−300 − 1.047197551197i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc241",
+      "set": "near-cut-vectors",
+      "source": "acosh(0.5+i*(pi-pi))",
+      "verdict": "weaker",
+      "before": "1.047197551197i",
+      "after": "(0 to 475 digits) + 1.047197551197i"
+    },
+    {
+      "fixtureId": "nc242",
+      "set": "near-cut-vectors",
+      "source": "acosh(0+i*((pi+exp(-2000))-pi))",
+      "verdict": "refined",
+      "before": "(0 to 471 digits) + 1.570796326795i",
+      "after": "(0 to 476 digits) + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc243",
+      "set": "near-cut-vectors",
+      "source": "acosh(0+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "same",
+      "before": "1 + 1.570796326795i",
+      "after": "1 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc244",
+      "set": "near-cut-vectors",
+      "source": "acosh(0+i*((pi-exp(-2000))-pi))",
+      "verdict": "refined",
+      "before": "(0 to 471 digits) − 1.570796326795i",
+      "after": "(0 to 476 digits) − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc245",
+      "set": "near-cut-vectors",
+      "source": "acosh(0+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "same",
+      "before": "1 − 1.570796326795i",
+      "after": "1 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc246",
+      "set": "near-cut-vectors",
+      "source": "acosh(0+i*(pi-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc247",
+      "set": "near-cut-vectors",
+      "source": "acosh(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "691.468675078774 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc248",
+      "set": "near-cut-vectors",
+      "source": "(acosh(-10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "691.468675078774 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc249",
+      "set": "near-cut-vectors",
+      "source": "acosh(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "691.468675078774 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc250",
+      "set": "near-cut-vectors",
+      "source": "(acosh(-10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "691.468675078774 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc251",
+      "set": "near-cut-vectors",
+      "source": "acosh(-10^300+i*(pi-pi))",
+      "verdict": "same",
+      "before": "691.468675078774 + 3.14159265359i",
+      "after": "691.468675078774 + 3.14159265359i"
+    },
+    {
+      "fixtureId": "nc252",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "0.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc253",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc254",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "0.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc255",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi+exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−0.450693855666 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc256",
+      "set": "near-cut-vectors",
+      "source": "(atanh(2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc257",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc258",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "refused",
+      "before": "1.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc259",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc260",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*((pi-exp(-2000))-pi))-1",
+      "verdict": "refused",
+      "before": "−0.450693855666 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc261",
+      "set": "near-cut-vectors",
+      "source": "(atanh(2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc262",
+      "set": "near-cut-vectors",
+      "source": "atanh(2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "0.549306144334 − 1.570796326795i",
+      "after": "0.549306144334 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc263",
+      "set": "near-cut-vectors",
+      "source": "atanh(-2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−0.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc264",
+      "set": "near-cut-vectors",
+      "source": "atanh(-2+i*((pi+exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "−0.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc265",
+      "set": "near-cut-vectors",
+      "source": "(atanh(-2+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc266",
+      "set": "near-cut-vectors",
+      "source": "atanh(-2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc267",
+      "set": "near-cut-vectors",
+      "source": "atanh(-2+i*((pi-exp(-2000))-pi))*1",
+      "verdict": "refused",
+      "before": "−0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc268",
+      "set": "near-cut-vectors",
+      "source": "(atanh(-2+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "refused",
+      "before": "−0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc269",
+      "set": "near-cut-vectors",
+      "source": "atanh(-2+i*(pi-pi))",
+      "verdict": "same",
+      "before": "−0.549306144334 + 1.570796326795i",
+      "after": "−0.549306144334 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc270",
+      "set": "near-cut-vectors",
+      "source": "atanh(10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "same",
+      "before": "1×10^−300 + 1.570796326795i",
+      "after": "1×10^−300 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc271",
+      "set": "near-cut-vectors",
+      "source": "(atanh(10^300+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "same",
+      "before": "2×10^−300 + 1.570796326795i",
+      "after": "2×10^−300 + 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc272",
+      "set": "near-cut-vectors",
+      "source": "atanh(10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "same",
+      "before": "1×10^−300 − 1.570796326795i",
+      "after": "1×10^−300 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc273",
+      "set": "near-cut-vectors",
+      "source": "(atanh(10^300+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "same",
+      "before": "2×10^−300 − 1.570796326795i",
+      "after": "2×10^−300 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc274",
+      "set": "near-cut-vectors",
+      "source": "atanh(10^300+i*(pi-pi))",
+      "verdict": "same",
+      "before": "1×10^−300 − 1.570796326795i",
+      "after": "1×10^−300 − 1.570796326795i"
+    },
+    {
+      "fixtureId": "nc275",
+      "set": "near-cut-vectors",
+      "source": "atanh(-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1×10^−300 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc276",
+      "set": "near-cut-vectors",
+      "source": "atanh(-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "−1×10^−300 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc277",
+      "set": "near-cut-vectors",
+      "source": "arcosh(-2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.316957896925 + 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc278",
+      "set": "near-cut-vectors",
+      "source": "arcosh(-2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "1.316957896925 − 3.14159265359i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc279",
+      "set": "near-cut-vectors",
+      "source": "artanh(2+i*((pi+exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "0.549306144334 + 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc280",
+      "set": "near-cut-vectors",
+      "source": "artanh(2+i*((pi-exp(-2000))-pi))",
+      "verdict": "refused",
+      "before": "0.549306144334 − 1.570796326795i",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc281",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi+exp(-2000))-pi)+3*i,1)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc282",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi+exp(-2000))-pi)+3*i,1)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc283",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi+exp(-2000))-pi)+3*i,1)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc284",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi+exp(-2000))-pi)+3*i,1)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc285",
+      "set": "near-cut-vectors",
+      "source": "(hypot(((pi+exp(-2000))-pi)+3*i,1)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc286",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi-exp(-2000))-pi)+3*i,1)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc287",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi-exp(-2000))-pi)+3*i,1)+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc288",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi-exp(-2000))-pi)+3*i,1)*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc289",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi-exp(-2000))-pi)+3*i,1)-1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc290",
+      "set": "near-cut-vectors",
+      "source": "(hypot(((pi-exp(-2000))-pi)+3*i,1)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc291",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi+exp(-2000))-pi)+10^150*i,1)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc292",
+      "set": "near-cut-vectors",
+      "source": "(hypot(((pi+exp(-2000))-pi)+10^150*i,1)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc293",
+      "set": "near-cut-vectors",
+      "source": "hypot(((pi-exp(-2000))-pi)+10^150*i,1)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc294",
+      "set": "near-cut-vectors",
+      "source": "(hypot(((pi-exp(-2000))-pi)+10^150*i,1)+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc295",
+      "set": "near-cut-vectors",
+      "source": "log(2,-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc296",
+      "set": "near-cut-vectors",
+      "source": "log(2,-4+i*((pi+exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc297",
+      "set": "near-cut-vectors",
+      "source": "(log(2,-4+i*((pi+exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc298",
+      "set": "near-cut-vectors",
+      "source": "log(2,-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc299",
+      "set": "near-cut-vectors",
+      "source": "log(2,-4+i*((pi-exp(-2000))-pi))+1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc300",
+      "set": "near-cut-vectors",
+      "source": "(log(2,-4+i*((pi-exp(-2000))-pi))+sin(10^(-300)))*1",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc301",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi+exp(-2000))-pi),2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc302",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi-exp(-2000))-pi),2)",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc303",
+      "set": "near-cut-vectors",
+      "source": "log(10,-10^300+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc304",
+      "set": "near-cut-vectors",
+      "source": "log(10,-10^300+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc305",
+      "set": "near-cut-vectors",
+      "source": "log(e,-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc306",
+      "set": "near-cut-vectors",
+      "source": "log(e,-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc307",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi+exp(-2000))-pi),-4+i*((pi-exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    },
+    {
+      "fixtureId": "nc308",
+      "set": "near-cut-vectors",
+      "source": "log(-4+i*((pi-exp(-2000))-pi),-4+i*((pi+exp(-2000))-pi))",
+      "verdict": "uncertified",
+      "before": "refused",
+      "after": "refused"
+    }
+  ]
+}
