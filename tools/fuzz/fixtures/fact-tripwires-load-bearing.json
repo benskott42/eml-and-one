@@ -1,0 +1,570 @@
+{
+  "set": "generateFuzzCases(40,1)+generateSumNoteCases(40,1)+near-cut-vectors",
+  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
+  "rows": 389,
+  "note": "This report fixes nothing. It is not a stage-5 classification.",
+  "command": "npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md",
+  "rule": "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not.",
+  "kinds": [
+    {
+      "id": "beside-sum",
+      "fact": "beside sum",
+      "counts": {
+        "same": 190,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 2,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 2
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-real-sum",
+      "fact": "built real sum",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 348
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-real-sub",
+      "fact": "built real sub",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 268
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-cos-arg",
+      "fact": "built cos arg",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 2
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-exp-arg",
+      "fact": "built exp arg",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 286
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-ln-arg",
+      "fact": "built ln arg",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 204
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-sqrt-arg",
+      "fact": "built sqrt arg",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 0
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-one-plus",
+      "fact": "built one plus",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 333
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-one-minus",
+      "fact": "built one minus",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 54
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-negation-of",
+      "fact": "built negation",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 144
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-neg-of",
+      "fact": "built neg",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 346
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "unverified",
+      "fact": "unverified mark",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 23
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "exact-unsure",
+      "fact": "exact-unsure mark",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 1
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "depends-unverified",
+      "fact": "depends-unverified mark",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 23
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "complex-zero",
+      "fact": "complex-zero mark",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 0
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "proven-real",
+      "fact": "proven real",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 2
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "series-shortcut",
+      "fact": "series shortcut",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 61
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "series-error",
+      "fact": "series error",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 57
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "lost-tiny",
+      "fact": "lost tiny",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 282
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "two-scaled",
+      "fact": "two scaled",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 15
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "scaled-shell",
+      "fact": "scaled shell",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 16
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "lifted-combine",
+      "fact": "lifted combine",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 15
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "infinity",
+      "fact": "infinity",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 18
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "imag-rational",
+      "fact": "imaginary rational",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 116
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "real-sign",
+      "fact": "real sign",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 299
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "pole-sign",
+      "fact": "pole sign",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 5
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "div-operands",
+      "fact": "quotient operands",
+      "counts": {
+        "same": 192,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 197,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 183
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    }
+  ],
+  "unclassified": [
+    {
+      "field": "series-meaning",
+      "reason": "Not stripped. Read at lib/eml/ball-engine.ts:1441, lib/eml/ball-engine.ts:1794, and lib/eml/ball-report.ts:69."
+    },
+    {
+      "field": "decimal",
+      "reason": "Not stripped. Exact-value fact at lib/eml/facts.ts:108."
+    },
+    {
+      "field": "rational",
+      "reason": "Not stripped. Exact-value fact at lib/eml/facts.ts:110."
+    },
+    {
+      "field": "gaussian",
+      "reason": "Not stripped. Exact-value fact at lib/eml/facts.ts:112."
+    },
+    {
+      "field": "angle",
+      "reason": "Not stripped. Exact-value fact at lib/eml/facts.ts:101."
+    },
+    {
+      "field": "imaginaryUnit",
+      "reason": "Not stripped. Exact-value fact at lib/eml/facts.ts:103."
+    },
+    {
+      "field": "lowering-range",
+      "reason": "Not stripped. Ranges and the float beside them at lib/eml/lowering.ts:56-58."
+    },
+    {
+      "field": "infinity.maybe",
+      "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
+    },
+    {
+      "field": "infinity.kind",
+      "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
+    },
+    {
+      "field": "infinity.sign",
+      "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
+    },
+    {
+      "field": "infinity.quarter",
+      "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
+    },
+    {
+      "field": "infinity.magnitude",
+      "reason": "Nested in the infinity fact. The harness strips infinity as one kind."
+    },
+    {
+      "field": "imagRational.n",
+      "reason": "Nested in the imaginary rational. The harness strips imag-rational as one kind."
+    },
+    {
+      "field": "imagRational.d",
+      "reason": "Nested in the imaginary rational. The harness strips imag-rational as one kind."
+    },
+    {
+      "field": "beside-sum.huge",
+      "reason": "Nested in the beside sum. The harness strips beside-sum as one kind."
+    },
+    {
+      "field": "beside-sum.other",
+      "reason": "Nested in the beside sum. The harness strips beside-sum as one kind."
+    },
+    {
+      "field": "beside-sum.op",
+      "reason": "Nested in the beside sum. The harness strips beside-sum as one kind."
+    },
+    {
+      "field": "realSum.left",
+      "reason": "Nested in the built real sum. The harness strips built-real-sum as one kind."
+    },
+    {
+      "field": "realSum.right",
+      "reason": "Nested in the built real sum. The harness strips built-real-sum as one kind."
+    },
+    {
+      "field": "realSum.gen",
+      "reason": "Nested in the built real sum. The harness strips built-real-sum as one kind."
+    },
+    {
+      "field": "realSub.left",
+      "reason": "Nested in the built real sub. The harness strips built-real-sub as one kind."
+    },
+    {
+      "field": "realSub.right",
+      "reason": "Nested in the built real sub. The harness strips built-real-sub as one kind."
+    },
+    {
+      "field": "realSub.gen",
+      "reason": "Nested in the built real sub. The harness strips built-real-sub as one kind."
+    },
+    {
+      "field": "one.integer",
+      "reason": "ONE's integer is the one-node, not a recorded fact. The harness does not strip ONE."
+    },
+    {
+      "field": "precisionByStruct",
+      "reason": "Structural registry of precision notes. Clearing it does not take the note off a node, and a later rebuild still finds it. Not an independent strip."
+    }
+  ],
+  "notObligations": [
+    {
+      "field": "integer",
+      "reason": "Exact-integer permission, including its marked bit and value. The AC-3 strip removes the whole fact."
+    },
+    {
+      "field": "recognized",
+      "reason": "Recognized-word permission. The AC-3 strip removes it."
+    },
+    {
+      "field": "meaning",
+      "reason": "Library meaning. The AC-3 strip removes it."
+    },
+    {
+      "field": "invMeaning",
+      "reason": "Inverse library meaning. The AC-3 strip removes it."
+    },
+    {
+      "field": "decade",
+      "reason": "Precision hint. The AC-3 strip removes it."
+    },
+    {
+      "field": "precisionNote",
+      "reason": "Precision note on the node. The AC-3 strip removes it."
+    }
+  ]
+}

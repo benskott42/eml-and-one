@@ -106,6 +106,11 @@ function scanCircuit(root: Node): Scan {
 const CACHE_PER_ROOT = 16;
 const encCache = new WeakMap<Node, Map<string, BallEncloseResult>>();
 
+/** Drop one root's enclosure cache so the next read walks the facts again. The strip harness calls this. */
+export function dropEnclosureCache(root: Node): void {
+  encCache.delete(root);
+}
+
 function envKey(env: Record<string, BallValue>): string {
   const part = (v: Decimal | number) => (typeof v === "number" ? (Object.is(v, -0) ? "-0" : String(v)) : (v.isNeg() ? "-" : "+") + v.abs().toString());
   return Object.keys(env)

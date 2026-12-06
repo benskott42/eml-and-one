@@ -57,6 +57,15 @@ Re-reads one named set with the exact-integer permission, the recognized-word ma
 npx tsx tools/fuzz/strip-facts.ts --json tools/fuzz/fixtures/strip-facts-run.json
 EML_STRIP_MUTANT=value npx tsx tools/fuzz/strip-facts.ts
 EML_STRIP_MUTANT=weaker npx tsx tools/fuzz/strip-facts.ts
+EML_STRIP_MUTANT=bound-excludes npx tsx tools/fuzz/strip-facts.ts
+```
+
+`bound-excludes` forges a 12-digit bound that does not contain the certified value. That exits 1. A bound that contains the value does not.
+
+`--obligations` strips one obligation kind at a time over that same set and writes which kinds change a certified value. A weaker certificate or a refusal does not. The report fixes nothing and is not a stage-5 classification.
+
+```bash
+npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md
 ```
 
 ## Input robustness (`parse-fuzz.ts`)

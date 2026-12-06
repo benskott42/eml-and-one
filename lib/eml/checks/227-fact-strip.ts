@@ -5,8 +5,9 @@ import { assertStripRule } from "../../../tools/fuzz/strip-rule";
 /**
  * Permission and hint stripping. The named fuzz set is re-read with those facts
  * removed by tools/fuzz/strip-facts.ts. A different certified value fails. A
- * weaker certificate or a refusal does not. This block checks the rule and both
- * planted mutants. The committed run of the named set is the harness log.
+ * weaker certificate or a refusal does not. A bound that excludes the certified
+ * value does. This block checks the rule and the planted mutants. The committed
+ * run of the named set is the harness log.
  */
 const checkModule: CheckModule = {
   id: 227,
@@ -30,7 +31,9 @@ const checkModule: CheckModule = {
     if (value.exitCode !== 1) ctx.fail("FAIL check 227 value mutant exit", value.exitCode, value.lines.join("\n"));
     const weaker = runStrip({ rows, mutant: "weaker", setName: "plant" });
     if (weaker.exitCode !== 0) ctx.fail("FAIL check 227 weaker mutant exit", weaker.exitCode, weaker.lines.join("\n"));
-    else console.log("check 227 strip rule: different value fails, weaker or refused does not");
+    const bound = runStrip({ rows, mutant: "bound-excludes", setName: "plant" });
+    if (bound.exitCode !== 1) ctx.fail("FAIL check 227 bound-excludes mutant exit", bound.exitCode, bound.lines.join("\n"));
+    else console.log("check 227 strip rule: different value fails, a containing bound or a refusal does not");
   },
 };
 

@@ -5,20 +5,26 @@
  * and every row of fixtures/near-cut-vectors.json. The reader is the shipped
  * ball report. There is no second oracle.
  *
- * A row fails when both readings certify and the values differ. A weaker
- * certificate, a tighter reading of the same digits, or a refusal does not.
+ * A row fails when both readings certify and the values differ. A bound is
+ * weaker only when it contains the certified value. A weaker certificate, a
+ * tighter reading of the same digits, or a refusal does not.
  *
  *   npx tsx tools/fuzz/strip-facts.ts --json tools/fuzz/fixtures/strip-facts-run.json
  *
  * EML_STRIP_MUTANT=value forges a different certified value on the first
  * certified row and the process exits 1. EML_STRIP_MUTANT=weaker forges a
- * refusal there and the process still exits 0.
+ * refusal there and the process still exits 0. EML_STRIP_MUTANT=bound-excludes
+ * forges a bound that does not contain the certified value and exits 1.
+ *
+ * `--obligations` strips one obligation kind at a time and writes the
+ * load-bearing report. It does not change this default command.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import Decimal from "decimal.js";
-import { suspendPermissionAndHints } from "../../lib/eml/fact-strip";
+import { dropEnclosureCache } from "../../lib/eml/ball-report";
+import { NOT_OBLIGATION_FIELDS, OBLIGATION_KINDS, suspendObligation, suspendPermissionAndHints, UNCLASSIFIED_FIELDS } from "../../lib/eml/fact-strip";
 import { isolateCircuit, type Node } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
 import { compileExpression } from "../../lib/eml/parse";
@@ -31,7 +37,7 @@ export const STRIP_SET_NAME = "generateFuzzCases(40,1)+generateSumNoteCases(40,1
 const MEASURED_ON = "0d38072ec7fddbf383255e757631328171f1e37d";
 
 export type StripRow = { fixtureId: string; set: string; source: string };
-export type StripMutant = "value" | "weaker";
+export type StripMutant = "value" | "weaker" | "bound-excludes";
 
 export type StripResult = {
   exitCode: number;
@@ -99,6 +105,11 @@ function forgeRefusal(before: ExactReport): ExactReport {
   return { ...before, unverified: true, singular: null, parts: undefined, text: "—" };
 }
 
+function forgeBoundExcludes(before: ExactReport): ExactReport {
+  const im = before.parts?.im ?? { kind: "exact" as const, text: "0" };
+  return { ...before, unverified: false, singular: null, text: "0 to 12 digits", parts: { re: { kind: "bound", n: 12 }, im } };
+}
+
 export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMutant; jsonPath?: string; setName?: string }): StripResult {
   const lines: string[] = [];
   const log = (line: string) => lines.push(line);
@@ -129,11 +140,14 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
           }
           if (options.mutant && !planted && certified(before)) {
             planted = true;
-            after = options.mutant === "value" ? forgeDifferent(before) : forgeRefusal(before);
+            after =
+              options.mutant === "value" ? forgeDifferent(before) : options.mutant === "weaker" ? forgeRefusal(before) : forgeBoundExcludes(before);
             log(
               options.mutant === "value"
                 ? `STRIP MUTANT value planted a different certified value on ${row.fixtureId}`
-                : `STRIP MUTANT weaker planted a refusal on ${row.fixtureId}`,
+                : options.mutant === "weaker"
+                  ? `STRIP MUTANT weaker planted a refusal on ${row.fixtureId}`
+                  : `STRIP MUTANT bound-excludes planted a bound that excludes the certified value on ${row.fixtureId}`,
             );
           }
           return { verdict: stripVerdict(before, after), beforeText: textOf(before), afterText: textOf(after) };
@@ -169,7 +183,7 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
         {
           set: options.setName ?? "custom",
           measuredOn: MEASURED_ON,
-          rule: "A different certified value fails. A weaker certificate or a refusal does not.",
+          rule: "A different certified value fails. A bound that does not contain the certified value is different. A weaker certificate or a refusal does not.",
           stripped: ["integer", "recognized", "meaning", "invMeaning", "decade", "precisionNote"],
           rows: options.rows.length,
           counts,
@@ -182,6 +196,196 @@ export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMut
     );
   }
   return { exitCode, rows: options.rows.length, different, lines };
+}
+
+export const OBLIGATION_COMMAND =
+  "npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md";
+
+export const LOAD_BEARING_NOTE = "This report fixes nothing. It is not a stage-5 classification.";
+
+type KindCounts = Record<StripVerdict | "error", number> & { strippedRows: number };
+
+type ObligationFixture = { fixtureId: string; source: string; fact: string; before: string; after: string };
+
+type ObligationKindReport = {
+  id: string;
+  fact: string;
+  class: "load-bearing" | "not-load-bearing";
+  counts: KindCounts;
+  fixtures: ObligationFixture[];
+};
+
+export type ObligationReport = {
+  set: string;
+  measuredOn: string;
+  rows: number;
+  note: string;
+  command: string;
+  rule: string;
+  kinds: ObligationKindReport[];
+  unclassified: { field: string; reason: string }[];
+  notObligations: { field: string; reason: string }[];
+};
+
+type RowKind = { verdict: StripVerdict | "error"; before: string; after: string; stripped: number };
+
+function emptyCounts(): KindCounts {
+  return { same: 0, weaker: 0, refined: 0, refused: 0, uncertified: 0, different: 0, error: 0, strippedRows: 0 };
+}
+
+function readObligationRow(row: StripRow): RowKind[] {
+  try {
+    return isolateCircuit(() => {
+      const node = compileExpression(row.source, {});
+      const before = readReport(node);
+      const beforeText = textOf(before);
+      const out: RowKind[] = [];
+      for (const kind of OBLIGATION_KINDS) {
+        let stripped = 0;
+        try {
+          const suspended = suspendObligation(node, kind.id);
+          stripped = suspended.stripped;
+          try {
+            if (stripped === 0) {
+              out.push({ verdict: certified(before) ? "same" : "uncertified", before: beforeText, after: beforeText, stripped: 0 });
+            } else {
+              dropEnclosureCache(node);
+              const after = readReport(node);
+              out.push({ verdict: stripVerdict(before, after), before: beforeText, after: textOf(after), stripped });
+            }
+          } finally {
+            suspended.restore();
+          }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          out.push({ verdict: "error", before: beforeText, after: reason, stripped });
+        }
+      }
+      return out;
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return OBLIGATION_KINDS.map(() => ({ verdict: "error" as const, before: "error", after: reason, stripped: 0 }));
+  }
+}
+
+function obligationMarkdown(report: ObligationReport): string {
+  const loadBearing = report.kinds.filter((kind) => kind.class === "load-bearing");
+  const resting = report.kinds.filter((kind) => kind.class === "not-load-bearing");
+  const lines: string[] = [
+    report.command,
+    "",
+    "# Load-bearing obligations",
+    "",
+    `Measured on main \`${report.measuredOn}\`. Set \`${report.set}\` (${report.rows} rows).`,
+    "One obligation kind is removed at a time. The other facts stay.",
+    "",
+    report.note,
+    "",
+    report.rule,
+    "",
+    `${report.kinds.length} kinds: ${loadBearing.length} load-bearing, ${resting.length} not load-bearing, ${report.unclassified.length} unclassified fields.`,
+    "",
+    "## Load-bearing",
+    "",
+  ];
+  if (loadBearing.length === 0) lines.push("None.", "");
+  for (const kind of loadBearing) {
+    const fixture = kind.fixtures[0];
+    lines.push(`### ${kind.id}`, "", `Fact: ${kind.fact}.`, "", `Rows whose certified value changed: ${kind.counts.different}.`, "");
+    if (fixture) {
+      lines.push(
+        `Fixture \`${fixture.fixtureId}\`:`,
+        "",
+        `- expression: ${fixture.source}`,
+        `- fact: ${fixture.fact}`,
+        `- before: ${fixture.before}`,
+        `- after: ${fixture.after}`,
+        "",
+      );
+    }
+    if (kind.fixtures.length > 1) {
+      lines.push(`Other fixture ids: ${kind.fixtures.slice(1).map((item) => item.fixtureId).join(", ")}.`, "");
+    }
+  }
+  lines.push("## Not load-bearing", "", "Stripping these changed no certified value. Counts are same, weaker, refined, refused, uncertified, and rows that carried the fact.", "");
+  lines.push("| Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |");
+  lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
+  for (const kind of resting) {
+    const c = kind.counts;
+    lines.push(`| ${kind.id} | ${kind.fact} | ${c.same} | ${c.weaker} | ${c.refined} | ${c.refused} | ${c.uncertified} | ${c.strippedRows} |`);
+  }
+  lines.push("", "## Unclassified", "", "These fields are not stripped as their own kind.", "");
+  for (const field of report.unclassified) lines.push(`- \`${field.field}\`: ${field.reason}`);
+  lines.push("", "## Not this report", "", "Permission and hint fields. The AC-3 strip removes them. They are not obligation kinds.", "");
+  for (const field of report.notObligations) lines.push(`- \`${field.field}\`: ${field.reason}`);
+  lines.push("");
+  return lines.join("\n");
+}
+
+/** Strip one obligation kind at a time over the named set and write the report. */
+export function runObligations(options: { rows: readonly StripRow[]; setName?: string; jsonPath?: string; reportPath?: string }): {
+  exitCode: number;
+  report: ObligationReport;
+  lines: string[];
+} {
+  const slots = OBLIGATION_KINDS.map((kind) => ({
+    id: kind.id,
+    fact: kind.fact,
+    counts: emptyCounts(),
+    fixtures: [] as ObligationFixture[],
+  }));
+  options.rows.forEach((row, index) => {
+    process.stderr.write(`obligations ${index + 1}/${options.rows.length} ${row.fixtureId}\n`);
+    const kinds = readObligationRow(row);
+    kinds.forEach((item, i) => {
+      const slot = slots[i];
+      if (!slot) return;
+      slot.counts[item.verdict] += 1;
+      if (item.stripped > 0) slot.counts.strippedRows += 1;
+      if (item.verdict === "different") {
+        slot.fixtures.push({ fixtureId: row.fixtureId, source: row.source, fact: slot.fact, before: item.before, after: item.after });
+      }
+    });
+  });
+  const kinds: ObligationKindReport[] = slots.map((slot) => ({
+    ...slot,
+    class: slot.counts.different > 0 ? "load-bearing" : "not-load-bearing",
+  }));
+  const report: ObligationReport = {
+    set: options.setName ?? "custom",
+    measuredOn: MEASURED_ON,
+    rows: options.rows.length,
+    note: LOAD_BEARING_NOTE,
+    command: OBLIGATION_COMMAND,
+    rule: "A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not.",
+    kinds,
+    unclassified: UNCLASSIFIED_FIELDS.map((field) => ({ ...field })),
+    notObligations: NOT_OBLIGATION_FIELDS.map((field) => ({ ...field })),
+  };
+  const errors = kinds.reduce((sum, kind) => sum + kind.counts.error, 0);
+  const loadBearing = kinds.filter((kind) => kind.class === "load-bearing").length;
+  const lines = [
+    `obligations set ${report.set} rows ${report.rows} kinds ${kinds.length} load-bearing ${loadBearing} not-load-bearing ${kinds.length - loadBearing} unclassified ${report.unclassified.length} error-rows ${errors}`,
+    LOAD_BEARING_NOTE,
+  ];
+  for (const kind of kinds) {
+    if (kind.counts.strippedRows === 0 && kind.class !== "load-bearing") continue;
+    const fixture = kind.fixtures[0];
+    lines.push(
+      `${kind.class} ${kind.id} stripped-rows ${kind.counts.strippedRows} different ${kind.counts.different} weaker ${kind.counts.weaker} refused ${kind.counts.refused}${fixture ? ` fixture ${fixture.fixtureId}` : ""}`,
+    );
+  }
+  if (options.jsonPath) writeFileSync(options.jsonPath, `${JSON.stringify(report, null, 2)}\n`);
+  if (options.reportPath) writeFileSync(options.reportPath, obligationMarkdown(report));
+  return { exitCode: errors > 0 ? 2 : 0, report, lines };
+}
+
+function parseFlag(argv: readonly string[], flag: string): string {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === flag && argv[i + 1]) return argv[i + 1] ?? "";
+  }
+  return "";
 }
 
 function parseLimit(argv: readonly string[]): number | undefined {
@@ -200,17 +404,34 @@ function parseJson(argv: readonly string[]): string {
 
 const invoked = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invoked) {
+  const argv = process.argv.slice(2);
   const mutantEnv = process.env.EML_STRIP_MUTANT;
-  const mutant = mutantEnv === "value" || mutantEnv === "weaker" ? mutantEnv : undefined;
+  const mutant = mutantEnv === "value" || mutantEnv === "weaker" || mutantEnv === "bound-excludes" ? mutantEnv : undefined;
   if (mutantEnv && !mutant) {
     console.error(`FAIL strip unknown mutant ${mutantEnv}`);
     process.exit(2);
   }
-  const limit = parseLimit(process.argv.slice(2));
+  const limit = parseLimit(argv);
   const all = namedStripRows();
   const rows = limit === undefined || !Number.isFinite(limit) ? all : all.slice(0, limit);
   const setName = limit === undefined ? STRIP_SET_NAME : `${STRIP_SET_NAME} limit ${limit}`;
-  const jsonPath = parseJson(process.argv.slice(2));
+  if (argv.includes("--obligations")) {
+    if (mutantEnv) {
+      console.error("FAIL strip obligations mode does not take a mutant");
+      process.exit(2);
+    }
+    const jsonPath = parseFlag(argv, "--json");
+    const reportPath = parseFlag(argv, "--report");
+    const result = runObligations({
+      rows,
+      setName,
+      ...(jsonPath ? { jsonPath } : {}),
+      ...(reportPath ? { reportPath } : {}),
+    });
+    for (const line of result.lines) console.log(line);
+    process.exit(result.exitCode);
+  }
+  const jsonPath = parseJson(argv);
   const result = runStrip({ rows, mutant, setName, ...(jsonPath ? { jsonPath } : {}) });
   for (const line of result.lines) console.log(line);
   process.exit(result.exitCode);

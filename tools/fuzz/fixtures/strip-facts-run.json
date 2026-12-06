@@ -1,7 +1,7 @@
 {
   "set": "generateFuzzCases(40,1)+generateSumNoteCases(40,1)+near-cut-vectors",
   "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
-  "rule": "A different certified value fails. A weaker certificate or a refusal does not.",
+  "rule": "A different certified value fails. A bound that does not contain the certified value is different. A weaker certificate or a refusal does not.",
   "stripped": [
     "integer",
     "recognized",

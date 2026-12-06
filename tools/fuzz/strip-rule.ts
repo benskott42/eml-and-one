@@ -2,9 +2,10 @@
  * Certified-value comparison for the permission/hint strip.
  *
  * A row fails only when both readings certify and the values differ.
- * A refusal does not. A weaker certificate does not: a bound in place of a
- * point, a looser zero bound, or a shorter digit string that is a prefix of
- * the longer one. A tighter reading of the same digits is not a different value.
+ * A refusal does not. A weaker certificate does not: a bound that contains the
+ * certified point, a looser zero bound, or a shorter digit string that is a
+ * prefix of the longer one. A bound that does not contain the point is a
+ * different value. A tighter reading of the same digits is not.
  */
 import Decimal from "decimal.js";
 import type { ExactPart } from "../../lib/eml/exact-parts";
@@ -76,7 +77,7 @@ function partVerdict(before: ExactPart, after: ExactPart): "same" | "weaker" | "
     if (after.n === before.n) return "same";
     return after.n < before.n ? "weaker" : "refined";
   }
-  if (after.kind === "bound") return "weaker";
+  if (after.kind === "bound") return before.kind !== "bound" && pointInsideBound(before.text, after.n) ? "weaker" : "different";
   if (before.kind === "bound") {
     return pointInsideBound(after.text, before.n) ? "refined" : "different";
   }
@@ -140,7 +141,8 @@ export function assertStripRule(): void {
   expect("infinity", stripVerdict(report(negInf, imag), report(posInf, imag)), "different");
   expect("refusal", stripVerdict(report(three, imag), report(three, imag, true)), "refused");
   expect("uncertified", stripVerdict(report(three, imag, true), report(four, imag)), "uncertified");
-  expect("bound", stripVerdict(report(three, imag), report(bound, imag)), "weaker");
+  expect("bound excludes", stripVerdict(report(three, imag), report(bound, imag)), "different");
+  expect("bound contains", stripVerdict(report(zero, imag), report(bound, imag)), "weaker");
   expect("looser bound", stripVerdict(report(bound, imag), report(loose, imag)), "weaker");
   expect("truncation", stripVerdict(report(piLong, imag), report(piShort, imag)), "weaker");
   expect("more digits", stripVerdict(report(piShort, imag), report(piLong, imag)), "refined");
