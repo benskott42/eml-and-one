@@ -15,6 +15,8 @@ import type { CheckModule } from "./_types";
  * read i, abs(x) at 3+4i read 3+4i, abs((−i)^0.5) read 0.707−0.707i. Each row
  * is the real modulus, or the refusal a proved imaginary part already gave.
  * sqrt(x·x) is a different shape and stays the principal square root.
+ * A composition keeps the modulus when the word reads it, and refuses when the
+ * only other reading is ±z. These rows were wrong certificates.
  */
 function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
   const packed = packCircuit(item.target ?? item.node);
@@ -78,6 +80,30 @@ const checkModule: CheckModule = {
       ["abs(3+4*i)", "1", "2", "refused", "refused"],
       ["sqrt(x*x)", "i", "2", "i", "i"],
       ["sqrt(i*i)", "1", "2", "i", "i"],
+      ["abs(abs((-8)^(1/3))-1)", "1", "2", "1", "1"],
+      ["abs(abs((1+i)^2/2)-1)", "1", "2", "refused", "refused"],
+      ["abs(abs((1+i)^2/2))", "1", "2", "1", "1"],
+      ["abs(abs((-8)^(1/3))+i)", "1", "2", "2.2360679775", "2.2360679775"],
+      ["abs(abs(x)-1)", "1+i", "2", "refused", "0.414213562373"],
+      ["abs(abs(x)-1)", "-1+i", "2", "refused", "0.414213562373"],
+      ["abs(abs(x)-1)", "1-i", "2", "refused", "0.414213562373"],
+      ["abs(abs(x)-1)", "3+4*i", "2", "refused", "4"],
+      ["abs(x)+i", "3+4*i", "2", "refused", "refused"],
+      ["abs(x)-1", "3+4*i", "2", "refused", "refused"],
+      ["abs(x)+1", "3+4*i", "2", "refused", "refused"],
+      ["abs(x)*i", "3+4*i", "2", "refused", "refused"],
+      ["atan(abs(x))", "3+4*i", "2", "refused", "refused"],
+      ["sin(abs(x))", "3+4*i", "2", "refused", "refused"],
+      ["asin(1/abs(x))", "3+4*i", "2", "refused", "refused"],
+      ["ln(abs(x)-5)", "3+4*i", "2", "refused", "refused"],
+      ["ln(abs(x)-5)", "1+i", "2", "refused", "refused"],
+      ["sqrt(abs(x)-5)", "3+4*i", "2", "refused", "refused"],
+      ["abs(1/(-i))+1", "1", "2", "refused", "refused"],
+      ["abs(abs(1/(-i))-1)", "1", "2", "0", "0"],
+      ["abs(abs(1/(-i))+i)", "1", "2", "1.414213562373", "1.414213562373"],
+      ["abs(abs(x)-abs(y))", "10^400", "10^400*i", "refused", "refused"],
+      ["abs(-0)", "1", "2", "0", "0"],
+      ["abs((-0))", "1", "2", "0", "0"],
     ];
     for (const [source, x, y, wantTyped, wantWord] of rows) {
       expect(`typed ${source} x=${x} y=${y}`, typed(source, x, y), wantTyped);

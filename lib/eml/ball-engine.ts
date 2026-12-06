@@ -280,6 +280,82 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   return null;
 }
 
+const ABS_TMPL = OP_TMPLS.find(([op]) => op === "abs")?.[1] as Tmpl;
+/** True when this node is the abs word. Its gates are ±z, so a later fallback must not walk them. */
+function isAbsShape(n: Node): boolean {
+  if (n.type !== "eml") return false;
+  const bind: { x?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      if (bind.x && bind.x !== m) return false;
+      bind.x = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  return go(ABS_TMPL, n) && bind.x !== undefined;
+}
+const absInside = new WeakMap<Node, boolean>();
+/** An eml node strictly inside an abs word, not itself an abs word. Its ball is ±z. */
+const underAbs = new WeakSet<Node>();
+function markAbsBody(n: Node): void {
+  if (n.type !== "eml") return;
+  const stack: Node[] = [n.a, n.b];
+  while (stack.length) {
+    const m = stack.pop() as Node;
+    if (m.type !== "eml") continue;
+    if (isAbsShape(m)) {
+      if (!absInside.has(m)) subtreeHasAbs(m);
+      continue;
+    }
+    if (underAbs.has(m)) continue;
+    underAbs.add(m);
+    stack.push(m.a, m.b);
+  }
+}
+/** Cached: an abs word sits in this subtree. Filled once per node per enclosure. */
+function subtreeHasAbs(n: Node): boolean {
+  const known = absInside.get(n);
+  if (known !== undefined) return known;
+  let yes = false;
+  if (n.type === "eml") {
+    if (isAbsShape(n)) {
+      yes = true;
+      markAbsBody(n);
+    } else yes = subtreeHasAbs(n.a) || subtreeHasAbs(n.b);
+  }
+  absInside.set(n, yes);
+  return yes;
+}
+/** The hole sits strictly inside an abs word under n, so this match would read ±z. */
+function holeInAbs(n: Node, hole: Node): boolean {
+  if (!subtreeHasAbs(n) || n === hole) return false;
+  let m = n;
+  let crossed = false;
+  while (m !== hole) {
+    if (m.type !== "eml") return false;
+    if (m !== n && isAbsShape(m)) crossed = true;
+    if (nodeContains(m.a, hole)) m = m.a;
+    else if (nodeContains(m.b, hole)) m = m.b;
+    else return false;
+  }
+  return crossed;
+}
+function nodeContains(n: Node, hole: Node): boolean {
+  if (n === hole) return true;
+  if (n.type !== "eml") return false;
+  const stack: Node[] = [n];
+  while (stack.length) {
+    const m = stack.pop() as Node;
+    if (m === hole) return true;
+    if (m.type === "eml") stack.push(m.a, m.b);
+  }
+  return false;
+}
+
 /** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
 export const LEAD_SHORTCUT = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
 
@@ -530,7 +606,9 @@ export function engineEnclose(
   const isInf = (c: Comp) => !c.v.isFinite() && !c.v.isNaN();
   const zeroVector = (x: Ball) => isExactZero(x.re) && isExactZero(x.im);
   const fail = (reason = "fail"): never => {
-    throw new BallFail(reason);
+    // The gate walk of a circuit that holds an abs word is ±z. A word walk that
+    // fails for an ordinary reason must not hand that circuit to the gates.
+    throw new BallFail(useWords && reason === "fail" && subtreeHasAbs(root) ? "abs-gate" : reason);
   };
   /** Upper bound on one ulp of `w` at precision P, computed on DU. */
   const ulp = (w: Decimal): Decimal => up(w).mul(epsU);
@@ -1321,19 +1399,27 @@ export function engineEnclose(
         if (t.isFinite() && t.isZero() && n === B0) return ZERO;
       }
     }
+    // |z| ≤ |re| + |im|. A disk of radius under 1 that the log cannot root is
+    // still that bound: the screen prints "0 to N digits", which contains |z|.
+    const nearZeroModulus = (): Comp | null => {
+      const upper = up(x.re.v).add(x.re.r).add(up(x.im.v)).add(x.im.r);
+      if (!upper.isFinite() || !upper.lt(1)) return null;
+      if (upper.eq(zeroU)) return ZERO;
+      return { v: new B(0), r: upper, exact: false };
+    };
     const mag2 = plainSub(mulPart(x.re, x.re), negComp(mulPart(x.im, x.im)));
-    if (!mag2.v.isFinite() || !mag2.r.isFinite() || (mag2.v.isNeg() && mag2.v.abs().gt(mag2.r))) return null;
+    if (!mag2.v.isFinite() || !mag2.r.isFinite() || (mag2.v.isNeg() && mag2.v.abs().gt(mag2.r))) return nearZeroModulus();
     const sqrts: Ball[] = [];
     try {
       for (const l of lnUpper({ re: mag2, im: ZERO })) {
         for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) sqrts.push(e);
       }
     } catch (err) {
-      if (err instanceof BallFail) return null;
+      if (err instanceof BallFail) return nearZeroModulus();
       throw err;
     }
     const s = sqrts.length === 1 ? sqrts[0] : null;
-    if (!s || !s.re.v.isFinite() || !s.re.r.isFinite()) return null;
+    if (!s || !s.re.v.isFinite() || !s.re.r.isFinite()) return nearZeroModulus();
     const extra = up(s.im.v).add(s.im.r);
     if (s.re.exact && extra.eq(zeroU) && isExactZero(s.im)) return s.re;
     return { v: s.re.v, r: s.re.r.add(extra).add(ulp(s.re.v)), exact: false };
@@ -1401,7 +1487,7 @@ export function engineEnclose(
     }
   };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, zeroSignCollapse = false): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
@@ -1447,7 +1533,20 @@ export function engineEnclose(
     // dropping to the gates would certify that i instead of the modulus.
     if (op === "abs") {
       if (!xs || xs.length === 0 || xs.length > MAX_BRANCHES) fail("abs");
-      if (xs.every((b) => isExactZero(b.im))) return null;
+      // A real operand falls through: the gates of −(−√(z·z)) are |z|. An exact
+      // real −0 is the exception. −0 < 0 is false and the gates keep the sign.
+      const realNegZero = (b: Ball) => isExactZero(b.im) && isExactZero(b.re) && b.re.v.isNeg();
+      if (xs.every((b) => isExactZero(b.im))) {
+        if (xs.some(realNegZero) && xs.every((b) => b.re.exact)) {
+          const zeros: Ball[] = [];
+          for (const b of xs) {
+            if (isExactZero(b.re)) zeros.push({ re: ZERO, im: ZERO });
+            else zeros.push({ re: b.re.v.isNeg() ? negComp(b.re) : b.re, im: ZERO });
+          }
+          return zeros;
+        }
+        return null;
+      }
       const out: Ball[] = [];
       for (const b of xs) {
         if (!finiteBall(b)) fail("abs");
@@ -1463,8 +1562,29 @@ export function engineEnclose(
       return out;
     }
     if (!carryZero) {
-      if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+      // One candidate is the ordinary reading. Several candidates that differ
+      // only by the sign of an exact zero are the same value: bothSigns splits
+      // i·|z| into +0 and −0. Falling through to the gates there rebuilds ±z
+      // and drops the modulus. A genuine branch cut still falls through.
+      const collapseZeroSigns = (list: Ball[]): Ball[] | null => {
+        const base = list[0];
+        if (!base) return null;
+        const same = (a: Comp, b: Comp) =>
+          isExactZero(a) && isExactZero(b) ? a.r.eq(b.r) : a.exact === b.exact && a.v.eq(b.v) && a.v.isNeg() === b.v.isNeg() && a.r.eq(b.r);
+        for (const b of list) {
+          if (!same(base.re, b.re) || !same(base.im, b.im)) return null;
+        }
+        const plus = (c: Comp): Comp => (isExactZero(c) ? ZERO : c);
+        return [{ re: plus(base.re), im: plus(base.im), ...(base.key !== undefined ? { key: base.key } : {}) }];
+      };
+      if (xs.length === 1 && (!ys || ys.length === 1)) return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+      // Only an abs operand. Collapsing a zero's sign on any other word changes
+      // a branch the gates were the certificate for (a loaded −0, a tight bound).
+      if (!zeroSignCollapse) return null;
+      const cx = collapseZeroSigns(xs);
+      const cy = ys ? collapseZeroSigns(ys) : undefined;
+      if (!cx || (ys && !cy)) return null;
+      return directOne(op, cx[0] as Ball, cy ? (cy[0] as Ball) : undefined);
     }
     if (xs.length === 0 || (ys && ys.length === 0)) return null;
     const out: Ball[] = [];
@@ -1859,6 +1979,10 @@ export function engineEnclose(
       else unite(left, right);
       return { ok: true, balls: [], ln0: false };
     }
+    if (useWords) subtreeHasAbs(root);
+    // A ball read from the inside of an abs word is ±z. Taint follows it. The
+    // root's own direct reading is the modulus and is not tainted.
+    const tainted = new WeakSet<Node>();
     const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: root, seen: false }];
     let steps = 0;
     while (stack.length) {
@@ -1982,7 +2106,14 @@ export function engineEnclose(
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
-        const op = useWords ? matchOp(n) : null;
+        const matched = useWords ? matchOp(n) : null;
+        // A template that binds its hole inside an abs word reads ±z. An interior
+        // one can still be a real operation of the modulus, so its children are
+        // walked. The root cannot: its gates would certify the value inside the
+        // abs word, and that certificate is the one that would be printed.
+        const pierced = matched && matched.op !== "abs" && (holeInAbs(n, matched.x) || (matched.y !== undefined && holeInAbs(n, matched.y)));
+        if (pierced && n === root) fail("abs");
+        const op = pierced ? null : matched;
         if (op) {
           ops.set(n, op);
           if (op.y) stack.push({ n: op.y, seen: false });
@@ -1995,11 +2126,15 @@ export function engineEnclose(
         const op = ops.get(n) as { op: string; x: Node; y?: Node };
         const xs = memo.get(op.x);
         const ys = op.y ? memo.get(op.y) : undefined;
-        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, subtreeHasAbs(op.x) || (op.y !== undefined && subtreeHasAbs(op.y))) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
+          if (tainted.has(op.x) || (op.y !== undefined && tainted.has(op.y))) tainted.add(n);
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          // The gates of a word that has an abs operand are ±z, not |z|. A direct
+          // reading already failed, so walking those gates would certify the wrong value.
+          if (op.op !== "abs" && (subtreeHasAbs(op.x) || (op.y !== undefined && subtreeHasAbs(op.y)))) fail("abs");
           // The signed enclosure's add and sub lemmas need finite operands. An
           // infinite operand must not reach this word's rotation gates: they
           // certify the wrong sign (ln(0) + a tiny prints +∞).
@@ -2032,6 +2167,7 @@ export function engineEnclose(
           put(n, [known]);
           continue;
         }
+        if (useWords && (underAbs.has(n.a) || underAbs.has(n.b) || tainted.has(n.a) || tainted.has(n.b))) tainted.add(n);
         const res = gate(a, b);
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
@@ -2039,6 +2175,9 @@ export function engineEnclose(
         put(n, res);
       }
     }
+    // The root was built from the inside of an abs word, so it is ±z rather than
+    // the modulus. A lone abs word is exempt: its own gates are |x| for a real.
+    if (useWords && tainted.has(root) && !isAbsShape(root)) fail("abs");
     out = memo.get(root);
   } catch (err) {
     if (err instanceof KeyCheckTripwire) throw err;

@@ -9,6 +9,8 @@ import {
   endInteger,
   decadeOf,
   hiddenUnderflow,
+  isMarkedAbs,
+  markAbsModulus,
   integerQuotient,
   isLostTiny,
   isNegationPair,
@@ -1613,7 +1615,8 @@ function tDivBuild(a: Node, b: Node): Node {
   // the quotient: rewriting it overflows.
   const u = expArgument(a);
   const v = expArgument(b);
-  if (u && v && moderateExponent(u) && moderateExponent(v)) return tExp(tSub(u, v));
+  // An abs word is an exponential too. Rewriting it as its exponent leaves ±z.
+  if (u && v && moderateExponent(u) && moderateExponent(v) && !isMarkedAbs(a) && !isMarkedAbs(b)) return tExp(tSub(u, v));
   const quotient = integerQuotient(a, b);
   if (quotient) return propagateDivSeriesError(quotient, a, b);
   const divided = derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b);
@@ -2694,8 +2697,25 @@ export function tAvg(a: Node, b: Node): Node {
 }
 
 function tAbs(t: Node): Node {
+  // abs(−0) is +0. −0 < 0 is false, so the sign test would return the −0 leaf.
+  if (certifiedZeroSign(t) !== null) return tZero();
   const known = approxValue(t);
   const re = rangeOf(t).re;
+  const im = rangeOf(t).im;
+  if (
+    known &&
+    (known.im === 0 || Object.is(known.im, -0)) &&
+    Object.is(known.re, -0) &&
+    provenReal(t) &&
+    re &&
+    re.lo === 0 &&
+    re.hi === 0 &&
+    im &&
+    im.lo === 0 &&
+    im.hi === 0
+  ) {
+    return tZero();
+  }
   // x or −x only for a sign the range holds.
   if (known && known.im === 0 && re && provenReal(t) && (known.re < 0 ? re.hi <= 0 : re.lo >= 0)) return known.re < 0 ? tNeg(t) : t;
   return tSqrt(tSqr(t));
@@ -2719,7 +2739,9 @@ const absNegTemplate = memo(() => nodeFromCompact(ABS_NEG_WORD));
 
 function absShape(t: Node): Node {
   const neg = (n: Node) => substitute(absNegTemplate(), { x: n });
-  return neg(neg(tSqrt(tSqr(t))));
+  const node = neg(neg(tSqrt(tSqr(t))));
+  markAbsModulus(node);
+  return node;
 }
 
 /**
