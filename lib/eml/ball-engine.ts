@@ -71,6 +71,22 @@ function gcd(a: bigint, b: bigint): bigint {
   while (y !== B0) [x, y] = [y, x % y];
   return x;
 }
+/** Exact integer square root, or null when `n` is not a square. */
+function isqrtBig(n: bigint): bigint | null {
+  if (n < B0) return null;
+  if (n <= B1) return n;
+  const bits = n.toString(2).length;
+  let lo = B1;
+  let hi = B1 << BigInt(Math.ceil(bits / 2) + 1);
+  while (lo <= hi) {
+    const mid = (lo + hi) >> B1;
+    const pow = mid * mid;
+    if (pow === n) return mid;
+    if (pow < n) lo = mid + B1;
+    else hi = mid - B1;
+  }
+  return null;
+}
 function qOf(n: bigint, d: bigint = B1): Q {
   if (d < B0) [n, d] = [-n, -d];
   const g = gcd(n, d) || B1;
@@ -137,6 +153,8 @@ const WORD_MAX = WORD_PI.length;
  * copy to export.ts. Lean proves, for finite operands a, b (the theorem names):
  *   add a + b (add_correct), sub a − b (appSub_correct), sq a² (sq_correct),
  *   sqrt the principal a^(1/2) (sqrt_correct),
+ *   abs the real modulus |a| (the word is −(−√(a·a)); its gates are still the principal
+ *   square root, and this direct reading is what keeps a complex abs from certifying ±a),
  *   mulTwo a·2, divTwo a/2, twoMul 2·a (mulTwo_correct, divTwo_correct, twoMul_correct),
  *   each exactly, so a part that is 0 is +0; and mul a·b, div a/b for b ≠ 0, neg −a,
  *   inv 1/a for a ≠ 0 up to the sign of a zero (mul_correct, div_correct, neg_correct,
@@ -146,6 +164,8 @@ const WORD_MAX = WORD_PI.length;
 export const OP_WORDS: Readonly<Record<string, string>> = {
   sub: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
   add: "1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1111111111E1EEEE11EEEE1EEyE1EE1EE1EE1E1EEE1EE1E1EEE1EE1EE1EE1E",
+  // Before mul: the abs word's root is the negation word, and that word is a product.
+  abs: "111111111E1EEEE11EEEE1EE111111111E1EEEE11EEEE1EE111111111EEE1EE11EE1EEEE1EE1111111xEE1EExE1EE1EE1EEE1EE1E1EE1EE1EE1EE1E",
   mul: "1111xEE1EEyE1EE1E",
   div: "111yEE1EE1xE1EE1E",
   neg: "111111111E1EEEE11EEEE1EExE1EE1E",
@@ -1265,12 +1285,72 @@ export function engineEnclose(
   // to every pair of operand candidates. The normal enclosures do not, so a row
   // they already decide is unchanged.
   const carryZero = budget.signed === true;
+  /**
+   * |z| as a real component. An exact rational whose square is a perfect square is
+   * that rational. Anything else is √(re² + im²), with re² + im² formed as
+   * (re²) − (−im²) so the sum is a subtraction of a negation. A π coefficient is
+   * not a plain length. Null refuses: the gates of this word are ±z, not |z|.
+   */
+  const modulusComp = (x: Ball): Comp | null => {
+    if (x.re.q !== undefined || x.im.q !== undefined) return null;
+    const rat = (c: Comp): Q | null => {
+      if (!c.exact || !c.v.isFinite()) return null;
+      if (isExactZero(c)) return Q0;
+      return qOfDecimal(c.v);
+    };
+    const re = rat(x.re);
+    const im = rat(x.im);
+    if (re && im) {
+      const ad = re.n * im.d;
+      const cb = im.n * re.d;
+      const a = ad < B0 ? -ad : ad;
+      const b = cb < B0 ? -cb : cb;
+      const sum = (a - b) * (a + b) + (b * b << B1);
+      const den = re.d * im.d;
+      const denAbs = den < B0 ? -den : den;
+      const root = isqrtBig(sum);
+      if (root !== null && denAbs > B0) {
+        const g = gcd(root, denAbs) || B1;
+        const n = root / g;
+        const d = denAbs / g;
+        const W = productClone(P);
+        const t = new W(n.toString()).div(new W(d.toString()));
+        if (t.isFinite() && !t.isZero() && t.sd() <= P && t.mul(new W(d.toString())).eq(new W(n.toString()))) {
+          return { v: new B(t), r: zeroU, exact: true };
+        }
+        if (t.isFinite() && t.isZero() && n === B0) return ZERO;
+      }
+    }
+    const mag2 = plainSub(mulPart(x.re, x.re), negComp(mulPart(x.im, x.im)));
+    if (!mag2.v.isFinite() || !mag2.r.isFinite() || (mag2.v.isNeg() && mag2.v.abs().gt(mag2.r))) return null;
+    const sqrts: Ball[] = [];
+    try {
+      for (const l of lnUpper({ re: mag2, im: ZERO })) {
+        for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) sqrts.push(e);
+      }
+    } catch (err) {
+      if (err instanceof BallFail) return null;
+      throw err;
+    }
+    const s = sqrts.length === 1 ? sqrts[0] : null;
+    if (!s || !s.re.v.isFinite() || !s.re.r.isFinite()) return null;
+    const extra = up(s.im.v).add(s.im.r);
+    if (s.re.exact && extra.eq(zeroU) && isExactZero(s.im)) return s.re;
+    return { v: s.re.v, r: s.re.r.add(extra).add(ulp(s.re.v)), exact: false };
+  };
   const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
     // part still skips the word and walks the gates.
     if ((op === "twoMul" || op === "mulTwo" || op === "divTwo") && isExactZero(x.re) && x.re.v.isNeg() && isExactZero(x.im) && !x.im.v.isNeg()) {
       return [{ re: NEG_ZERO, im: ZERO }];
+    }
+    // A non-real abs is the modulus. Falling through would certify the principal √(z·z), which is ±z.
+    if (op === "abs" && !isExactZero(x.im)) {
+      if (!finiteBall(x)) fail("abs");
+      const mod = modulusComp(x);
+      if (!mod) fail("abs");
+      else return [{ re: mod, im: ZERO }];
     }
     if (!finiteBall(x) || (y && !finiteBall(y))) return null;
     const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
@@ -1307,6 +1387,9 @@ export function engineEnclose(
         return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
       case "neg":
         return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "abs":
+        // A real operand: −(−√(z·z)) is |z|. The gates already certify it.
+        return null;
       case "sqrt": {
         if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
         const out: Ball[] = [];
@@ -1359,6 +1442,25 @@ export function engineEnclose(
     }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
+    }
+    // Every candidate, not only a single ball. 1/(−i) is i on two branches, and
+    // dropping to the gates would certify that i instead of the modulus.
+    if (op === "abs") {
+      if (!xs || xs.length === 0 || xs.length > MAX_BRANCHES) fail("abs");
+      if (xs.every((b) => isExactZero(b.im))) return null;
+      const out: Ball[] = [];
+      for (const b of xs) {
+        if (!finiteBall(b)) fail("abs");
+        if (isExactZero(b.im)) {
+          const re = b.re.v.isNeg() ? negComp(b.re) : b.re;
+          out.push({ re: isExactZero(re) ? ZERO : re, im: ZERO });
+          continue;
+        }
+        const mod = modulusComp(b);
+        if (!mod) fail("abs");
+        else out.push({ re: mod, im: ZERO });
+      }
+      return out;
     }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;

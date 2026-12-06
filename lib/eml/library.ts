@@ -46,8 +46,8 @@ import {
   installIntegerBuilder,
   markExactInt,
 } from "./lowering";
-import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
-import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
+import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
+import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
 import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
@@ -2710,12 +2710,28 @@ function refuseComplex(t: Node, name: string): void {
 }
 
 /**
- * |x| for a real x: x or −x when the value is known, else √(x · x) (for a variable,
- * `Eml.AppOps.abs_real_correct`). A value with a proved imaginary part is refused.
+ * The long negation word (`APP_WORDS.neg`), not the short `minus` program.
+ * Two of them around √(z · z) are still ±z on the gates, and the shape is not
+ * a square root a user wrote, so the ball engine can read it as |z|.
+ */
+const ABS_NEG_WORD = "111111111E1EEEE11EEEE1EExE1EE1E";
+const absNegTemplate = memo(() => nodeFromCompact(ABS_NEG_WORD));
+
+function absShape(t: Node): Node {
+  const neg = (n: Node) => substitute(absNegTemplate(), { x: n });
+  return neg(neg(tSqrt(tSqr(t))));
+}
+
+/**
+ * |x| for a real x. A proved real is x, −x, or √(x · x). A proved imaginary part
+ * is refused. Anything else — a variable, a widened −i, a division, a non-integer
+ * power — is the abs word. Its gates are still ±z; the ball engine reads that
+ * shape as the real modulus.
  */
 export function tAbsReal(t: Node): Node {
   refuseComplex(t, "abs");
-  return tAbs(t);
+  if (provenReal(t)) return tAbs(t);
+  return absShape(t);
 }
 
 /** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */
