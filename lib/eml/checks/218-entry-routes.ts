@@ -31,10 +31,12 @@ import type { CheckModule } from "./_types";
  * 218-filed-negative-zero.json lists certified-value disagreements measured on the named main.
  * A loaded word that reads a −0 field refuses, so those rows are not filed. A −0 built
  * inside the word still certifies two values; those rows are filed and not fixed here.
- * The list waives nothing else. A route that certifies while every other route refuses
- * is printed and counted. That is not a failure: certify versus refuse is not a disagreement.
+ * The list waives nothing else, and each filed row names the text each route certified.
+ * A route that certifies while every other route refuses or has no link is printed and
+ * counted. That is not a failure: certify versus refuse is not a disagreement.
  * `EML_218_MUTANT=1` changes the wire reading of one agreeing row so this check fails.
  * `EML_218_MUTANT=z-sign` drops a leading minus on z for the typed route.
+ * `EML_218_MUTANT=swap` exchanges the two certified texts on one filed row.
  */
 
 /** The screen's exact path: pack, post to the worker function, read the report. */
@@ -69,8 +71,21 @@ const wordOf = (source: string): string => {
 /** Main this filed list was measured on. Later stages re-measure; they do not edit the readings. */
 const FILED_ON = "0d38072ec7fddbf383255e757631328171f1e37d";
 
-/** One certified-value disagreement. An empty JSON array is `never[]`; this type keeps zero rows assignable. */
-type FiledDisagreement = { fixtureId: string; certified: readonly string[] };
+/** One certified-value disagreement, route by route. An empty JSON array is `never[]`; this type keeps zero rows assignable. */
+type FiledRoutes = {
+  readonly typed: string;
+  readonly wire: string;
+  readonly loaded: string;
+  readonly "loaded-wire": string;
+  readonly keys: string;
+  readonly "keys-wire": string;
+  readonly late: string;
+  readonly "late-wire": string;
+  readonly "share-typed": string;
+  readonly "share-keys": string;
+  readonly "share-loaded": string;
+};
+type FiledDisagreement = { fixtureId: string; routes: FiledRoutes };
 
 type Fields = { x: string; y: string; z: string };
 const PLAIN: Fields = { x: "2", y: "2", z: "3" };
@@ -365,7 +380,7 @@ const checkModule: CheckModule = {
 
     if (filedList.measuredOn !== FILED_ON) ctx.fail("FAIL check 218 filed list names a different main", filedList.measuredOn);
     const filedRows: readonly FiledDisagreement[] = filedList.rows;
-    const filedById = new Map(filedRows.map((row) => [row.fixtureId, [...row.certified].sort()]));
+    const filedById = new Map(filedRows.map((row) => [row.fixtureId, row.routes]));
     if (filedById.size !== filedList.rows.length) ctx.fail("FAIL check 218 duplicate filed fixture id");
     const seen = new Set<string>();
     const counts: Record<(typeof ROUTE_NAMES)[number] | "field-x" | "field-y" | "field-z", number> = {
@@ -410,6 +425,17 @@ const checkModule: CheckModule = {
       if (mutant === "z-sign" && row.f.z.startsWith("-")) {
         readings.typed = app(typedNode(row.source, { ...row.f, z: row.f.z.replace(/^-/, "") }));
       }
+      if (mutant === "swap" && row.fixtureId === "218-neg0-1-over-x-times-neg1") {
+        const texts = [...new Set(ROUTE_NAMES.map((name) => readings[name]).filter((value) => !CERTIFIED_SKIP.has(value)))];
+        const a = texts[0];
+        const b = texts[1];
+        if (a !== undefined && b !== undefined && texts.length === 2) {
+          for (const name of ROUTE_NAMES) {
+            if (readings[name] === a) readings[name] = b;
+            else if (readings[name] === b) readings[name] = a;
+          }
+        }
+      }
       for (const name of ROUTE_NAMES) {
         if (readings[name] === undefined) ctx.fail("FAIL check 218 route did not run", row.fixtureId, name);
         else counts[name] += 1;
@@ -418,10 +444,10 @@ const checkModule: CheckModule = {
       if (/\by\b/i.test(row.source)) counts["field-y"] += 1;
       if (/\bz\b/i.test(row.source)) counts["field-z"] += 1;
       const got = certifiedOf(readings);
-      // Certify-versus-refuse is not a disagreement. A route that certifies while every
-      // other route refuses used to disappear here; print it, and do not fail the check.
+      // Certify-versus-refuse is not a disagreement. A no-link sibling is not a certificate,
+      // so it does not hide a route that certifies while every other route does not.
       const certifying = ROUTE_NAMES.filter((name) => !CERTIFIED_SKIP.has(readings[name]));
-      const othersRefuse = ROUTE_NAMES.every((name) => name === certifying[0] || readings[name] === "refused");
+      const othersRefuse = ROUTE_NAMES.every((name) => name === certifying[0] || CERTIFIED_SKIP.has(readings[name]));
       if (certifying.length === 1 && othersRefuse) {
         loneCertifiers += 1;
         console.log("check 218 lone certifier", row.fixtureId, "certified", readings[certifying[0]], "on", certifying[0], readings);
@@ -429,8 +455,8 @@ const checkModule: CheckModule = {
       const listed = filedById.get(row.fixtureId);
       if (got.length > 1) {
         if (!row.waivable || !listed) ctx.fail("FAIL check 218 routes disagree", row.fixtureId, "certified", got, readings);
-        else if (listed.join("\0") !== got.join("\0")) {
-          ctx.fail("FAIL check 218 filed disagreement changed", row.fixtureId, "got", got, "filed", listed, readings);
+        else if (ROUTE_NAMES.some((name) => readings[name] !== listed[name])) {
+          ctx.fail("FAIL check 218 filed disagreement changed", row.fixtureId, "got", readings, "filed", listed);
         }
       } else if (listed) ctx.fail("FAIL check 218 filed row does not disagree", row.fixtureId, got, readings);
     }
