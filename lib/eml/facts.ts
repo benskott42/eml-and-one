@@ -530,10 +530,15 @@ export function isExactUnsure(node: Node): boolean {
  * An input whose imaginary part is an explicit +0 or −0 and whose real part is
  * a nonzero finite number. 1 is Im +0, −1 is Im −0. A bare real is not an input,
  * and the real −0 leaf is not an imaginary zero.
+ *
+ * A huge integer is stored as an input with Im +0 (`integerQuotient`,
+ * `carryHugeInt`). `±i*0` collapses into that same leaf, so the imaginary sign
+ * is already gone. That leaf is a bare real and stays on mpmath's bank.
  */
 export function explicitImagZero(node: Node): 1 | -1 | null {
   if (node.type !== "input") return null;
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  if (provenInteger(node) !== undefined) return null;
   const { re, im } = node.value;
   if (!Number.isFinite(re) || !Number.isFinite(im)) return null;
   if (re === 0 || Object.is(re, -0)) return null;
