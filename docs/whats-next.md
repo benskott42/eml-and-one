@@ -12,15 +12,13 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 - **The nightly fuzz** (`.github/workflows/fuzz.yml`). It has found real wrong certificates that the
   fixed corpus did not contain. Before merging an engine or wire change, run several fresh seeds.
-- **The delayed pass is a weak net for infinite sums.** Against the engine before #186 it failed on
-  one seed of four, because the generator rarely builds the sums that trigger the bug. Check 212
-  pins the known cases. Generating more infinite sums in that pass would strengthen it.
 
 ## Open work
 
-0. **Still wrong: sum notes lost through typed words and reloaded press strings.** `x + π` or `x − π` read at
-   `x = 1/0` can show `−∞i` that way. Also open from #199: a symbolic `x − x` row shows the program
-   for `0` although the value is refused.
+0. **Program words at infinite fields are refused, not computed.** A word has none of the notes a typed
+   sum or product gets, so exact mode says "couldn't verify" (check 220), including for words that were
+   right. Giving words those notes would recover them. Also open from #199: a symbolic `x − x` row
+   shows the program for `0` although the value is refused.
 1. **Remove the legacy point engine.** Stage 1 is done (#197): checks judge the ball engine, and
    check 216 lists what still imports the old one; that list may only shrink.
 2. **Display wording for tiny parts.** `asin(cosh(10^-236·(1+i)))` prints

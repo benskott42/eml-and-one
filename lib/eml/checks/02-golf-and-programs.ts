@@ -1,11 +1,11 @@
+import Decimal from "decimal.js";
 import type { CheckModule } from "./_types";
 import { makeCheckHelpers } from "./_helpers";
 import { c, clog, close } from "../complex";
 import { circuitStats, describe, E, EmlError, evaluate, evaluateReport, expUnderflows, input, type Node, nodeFromRpn, ONE, rpnTokens, V } from "../node";
 import { constantNode, tAdd, X, Y } from "../library";
 import { acceptsConstantProgram, functionFingerprint, ln0Dependence, searchConstants, searchConstantsMerged } from "../golf";
-import { acceptsConstantValue } from "../golf-value";
-import { exactClose, exactEvaluate, exactParts, exactToFloat, exactValueAt } from "../exact";
+import { exactClose, exactEvaluate, exactToFloat, exactValueAt } from "../exact";
 import { nodeFromCompact, programNode } from "../programs";
 import { rotSubCircuit } from "../lowering";
 import { compileExpression } from "../parse";
@@ -61,7 +61,6 @@ const checks: CheckModule[] = [
       if (namedIpi && evaluate(nodeFromRpn(namedIpi.rpn.split(""))).im <= 0) {
         ctx.fail("FAIL golf ipi label is the negative cut", namedIpi.rpn);
       }
-      const negPi = exactValueAt(ipiNode, 280).im.neg();
       const k33Word = "11111EE1E1111E1E1EEEE1EE11E1E1EEE";
       const k35Word = "11111111E1E1EEEEEE111EEE1E11E1E1EEE";
       const k33Node = nodeFromCompact(k33Word);
@@ -87,17 +86,10 @@ const checks: CheckModule[] = [
       if (rotStats.rpnLength !== BigInt(131) || rotStats.dagGates !== 34) {
         ctx.fail("FAIL rotSub size", rotStats.rpnLength.toString(), rotStats.dagGates);
       }
-      if (!acceptsConstantValue(exactParts(0, negPi), 0, -Math.PI)) {
-        ctx.fail("FAIL exact −iπ was rejected");
-      }
-      if (!acceptsConstantValue(exactValueAt(ipiNode, 280), 0, Math.PI)) {
+      const ipiAt280 = exactValueAt(ipiNode, 280);
+      const pi = Decimal.clone({ precision: 280 }).acos(-1);
+      if (!ipiAt280.re.isZero() || !exactClose(ipiAt280, 0, pi, 240)) {
         ctx.fail("FAIL K21 +iπ failed the 240-digit check");
-      }
-      if (acceptsConstantValue(exactParts("-1.00000000000000000001", "0"), -1, 0)) {
-        ctx.fail("FAIL −1 + 10^(−20) was accepted");
-      }
-      if (acceptsConstantValue(exactParts("0", "3.1415926535897932384726433832795"), 0, Math.PI)) {
-        ctx.fail("FAIL i(π + 10^(−20)) was accepted");
       }
       if (searched.some((hit) => hit.id === "-ipi")) {
         ctx.fail("FAIL golf kept a −iπ hit by K 21");
@@ -509,14 +501,15 @@ const checks: CheckModule[] = [
     run(ctx) {
       const near = unrankProgram(BigInt(431));
       const report = evaluateReport(near);
-      // Guard digits past 240. This overflowed word then agrees with −1, so the
-      // 240-digit check does not reject it. The float overflow flag does.
+      // Guard digits past 240. This overflowed word then agrees with −1 to 240 digits,
+      // so a value comparison does not reject it. The float overflow flag does.
       const exact = exactValueAt(near, 280);
       if (!report.overflowed || !close(report.value, c(-1), 1e-9) || report.singular !== null) {
         ctx.fail("FAIL #431 overflow flag", report);
       }
-      if (!acceptsConstantValue(exact, -1, 0) || acceptsConstantProgram(near, -1, 0)) {
-        ctx.fail("FAIL #431 golf near-miss", acceptsConstantValue(exact, -1, 0), acceptsConstantProgram(near, -1, 0));
+      const agrees = exact.im.isZero() && exactClose(exact, -1, 0, 240);
+      if (!agrees || acceptsConstantProgram(near, -1, 0)) {
+        ctx.fail("FAIL #431 golf near-miss", agrees, acceptsConstantProgram(near, -1, 0));
       }
       const minus = unrankProgram(BigInt(242));
       const minusReport = evaluateReport(minus);

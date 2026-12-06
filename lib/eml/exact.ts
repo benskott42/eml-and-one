@@ -3415,39 +3415,6 @@ export function exactEvaluate(
   return exactReport(root, env, budget).value;
 }
 
-/** π, e, or the decimal of an integer or dyadic rational such as 1/2. */
-function exactGoal(target: number): Decimal {
-  if (target === Math.PI) return D.acos(-1);
-  if (target === -Math.PI) return D.acos(-1).neg();
-  if (target === Math.E) return D.exp(1);
-  return new D(target);
-}
-
-/**
- * A zero part has to be exactly zero. A nonzero part has to match the
- * mathematical target to 240 digits, not the 15 digits of the float that
- * named it. The comparison uses the current working precision, so the caller
- * raises it before passing a wide value.
- */
-export function constantAgrees(got: Decimal, target: number): boolean {
-  if (target === 0) return got.isZero();
-  const goal = exactGoal(target);
-  const tol = new D(10).pow(-240);
-  const scale = D.max(got.abs(), goal.abs(), 1);
-  return got.sub(goal).abs().lte(scale.mul(tol));
-}
-
-/** Compare at 260 digits so a 240-digit tolerance is representable. */
-export function valueMatchesTarget(value: Z, targetRe: number, targetIm: number): boolean {
-  const saved = D.precision;
-  D.set({ precision: Math.max(saved, 260) });
-  try {
-    return constantAgrees(value.re, targetRe) && constantAgrees(value.im, targetIm);
-  } finally {
-    D.set({ precision: saved });
-  }
-}
-
 export function exactClose(got: Z, re: Decimal.Value, im: Decimal.Value = 0, digits = 12): boolean {
   const wantRe = new D(re);
   const wantIm = new D(im);
