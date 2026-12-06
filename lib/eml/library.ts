@@ -1084,6 +1084,12 @@ function factorQuarter(node: Node): number | null {
   const imag = pureImagDirection(node);
   if (imag === 1) return 1;
   if (imag === -1) return 3;
+  // The 4-ulp box around a subnormal literal crosses 0, so the range has no
+  // sign. The exact decimal still has one: 5×10^(−324) is positive, and
+  // 5×10^(−324)·(−∞) is −∞. Without this quarter the product word prints −∞
+  // and drops the direction, and 1/(1/(x·y)) comes back +∞.
+  const dec = exactDecimalOf(node);
+  if (dec && dec.n !== BigInt(0) && factorIsReal(node)) return dec.n < BigInt(0) ? 2 : 0;
   return null;
 }
 
