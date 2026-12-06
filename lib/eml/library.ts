@@ -37,6 +37,7 @@ import {
   tagInteger,
   rawDiv,
   rawMul,
+  realDivSign,
   tagReal,
   tagExact,
   tagNear,
@@ -1301,7 +1302,18 @@ function tMulBuild(a: Node, b: Node): Node {
       // +0 times a certified positive real, a cap-erased tiny, or a pure
       // imaginary factor. cos(0) multiplies 0 by i and needs that +0.
       if (sign === 1 && zSign === 1 && (factorIsReal(other) || pureImagFactor(other))) return tZero();
-      if (!factorIsReal(other)) return refuseZeroProduct(a, b, other);
+      if (!factorIsReal(other)) {
+        // 10^309 is a proven integer whose float range overflowed, so it is not
+        // a ranged real. The sign is the integer's. Integer 0 is not this: it is
+        // already a ranged +0, and a negative integer must not certify as +0.
+        const n = provenInteger(other);
+        if (n !== undefined && n !== BigInt(0)) return zSign === (n < BigInt(0) ? -1 : 1) ? tZero() : negativeZero();
+        // (3·π)/2 has no stored range: combine keeps a quotient unknown without a
+        // float reading. The enclosure is still a positive real, so 0 times it is +0.
+        const q = quotientFactorSign(other);
+        if (q !== null) return zSign === q ? tZero() : negativeZero();
+        return refuseZeroProduct(a, b, other);
+      }
       // sign(0·a) = sign(a) for a certified real.
       if (sign !== null) return zSign === sign ? tZero() : negativeZero();
       // realFactorSign is null. The enclosure does not decide the sign, whether
@@ -1472,6 +1484,20 @@ function propagateMulSeriesError(out: Node, a: Node, b: Node): Node {
 
 /** Operands of a quotient word, so a series-error check can read them after the float magnitude underflows. */
 const divOperands = new WeakMap<Node, { num: Node; den: Node }>();
+
+/** Sign of a real quotient, or of the negation of one. Null when the enclosure does not decide. */
+function quotientFactorSign(node: Node): -1 | 1 | null {
+  const of = (part: Node): -1 | 1 | null => {
+    const ops = divOperands.get(part);
+    return ops ? realDivSign(ops.num, ops.den) : null;
+  };
+  const direct = of(node);
+  if (direct !== null) return direct;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (!neg) return null;
+  const inner = of(neg);
+  return inner === null ? null : inner === 1 ? -1 : 1;
+}
 
 /** Drop the recorded quotient operands. The load-bearing harness calls this; nothing else does. */
 export function suspendDivOperands(node: Node): { restore: () => void; stripped: boolean } {

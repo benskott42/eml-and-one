@@ -1197,7 +1197,16 @@ export function engineEnclose(
   const negZeroPart = (x: Ball) => (isExactZero(x.re) && x.re.v.isNeg()) || (isExactZero(x.im) && x.im.v.isNeg());
   /** x·y on one part: the product of centers, |x|·ry + |y|·rx + rx·ry, and one ulp. */
   const mulPart = (x: Comp, y: Comp): Comp => {
-    if (isExactZero(x) || isExactZero(y)) return ZERO;
+    if (isExactZero(x) || isExactZero(y)) {
+      const z = isExactZero(x) ? x : y;
+      const other = z === x ? y : x;
+      // sign(0·a) = sign(a) when a is exact or its ball stays off 0. Otherwise the
+      // sign is not known: +0 lets the caller carry both signs, as before.
+      if (other.v.isFinite() && other.r.isFinite() && (isExactZero(other) || other.v.abs().gt(other.r))) {
+        return z.v.isNeg() !== other.v.isNeg() ? NEG_ZERO : ZERO;
+      }
+      return ZERO;
+    }
     // A π coefficient times an exact rational stays a π coefficient.
     const exactRat = (c: Comp) => c.exact && c.q === undefined && c.v.isFinite();
     if (x.q !== undefined && exactRat(y)) return fromQ(qMul(x.q, qOfDecimal(y.v)));
@@ -1274,7 +1283,10 @@ export function engineEnclose(
     }
     if (!finiteBall(x) || (y && !finiteBall(y))) return null;
     const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
-    if (signedPart && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
+    // A pure zero factor keeps its IEEE sign here, including −0·0 = −0. Sending
+    // it to the gates rebuilt +0, and that certificate was kept.
+    const zeroFactor = op === "mul" && !!y && (zeroVector(x) || zeroVector(y));
+    if (signedPart && !zeroFactor && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
     const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
     // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
     // decision that depends on the sign has to hold for both.
@@ -1299,8 +1311,19 @@ export function engineEnclose(
         return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
       case "sq":
         return [plusZero(mulBall(x, x))];
-      case "mul":
-        return y ? bothSigns(mulBall(x, y)) : null;
+      case "mul": {
+        if (!y) return null;
+        const prod = mulBall(x, y);
+        const strictPart = (c: Comp) => c.v.isFinite() && c.r.isFinite() && (isExactZero(c) || c.v.abs().gt(c.r));
+        const determined =
+          (zeroVector(x) && strictPart(y.re) && strictPart(y.im)) || (zeroVector(y) && strictPart(x.re) && strictPart(x.im));
+        // The sign is the IEEE sign. Expanding a real ±0 to both signs certified +0 for −0.
+        // An imaginary −0 prints as a real 0, so it stays expanded and the walk refuses
+        // a zero root (the gates would rebuild that same +0). A finite result such as
+        // 2^(0·z) does not read the sign.
+        if (determined && isExactZero(prod.re) && isExactZero(prod.im) && !prod.im.v.isNeg()) return [prod];
+        return bothSigns(prod);
+      }
       case "div":
         return y ? bothSigns(divBall(x, y)) : null;
       case "inv":
@@ -1895,6 +1918,13 @@ export function engineEnclose(
         const ys = op.y ? memo.get(op.y) : undefined;
         const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
+          // 0 times a finite value whose imaginary part is −0. The screen would
+          // print that as +0, and so would the sign collapse. Refuse only if the
+          // root reads the sign. 2^(0·z) is 1 and stands.
+          if (op.op === "mul" && xs && ys && xs.length === 1 && ys.length === 1 && xs[0] && ys[0] && finiteBall(xs[0]) && finiteBall(ys[0])) {
+            const hidden = mulBall(xs[0], ys[0]);
+            if (isExactZero(hidden.re) && isExactZero(hidden.im) && hidden.im.v.isNeg()) signRead.add(n);
+          }
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
@@ -1911,6 +1941,13 @@ export function engineEnclose(
           const signlessZero = (bs: Ball[] | undefined) =>
             !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some(negZeroPart);
           if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(xs) || signlessZero(ys))) signRead.add(n);
+          // 0 times a finite value whose imaginary part is −0. The screen would
+          // print that as +0. The gates rebuild the same +0, so refuse when the
+          // root reads the sign and let a finite non-zero (2^(0·z) = 1) stand.
+          if (op.op === "mul" && xs && ys && xs.length === 1 && ys.length === 1 && xs[0] && ys[0] && finiteBall(xs[0]) && finiteBall(ys[0])) {
+            const prod = mulBall(xs[0], ys[0]);
+            if (isExactZero(prod.re) && isExactZero(prod.im) && prod.im.v.isNeg()) signRead.add(n);
+          }
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
