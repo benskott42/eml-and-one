@@ -1265,7 +1265,55 @@ export function engineEnclose(
   // to every pair of operand candidates. The normal enclosures do not, so a row
   // they already decide is unchanged.
   const carryZero = budget.signed === true;
-  const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
+  // ln(−∞ + 0i) is +∞ + iπ (Annex G). The mul and div gates keep only the infinite
+  // part, so a real scale was certified as a real infinity: ln(−∞)·(−1) as −∞,
+  // ln(−∞)/2 as +∞. Scale the finite partner on the root word only. The mul
+  // template also matches a subtree of another word, and replacing that subtree
+  // changes the gates around it. An i-turn is left to the gates.
+  const offAxisRealInf = (b: Ball): boolean =>
+    isInf(b.re) && b.re.exact && !b.re.v.isNeg() && b.im.v.isFinite() && b.im.r.isFinite() && b.im.v.gt(b.im.r);
+  const realFactor = (b: Ball): Comp | null =>
+    isExactZero(b.im) && !b.im.v.isNeg() && b.re.v.isFinite() && b.re.r.isFinite() && !isExactZero(b.re) && b.re.v.abs().gt(b.re.r) ? b.re : null;
+  const scalePartner = (inf: Ball, by: Comp, divide: boolean): Ball | null => {
+    const im = divide ? divReal(inf.im, by) : mulPart(inf.im, by);
+    if (!im || !im.v.isFinite() || !im.r.isFinite()) return null;
+    return { re: infinite(inf.re.v.isNeg() !== by.v.isNeg()), im };
+  };
+  const scaleOffAxis = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean): Ball[] | null => {
+    if (!atRoot) return null;
+    const xOff = offAxisRealInf(x);
+    const yOff = !!y && offAxisRealInf(y);
+    if (!xOff && !yOff) return null;
+    if (op === "neg" && xOff && !y) {
+      const im = negComp(x.im);
+      return im.v.isFinite() && im.r.isFinite() ? [{ re: infinite(!x.re.v.isNeg()), im }] : null;
+    }
+    if ((op === "twoMul" || op === "mulTwo") && xOff) {
+      const hit = scalePartner(x, { v: new B(2), r: zeroU, exact: true }, false);
+      return hit ? [hit] : null;
+    }
+    if (op === "divTwo" && xOff) {
+      const im = halfComp(x.im);
+      return im.v.isFinite() && im.r.isFinite() ? [{ re: infinite(x.re.v.isNeg()), im }] : null;
+    }
+    if (op === "mul" && y) {
+      const inf = xOff && !yOff ? x : yOff && !xOff ? y : null;
+      const by = inf === x ? realFactor(y) : inf === y ? realFactor(x) : null;
+      if (!inf || !by) return null;
+      const hit = scalePartner(inf, by, false);
+      return hit ? [hit] : null;
+    }
+    if (op === "div" && y && xOff && !yOff) {
+      const by = realFactor(y);
+      if (!by) return null;
+      const hit = scalePartner(x, by, true);
+      return hit ? [hit] : null;
+    }
+    return null;
+  };
+  const directOne = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean): Ball[] | null => {
+    const scaled = scaleOffAxis(op, x, y, atRoot);
+    if (scaled) return scaled;
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
     // part still skips the word and walks the gates.
@@ -1318,7 +1366,7 @@ export function engineEnclose(
     }
   };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, atRoot: boolean): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
@@ -1362,7 +1410,7 @@ export function engineEnclose(
     }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined, atRoot);
     }
     if (xs.length === 0 || (ys && ys.length === 0)) return null;
     const out: Ball[] = [];
@@ -1375,10 +1423,10 @@ export function engineEnclose(
       return true;
     };
     if (!ys) {
-      for (const x of xs) if (!take(directOne(op, x, undefined))) return null;
+      for (const x of xs) if (!take(directOne(op, x, undefined, atRoot))) return null;
       return out;
     }
-    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y))) return null;
+    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y, atRoot))) return null;
     return out;
   };
 
@@ -1893,7 +1941,7 @@ export function engineEnclose(
         const op = ops.get(n) as { op: string; x: Node; y?: Node };
         const xs = memo.get(op.x);
         const ys = op.y ? memo.get(op.y) : undefined;
-        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, n === root) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
