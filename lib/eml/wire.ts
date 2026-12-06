@@ -1,5 +1,5 @@
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, meaningsOf, noteBesideSum, noteBuiltSub, noteBuiltSum, noteInvMeaning, noteMeaning, noteSeriesMeaning, packFacts, seriesMeaningsOf, unpackFacts, type MeaningFn, type SeriesMeaning } from "./facts";
-import { knownValue, tagValue } from "./lowering";
+import { approxValue, noteApprox } from "./lowering";
 import { E, ONE, V, freshInput, freshOne, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
 /** A circuit sent to the exact worker. PostMessage keeps signed zeros. */
@@ -171,7 +171,7 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       token.addL = idOf.get(note.left);
       token.addR = idOf.get(note.right);
     }
-    const known = knownValue(frame.n);
+    const known = approxValue(frame.n);
     if (known && tinyPoint(known.re, known.im)) {
       token.kr = known.re;
       token.ki = known.im;
@@ -288,7 +288,7 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       else if (tok.addL !== undefined && tok.addR !== undefined && nodes[tok.addL] && nodes[tok.addR]) {
         notePrecision(node, { kind: "add", left: nodes[tok.addL], right: nodes[tok.addR] });
       }
-      if (tok.kr !== undefined && tok.ki !== undefined) tagValue(node, { re: tok.kr, im: tok.ki });
+      if (tok.kr !== undefined && tok.ki !== undefined) noteApprox(node, { re: tok.kr, im: tok.ki });
       if (tok.bsH !== undefined && tok.bsO !== undefined && nodes[tok.bsH] && nodes[tok.bsO]) {
         noteBesideSum(node, nodes[tok.bsH] as Node, nodes[tok.bsO] as Node, tok.bsSub ? "sub" : "add");
       }

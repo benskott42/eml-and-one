@@ -8,8 +8,13 @@ export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt,
 /**
  * Structural ranges for subtraction and the exponential.
  *
- * A float is not a mathematical point. Endpoints are rounded outward by one
- * ulp, so a later cancellation is an interval, not a proof that the value is
+ * A float is not a mathematical point. A range encloses the node's value: every
+ * endpoint is rounded outward, and a constant or function value that float64 only
+ * approximates (pi, e, a square root, a power) is an interval around it. A point
+ * range is an exact value. The float itself is kept beside the range
+ * (approxValue) for choosing circuits only, never for a certificate: sqrt(2)^2 - 2
+ * as two points was a certified positive number, and 0/(sqrt(2)^2 - 2) was 0.
+ * So a later cancellation is an interval, not a proof that the value is
  * zero. Zero is folded only when the two operands are the same finite node or the
  * same constructed integer. Infinity is not interned, and ∞ − ∞ is not zero.
  *
@@ -49,6 +54,8 @@ export type Range = {
 
 const UNKNOWN: Range = { re: null, im: null };
 const ranges = new WeakMap<Node, Range>();
+/** A float near a value whose range is not a point. It chooses circuits; it certifies nothing. */
+const approximations = new WeakMap<Node, { re: number; im: number }>();
 
 onCircuitIsolate(() => {
   resetExpressionFacts();
@@ -105,7 +112,9 @@ function keepsInteger(range: Range, value: bigint): boolean {
   return range.re.lo <= approx && range.re.hi >= approx;
 }
 
-function setRange(node: Node, range: Range, int?: bigint): Node {
+function setRange(node: Node, range: Range, int?: bigint, near?: { re: number; im: number }): Node {
+  if (near) approximations.set(node, near);
+  else approximations.delete(node);
   if (int === undefined && node.type !== "one") {
     const previous = provenInteger(node);
     if (previous !== undefined && !keepsInteger(range, previous)) clearProvenInt(node);
@@ -157,14 +166,18 @@ export function noteRealArctan(node: Node, arg: Node): Node {
 /**
  * A real image of a narrow real argument, with the sign Math.f records.
  * cos(1) is built as a complex exponential and its box crosses zero, so
- * 0·cos(1) could not see that cos(1) is positive. The pad is one ulp of
- * slack plus the Lipschitz bound over the argument's width. A wide argument,
- * or a value that the pad reaches across zero, keeps the box it had.
+ * 0·cos(1) could not see that cos(1) is positive. The pad is the float
+ * function's error plus the Lipschitz bound over the argument's width. asin and
+ * acos have no such bound next to ±1, and are not real past it: they take both
+ * ends of an argument inside [−1, 1]. A wide argument, or a value that the pad
+ * reaches across zero, keeps the box it had.
  */
 export function noteRealImage(node: Node, arg: Node, fn: (x: number) => number, lipschitz: number, side: "any" | "negative" = "any"): Node {
   if (isUnverified(node) || isExactUnsure(node)) return node;
   // Keep a range that already decides the sign, and keep a point. A slack
   // interval in place of cos(0)'s box made acos(cos(0)) unverified.
+  // A node tagged from its float is kept, as a point range was.
+  if (approximations.has(node)) return node;
   const existing = rangeOf(node);
   if (existing.re && existing.im && existing.im.lo === 0 && existing.im.hi === 0 && Number.isFinite(existing.re.lo) && Number.isFinite(existing.re.hi)) {
     if (existing.re.lo === existing.re.hi || existing.re.lo > 0 || existing.re.hi < 0) return node;
@@ -179,9 +192,19 @@ export function noteRealImage(node: Node, arg: Node, fn: (x: number) => number, 
   const mid = (lo + hi) / 2;
   // Past this, a float evaluation of sin or cos no longer has a trustworthy sign.
   if (Math.abs(mid) > 1e8) return node;
-  const y = fn(mid);
+  let y = fn(mid);
   if (!Number.isFinite(y) || !Number.isFinite(lipschitz) || lipschitz < 0) return node;
-  const slack = width * lipschitz + 1e-12;
+  let slack = width * lipschitz + 1e-12 + 4 * ulp(y);
+  if (fn === Math.asin || fn === Math.acos) {
+    // Both are monotone on [−1, 1].
+    if (lo < -1 || hi > 1) return node;
+    const first = fn(lo);
+    const last = fn(hi);
+    y = (first + last) / 2;
+    slack = Math.abs(last - first) / 2 + 1e-12;
+  }
+  // sin and cos of a real stay in [−1, 1], which keeps acos(cos t) real.
+  const most = fn === Math.sin || fn === Math.cos ? 1 : Infinity;
   if (y > slack) {
     // A positive image is a new sign. ln(2.5)·0 then certifies a zero the
     // product word prints with the other sign, so a caller can ask for the
@@ -189,20 +212,21 @@ export function noteRealImage(node: Node, arg: Node, fn: (x: number) => number, 
     if (side === "negative") return node;
     const left = y - slack;
     if (!(left > 0)) return node;
-    return setRange(node, { re: { lo: left, hi: y + slack }, im: { lo: 0, hi: 0 } });
+    return setRange(node, { re: { lo: left, hi: Math.min(y + slack, most) }, im: { lo: 0, hi: 0 } });
   }
   if (y < -slack) {
     const right = y + slack;
     if (!(right < 0)) return node;
-    return setRange(node, { re: { lo: y - slack, hi: right }, im: { lo: 0, hi: 0 } });
+    return setRange(node, { re: { lo: Math.max(y - slack, -most), hi: right }, im: { lo: 0, hi: 0 } });
   }
   return node;
 }
 
+/** The spacing of floats at x, never less than the subnormal spacing. 0 only at 0. */
 function ulp(x: number): number {
   const ax = Math.abs(x);
   if (!(ax > 0) || !Number.isFinite(ax)) return 0;
-  return 2 ** (Math.floor(Math.log2(ax)) - 52);
+  return Math.max(2 ** (Math.floor(Math.log2(ax)) - 52), Number.MIN_VALUE);
 }
 
 /**
@@ -236,7 +260,7 @@ function widen(lo: number, hi: number): Iv | null {
   return { lo: outLo(a), hi: outHi(b) };
 }
 
-/** A tagged float. Explicit tags stay exact; arithmetic widens on the way out. */
+/** An exact value: each part is the float itself. Arithmetic widens on the way out. */
 export function point(re: number, im = 0): Range {
   if (!Number.isFinite(re) || !Number.isFinite(im)) return UNKNOWN;
   return { re: { lo: re, hi: re }, im: { lo: im, hi: im } };
@@ -264,28 +288,90 @@ function attachInt(node: Node, value: bigint): Node {
   return setRange(node, intRange(value), value);
 }
 
-export function tagValue(node: Node, value: { re: number; im: number }): Node {
+/** The node's value is exactly this float, or float pair: i, 1/2, −3/2. */
+export function tagExact(node: Node, value: { re: number; im: number }): Node {
   if (!Number.isFinite(value.re) || !Number.isFinite(value.im)) return node;
   return setRange(node, point(value.re, value.im === 0 ? 0 : value.im));
 }
 
+/**
+ * Past the float error of every tag: a correctly rounded constant is within half
+ * an ulp, and the few operations behind 1/e, e² or 2π within four.
+ */
+const TAG_ULPS = 4;
+
+/** x grown by TAG_ULPS on each side. A 0 is a part the caller knows is exactly 0. */
+function nearPart(x: number): Iv {
+  const by = TAG_ULPS * ulp(x);
+  return { lo: x - by, hi: x + by };
+}
+
+/**
+ * The node's value is near this float and inside `range`. The default range is a
+ * few ulps around each nonzero part; a zero part must then be exactly 0. A null
+ * or non-finite range records nothing.
+ */
+export function tagNear(node: Node, value: { re: number; im: number }, range?: Range | null): Node {
+  if (!Number.isFinite(value.re) || !Number.isFinite(value.im) || range === null) return node;
+  const box = range ?? { re: nearPart(value.re), im: value.im === 0 ? { lo: 0, hi: 0 } : nearPart(value.im) };
+  if (!box.re || !box.im || ![box.re.lo, box.re.hi, box.im.lo, box.im.hi].every((end) => Number.isFinite(end))) return node;
+  return setRange(node, box, undefined, { re: value.re, im: value.im === 0 ? 0 : value.im });
+}
+
+/** The worker certifies nothing from ranges. It sizes its precision from the float (wire.ts). */
+export function noteApprox(node: Node, value: { re: number; im: number }): void {
+  if (Number.isFinite(value.re) && Number.isFinite(value.im)) approximations.set(node, value);
+}
+
+/** A real constant. A whole float is that integer, so callers pass one only when it is exact. */
 export function tagReal(node: Node, re: number): Node {
-  const range = point(re, 0);
   const existing = provenInteger(node);
   const int = existing !== undefined ? existing : Number.isInteger(re) && Number.isSafeInteger(re) ? BigInt(re) : undefined;
-  return setRange(node, range, int);
+  if (!Number.isFinite(re)) return setRange(node, UNKNOWN, int);
+  if (Number.isInteger(re)) return setRange(node, point(re, 0), int);
+  return setRange(node, { re: nearPart(re), im: { lo: 0, hi: 0 } }, int, { re, im: 0 });
 }
 
 export function tagInteger(node: Node, value: bigint): Node {
   return attachInt(node, value);
 }
 
+/** The exact value: a safe proven integer, or a point range. Certificates read this. */
 export function knownValue(node: Node): { re: number; im: number } | null {
   const int = provenInteger(node);
   if (int !== undefined && safeInt(int)) return { re: Number(int), im: 0 };
   const range = rangeOf(node);
   if (!isPoint(range) || !range.re || !range.im) return null;
   return { re: range.re.lo, im: range.im.lo };
+}
+
+/**
+ * The exact value, or else the float near it. For choosing a circuit or sizing a
+ * precision: its sign, its zero and its being whole prove nothing.
+ */
+export function approxValue(node: Node): { re: number; im: number } | null {
+  return knownValue(node) ?? approximations.get(node) ?? subnormalReading(rangeOf(node));
+}
+
+/** The smallest normal float. Below it a rounded result keeps only a few digits. */
+const MIN_NORMAL = 2 ** -1022;
+
+/**
+ * The middle of a narrow range that is subnormal and keeps off 0. Such a range
+ * is a few units of the last place wide, and the circuits for 10^(−320) are
+ * chosen from its value, as for any other literal.
+ */
+function subnormalReading(range: Range): { re: number; im: number } | null {
+  if (!range.re || !range.im) return null;
+  const middle = (iv: Iv): number | null => {
+    if (iv.lo === 0 && iv.hi === 0) return 0;
+    const reach = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
+    const offZero = iv.lo > 0 || iv.hi < 0;
+    return offZero && reach < MIN_NORMAL && iv.hi - iv.lo <= reach / 16 ? (iv.lo + iv.hi) / 2 : null;
+  };
+  const re = middle(range.re);
+  const im = middle(range.im);
+  return re === null || im === null || (re === 0 && im === 0) ? null : { re, im };
 }
 
 function absEnd(iv: Iv | null): number | null {
@@ -351,14 +437,39 @@ function lnRange(range: Range): Range {
   if (range.re && range.im && range.re.lo === 0 && range.re.hi === 0 && range.im.lo === 0 && range.im.hi === 0) {
     return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
   }
-  if (isPoint(range) && range.re && range.im) {
-    const re = range.re.lo;
-    const im = range.im.lo;
-    const mag = Math.log(Math.hypot(re, im));
-    const arg = re < 0 && im === 0 ? Math.PI : Math.atan2(im, re);
-    if (Number.isFinite(mag) && Number.isFinite(arg)) return point(mag, arg);
-  }
-  return { re: null, im: { lo: -Math.PI, hi: Math.PI } };
+  // Float64's pi is below pi, so the closed interval is rounded outward.
+  return { re: null, im: { lo: -outHi(Math.PI), hi: outHi(Math.PI) } };
+}
+
+/** The distances from 0 to the nearest and farthest points of an interval. */
+function gapAndReach(iv: Iv): [number, number] {
+  return [iv.lo > 0 ? iv.lo : iv.hi < 0 ? -iv.hi : 0, Math.max(Math.abs(iv.lo), Math.abs(iv.hi))];
+}
+
+/**
+ * ln over a box that keeps off 0 and off the cut, else null. ln|z| is monotone
+ * in |z|, and Arg over such a box peaks at its corners.
+ */
+function lnBox(range: Range): Range | null {
+  if (!range.re || !range.im) return null;
+  const { re, im } = range;
+  if (![re.lo, re.hi, im.lo, im.hi].every((end) => Number.isFinite(end))) return null;
+  const [gapRe, reachRe] = gapAndReach(re);
+  const [gapIm, reachIm] = gapAndReach(im);
+  const near = Math.hypot(gapRe, gapIm);
+  const far = Math.hypot(reachRe, reachIm);
+  if (!(near > 0) || !Number.isFinite(far)) return null;
+  // The cut is the negative real axis, taken from above: a box may touch it from there only.
+  if (re.lo < 0 && im.lo < 0 && im.hi >= 0) return null;
+  // A few ulps of 1 as well as of the result: next to |z| = 1 the error of |z| is all that is left.
+  const grow = (lo: number, hi: number, floor: number): Iv => ({ lo: lo - floor - 4 * ulp(lo), hi: hi + floor + 4 * ulp(hi) });
+  // |z| = 1 exactly, on an axis, has ln|z| = 0 exactly.
+  const unit = near === 1 && far === 1 && (reachRe === 0 || reachIm === 0);
+  const lnRe = unit ? { lo: 0, hi: 0 } : grow(Math.log(near), Math.log(far), 4 * Number.EPSILON);
+  if (im.lo === 0 && im.hi === 0 && re.lo > 0) return { re: lnRe, im: { lo: 0, hi: 0 } };
+  const args: number[] = [];
+  for (const x of [re.lo, re.hi]) for (const y of [im.lo, im.hi]) args.push(Math.atan2(y === 0 ? 0 : y, x));
+  return { re: lnRe, im: grow(Math.min(...args), Math.max(...args), 0) };
 }
 
 export function noteExp(node: Node, arg: Node): Node {
@@ -366,7 +477,15 @@ export function noteExp(node: Node, arg: Node): Node {
 }
 
 export function noteLn(node: Node, arg: Node): Node {
-  return setRange(node, lnRange(rangeOf(arg)));
+  const range = rangeOf(arg);
+  const value = approxValue(arg);
+  const box = value && !(value.re === 0 && value.im === 0) ? lnBox(range) : null;
+  if (!value || !box || !box.re || !box.im) return setRange(node, lnRange(range));
+  const re = Math.log(Math.hypot(value.re, value.im));
+  const im = value.re < 0 && value.im === 0 ? Math.PI : Math.atan2(value.im, value.re);
+  if (!Number.isFinite(re) || !Number.isFinite(im)) return setRange(node, lnRange(range));
+  const exact = box.re.lo === box.re.hi && box.im.lo === box.im.hi;
+  return setRange(node, box, undefined, exact ? undefined : { re, im });
 }
 
 function expOf(t: Node): Node {
@@ -392,36 +511,90 @@ function cancelledPoint(iv: Iv | null, scale: number): Iv | null {
   return { lo: -by, hi: by };
 }
 
-function ivMul(a: Range, b: Range): Range {
-  if (!a.re || !a.im || !b.re || !b.im) return UNKNOWN;
-  let reLo = Infinity;
-  let reHi = -Infinity;
-  let imLo = Infinity;
-  let imHi = -Infinity;
-  let reUnder = false;
-  let imUnder = false;
-  for (const ar of [a.re.lo, a.re.hi]) {
-    for (const ai of [a.im.lo, a.im.hi]) {
-      for (const br of [b.re.lo, b.re.hi]) {
-        for (const bi of [b.im.lo, b.im.hi]) {
-          const re = ar * br - ai * bi;
-          const im = ar * bi + ai * br;
-          if (underflowed(ar, br, ar * br) || underflowed(ai, bi, ai * bi)) reUnder = true;
-          if (underflowed(ar, bi, ar * bi) || underflowed(ai, br, ai * br)) imUnder = true;
-          if (!Number.isFinite(re) || !Number.isFinite(im)) return UNKNOWN;
-          reLo = Math.min(reLo, re);
-          reHi = Math.max(reHi, re);
-          imLo = Math.min(imLo, im);
-          imHi = Math.max(imHi, im);
-        }
-      }
+function isZeroIv(a: Iv): boolean {
+  return a.lo === 0 && a.hi === 0;
+}
+
+function negIv(a: Iv): Iv {
+  return { lo: -a.hi, hi: -a.lo };
+}
+
+/** Sum of two enclosures, rounded outward. Adding an exact 0 changes nothing. */
+function sumIv(a: Iv | null, b: Iv | null): Iv | null {
+  if (!a || !b) return null;
+  if (isZeroIv(a) && !isZeroIv(b)) return b;
+  if (isZeroIv(b) && !isZeroIv(a)) return a;
+  // Two zeros add as floats, which keeps the IEEE sign of the zero.
+  return widen(a.lo + b.lo, a.hi + b.hi);
+}
+
+/** Product of two finite intervals, rounded outward. An exact 0 factor gives an exact 0, signed as in IEEE. */
+function mulIv(a: Iv, b: Iv): Iv | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  let under = false;
+  for (const x of [a.lo, a.hi]) {
+    for (const y of [b.lo, b.hi]) {
+      const product = x * y;
+      if (!Number.isFinite(product)) return null;
+      if (underflowed(x, y, product)) under = true;
+      lo = Math.min(lo, product);
+      hi = Math.max(hi, product);
     }
   }
-  const re = widen(reLo, reHi);
-  const im = widen(imLo, imHi);
-  if (!re || !im) return UNKNOWN;
-  // Each underflowed term is below 2^(−1074); two terms per part.
-  return { re: reUnder ? pad(re, 2 * Number.MIN_VALUE) : re, im: imUnder ? pad(im, 2 * Number.MIN_VALUE) : im };
+  const out = widen(lo, hi);
+  // An underflowed product is below 2^(−1074).
+  return out && under ? pad(out, Number.MIN_VALUE) : out;
+}
+
+/**
+ * Each product, and then their sum, is rounded outward on its own. Rounding once,
+ * after ar·br − ai·bi in float, made a cancelling pair the point 0.
+ */
+function ivMul(a: Range, b: Range): Range {
+  if (!a.re || !a.im || !b.re || !b.im) return UNKNOWN;
+  if (![a.re, a.im, b.re, b.im].every((iv) => Number.isFinite(iv.lo) && Number.isFinite(iv.hi))) return UNKNOWN;
+  const cross = mulIv(a.im, b.im);
+  const re = cross && sumIv(mulIv(a.re, b.re), negIv(cross));
+  const im = sumIv(mulIv(a.re, b.im), mulIv(a.im, b.re));
+  return re && im ? { re, im } : UNKNOWN;
+}
+
+/** The enclosure of a product of two enclosed values. */
+export function rangeProduct(a: Range, b: Range): Range {
+  return ivMul(a, b);
+}
+
+/** num/den for a den that keeps off 0. Null on overflow, or on a quotient that underflowed. */
+function quotientIv(num: Iv | null, den: Iv): Iv | null {
+  if (!num || !(den.lo > 0 || den.hi < 0)) return null;
+  if (isZeroIv(num)) return widen(num.lo / den.lo, num.hi / den.hi);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of [num.lo, num.hi]) {
+    for (const y of [den.lo, den.hi]) {
+      const q = x / y;
+      if (!Number.isFinite(q) || (x !== 0 && q === 0)) return null;
+      lo = Math.min(lo, q);
+      hi = Math.max(hi, q);
+    }
+  }
+  return widen(lo, hi);
+}
+
+/** a/b, part by part for a real b, else a·conj(b)/|b|². */
+function ivDiv(a: Range, b: Range): Range {
+  if (!a.re || !a.im || !b.re || !b.im) return UNKNOWN;
+  let top: Range = a;
+  let den: Iv | null = b.re;
+  if (!isZeroIv(b.im)) {
+    top = ivMul(a, { re: b.re, im: negIv(b.im) });
+    den = sumIv(mulIv(b.re, b.re), mulIv(b.im, b.im));
+  }
+  if (!den) return UNKNOWN;
+  const re = quotientIv(top.re, den);
+  const im = quotientIv(top.im, den);
+  return re && im ? { re, im } : UNKNOWN;
 }
 
 type CombinedRange = { range: Range; int?: bigint };
@@ -474,47 +647,30 @@ function combine(a: Node, b: Node, op: "add" | "sub" | "mul" | "div"): CombinedR
     const im = ivAdd(ra.im, rb.im, sign);
     if (re && im) return { range: { re, im } };
   }
-  if (!isPoint(ra) || !isPoint(rb) || !ra.re || !ra.im || !rb.re || !rb.im) return { range: UNKNOWN };
-  const ar = ra.re.lo;
-  const ai = ra.im.lo;
-  const br = rb.re.lo;
-  const bi = rb.im.lo;
-  let re = 0;
-  let im = 0;
-  if (op === "add") {
-    re = ar + br;
-    im = ai + bi;
-  } else if (op === "sub") {
-    re = ar - br;
-    im = ai - bi;
-  } else if (op === "mul") {
-    // Reached only when ivMul gave nothing, and ivMul is what pads an underflow.
-    if ([[ar, br], [ai, bi], [ar, bi], [ai, br]].some(([x, y]) => underflowed(x, y, x * y))) return { range: UNKNOWN };
-    re = ar * br - ai * bi;
-    im = ar * bi + ai * br;
-  } else {
-    const den = br * br + bi * bi;
-    if (!(den > 0) || !Number.isFinite(den)) return { range: UNKNOWN };
-    // A quotient read from underflowed terms, or one that itself underflowed, is
-    // not a point: 10^(−300)/10^100 came out the point 0.
-    const terms = [[ar, br], [ai, bi], [ai, br], [ar, bi], [br, br], [bi, bi]];
-    if (terms.some(([x, y]) => underflowed(x, y, x * y))) return { range: UNKNOWN };
-    re = (ar * br + ai * bi) / den;
-    im = (ai * br - ar * bi) / den;
-    if (underflowed(ar * br + ai * bi, 1, re) || underflowed(ai * br - ar * bi, 1, im)) return { range: UNKNOWN };
-  }
-  const rv = widen(re, re);
-  const iv = widen(im, im);
-  if (!rv || !iv) return { range: UNKNOWN };
-  return { range: { re: rv, im: iv } };
+  // A product or quotient outside the cases above is bounded only when both
+  // operands carry a float reading. Otherwise the range stays unknown.
+  if (!approxValue(a) || !approxValue(b)) return { range: UNKNOWN };
+  if (op === "mul") return { range: ivMul(ra, rb) };
+  if (op === "div") return { range: ivDiv(ra, rb) };
+  return { range: UNKNOWN };
 }
 
 function subRange(a: Node, b: Node): CombinedRange {
   return combine(a, b, "sub");
 }
 
+/**
+ * The range of the raw subtraction word, eml(ln a, exp b) = a − Ln(exp b). That
+ * is a − b only for Im b in (−pi, pi]. Elsewhere a − b does not enclose the
+ * word's value: rotSub runs such a gate on purpose.
+ */
+function rawSubRange(a: Node, b: Node): CombinedRange {
+  const im = rangeOf(b).im;
+  return im && im.lo >= -Math.PI && im.hi <= Math.PI ? subRange(a, b) : { range: UNKNOWN };
+}
+
 export function naiveSub(a: Node, b: Node): Node {
-  const { range, int } = subRange(a, b);
+  const { range, int } = rawSubRange(a, b);
   return setRange(applyProgram("sub", { x: a, y: b }), range, int);
 }
 
@@ -525,7 +681,7 @@ export function naiveSub(a: Node, b: Node): Node {
  */
 function subOfExp(a: Node, b: Node): Node {
   if (a.type === "eml" && a.a && a.b.type === "one") {
-    const { range, int } = subRange(a, b);
+    const { range, int } = rawSubRange(a, b);
     return setRange(E(a.a, E(b, ONE)), range, int);
   }
   return naiveSub(a, b);
@@ -578,6 +734,11 @@ function leafZeroSign(node: Node): -1 | 1 | null {
 /** +1 or −1 when the range is a finite real that does not contain 0. */
 function realSide(node: Node): -1 | 1 | null {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  return rangeSign(node);
+}
+
+/** realSide without the refusal marks. */
+function rangeSign(node: Node): -1 | 1 | null {
   const range = rangeOf(node);
   if (!range.re || !range.im || range.im.lo !== 0 || range.im.hi !== 0) return null;
   if (!Number.isFinite(range.re.lo) || !Number.isFinite(range.re.hi)) return null;
@@ -588,7 +749,8 @@ function realSide(node: Node): -1 | 1 | null {
 
 export function rawDiv(a: Node, b: Node): Node {
   const num = knownValue(a);
-  const den = knownValue(b);
+  const den = approxValue(b);
+  const denSign = rangeSign(b);
   if (
     num &&
     den &&
@@ -596,13 +758,11 @@ export function rawDiv(a: Node, b: Node): Node {
     !isUnverified(a) &&
     !isExactUnsure(a) &&
     !dependsOnUnverified(a) &&
-    (den.im === 0 || Object.is(den.im, -0)) &&
-    den.re !== 0 &&
-    Number.isFinite(den.re)
+    denSign !== null
   ) {
     // +0/(−1) is −0. The div word logs +0 and would return +0, so the
     // reciprocal would be the wrong infinity. This leaf is the signed zero.
-    const neg = Object.is(num.re, -0) !== den.re < 0;
+    const neg = Object.is(num.re, -0) !== denSign < 0;
     return neg ? negativeZero() : zeroNode();
   }
   // 0 over a real interval that stays positive or stays negative is that
@@ -624,10 +784,7 @@ export function rawDiv(a: Node, b: Node): Node {
     // numerator first keeps the axis, so the result is −∞i and not +∞i.
     // 0/(−0) is indeterminate. A typed infinity leaf had the sign and dropped the note.
     if (certifiedZeroSign(a) !== null) return markUnverified(markQuotient(node, a, b));
-    const num = knownValue(a);
-    const real =
-      a.type === "one" ||
-      (num !== null && (num.im === 0 || Object.is(num.im, -0)) && Number.isFinite(num.re) && num.re !== 0 && !Object.is(num.re, -0));
+    const real = a.type === "one" || (approxValue(a) !== null && rangeSign(a) !== null);
     if (real) return domainNeg(rawDiv(a, zeroNode()));
     return rawDiv(domainNeg(a), zeroNode());
   }
@@ -642,7 +799,8 @@ function markQuotient(node: Node, numerator: Node, denominator: Node): Node {
 
 function denominatorMayBeZero(den: Node): boolean {
   if (provenInteger(den) === BigInt(0)) return true;
-  const v = knownValue(den);
+  // Marking more is the safe side, so a float that reads 0 counts.
+  const v = approxValue(den);
   return v !== null && realZeroValue(v);
 }
 
@@ -877,7 +1035,7 @@ function floatOverflowInt(node: Node): -1 | 1 | null {
 function finiteBeside(node: Node): boolean {
   if (floatOverflowInt(node)) return false;
   if (provenInteger(node) !== undefined) return true;
-  const v = knownValue(node);
+  const v = approxValue(node);
   if (v !== null && Number.isFinite(v.re) && Number.isFinite(v.im)) return true;
   // 0.5 is a narrow interval, not a point. Dust such as 10^(−15) stays on the ordinary circuit.
   if (!provenFinite(node)) return false;
@@ -922,7 +1080,7 @@ let turn: Node | undefined;
 /** The K 21 word. Under this cut it is +iπ, and it is the rotator for every rotSub. */
 function ipiNode(): Node {
   if (!turn) {
-    turn = learn(tagValue(programNode("ipi"), { re: 0, im: Math.PI }), {
+    turn = learn(tagNear(programNode("ipi"), { re: 0, im: Math.PI }), {
       angle: { q: { n: BigInt(1), d: BigInt(1) }, unit: "imag" },
     });
   }
@@ -1223,7 +1381,7 @@ function liftedFloat(x: number, k: number): number {
 /** An underflow with no decade and no known nonzero value. Raising precision cannot recover it. */
 export function hiddenUnderflow(node: Node): boolean {
   if (decadeOf(node) !== undefined) return false;
-  const known = knownValue(node);
+  const known = approxValue(node);
   if (known && (known.re !== 0 || known.im !== 0)) return false;
   return underflowedReal(node);
 }
@@ -1236,7 +1394,7 @@ function noteNegation(node: Node, arg: Node): Node {
 function magnitudeDecade(node: Node): number | null {
   const decade = decadeOf(node);
   if (decade !== undefined) return decade;
-  const known = knownValue(node);
+  const known = approxValue(node);
   if (known && known.im === 0 && known.re !== 0 && Number.isFinite(known.re)) {
     return Math.floor(Math.log10(Math.abs(known.re)) + 1e-10);
   }
@@ -1273,18 +1431,46 @@ export function carryTinyScale(node: Node, a: Node, b: Node, op: "mul" | "div"):
 }
 
 /**
- * A real whose leading term sits at `decade`, signed when that sign is known.
- * The interval is wide enough that the next series term stays inside it, and
- * narrow enough that a later cancellation still sees a tiny real.
- * Past the float range only the decade is recorded.
+ * A real whose leading term sits at `decade`. `image`, from the argument's range
+ * (tinyImage), is what encloses it and gives the sign. The range is the decade's
+ * neighbourhood stretched to hold the image: the decade alone is only a size
+ * (that of a product is off by one, and 10^(2d±1) did not hold x²/2 for
+ * x = 9×10^d). Without an image only the decade is recorded.
  */
-export function noteTinyReal(node: Node, decade: number, negative: boolean): Node {
+export function noteTinyReal(node: Node, decade: number, image: Iv | null): Node {
   const marked = noteDecade(node, decade);
+  if (!image) return marked;
   const mag = 10 ** decade;
-  if (!(mag > 0) || !Number.isFinite(mag)) return marked;
-  const lo = negative ? -10 * mag : mag / 10;
-  const hi = negative ? -mag / 10 : 10 * mag;
+  let { lo, hi } = image;
+  if (mag > 0 && Number.isFinite(mag)) {
+    const around = image.hi < 0 ? { lo: -10 * mag, hi: -mag / 10 } : { lo: mag / 10, hi: 10 * mag };
+    // A subnormal mag / 10 can round to 0, which would lose the sign.
+    if (around.lo !== 0 && around.hi !== 0) {
+      lo = Math.min(lo, around.lo);
+      hi = Math.max(hi, around.hi);
+    }
+  }
   return setRange(marked, { re: { lo, hi }, im: { lo: 0, hi: 0 } });
+}
+
+/**
+ * The enclosure of an odd f(t) = t·(1 + O(t²)), or of ±(1 − cos t) = ±t²/2·(1 + O(t²)),
+ * from a real range of t that keeps off 0 and inside 10^(−19). Null otherwise,
+ * and where float64 can no longer hold the bound to 12 digits.
+ */
+export function tinyImage(t: Node, power: "odd" | "half-square" | "minus-half-square"): Iv | null {
+  const range = rangeOf(t);
+  if (!range.re || !range.im || !isZeroIv(range.im) || !(range.re.lo > 0 || range.re.hi < 0)) return null;
+  let { lo, hi } = range.re;
+  if (!(Math.abs(lo) <= 1e-19 && Math.abs(hi) <= 1e-19)) return null;
+  if (power !== "odd") {
+    const [near, far] = gapAndReach(range.re);
+    lo = (near * near) / 2;
+    hi = (far * far) / 2;
+  }
+  if (!(Math.min(Math.abs(lo), Math.abs(hi)) > 1e-290)) return null;
+  const out = { lo: lo - Math.abs(lo) * 1e-12, hi: hi + Math.abs(hi) * 1e-12 };
+  return power === "minus-half-square" ? negIv(out) : out;
 }
 
 /** Hide a lift's internal cancellation so it is not mistaken for the value's work. */

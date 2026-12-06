@@ -14,6 +14,7 @@ import {
   isNegationPair,
   isNonfiniteNode,
   certifiedZeroSign,
+  approxValue,
   knownValue,
   mayBeInfinite,
   markInfiniteSource,
@@ -37,7 +38,11 @@ import {
   rawDiv,
   rawMul,
   tagReal,
-  tagValue,
+  tagExact,
+  tagNear,
+  tinyImage,
+  rangeProduct,
+  type Range,
   installIntegerBuilder,
   markExactInt,
 } from "./lowering";
@@ -150,7 +155,7 @@ function unitPower(quarter: number): Node {
  * Negation widens ±i, and a sum widens 2+10^(−18)i, so neither is a point.
  */
 function tightValue(t: Node): { re: number; im: number } | null {
-  const known = knownValue(t);
+  const known = approxValue(t);
   if (known) return known;
   const range = rangeOf(t);
   if (!range.re || !range.im) return null;
@@ -189,11 +194,12 @@ function expGates(t: Node): Node {
   // not a pole, so exp(800) − exp(800) folds to 0. exp of that overflow is a
   // pole, or exp(exp(800)) − itself would also fold to 0.
   if (t.type === "input" && t.value.re === Infinity && imagZero(t.value)) return noteNonfinite(node, 1);
-  const known = knownValue(t);
+  const known = approxValue(t);
   if (known && known.re === Infinity && imagZero(known)) return noteNonfinite(node, 1);
   if (known && known.re < 0 && !Number.isFinite(known.re)) return node;
   if (known && Number.isFinite(known.re) && imagZero(known) && known.re < -709) {
-    noteRealSign(node, 1);
+    const im = rangeOf(t).im;
+    if (im && im.lo === 0 && im.hi === 0) noteRealSign(node, 1);
     const decade = Math.floor(known.re / Math.LN10);
     if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
     else if (Number.isFinite(decade)) noteLostTiny(node);
@@ -307,7 +313,7 @@ function tinyScale(node: Node, limit: number): number | null {
     const decExp = absN.toString().length - 1 - dec.s;
     if (decExp <= limit) return decExp;
   }
-  const known = knownValue(node);
+  const known = approxValue(node);
   if (known && known.im === 0 && Number.isFinite(known.re) && known.re !== 0) {
     const decadeKnown = Math.floor(Math.log10(Math.abs(known.re)));
     if (decadeKnown > limit) return null;
@@ -323,13 +329,6 @@ function tinyScale(node: Node, limit: number): number | null {
   const dHi = Math.floor(Math.log10(Math.abs(hi)));
   if (dLo !== dHi || dLo > limit) return null;
   return dLo;
-}
-
-function realIsNegative(node: Node): boolean {
-  const known = knownValue(node);
-  if (known && known.im === 0 && known.re !== 0) return known.re < 0;
-  const range = rangeOf(node);
-  return !!range.re && range.re.hi < 0;
 }
 
 function isOneNode(node: Node): boolean {
@@ -401,7 +400,7 @@ function cosMinusOne(a: Node, b: Node): Node | null {
   // The powers and the lift are not the expression's cancellation.
   // cos(x)−1 leads with −x²/2. 1−cos leads with the opposite sign.
   const out = markSeries(
-    noteTinyReal(shieldLift(acc, [arg]), scale * 2, sign > 0),
+    noteTinyReal(shieldLift(acc, [arg]), scale * 2, tinyImage(arg, sign > 0 ? "minus-half-square" : "half-square")),
     "series shortcut: even powers kept until the remainder is past the 480-digit cap",
   );
   return noteSeriesMeaning(out, sign > 0 ? "cosm1" : "negcosm1", arg);
@@ -539,7 +538,13 @@ function quotientWord(a: Node, b: Node, generic: Node): Node {
   if (!ids) return generic;
   const word = shortestWord(generic, ids);
   // The word takes the facts the ordinary quotient derives from a and b.
-  return word ? derive("div", tagReal(word, Number(n) / Number(d)), a, b) : generic;
+  return word ? derive("div", tagRatio(word, n, d), a, b) : generic;
+}
+
+/** A word for n/d in lowest terms. Over a power of two the float is exact. */
+function tagRatio(word: Node, n: bigint, d: bigint): Node {
+  const value = Number(n) / Number(d);
+  return (d & (d - BigInt(1))) === BigInt(0) ? tagExact(word, { re: value, im: 0 }) : tagReal(word, value);
 }
 
 /** ±iπ and ±2πi words, by the recorded multiple of πi. */
@@ -569,7 +574,7 @@ export function constantWord(generic: Node): Node {
     const ids = ANGLE_WORDS[angle.q.n.toString()];
     const word = ids ? shortestWord(generic, ids) : null;
     if (!word) return generic;
-    tagValue(word, { re: 0, im: Number(angle.q.n) * Math.PI });
+    tagNear(word, { re: 0, im: Number(angle.q.n) * Math.PI });
     return learn(word, { angle });
   }
   const rational = exactRationalOf(generic);
@@ -577,7 +582,7 @@ export function constantWord(generic: Node): Node {
     const ids = QUOTIENT_WORDS[`${rational.n}/${rational.d}`];
     const word = ids ? shortestWord(generic, ids) : null;
     if (!word) return generic;
-    tagReal(word, Number(rational.n) / Number(rational.d));
+    tagRatio(word, rational.n, rational.d);
     return learn(word, { rational });
   }
   return generic;
@@ -1348,10 +1353,10 @@ function log10Hi(node: Node, depth: number): number | null {
   if (dec !== undefined) return dec + 1;
   const expArg = factsOf(node).builtFrom?.expArg;
   if (expArg) {
-    const k = knownValue(expArg);
+    const k = approxValue(expArg);
     if (k && k.im === 0 && Number.isFinite(k.re)) return k.re / Math.log(10) + 1e-6;
   }
-  const known = knownValue(node);
+  const known = approxValue(node);
   if (known) {
     const m = Math.hypot(known.re, known.im);
     if (m > 0 && Number.isFinite(m)) return Math.log10(m) + 1e-6;
@@ -1377,10 +1382,10 @@ function log10Lo(node: Node, depth: number): number | null {
   if (dec !== undefined) return dec;
   const expArg = factsOf(node).builtFrom?.expArg;
   if (expArg) {
-    const k = knownValue(expArg);
+    const k = approxValue(expArg);
     if (k && k.im === 0 && Number.isFinite(k.re)) return k.re / Math.log(10) - 1e-6;
   }
-  const known = knownValue(node);
+  const known = approxValue(node);
   if (known) {
     const m = Math.hypot(known.re, known.im);
     if (m > 0 && Number.isFinite(m)) return Math.log10(m) - 1e-6;
@@ -1410,7 +1415,7 @@ function tinyTailExp(node: Node): number | null {
 function magnitudeExp(node: Node): number | null {
   const dec = decadeOf(node);
   if (dec !== undefined) return dec + 1;
-  const v = knownValue(node) ?? floatOf(node);
+  const v = approxValue(node) ?? floatOf(node);
   if (!v) return null;
   const m = Math.hypot(v.re, v.im);
   if (!Number.isFinite(m) || m === 0) return null;
@@ -1666,9 +1671,10 @@ export function tPow(a: Node, b: Node): Node {
     const rb = exactRationalOf(b);
     if (rb && rb.n > BigInt(0)) return recognized(tZero());
     if (rb && rb.n < BigInt(0)) return notePoleSign(tInv(tZero()), 1);
-    const vb = knownValue(b);
-    if (vb && vb.im === 0 && vb.re > 0 && Number.isFinite(vb.re)) return recognized(tZero());
-    if (vb && vb.im === 0 && vb.re < 0 && Number.isFinite(vb.re)) return notePoleSign(tInv(tZero()), 1);
+    // The sign is the range's: sqrt(2)^2 − 2 reads positive in float64 and is 0.
+    const sb = approxValue(b) ? realDirection(b) : null;
+    if (sb === 1) return recognized(tZero());
+    if (sb === -1) return notePoleSign(tInv(tZero()), 1);
   }
   // An integer power multiplies the quarter turn. ^2 was the only case, so
   // (∞i)^3 stayed the power word and came out a real infinity.
@@ -1721,16 +1727,17 @@ export function tPow(a: Node, b: Node): Node {
   derivePow(node, a, b);
   notePositivePower(node, a, b);
   noteIntegerPowerSign(node, a, b);
-  const va = knownValue(a);
-  const vb = knownValue(b);
+  const va = approxValue(a);
+  const vb = approxValue(b);
   if (va && vb && va.im === 0 && vb.im === 0 && va.re > 0 && Number.isFinite(vb.re)) {
     const re = va.re ** vb.re;
     // A float underflow is 0, and tagReal would store that as the integer 0.
     // The power is not that integer. The decade lets a later cancellation see it.
     // A float power is not the integer it may round to: 8^(3.3333333333333333e−1) is not 2.
     // A positive real to a real power is a positive real, even where float64 shows 0 or ∞.
-    noteRealSign(node, 1);
-    if (Number.isFinite(re) && re !== 0) tagFloat(node, { re, im: 0 });
+    // The float alone read sqrt(2)^2 − 2 as a positive base: the ranges must show it.
+    if (provenPositive(a) && provenReal(b)) noteRealSign(node, 1);
+    if (Number.isFinite(re) && re !== 0) tagFloat(node, { re, im: 0 }, positivePowerRange(a, b));
     else if (re === 0) {
       const log10 = Math.log10(va.re) * vb.re;
       const decade = Math.floor(log10 + 1e-10);
@@ -1745,45 +1752,110 @@ export function tPow(a: Node, b: Node): Node {
   return node;
 }
 
+function provenReal(node: Node): boolean {
+  const im = rangeOf(node).im;
+  return !!im && im.lo === 0 && im.hi === 0;
+}
+
+function provenPositive(node: Node): boolean {
+  const re = rangeOf(node).re;
+  return provenReal(node) && !!re && re.lo > 0;
+}
+
+/** [lo, hi] grown by `ulps` of each end: the error of a float function of a few operations. */
+function roundedOut(lo: number, hi: number, ulps: number): { lo: number; hi: number } {
+  const by = (x: number) => (x === 0 ? 0 : Math.max(Math.abs(x) * Number.EPSILON, Number.MIN_VALUE) * ulps);
+  return { lo: lo - by(lo), hi: hi + by(hi) };
+}
+
+/** a^b for a positive real a and a real b is monotone in each, so the corners bound it. Else null. */
+function positivePowerRange(a: Node, b: Node): Range | null {
+  const ra = rangeOf(a).re;
+  const rb = rangeOf(b).re;
+  if (!ra || !rb || !provenPositive(a) || !provenReal(b)) return null;
+  const corners = [ra.lo ** rb.lo, ra.lo ** rb.hi, ra.hi ** rb.lo, ra.hi ** rb.hi];
+  if (!corners.every((c) => Number.isFinite(c) && c > 0)) return null;
+  return { re: roundedOut(Math.min(...corners), Math.max(...corners), 8), im: { lo: 0, hi: 0 } };
+}
+
+/**
+ * The principal square root over a box off the cut, else null. Each part is
+ * monotone there, apart from the real part at Im 0.
+ */
+function sqrtRange(range: Range): Range | null {
+  const { re, im } = range;
+  if (!re || !im || ![re.lo, re.hi, im.lo, im.hi].every((end) => Number.isFinite(end))) return null;
+  const zero = { lo: 0, hi: 0 };
+  if (im.lo === 0 && im.hi === 0) {
+    if (re.lo >= 0) return { re: roundedOut(Math.sqrt(re.lo), Math.sqrt(re.hi), 2), im: zero };
+    if (re.hi <= 0) return { re: zero, im: roundedOut(Math.sqrt(-re.hi), Math.sqrt(-re.lo), 2) };
+    return null;
+  }
+  if (re.lo < 0 && im.lo <= 0 && im.hi >= 0) return null;
+  const parts: { re: number; im: number }[] = [];
+  const ys = im.lo < 0 && im.hi > 0 ? [im.lo, 0, im.hi] : [im.lo, im.hi];
+  for (const x of [re.lo, re.hi]) {
+    for (const y of ys) {
+      const s = Math.sqrt((Math.abs(x) + Math.hypot(x, y)) / 2);
+      const d = s === 0 ? 0 : Math.abs(y) / (2 * s);
+      if (!Number.isFinite(s) || (y !== 0 && d === 0)) return null;
+      const turn = y < 0 ? -1 : 1;
+      parts.push(x >= 0 ? { re: s, im: turn * d } : { re: d, im: turn * s });
+    }
+  }
+  const hull = (values: number[]) => roundedOut(Math.min(...values), Math.max(...values), 8);
+  return { re: hull(parts.map((p) => p.re)), im: hull(parts.map((p) => p.im)) };
+}
+
 export function tSqr(t: Node): Node {
   const dir = directionOf(t);
   if (dir) return rememberDirection(dir.magnitude, dir.quarter * 2);
   const node = derive("mul", applyProgram("sqr", { x: t }), t, t);
-  const v = knownValue(t);
+  const v = approxValue(t);
   if (!v) return node;
   // A square that underflowed to 0 is not the integer 0.
   const tiny = (x: number, y: number) => x !== 0 && y !== 0 && x * y === 0;
   if (tiny(v.re, v.re) || tiny(v.im, v.im) || tiny(v.re, v.im)) return node;
   const square = { re: v.re * v.re - v.im * v.im, im: 2 * v.re * v.im };
-  return provenInteger(t) !== undefined ? tagValue(node, square) : tagFloat(node, square);
+  const int = provenInteger(t);
+  if (int !== undefined && Number.isSafeInteger(square.re) && int * int === BigInt(square.re)) return tagExact(node, square);
+  return tagFloat(node, square, rangeProduct(rangeOf(t), rangeOf(t)), int !== undefined);
 }
 
 export const tMinusOne = memo(() => tagReal(programNode("-1"), -1));
 
 export const tTwo = memo(() => tagReal(programNode("2"), 2));
 
-export const tHalf = memo(() => noteExactDecimal(tagReal(programNode("1/2"), 0.5), { n: BigInt(5), s: 1 }));
+export const tHalf = memo(() => noteExactDecimal(tagExact(programNode("1/2"), { re: 0.5, im: 0 }), { n: BigInt(5), s: 1 }));
 
 export const tThree = memo(() => tagReal(programNode("3"), 3));
 
 export const tTwoThirds = memo(() => tDiv(tTwo(), tThree()));
 
 /**
- * Tag a value computed in float64. A real result that lands on a whole number is
- * tagged only when the exact rational is that number: a point is read as the exact
- * value, and 2^(10^(−30)) was the point 1, so its arccos was a certified 0. Past 2^53
- * every float is a whole number; there the point only gives the magnitude.
+ * Tag a value computed in float64, inside `range` (by default a few ulps around
+ * it). It is a point only when the node's exact rational is that float. Otherwise
+ * a real result that lands on a whole number is not tagged at all: 2^(10^(−30))
+ * read 1, and its arccos was a certified 0. `whole` keeps the square of an integer.
  */
-function tagFloat(node: Node, value: { re: number; im: number }): Node {
-  if (value.im === 0 && Number.isSafeInteger(value.re)) {
+function tagFloat(node: Node, value: { re: number; im: number }, range?: Range | null, whole = false): Node {
+  if (value.im === 0) {
     const q = exactRationalOf(node);
-    if (!q || q.d !== BigInt(1) || q.n !== BigInt(value.re)) return node;
+    if (q && sameFloat(value.re, q)) return tagExact(node, value);
+    if (!whole && Number.isSafeInteger(value.re)) return node;
   }
-  return tagValue(node, value);
+  return tagNear(node, value, range);
+}
+
+/** True when the float x is the rational n/d exactly. */
+function sameFloat(x: number, q: Rational): boolean {
+  const most = BigInt(Number.MAX_SAFE_INTEGER);
+  const small = (v: bigint) => v <= most && v >= -most;
+  return small(q.n) && small(q.d) && (q.d & (q.d - BigInt(1))) === BigInt(0) && x === Number(q.n) / Number(q.d);
 }
 
 export function tSqrt(t: Node): Node {
-  const v = t.type === "input" ? t.value : knownValue(t);
+  const v = t.type === "input" ? t.value : approxValue(t);
   // sqrt(−∞) is +∞i. The principal value has a non-negative real part, as sqrt(−1) = +i.
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.
   if (v && imagZero(v) && v.re === Number.POSITIVE_INFINITY) return rememberDirection(t, 0);
@@ -1809,18 +1881,20 @@ export function tSqrt(t: Node): Node {
   if (v.im === 0 && v.re >= 0) {
     // Only the root of a proven integer square is that integer: sqrt(4.0000000000000001e0) is not 2.
     const root = Math.sqrt(v.re);
-    return provenInteger(t) !== undefined && root * root === v.re ? tagReal(node, root) : tagFloat(node, { re: root, im: 0 });
+    const int = provenInteger(t);
+    if (int !== undefined && Number.isSafeInteger(root) && BigInt(root) * BigInt(root) === int) return tagReal(node, root);
+    return tagFloat(node, { re: root, im: 0 }, sqrtRange(rangeOf(t)));
   }
   const ax = Math.abs(v.re);
   const ay = Math.abs(v.im);
   const s = Math.sqrt((ax + Math.hypot(v.re, v.im)) / 2);
   const d = s === 0 ? 0 : ay / (2 * s);
-  return tagValue(node, v.re >= 0 ? { re: s, im: Math.sign(v.im) * d } : { re: d, im: Math.sign(v.im || 1) * s });
+  return tagNear(node, v.re >= 0 ? { re: s, im: Math.sign(v.im) * d } : { re: d, im: Math.sign(v.im || 1) * s }, sqrtRange(rangeOf(t)));
 }
 
 export const tSqrt2 = memo(() => tagReal(programNode("sqrt2"), Math.SQRT2));
 
-export const tI = memo(() => learn(tagValue(programNode("i"), { re: 0, im: 1 }), { imaginaryUnit: 1 }));
+export const tI = memo(() => learn(tagExact(programNode("i"), { re: 0, im: 1 }), { imaginaryUnit: 1 }));
 
 export const tPi = memo(() => {
   const node = tagReal(programNode("pi"), Math.PI);
@@ -1905,7 +1979,7 @@ export function tTanh(t: Node): Node {
   // and the quotient rounds to an exact ±1. Not certified.
   // A literal 10^20 has no tagged float, and exp(800) overflows one, so the float
   // value decides. Without it, e^(2t) overflowed and tanh(10^20) printed undefined (∞/∞).
-  const known = knownValue(t) ?? floatOrNull(t);
+  const known = approxValue(t) ?? floatOrNull(t);
   const built = known && !Number.isNaN(known.re) && Math.abs(known.re) > 100 ? markExactUnsure(out) : out;
   notePositiveImage(built, t, Math.tanh, 1);
   return noteFn(built, "tanh", t);
@@ -1926,7 +2000,7 @@ function floatOrNull(t: Node): { re: number; im: number } | null {
  */
 function flagAngle(node: Node, arg: Node, tan: boolean): Node {
   notePrecision(node, { kind: tan ? "pole" : "trig", arg });
-  let known = knownValue(arg);
+  let known = approxValue(arg);
   if (!known) {
     try {
       known = evaluateReport(arg).value;
@@ -2022,7 +2096,7 @@ function oddSeries(t: Node, corrections: SignedRatio[], limit: number, fn: "sin"
   }
   // Coefficients and the lift are not the expression's cancellation. The argument is.
   // The ball reads f(t) from this record, not the truncated circuit (ball-series.ts).
-  const out = noteSeriesMeaning(markSeries(noteTinyReal(shieldLift(acc, [t]), scale, realIsNegative(t)), POLY_NOTE), fn, t);
+  const out = noteSeriesMeaning(markSeries(noteTinyReal(shieldLift(acc, [t]), scale, tinyImage(t, "odd")), POLY_NOTE), fn, t);
   return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
 
@@ -2260,15 +2334,16 @@ function arcsinSeries(t: Node, box: number): Node {
 export function tArcsin(t: Node): Node {
   const zero = oddAtZero(t);
   if (zero) return zero;
-  const known = knownValue(t);
+  const near = approxValue(t);
   // Below about 10^(−60) the x³/6 term is not kept beside x: not certified.
-  const tiny = known ? Math.hypot(known.re, known.im) : Number.NaN;
+  const tiny = near ? Math.hypot(near.re, near.im) : Number.NaN;
   if (tiny > 0 && tiny < 1e-60) {
     const out = markSeries(t, SMALL_NOTE);
     const err = tiny > 0 ? Math.ceil(3 * Math.log10(tiny)) : tinyTailExp(t);
     if (err !== null) markSeriesError(out, err);
     return out;
   }
+  const known = knownValue(t);
   if (known && (known.im === 0 || Object.is(known.im, -0)) && (known.re === 1 || known.re === -1)) {
     const half = tHalfOf(tPi());
     return recognized(known.re < 0 ? tNeg(half) : half);
@@ -2580,8 +2655,10 @@ export function tAvg(a: Node, b: Node): Node {
 }
 
 function tAbs(t: Node): Node {
-  const known = knownValue(t);
-  if (known && known.im === 0) return known.re < 0 ? tNeg(t) : t;
+  const known = approxValue(t);
+  const re = rangeOf(t).re;
+  // x or −x only for a sign the range holds.
+  if (known && known.im === 0 && re && provenReal(t) && (known.re < 0 ? re.hi <= 0 : re.lo >= 0)) return known.re < 0 ? tNeg(t) : t;
   return tSqrt(tSqr(t));
 }
 
@@ -2624,14 +2701,16 @@ export function tHypot(a: Node, b: Node): Node {
     if (ra.n === BigInt(0)) return rb.n < BigInt(0) ? tNeg(b) : b;
     if (rb.n === BigInt(0)) return ra.n < BigInt(0) ? tNeg(a) : a;
   }
-  const va = knownValue(a);
-  const vb = knownValue(b);
+  const va = approxValue(a);
+  const vb = approxValue(b);
   if (va && vb && va.im === 0 && vb.im === 0) {
-    if (va.re === 0 && vb.re === 0 && !isUnverified(a) && !isUnverified(b) && !isExactUnsure(a) && !isExactUnsure(b) && !dependsOnUnverified(a) && !dependsOnUnverified(b)) return tZero();
+    const zeroA = knownValue(a)?.re === 0;
+    const zeroB = knownValue(b)?.re === 0;
+    if (zeroA && zeroB && !isUnverified(a) && !isUnverified(b) && !isExactUnsure(a) && !isExactUnsure(b) && !dependsOnUnverified(a) && !dependsOnUnverified(b)) return tZero();
     const ma = Math.abs(va.re);
     const mb = Math.abs(vb.re);
-    if (ma === 0) return tAbs(b);
-    if (mb === 0) return tAbs(a);
+    if (zeroA) return tAbs(b);
+    if (zeroB) return tAbs(a);
     const moderate = ma < 1e150 && mb < 1e150 && ma > 1e-150 && mb > 1e-150;
     if (moderate) return tSqrt(tAdd(tSqr(a), tSqr(b)));
     const big = ma >= mb ? a : b;
