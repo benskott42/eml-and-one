@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { EmlLimitError, precisionNoteOf, type Node } from "./node";
 
@@ -99,7 +99,9 @@ function qOfDecimal(v: Decimal): Q {
 const Q_LIMIT = BigInt("1000000000000000000000000");
 
 type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: Q; key?: number };
-type Ball = { re: Comp; im: Comp; key?: number };
+/** Annex G axis: a real has no imaginary part, an imaginary has no real part. Absent means complex. */
+type Axis = "real" | "imag";
+type Ball = { re: Comp; im: Comp; key?: number; kind?: Axis };
 
 class BallFail extends Error {
   constructor(reason = "fail") {
@@ -662,30 +664,116 @@ export function engineEnclose(
     return { v, r: a.r.add(b.r).add(ulp(v)), exact: false, ...(key !== undefined ? { key } : {}) };
   };
 
-  const subBall = (a: Ball, b: Ball): Ball => {
+  const finishSub = (a: Ball, b: Ball, re: Comp, im: Comp, kind?: Axis): Ball => {
     if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
-    const re = subComp(a.re, b.re);
-    const im = subComp(a.im, b.im);
-    // a − 0 is a itself, signed zeros and key included.
-    if (re === a.re && im === a.im) return a;
-    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return zeroBall(re, im);
+    // a − 0 is a itself, signed zeros and key included. A new axis is not the same ball.
+    if (re === a.re && im === a.im && kind === a.kind) return a;
+    const tagged = (ball: Ball): Ball => (kind ? { ...ball, kind } : ball);
+    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return tagged(zeroBall(re, im));
     if (a.key !== undefined && b.key !== undefined) {
       const key = keyDiff(a.key, b.key);
       // Two finite values with one exact value subtract to an exact +0.
-      if (key === EMPTY && !isInf(re) && !isInf(im)) return zeroBall(ZERO, ZERO);
-      return { re, im, key };
+      if (key === EMPTY && !isInf(re) && !isInf(im)) return tagged(zeroBall(ZERO, ZERO));
+      return tagged({ re, im, key });
     }
-    return { re, im };
+    return tagged({ re, im });
   };
-
   const negComp = (c: Comp): Comp => {
     const k = compKey(c);
     return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: qNeg(c.q) } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
   };
-  /** a + b as a − (−b); the negation is exact, signed zeros follow IEEE (−0 + −0 = −0). */
+  /**
+   * Negation keeps the axis. A real's absent imaginary part stays +0: flipping it to −0
+   * would make the next add do (+0)+(−0)=+0 and drop a signed imaginary zero (Annex G G.5.2).
+   */
+  const negTyped = (b: Ball): Ball => ({
+    re: b.kind === "imag" ? b.re : negComp(b.re),
+    im: b.kind === "real" ? b.im : negComp(b.im),
+    ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}),
+    ...(b.kind ? { kind: b.kind } : {}),
+  });
+  /**
+   * Annex G G.5.2: a real is added only to the real part, an imaginary only to the
+   * imaginary part. The other part is copied, so (+0)+(−0) never runs on it.
+   * Two complexes stay on the four-part sum (the untyped path).
+   */
+  const addTyped = (a: Ball, b: Ball, sub: boolean): Ball => {
+    const sb = sub ? negTyped(b) : b;
+    const aR = a.kind === "real";
+    const bR = sb.kind === "real";
+    const aI = a.kind === "imag";
+    const bI = sb.kind === "imag";
+    let re: Comp;
+    let im: Comp;
+    if (aR && bR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = ZERO;
+    } else if (aI && bI) {
+      re = ZERO;
+      im = subComp(a.im, negComp(sb.im));
+    } else if (aR && bI) {
+      re = a.re;
+      im = sb.im;
+    } else if (aI && bR) {
+      re = sb.re;
+      im = a.im;
+    } else if (aR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = sb.im;
+    } else if (bR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = a.im;
+    } else if (aI) {
+      re = sb.re;
+      im = subComp(a.im, negComp(sb.im));
+    } else {
+      re = a.re;
+      im = subComp(a.im, negComp(sb.im));
+    }
+    const kind = a.kind && a.kind === sb.kind ? a.kind : undefined;
+    // key(a)+key(sb) = key(a)−key(−sb). For a subtraction, sb is already −b, so this is key(a)−key(b).
+    return finishSub(a, negTyped(sb), re, im, kind);
+  };
+  /**
+   * Balls whose Annex G value differs from promoted arithmetic by the sign of an
+   * exact zero. directOne must not run plusZero or bothSigns over these.
+   */
+  const annexKept = new WeakSet<Ball>();
+  const sameZeroOrPart = (p: Comp, q: Comp): boolean => {
+    if (isExactZero(p) && isExactZero(q)) return true;
+    return p.exact === q.exact && p.v.eq(q.v) && p.r.eq(q.r) && p.v.isNeg() === q.v.isNeg();
+  };
+  /** Annex G when only an exact-zero sign moves. A different radius or magnitude stays promoted. */
+  const keepAnnex = (annex: Ball, promo: Ball): Ball => {
+    if (!sameZeroOrPart(annex.re, promo.re) || !sameZeroOrPart(annex.im, promo.im)) return promo;
+    const signMoved = (p: Comp, q: Comp) => isExactZero(p) && isExactZero(q) && p.v.isNeg() !== q.v.isNeg();
+    if (signMoved(annex.re, promo.re) || signMoved(annex.im, promo.im)) {
+      // A nonzero part with a radius is not one of the exact signed-zero pins.
+      // Keeping the annex sign there drops the other sign the old ball carried,
+      // and a later add no longer widens that part into a bound.
+      const point = (c: Comp) => c.exact || isExactZero(c);
+      if (point(annex.re) && point(annex.im)) {
+        annexKept.add(annex);
+        return annex;
+      }
+      return promo;
+    }
+    return annex.kind && !promo.kind ? { ...promo, kind: annex.kind } : promo;
+  };
+  const subParts = (a: Ball, b: Ball): Ball => finishSub(a, b, subComp(a.re, b.re), subComp(a.im, b.im));
+  const subBall = (a: Ball, b: Ball): Ball => {
+    if (!a.kind && !b.kind) return subParts(a, b);
+    return keepAnnex(addTyped(a, b, true), subParts(a, b));
+  };
+  /** a + b as a − (−b) when both are complex. A real or imaginary operand uses G.5.2. */
   const addBall = (a: Ball, b: Ball): Ball => {
-    if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
-    return subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
+    const negB: Ball = { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) };
+    const promo = (): Ball => {
+      if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
+      return subParts(a, negB);
+    };
+    if (!a.kind && !b.kind) return promo();
+    return keepAnnex(addTyped(a, b, false), promo());
   };
 
   /** cos and sin of an exact angle on an axis (0, ±1, signed zeros as exact mode snaps them), or null. */
@@ -1212,10 +1300,37 @@ export function engineEnclose(
   };
   /** a − b of two parts, without their keys (a product's part keys are not the factors'). */
   const plainSub = (a: Comp, b: Comp): Comp => subComp({ v: a.v, r: a.r, exact: a.exact, ...(a.q !== undefined ? { q: a.q } : {}) }, { v: b.v, r: b.r, exact: b.exact, ...(b.q !== undefined ? { q: b.q } : {}) });
-  const mulBall = (x: Ball, y: Ball): Ball => ({
+  /** Finite signed-zero product. A zero factor keeps sign(x) XOR sign(y); mulPart would return +0. */
+  const mulZero = (x: Comp, y: Comp): Comp => {
+    if ((isExactZero(x) || isExactZero(y)) && x.v.isFinite() && y.v.isFinite()) return signedZero(x.v.isNeg() !== y.v.isNeg());
+    return mulPart(x, y);
+  };
+  /**
+   * Annex G G.5.1. A real or imaginary operand is not promoted, so a real times a
+   * complex scales each part and never adds (+0) to a signed imaginary zero.
+   * Two complexes keep the four-multiply formula.
+   */
+  const mulPromo = (x: Ball, y: Ball): Ball => ({
     re: plainSub(mulPart(x.re, y.re), mulPart(x.im, y.im)),
     im: plainSub(mulPart(x.re, y.im), negComp(mulPart(x.im, y.re))),
   });
+  const mulBall = (x: Ball, y: Ball): Ball => {
+    const promo = mulPromo(x, y);
+    const kx = x.kind;
+    const ky = y.kind;
+    if (!kx && !ky) return promo;
+    const annex: Ball =
+      kx === "real" && ky === "real" ? { re: mulZero(x.re, y.re), im: ZERO, kind: "real" }
+      : kx === "imag" && ky === "imag" ? { re: negComp(mulZero(x.im, y.im)), im: ZERO, kind: "real" }
+      : kx === "real" && ky === "imag" ? { re: ZERO, im: mulZero(x.re, y.im), kind: "imag" }
+      : kx === "imag" && ky === "real" ? { re: ZERO, im: mulZero(y.re, x.im), kind: "imag" }
+      : kx === "real" ? { re: mulZero(x.re, y.re), im: mulZero(x.re, y.im) }
+      : ky === "real" ? { re: mulZero(y.re, x.re), im: mulZero(y.re, x.im) }
+      : kx === "imag" ? { re: negComp(mulZero(x.im, y.im)), im: mulZero(x.im, y.re) }
+      : ky === "imag" ? { re: negComp(mulZero(y.im, x.im)), im: mulZero(y.im, x.re) }
+      : promo;
+    return keepAnnex(annex, promo);
+  };
   /** p / m for a real ball m that excludes 0: |p/m − p₀/m₀| ≤ (rp + |p₀/m₀|·rm) / (|m₀| − rm). */
   const divReal = (p: Comp, m: Comp): Comp | null => {
     if (!m.v.abs().gt(m.r)) return null;
@@ -1236,12 +1351,29 @@ export function engineEnclose(
     return { v, r: p.r.add(up(v).mul(m.r)).div(low).add(ulp(v).mul(2)), exact: false };
   };
   const divBall = (x: Ball, y: Ball): Ball | null => {
-    // x / y = x·conj(y) / |y|².
-    const num = mulBall(x, { re: y.re, im: negComp(y.im) });
-    const m2 = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    // x / y = x·conj(y) / |y|². Promoted conj flips a real's absent +0 into −0.
+    const promoNum = mulPromo(x, { re: y.re, im: negComp(y.im) });
+    const promoM = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    const promoRe = divReal(promoNum.re, promoM);
+    const promoIm = divReal(promoNum.im, promoM);
+    const promo = promoRe && promoIm ? { re: promoRe, im: promoIm } : null;
+    if (!x.kind && !y.kind) return promo;
+    const yConj: Ball =
+      y.kind === "real"
+        ? { re: y.re, im: ZERO, kind: "real" }
+        : y.kind === "imag"
+          ? { re: ZERO, im: negComp(y.im), kind: "imag" }
+          : { re: y.re, im: negComp(y.im) };
+    const num = mulBall(x, yConj);
+    const m2 = y.kind === "real" ? mulPart(y.re, y.re) : y.kind === "imag" ? mulPart(y.im, y.im) : plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
     const re = divReal(num.re, m2);
     const im = divReal(num.im, m2);
-    return re && im ? { re, im } : null;
+    if (!re || !im) return promo;
+    let kind = num.kind;
+    if (y.kind === "imag") kind = num.kind === "real" ? "imag" : num.kind === "imag" ? "real" : undefined;
+    if (!y.kind) kind = undefined;
+    const annex = { re: kind === "imag" ? ZERO : re, im: kind === "real" ? ZERO : im, ...(kind ? { kind } : {}) };
+    return promo ? keepAnnex(annex, promo) : annex;
   };
   const halfComp = (c: Comp): Comp => {
     if (c.q !== undefined) return fromQ(qMul(c.q, QHALF));
@@ -1267,15 +1399,25 @@ export function engineEnclose(
   const carryZero = budget.signed === true;
   const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
-    // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
-    // part still skips the word and walks the gates.
+    // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. A real or
+    // imaginary operand keeps that sign in the word (G.5). Any other −0 part still
+    // skips the word and walks the gates.
     if ((op === "twoMul" || op === "mulTwo" || op === "divTwo") && isExactZero(x.re) && x.re.v.isNeg() && isExactZero(x.im) && !x.im.v.isNeg()) {
-      return [{ re: NEG_ZERO, im: ZERO }];
+      return [{ re: NEG_ZERO, im: ZERO, kind: "real" }];
     }
     if (!finiteBall(x) || (y && !finiteBall(y))) return null;
     const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
-    if (signedPart && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
-    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
+    // A real or imaginary operand takes G.5 even when a part is −0. Promoting it
+    // and walking the gates adds (+0) to that −0. Complex operands still do.
+    const onAxis = x.kind === "real" || x.kind === "imag" || y?.kind === "real" || y?.kind === "imag";
+    const axisArith = onAxis && (op === "add" || op === "sub" || op === "mul" || op === "sq" || op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo");
+    if (signedPart && !axisArith && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
+    const plusZero = (b: Ball): Ball => ({
+      re: isExactZero(b.re) ? ZERO : b.re,
+      im: isExactZero(b.im) ? ZERO : b.im,
+      ...(b.key !== undefined ? { key: b.key } : {}),
+      ...(b.kind ? { kind: b.kind } : {}),
+    });
     // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
     // decision that depends on the sign has to hold for both.
     const bothSigns = (b: Ball | null): Ball[] | null => {
@@ -1284,29 +1426,51 @@ export function engineEnclose(
       const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
       const out: Ball[] = [];
       for (const re of res) for (const im of ims) out.push({ re, im });
-      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
+      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}), ...(b.kind ? { kind: b.kind } : {}) }];
       return out;
     };
     switch (op) {
-      case "add":
-        return y ? [plusZero(addBall(x, y))] : null;
-      case "sub":
-        return y ? [plusZero(subBall(x, y))] : null;
+      case "add": {
+        if (!y) return null;
+        const s = addBall(x, y);
+        return [annexKept.has(s) || (s.kind !== undefined && negZeroPart(s)) ? s : plusZero(s)];
+      }
+      case "sub": {
+        if (!y) return null;
+        const s = subBall(x, y);
+        return [annexKept.has(s) || (s.kind !== undefined && negZeroPart(s)) ? s : plusZero(s)];
+      }
       case "mulTwo":
-      case "twoMul":
-        return [plusZero(addBall(x, x))];
+      case "twoMul": {
+        const s = addBall(x, x);
+        return [annexKept.has(s) || (s.kind !== undefined && negZeroPart(s)) ? s : plusZero(s)];
+      }
       case "divTwo":
-        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
-      case "sq":
-        return [plusZero(mulBall(x, x))];
-      case "mul":
-        return y ? bothSigns(mulBall(x, y)) : null;
-      case "div":
-        return y ? bothSigns(divBall(x, y)) : null;
+        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im), ...(x.kind ? { kind: x.kind } : {}) })];
+      case "sq": {
+        const s = mulBall(x, x);
+        return [annexKept.has(s) || (s.kind === "imag" && negZeroPart(s)) ? s : plusZero(s)];
+      }
+      case "mul": {
+        if (!y) return null;
+        const s = mulBall(x, y);
+        // An imaginary times an exact zero is one value. bothSigns on that zero would
+        // drop the axis. A nonzero imaginary keeps both real-zero signs, which is what
+        // a later add widens into a bound.
+        return annexKept.has(s) || (s.kind === "imag" && isExactZero(s.im)) ? [s] : bothSigns(s);
+      }
+      case "div": {
+        if (!y) return null;
+        const s = divBall(x, y);
+        return s && annexKept.has(s) ? [s] : bothSigns(s);
+      }
       case "inv":
         return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
-      case "neg":
-        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "neg": {
+        const promo = { re: negComp(x.re), im: negComp(x.im) };
+        const s = x.kind ? keepAnnex(negTyped(x), promo) : promo;
+        return annexKept.has(s) ? [s] : bothSigns(s);
+      }
       case "sqrt": {
         if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
         const out: Ball[] = [];
@@ -1690,7 +1854,15 @@ export function engineEnclose(
         return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), ...ownKey(`W${n.id}`, candidates) };
       });
     }
-    memo.set(n, applyMeanings(n, balls));
+    const axisOf = (b: Ball): Ball => {
+      if (b.kind) return b;
+      const f = factsOf(n);
+      if (f.imaginaryUnit || f.imagRational) return { ...b, kind: "imag" };
+      const realLeaf = f.real || f.integer !== undefined || !!f.rational || !!f.decimal || n.type === "one" || n.type === "input" || n.type === "var";
+      if (realLeaf && isExactZero(b.im) && !b.im.v.isNeg()) return { ...b, kind: "real" };
+      return b;
+    };
+    memo.set(n, applyMeanings(n, balls).map(axisOf));
     if (traceCut) cutOf.set(n, imFromCut(n));
   };
   /** Nodes whose imaginary part comes from the lower-cut convention (filled only under `cut`). */
@@ -1925,7 +2097,7 @@ export function engineEnclose(
         const wb = words.get(n.b);
         const word = wa !== undefined && wb !== undefined && wa.length + wb.length + 1 <= WORD_MAX ? wa + wb + "E" : undefined;
         if (word !== undefined) words.set(n, word);
-        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : word === WORD_HALF ? leaf("0.5", 0) : null;
+        const known = word === WORD_I ? { ...leaf(0, 1), kind: "imag" as const } : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : word === WORD_HALF ? leaf("0.5", 0) : null;
         if (known) {
           put(n, [known]);
           continue;
