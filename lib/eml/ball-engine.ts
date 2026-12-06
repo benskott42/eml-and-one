@@ -1386,6 +1386,8 @@ export function engineEnclose(
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
   const opFallback = new Set<Node>(), signRead = new Set<Node>();
+  /** Unsettled exact zeros (bad), nodes that consumed one (read), and cut-shaped results of those (axis). */
+  const bad = new Set<Node>(), read = new Set<Node>(), axis = new Set<Node>();
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -1691,7 +1693,56 @@ export function engineEnclose(
       });
     }
     memo.set(n, applyMeanings(n, balls));
+    noteSign(n);
     if (traceCut) cutOf.set(n, imFromCut(n));
+  };
+  const signKey = (b: Ball): number => (b.re.v.isNeg() ? 1 : 0) + (b.im.v.isNeg() ? 2 : 0);
+  const unsettledZero = (bs: Ball[]): boolean =>
+    bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some((b) => signKey(b) !== signKey(bs[0] as Ball));
+  const nonNegPart = (c: Comp): boolean => {
+    if (!c.v.isFinite() || !c.r.isFinite()) return false;
+    if (isExactZero(c)) return !c.v.isNeg();
+    return c.v.gt(c.r);
+  };
+  /**
+   * A product of exact non-negative parts, one of them an exact 0, is IEEE +0.
+   * bothSigns also emits −0; that −0 is not a sign the factors have.
+   * Not the cut trap: this does not add a real stored as Im=+0 onto a −0 imag.
+   */
+  const provedPlusProduct = (n: Node | undefined): boolean => {
+    if (!n) return false;
+    const op = ops.get(n);
+    if (!op || op.op !== "mul" || !op.y) return false;
+    const xs = memo.get(op.x);
+    const ys = memo.get(op.y);
+    if (!xs || !ys || xs.length === 0 || ys.length === 0) return false;
+    const nonNeg = (b: Ball) => nonNegPart(b.re) && nonNegPart(b.im);
+    if (!xs.every(nonNeg) || !ys.every(nonNeg)) return false;
+    const zeroVec = (b: Ball) => isExactZero(b.re) && isExactZero(b.im);
+    return xs.every(zeroVec) || ys.every(zeroVec);
+  };
+  /** Negative real, or |Re|>1, with an exact 0 imag: a cut the zero's sign would select. */
+  const axisBall = (b: Ball): boolean => {
+    if (!isExactZero(b.im) || !b.re.v.isFinite()) return false;
+    if (!(b.re.exact || b.re.v.abs().gt(b.re.r))) return false;
+    return b.re.v.isNeg() || b.re.v.abs().gt(1);
+  };
+  const noteSign = (n: Node): void => {
+    let stored = memo.get(n);
+    if (!stored) return;
+    if (provedPlusProduct(n) && unsettledZero(stored)) {
+      stored = [zeroBall(ZERO, ZERO)];
+      memo.set(n, stored);
+    }
+    const op = ops.get(n);
+    const kids = op ? (op.y ? [op.x, op.y] : [op.x]) : n.type === "eml" ? [n.a, n.b] : [];
+    // A known −0 went in and bothSigns forgot which sign came out. The source product
+    // of a +0 and a negative real is not this: its factors are not themselves −0.
+    const lost = unsettledZero(stored) && kids.some((k) => (memo.get(k) ?? []).some(negZeroPart));
+    if (kids.some((k) => bad.has(k) || read.has(k)) || lost) {
+      read.add(n);
+      if (stored.every(axisBall)) axis.add(n);
+    } else if (unsettledZero(stored)) bad.add(n);
   };
   /** Nodes whose imaginary part comes from the lower-cut convention (filled only under `cut`). */
   const cutOf = new Map<Node, boolean>();
@@ -1906,11 +1957,10 @@ export function engineEnclose(
           // div, inv and sqrt are proved only up to the sign of a zero. The gate
           // walk subtracts ln of that zero from an exponential and rebuilds it as
           // +0: ln drops the branch once the value is +∞, and exp(−∞) is +0.
-          // Mark the word. After its gates run, refuse only if that result reads
-          // the sign (an infinity, or a zero). A finite non-zero result did not.
-          const signlessZero = (bs: Ball[] | undefined) =>
-            !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some(negZeroPart);
-          if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(xs) || signlessZero(ys))) signRead.add(n);
+          // A product proved +0 has no −0 to rebuild. Mark anything else.
+          const signlessZero = (node: Node | undefined, bs: Ball[] | undefined) =>
+            !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some(negZeroPart) && !provedPlusProduct(node);
+          if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(op.x, xs) || signlessZero(op.y, ys))) signRead.add(n);
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
@@ -1949,10 +1999,12 @@ export function engineEnclose(
     throw err;
   }
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
-  // A div, inv or sqrt read a zero the word does not sign. Its gates rebuild that
-  // zero as +0, so an infinity or a zero at the root would be the opposite sign.
-  // A finite non-zero did not read it: sqrt(10^(−240) + (−0)) stays 10^(−120).
+  // A reader of a zero the word does not sign. div/inv/sqrt rebuild it as +0, so an
+  // infinity or a zero at the root would be the opposite sign. A later ln/sqrt/atanh
+  // of a cut built from that zero certifies the upper bank (Im=+0). A proved +0
+  // product is not marked. sqrt(10^(−240) + (−0)) stays 10^(−120): that −0 is one sign.
   const readsZeroSign = out.some(nonFiniteBall) || out.every((b) => isExactZero(b.re) && isExactZero(b.im));
-  if (signRead.size > 0 && readsZeroSign) return { ok: false, reason: "zero-sign" };
+  const cutLater = [...axis].some((n) => n !== root);
+  if ((signRead.size > 0 && readsZeroSign) || (read.has(root) && (readsZeroSign || cutLater))) return { ok: false, reason: "zero-sign" };
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }
