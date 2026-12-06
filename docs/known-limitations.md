@@ -70,7 +70,7 @@ What that cut fixes:
 
 What stays open:
 
-- Out 1. The #139 signed-zero refusals stay refused: `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, and the family `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`.
+- Out 1. The #139 signed-zero rows (`cos(2)*((i*0)/1)`, `(0*cos(2))/i`, `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`) print an unsigned `0` in exact mode (check 222). Float mode still refuses them, and anything built on one is refused.
 - Out 2. `ln(0*(-1))` / `ln(-0)`. The four oracle artifacts stay: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`.
 - Out 3. **Done**: the ball engine is the only shipped exact engine. The point engine is a test oracle only; there is no user opt-out. Legacy point-engine cleanup follows `docs/design/ball-engine.md` §6(c).
 - Out 4. **Done**: `holdDustBand` in legacy `exact.ts` now requires `proved.digits >= 12` and relative 12-digit agreement on the non-dropped component before accepting `droppedComponent`, and uses strictly relative per-component comparison instead of `exactClose`'s `10^(−12)` floor.

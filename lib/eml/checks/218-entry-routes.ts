@@ -75,15 +75,17 @@ const checkModule: CheckModule = {
 
     // A zero with untracked signed parts refuses on every route that reads its sign.
     for (const x of ["i*0", "0*i", "-(i*0)", "(i*0)^1", "0/i"]) {
-      expect(`literal cos(2)*${x}`, typed(`cos(2)*(${x})`, "1"), "refused");
-      for (const source of ["cos(2)*x", "ln(cos(2)*x)"]) expect(`typed ${source} x=${x}`, typed(source, x), "refused");
-      expect(`keys push cos(2)*${x}`, shown(key("mul", push("cos(2)"), push(x))), "refused");
-      expect(`keys load cos(2)*x x=${x}`, shown(key("mul", push("cos(2)"), load("x", x))), "refused");
+      // The product itself is an unsigned 0 (check 222); anything reading its sign refuses.
+      expect(`literal cos(2)*${x}`, typed(`cos(2)*(${x})`, "1"), "0");
+      expect(`typed cos(2)*x x=${x}`, typed("cos(2)*x", x), "0");
+      expect(`typed ln(cos(2)*x) x=${x}`, typed("ln(cos(2)*x)", x), "refused");
+      expect(`keys push cos(2)*${x}`, shown(key("mul", push("cos(2)"), push(x))), "0");
+      expect(`keys load cos(2)*x x=${x}`, shown(key("mul", push("cos(2)"), load("x", x))), "0");
       expect(`keys ln(cos(2)*x) x=${x}`, shown(unary("ln", key("mul", push("cos(2)"), load("x", x)))), "refused");
       for (const source of ["ln(x*i)", "ln(cos(2)*x)", "x/i"]) expect(`word ${source} x=${x}`, shown(load(wordOf(source), x)), "refused");
     }
     expect("keys i 0 * cos(2) *", shown(key("mul", key("mul", push("i"), push("0")), push("cos(2)"))), "refused");
-    expect("keys 0 cos(2) * i /", shown(key("div", key("mul", push("0"), push("cos(2)")), push("i"))), "refused");
+    expect("keys 0 cos(2) * i /", shown(key("div", key("mul", push("0"), push("cos(2)")), push("i"))), "0");
     // The mark does not stop the value itself, or reach other zeros.
     expect("x=i*0 alone", typed("x", "i*0"), "0");
     expect("loaded x=i*0 alone", shown(load("x", "i*0")), "0");

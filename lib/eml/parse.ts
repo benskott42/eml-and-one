@@ -25,6 +25,8 @@ import {
   chypot,
 } from "./complex";
 import {
+  provablyNonzero,
+  knownFinite,
   builtHugeAngle,
   tAvg,
   tAbsReal,
@@ -58,7 +60,7 @@ import {
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified } from "./facts";
+import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, markZeroSignUnsure } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -581,9 +583,11 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   const anyTainted = tainted.some(Boolean);
   // The raw word can hand back a leaf shared by value, or an operand a stack row
   // still holds. The refusal goes on a copy, so it stays with this result.
-  const refuse = (node: Node) => {
-    if (node.type === "input") return markUnverified(freshInput(node.value, node.label));
-    if (!parts.includes(node)) return markUnverified(node);
+  // `signOnly`: the result is a finite zero and only its sign is open.
+  const refuse = (node: Node, signOnly = false) => {
+    const mark = signOnly ? markZeroSignUnsure : markUnverified;
+    if (node.type === "input") return mark(freshInput(node.value, node.label));
+    if (!parts.includes(node)) return mark(node);
     taintCount += 1;
     return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
   };
@@ -610,7 +614,10 @@ function guardComplexZero(ast: Ast, out: Node): Node {
       }
       return positiveRealFactor(part);
     });
-    if (!plain) return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    if (!plain) {
+      const finite = parts.every((part) => zero(part) !== null || knownFinite(part));
+      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node), finite);
+    }
     complexZeros.add(ast);
     return out;
   }
@@ -625,7 +632,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // depends on the imaginary zero or on the division algorithm: (−0)/i and 0/(−i).
     // The quotient word printed 0/i as −0, so the +0 leaf is returned here.
     const overI = zero(a) === 1 && !tainted[0] && unitImagFactor(b) === 1;
-    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b));
+    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b), knownFinite(b) && provablyNonzero(b));
     complexZeros.add(ast);
     return overI ? tZero() : out;
   }

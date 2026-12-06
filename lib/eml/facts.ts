@@ -57,6 +57,10 @@ export type RefusedFact = {
   exactUnsure?: boolean;
   /** Built on an unverified descendant. */
   dependsUnverified?: boolean;
+  /** Refused for a reason other than a zero's sign. */
+  hard?: boolean;
+  /** Refused because a zero's sign is not tracked. Crosses the wire as `zs`. */
+  zeroSign?: boolean;
 };
 
 /**
@@ -145,6 +149,7 @@ export type WireFacts = {
   er?: [string, string];
   gq?: [string, string, string, string];
   unver?: 1;
+  zs?: 1;
   xu?: 1;
   lead?: 1 | string;
   se?: number;
@@ -496,7 +501,21 @@ export function noteLiftedCombine(node: Node): void {
 
 /** A result that dropped a term. The screen says it could not verify, in either mode. */
 export function markUnverified(node: Node): Node {
-  return learn(node, { refused: { unverified: true, dependsUnverified: true } });
+  return learn(node, { refused: { unverified: true, dependsUnverified: true, hard: true } });
+}
+
+/**
+ * Refused only because the sign of a zero is not tracked. Refused like any other for
+ * whatever is built on it; at the root, exact mode may print an unsigned 0.
+ */
+export function markZeroSignUnsure(node: Node): Node {
+  return learn(node, { refused: { unverified: true, dependsUnverified: true, zeroSign: true } });
+}
+
+/** True when no other reason to refuse `node` has been recorded. */
+export function isZeroSignOnly(node: Node): boolean {
+  const r = factsOf(node).refused;
+  return r?.zeroSign === true && r.hard !== true && r.exactUnsure !== true;
 }
 
 export function isUnverified(node: Node): boolean {
@@ -596,6 +615,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.rational) target.er = [f.rational.n.toString(), f.rational.d.toString()];
   if (f.gaussian) target.gq = [f.gaussian.re.n.toString(), f.gaussian.re.d.toString(), f.gaussian.im.n.toString(), f.gaussian.im.d.toString()];
   if (f.refused?.unverified) target.unver = 1;
+  if (isZeroSignOnly(node)) target.zs = 1;
   if (f.refused?.exactUnsure) target.xu = 1;
   if (f.real) target.rl = 1;
   if (f.complexZero) target.cz = 1;
@@ -633,7 +653,10 @@ export function unpackFacts(node: Node, source: WireFacts): void {
     const [rn, rd, imn, imd] = source.gq.map((t) => BigInt(t));
     learn(node, { gaussian: { re: { n: rn, d: rd }, im: { n: imn, d: imd } } });
   }
-  if (source.unver) markUnverified(node);
+  if (source.unver) {
+    if (source.zs) markZeroSignUnsure(node);
+    else markUnverified(node);
+  }
   if (source.xu) markExactUnsure(node);
   if (source.lift) markTwoScaled(node);
   if (source.shell) noteScaledShell(node);

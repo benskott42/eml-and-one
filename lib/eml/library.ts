@@ -43,7 +43,8 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified,
+  markZeroSignUnsure, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1085,6 +1086,14 @@ export function unitImagFactor(node: Node): -1 | 0 | 1 {
   return unit === 1 || unit === -1 ? unit : 0;
 }
 
+/** A recorded enclosure or fact keeps `node` away from 0. */
+export function provablyNonzero(node: Node): boolean {
+  if (nonzeroRealSign(node) !== null || unitImagFactor(node) !== 0) return true;
+  const range = rangeOf(node);
+  const away = (part: { lo: number; hi: number } | undefined) => !!part && (part.lo > 0 || part.hi < 0);
+  return away(range.re ?? undefined) || away(range.im ?? undefined);
+}
+
 /** For the parser's complex-zero guard: a certified finite real, a zero or a recorded sign included. */
 export function realFactor(node: Node): boolean {
   return certifiedZeroSign(node) !== null || factorIsReal(node);
@@ -1152,9 +1161,16 @@ export function isZeroExponent(node: Node): boolean {
   return zeroExponents.has(node);
 }
 
+/** Finite by its recorded range, or as a recorded multiple of π or π·i (3π/2). */
+export function knownFinite(node: Node): boolean {
+  return provenFinite(node) || (factsOf(node).angle !== undefined && !mayBeInfinite(node));
+}
+
 function refuseZeroProduct(a: Node, b: Node, other: Node): Node {
-  const node = markUnverified(rawMul(a, b));
-  if (provenFinite(other)) zeroExponents.add(node);
+  if (!knownFinite(other)) return markUnverified(rawMul(a, b));
+  // 0 times a finite factor: only the sign is open.
+  const node = markZeroSignUnsure(rawMul(a, b));
+  zeroExponents.add(node);
   return node;
 }
 
@@ -1196,8 +1212,9 @@ export function productOf(parts: Node[]): Node {
   const nonReal = parts.some((part) => definitelyNonReal(part));
   if (parts.length >= 3 && zero && nonReal) {
     if (positiveZeroProduct(parts)) return tZero();
-    const node = markUnverified(rawProduct(parts));
-    if (parts.every((part) => certifiedZeroSign(part) !== null || provenFinite(part))) zeroExponents.add(node);
+    if (!parts.every((part) => certifiedZeroSign(part) !== null || knownFinite(part))) return markUnverified(rawProduct(parts));
+    const node = markZeroSignUnsure(rawProduct(parts));
+    zeroExponents.add(node);
     return node;
   }
   return balancedMul(parts);

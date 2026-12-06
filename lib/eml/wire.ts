@@ -7,7 +7,7 @@ export type Wire =
   /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
   | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
-  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1; cz?: 1 }
+  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; zs?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1; cz?: 1 }
   | {
       i: number;
       k: "E";
@@ -50,6 +50,8 @@ export type Wire =
       pint?: string;
       /** A dropped term. Exact mode must not certify the gates. */
       unver?: 1;
+      /** `unver` is only about the sign of a zero (facts.ts isZeroSignOnly). */
+      zs?: 1;
       /** Exact mode cannot certify this value; float keeps its own. */
       xu?: 1;
       /** A zero whose signed parts are not tracked (facts.ts isComplexZero). */

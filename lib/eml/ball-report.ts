@@ -17,7 +17,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isLostTiny, isMarkedExactInt, isSeriesShortcut, isUnverified, isZeroSignOnly, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -43,8 +43,9 @@ type Scan = {
   need: number;
 };
 
-function scanCircuit(root: Node): Scan {
-  if (dependsOnUnverified(root)) return { refusal: "unverified", facts: "", need: 0 };
+/** `zeroSign`: scan a root refused only for a zero's sign as if unmarked, and refuse any dropped term. */
+function scanCircuit(root: Node, zeroSign = false): Scan {
+  if (!zeroSign && dependsOnUnverified(root)) return { refusal: "unverified", facts: "", need: 0 };
   const seen = new Set<Node>();
   const stack: Node[] = [root];
   const facts: string[] = [];
@@ -76,7 +77,8 @@ function scanCircuit(root: Node): Scan {
       if (m.arg !== n) stack.push(m.arg);
     }
     if (isSeriesShortcut(n) && meanings.length === 0 && errExp === undefined && note !== LEAD_SHORTCUT) return no("series-shortcut");
-    if (isUnverified(n)) return no("unverified");
+    if (zeroSign && (isLostTiny(n) || errExp !== undefined || note !== undefined)) return no("lost-term");
+    if (isUnverified(n) && !(zeroSign && n === root)) return no("unverified");
     if (isExactUnsure(n)) return no("exact-unsure");
     if (n.type === "eml") {
       const beside = besideSumOf(n);
@@ -246,7 +248,10 @@ function isPermanentFailure(reason: string): boolean {
  */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
   const scan = scanCircuit(root);
-  if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
+  if (scan.refusal) {
+    const zero = isZeroSignOnly(root) ? unsignedZero(root, env, budget) : null;
+    return zero ?? refused(false, `structural:${scan.refusal}`);
+  }
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
   const envText = envKey(env);
   // A known decade starts each loop at the first rung that reaches it (the cap at most),
@@ -323,6 +328,40 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);
+}
+
+/**
+ * A root refused only because a zero's sign is not tracked (0·(1+i), 0/(1+i)). When the
+ * gates themselves give an exact 0 in both parts, print 0. No sign is claimed, and a
+ * circuit built on this root is still refused (dependsOnUnverified).
+ */
+function unsignedZero(root: Node, env: Record<string, BallValue>, budget: EvalBudget): ExactReport | null {
+  const scan = scanCircuit(root, true);
+  if (scan.refusal) return null;
+  const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
+  const envText = envKey(env);
+  for (const words of [true, false]) {
+    for (const P of BALL_LADDER) {
+      let enc: BallEncloseResult;
+      try {
+        enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
+      } catch (err) {
+        if (err instanceof EmlLimitError) return null;
+        throw err;
+      }
+      if (!enc.ok) continue;
+      const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
+      if (typeof decided === "string") continue;
+      const { re, im } = decided.value;
+      const parts = decided.parts as ExactParts;
+      // A certified nonzero part ends it. A bound on 0 is not an exact 0: try the next walk.
+      if (parts.re.kind === "digits" || parts.im.kind === "digits" || !re.isZero() || !im.isZero()) return null;
+      if (parts.re.kind !== "exact" || parts.im.kind !== "exact") continue;
+      const plus: ExactParts = { re: wirePart({ kind: "exact", v: new Decimal(0) }), im: wirePart({ kind: "exact", v: new Decimal(0) }) };
+      return ballSingular({ ...decided, value: { re: new Decimal(0), im: new Decimal(0) }, parts: plus, text: partsText(plus), touchedLn0: enc.ln0 });
+    }
+  }
+  return null;
 }
 
 /**

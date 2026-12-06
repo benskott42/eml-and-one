@@ -42,10 +42,10 @@
   "text": "0"
  },
  "cos(2)*((i*0)/1)": {
-  "refused": true
+  "text": "0"
  },
  "(0*cos(2))/i": {
-  "refused": true
+  "text": "0"
  },
  "ln(-0)": {
   "text": "−∞ + 3.14159265359i"
