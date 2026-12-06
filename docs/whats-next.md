@@ -18,9 +18,10 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 
 ## Open work
 
-0. **Still wrong: sum notes lost through typed words and reloaded press strings.** `x + π` or `x − π` read at
-   `x = 1/0` can show `−∞i` that way. Also open from #199: a symbolic `x − x` row shows the program
-   for `0` although the value is refused.
+0. **Program words at infinite fields are refused, not computed.** A word has none of the notes a typed
+   sum or product gets, so exact mode says "couldn't verify" (check 220), including for words that were
+   right. Giving words those notes would recover them. Also open from #199: a symbolic `x − x` row
+   shows the program for `0` although the value is refused.
 1. **Remove the legacy point engine.** Stage 1 is done (#197): checks judge the ball engine, and
    check 216 lists what still imports the old one; that list may only shrink.
 2. **Display wording for tiny parts.** `asin(cosh(10^-200·(1+i)))` prints

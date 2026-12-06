@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A program word no longer reads an infinite field in exact mode** (in 1.2.1 and 1.2.0): a loaded word is raw gates without the notes a typed sum or product gets, so at `x = 1/0` the words for `x + π` and `x + 1` read `−∞i`, and at `x = i·∞` the word for `2x` read `∞` where typing reads `∞i`. When a field a word reads is infinite or undefined, or may be, it now says "couldn't verify", including words that were right, such as `e^x` at `x = ∞`. A finite field float64 cannot hold, such as `exp(1000)`, still reads; `ln(exp(1000))` is also refused. The bare word `x`, typed expressions and float mode are unchanged. Check 220.
+
 ## 1.2.1 — 2026-12-05
 
 Fixes wrong answers. Update from 1.2.0.
