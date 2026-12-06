@@ -18,7 +18,11 @@ the cases each mode still gets wrong or refuses.
 1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
    the ball engine, below. The float result is never patched toward the exact one; a
    disagreement is shown.
+<<<<<<< HEAD
 2. **The check suite** (`npm run eml:check`, 88 modules in `lib/eml/checks/`, run in CI in six
+=======
+2. **The check suite** (`npm run eml:check`, 87 modules in `lib/eml/checks/`, run in CI in six
+>>>>>>> c61848e1c59672d7cf89ea79b9125e252eb9c200
    shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
    regressions from every review and fuzz round.
