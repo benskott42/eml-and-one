@@ -27,8 +27,9 @@ import type { CheckModule } from "./_types";
  * The route matrix runs each expression through typed input, the x/y/z fields, a loaded
  * program, keys, the wire, a late read, and the share link. Two different certified values
  * fail. A refusal next to a certificate does not, and the pins above keep their exact texts.
- * Check 220's infinite-field words are in the matrix. Word-at-−0 disagreements from #208
- * are listed in 218-filed-negative-zero.json; that list does not waive any other row.
+ * Check 220's infinite-field words are in the matrix. The #208 word-at-−0 cases are in it too.
+ * 218-filed-negative-zero.json lists certified-value disagreements measured on the named main.
+ * On main after #208 the loaded word refuses, so that list is empty. It waives nothing else.
  * `EML_218_MUTANT=1` changes the wire reading of one agreeing row so this check fails.
  */
 
@@ -62,7 +63,7 @@ const wordOf = (source: string): string => {
 };
 
 /** Main this filed list was measured on. Later stages re-measure; they do not edit the readings. */
-const FILED_ON = "c427a0a85252bba9016180ee34e1b9548ede098f";
+const FILED_ON = "8f1e362dfa61491d38cd4af3b54e438e5103508b";
 
 type Fields = { x: string; y: string; z: string };
 const PLAIN: Fields = { x: "2", y: "2", z: "3" };
