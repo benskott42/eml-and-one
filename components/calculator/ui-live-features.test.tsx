@@ -492,6 +492,16 @@ async function main() {
       await p.type("x", "5");
       assert.equal(p.screen(), "3");
     });
+    // A key result on a loaded x is linked from the circuit the screen read, not the symbolic one.
+    for (const keys of [["±", "1/x"], ["±", "1/x", "exp"]]) {
+      await reproduces(`x=0, load x, ${keys.join(", ")}`, async (p) => {
+        await p.type("x", "0");
+        await p.type("Program number (#110) or a word of 1 and E (11E); binary as 0b110", "x");
+        await p.press("Load");
+        for (const key of keys) await p.press(key);
+      });
+    }
+
     // Old links keep loading and copy back.
     await reproduces("old prog link", async () => {}, "http://localhost/?prog=11E");
     await reproduces("old expr link with x", async () => {}, "http://localhost/?expr=x%2B1&x=2&engine=point");

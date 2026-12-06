@@ -34,7 +34,7 @@ import {
 } from "@/components/calculator/entry";
 import { type CalcAction, type CalcState, INITIAL_CALC_STATE, calcReducer } from "@/components/calculator/reducer";
 import { readTwoButtons, subscribeTwoButtons, writeTwoButtons } from "@/components/calculator/twoButtons";
-import { exactEngineName } from "@/components/calculator/exactEngine";
+import { exactEngineName, loadExactEngine, loadedExactEngine, screenReading, type ExactEngine } from "@/components/calculator/exactEngine";
 import { useExactJobs } from "@/components/calculator/useExactJobs";
 import { type PrecisionOption } from "@/components/calculator/BallCertPanel";
 import { buildShareUrl, parseShareParams, shareTarget } from "@/components/calculator/shareUrl";
@@ -51,7 +51,7 @@ import { pressBinary, pressUnary } from "@/components/calculator/operands";
 /** False in the static HTML and during hydration, true once React owns the keys. */
 const subscribeNothing = () => () => {};
 
-const NO_LINK = "No link was copied: this value is too long to put in one.";
+const NO_LINK = "No link was copied: a link cannot carry this value as shown.";
 
 /** A rebuilt row keeps its notice and what its share link is made from. */
 function keepOrigin(rebuilt: Entry, item: Entry): Entry {
@@ -780,28 +780,45 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
     return () => window.clearTimeout(id);
   }, [copiedLink]);
 
+  // A key result's link is checked against the screen with the exact engine. Fetch it
+  // before the click: a clipboard write after a wait can be refused.
+  const keyResult = Boolean(model.stack.length && !model.stack[model.stack.length - 1]?.source);
+  useEffect(() => {
+    if (keyResult) void loadExactEngine().catch(() => undefined);
+  }, [keyResult]);
+
   const copyShareLink = useCallback(() => {
+    const copy = (engine: ExactEngine | null) => {
+      const current = stateRef.current.model;
+      const top = current.stack[current.stack.length - 1];
+      const target = shareTarget(top, { x: xText, y: yText, z: zText }, (node) => {
+        if (!engine) throw new Error("The exact engine did not load.");
+        return screenReading(engine, node, top?.mode ?? mode);
+      });
+      if (!target) {
+        setCopiedLink(false);
+        dispatch({ type: "SET_ERROR", error: NO_LINK });
+        return;
+      }
+      if (current.error === NO_LINK) dispatch({ type: "SET_ERROR", error: null });
+      const url = buildShareUrl(window.location.href, {
+        ...target,
+        mode,
+        engine: "ball",
+        inspectorOpen,
+        ballOpen,
+        ballPrecision,
+        ladderOpen,
+      });
+      if (!url) return;
+      const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+      if (!clip) return;
+      void clip.writeText(url).then(() => setCopiedLink(true)).catch(() => undefined);
+    };
+    const loaded = loadedExactEngine();
     const current = stateRef.current.model;
-    const target = shareTarget(current.stack[current.stack.length - 1], { x: xText, y: yText, z: zText });
-    if (!target) {
-      setCopiedLink(false);
-      dispatch({ type: "SET_ERROR", error: NO_LINK });
-      return;
-    }
-    if (current.error === NO_LINK) dispatch({ type: "SET_ERROR", error: null });
-    const url = buildShareUrl(window.location.href, {
-      ...target,
-      mode,
-      engine: "ball",
-      inspectorOpen,
-      ballOpen,
-      ballPrecision,
-      ladderOpen,
-    });
-    if (!url) return;
-    const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
-    if (!clip) return;
-    void clip.writeText(url).then(() => setCopiedLink(true)).catch(() => undefined);
+    if (loaded || current.stack[current.stack.length - 1]?.source || !current.stack.length) copy(loaded);
+    else void loadExactEngine().then(copy, () => copy(null));
   }, [dispatch, xText, yText, zText, mode, inspectorOpen, ballOpen, ballPrecision, ladderOpen]);
 
   const buried = model.stack.slice(-4, -1);
