@@ -14,11 +14,11 @@
  *   npx tsx tools/fuzz/fuzz.ts [--count 500] [--seed 1] [--max-nodes 80000] [--json out.json]
  */
 import { writeFileSync } from "node:fs";
-import { reportText } from "../../lib/eml/exact";
 import { isolateCircuit } from "../../lib/eml/node";
 import { engineReport } from "../../lib/eml/packed-eval";
 import type { Node } from "../../lib/eml/node";
 import { compileExpression } from "../../lib/eml/parse";
+import { reportText } from "../../lib/eml/report";
 import { packCircuit, unpackCircuit } from "../../lib/eml/wire";
 import { generateFuzzCases, generateSumNoteCases } from "./generate";
 
