@@ -16,7 +16,7 @@ import {
   trigArg,
 } from "./node";
 import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
-import { knownValue } from "./lowering";
+import { approxValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { engineEnclose } from "./ball-engine";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
@@ -933,7 +933,7 @@ function demandedTinyDigits(root: Node, env: Record<string, C | Z>): number {
     const n = stack.pop();
     if (!n || seen.has(n)) continue;
     seen.add(n);
-    const known = knownValue(n);
+    const known = approxValue(n);
     if (known) {
       takePart(known.re);
       takePart(known.im);
