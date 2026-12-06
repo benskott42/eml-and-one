@@ -83,6 +83,8 @@ EML_KEY_FILED_MUTANT=stale npx tsx tools/fuzz/strip-facts.ts --limit 1
 npx tsx tools/fuzz/strip-facts.ts --obligations --json tools/fuzz/fixtures/fact-tripwires-load-bearing.json --report tools/fuzz/fact-tripwires-load-bearing.md
 ```
 
+`.github/workflows/fact-tripwires.yml` runs the named strip with `EML_KEY_CHECK=1`, then that obligations command, and fails if the report differs from the commit. The job timeout is 90 minutes. It runs on pull requests that touch `lib/eml/**`, `tools/fuzz/**`, or the workflow, nightly at 05:23 UTC, and on `workflow_dispatch`. The dispatch input `plant` defaults to `none`. `unlisted` sets `EML_STRIP_MUTANT=value`. `stale-report` adds a line after the report is regenerated.
+
 ## Input robustness (`parse-fuzz.ts`)
 
 Random and mangled text into the expression field, the x and y fields, and the program field, through the same calls the calculator makes (`compileSubmission` + `entry`, `parseProgramInput` + `unrankProgram` / `nodeFromRpn`):
