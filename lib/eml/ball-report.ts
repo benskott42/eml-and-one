@@ -277,8 +277,8 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // Two sound enclosures of the same circuit: with the operation words applied directly
   // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
   // need. Each certificate is proved on its own, so the first one that decides is printed.
-  // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
-  // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  // zero-sign means a sign reader used a zero the word does not sign. The gate walk
+  // rebuilds that zero as +0 and would certify the other sign or the upper bank, so it is not a second opinion.
   let signBlocked = false;
   for (const words of [true, false]) {
     if (signBlocked) break;
