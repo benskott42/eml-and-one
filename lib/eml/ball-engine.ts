@@ -226,6 +226,93 @@ function tmplOf(word: string): Tmpl {
 const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
 /** The short 11-token subtraction word `eml(ln x, exp y)` (lowering's naiveSub), not a rotation. */
 const NAIVE_SUB_TMPL: Tmpl = tmplOf("11xE1EEy1EE");
+/**
+ * best-known.json `add` (K 19): x + y while Im(x + y) is in (−π, π].
+ * Integer literals past 4 are this word on an exact integer (5 = 4 + 1), not the long add.
+ */
+const SHORT_ADD_TMPL: Tmpl = tmplOf("1111y1EEE1EEx1EE1EE");
+/** best-known.json programs for 2, 3 and 4: exact integers the K 19 add builds on. */
+const SMALL_INTS: ReadonlyArray<readonly [bigint, Tmpl]> = [
+  [B2, tmplOf("111111EEE1EE11EE1EE")],
+  [BigInt(3), tmplOf("11111111EEE1EE11EEE1EE11EE1EE")],
+  [BigInt(4), tmplOf("1111111111EEE1EE11EEE1EE11EEE1EE11EE1EE")],
+];
+function closedInt(n: Node): bigint | null {
+  if (n.type === "one") return B1;
+  const s = nodeSid(n);
+  if (s === 0) return null;
+  for (const [v, t] of SMALL_INTS) if (t.k === "E" && t.sid === s) return v;
+  return null;
+}
+/** iπ and iπ-strict, the divisor of lowering's unscaled rotSub. */
+const IPI_SIDS: ReadonlySet<number> = new Set(
+  [tmplOf(WORD_IPI), tmplOf("111111E1E1EEE1EE11E1EEE")].map((t) => (t.k === "E" ? t.sid : 0)),
+);
+function isIpiNode(n: Node): boolean {
+  const s = nodeSid(n);
+  return s !== 0 && IPI_SIDS.has(s);
+}
+const isOneNode = (n: Node | undefined): boolean => !!n && n.type === "one";
+const emlOf = (n: Node | undefined): { a: Node; b: Node } | null => (n && n.type === "eml" && n.a && n.b ? { a: n.a, b: n.b } : null);
+const expOf = (n: Node | undefined): Node | null => {
+  const e = emlOf(n);
+  return e && isOneNode(e.b) ? e.a : null;
+};
+const lnOf = (n: Node | undefined): Node | null => {
+  const e = emlOf(n);
+  if (!e || !isOneNode(e.a)) return null;
+  const inner = emlOf(expOf(e.b) ?? undefined);
+  return inner && isOneNode(inner.a) ? inner.b : null;
+};
+/** a, b of the div word exp(ln a − ln b). */
+const divOf = (n: Node | undefined): [Node, Node] | null => {
+  const g = emlOf(expOf(n) ?? undefined);
+  if (!g) return null;
+  const lb = emlOf(lnOf(g.a) ?? undefined);
+  const ea = emlOf(expOf(g.b) ?? undefined);
+  return lb && isOneNode(lb.a) && ea && isOneNode(ea.a) ? [ea.b, lb.b] : null;
+};
+/**
+ * Unscaled rotSub, a − b. The minuend is `a` itself, or exp(a) when the circuit
+ * dropped ln(exp(H)) (`viaExp`). The rotation's proof takes exp(+∞ + iθ) = +∞,
+ * so an imaginary infinity on the minuend comes out a real +∞.
+ */
+function plainSubOf(n: Node): { a: Node; b: Node; viaExp: boolean } | null {
+  const d = divOf(n);
+  if (!d || !isIpiNode(d[1])) return null;
+  const s = emlOf(d[0]);
+  if (!s) return null;
+  const body = emlOf(s.a);
+  if (!body || !isOneNode(body.a)) return null;
+  const inner = emlOf(expOf(body.b) ?? undefined);
+  if (!inner) return null;
+  const t1 = emlOf(inner.b);
+  if (!t1) return null;
+  const b = expOf(t1.b);
+  if (!b || b === n || t1.a === n) return null;
+  const x = lnOf(t1.a);
+  if (x && x !== n) return { a: x, b, viaExp: false };
+  return { a: t1.a, b, viaExp: true };
+}
+/** The K 19 add word, or null. Both holes are bound. */
+function shortAddOf(n: Node): { x: Node; y: Node } | null {
+  if (n.type !== "eml") return null;
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  if (!go(SHORT_ADD_TMPL, n) || !bind.x || !bind.y) return null;
+  return { x: bind.x, y: bind.y };
+}
 function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
   const go = (u: Tmpl, m: Node): boolean => {
     if (u.k === "x") return m === x;
@@ -1318,7 +1405,7 @@ export function engineEnclose(
     }
   };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, ix: bigint | null = null, iy: bigint | null = null): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
@@ -1338,15 +1425,45 @@ export function engineEnclose(
       const im = comp(fin.im);
       return re && im ? { re, im } : null;
     };
+    // n·(∞ + i·qπ) and (∞ + i·qπ)/n for a positive integer n. ln of an axis
+    // infinity is this shape (ln(−∞) = ∞ + iπ, ln(∞i) = ∞ + i·π/2). The mul and
+    // div words are exp(ln a ± ln b), and ln of +∞ collapses any finite θ to a
+    // signed 0, so a loaded (ln 0)^3 was +∞ and (ln(ln 0))/2 was a real +∞.
+    // `known` is that integer when the factor's circuit is the K 19 add of two
+    // smaller ones (5 = 4 + 1) and the enclosure is only the rounding of that sum.
+    const factorInt = (fin: Ball, known: bigint | null): bigint | null => {
+      if (!fin.re.v.isFinite() || !fin.re.r.isFinite() || !fin.im.v.isFinite() || !fin.im.r.isFinite()) return null;
+      if (known !== null) {
+        if (!isExactZero(fin.im) && fin.im.v.abs().gt(fin.im.r)) return null;
+        const gap = fin.re.v.sub(new B(known.toString())).abs();
+        return !gap.gt(fin.re.r) && fin.re.r.lt("0.5") ? known : null;
+      }
+      if (!fin.re.exact || !isExactZero(fin.im)) return null;
+      const rat = qOfDecimal(fin.re.v);
+      if (rat.d !== B1 || rat.n <= B0 || rat.n > Q_LIMIT) return null;
+      return rat.n;
+    };
+    const angleScaled = (inf: Ball, n: bigint, divide: boolean): Ball | null => {
+      if (n <= B0 || n > Q_LIMIT) return null;
+      if (!isInf(inf.re) || !inf.re.exact || inf.re.v.isNeg() || inf.im.q === undefined) return null;
+      if (!inf.im.v.isFinite() || !inf.im.r.isFinite()) return null;
+      const coeff = divide ? qOf(B1, n) : qOf(n);
+      return { re: infinite(false), im: fromQ(qMul(inf.im.q, coeff)) };
+    };
     if (op === "mul" && ys && xs.length > 0 && ys.length > 0) {
       const hits: Ball[] = [];
       let decided = true;
       for (const a of xs) {
         for (const b of ys) {
+          const na = factorInt(a, ix);
+          const nb = factorInt(b, iy);
           const hit =
             exactRealInf(a) && exactRealInf(b)
               ? { re: infinite(a.re.v.isNeg() !== b.re.v.isNeg()), im: signedZero(false) }
-              : infTimesFinite(a, b) ?? infTimesFinite(b, a);
+              : infTimesFinite(a, b) ??
+                infTimesFinite(b, a) ??
+                (nb !== null ? angleScaled(a, nb, false) : null) ??
+                (na !== null ? angleScaled(b, na, false) : null);
           if (!hit) {
             decided = false;
             break;
@@ -1357,8 +1474,61 @@ export function engineEnclose(
       }
       if (decided) return hits;
     }
+    if ((op === "div" || op === "divTwo") && xs.length > 0 && (op === "divTwo" || (ys && ys.length > 0))) {
+      const n = op === "divTwo" ? B2 : iy;
+      if (n !== null && n > B0) {
+        const hits: Ball[] = [];
+        let decided = true;
+        for (const a of xs) {
+          const hit = angleScaled(a, n, true);
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (decided) return hits;
+      }
+    }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
+    }
+    // An exact axis infinity beside an exact finite real is that infinity.
+    // The add word's rotation gates turn −∞ + 1 and ∞i + 1 into a real +∞,
+    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction.
+    if ((op === "add" || op === "sub") && ys && xs.length > 0 && ys.length > 0) {
+      type Axis = "re+" | "re-" | "im+" | "im-";
+      const axisOf = (b: Ball): Axis | null => {
+        if (isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg()) return b.re.v.isNeg() ? "re-" : "re+";
+        if (isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg()) return b.im.v.isNeg() ? "im-" : "im+";
+        return null;
+      };
+      const finiteReal = (b: Ball): boolean => b.re.exact && b.re.v.isFinite() && isExactZero(b.im);
+      const axisBall = (k: Axis): Ball =>
+        k === "re+" ? { re: infinite(false), im: signedZero(false) }
+        : k === "re-" ? { re: infinite(true), im: signedZero(false) }
+        : k === "im+" ? { re: signedZero(false), im: infinite(false) }
+        : { re: signedZero(false), im: infinite(true) };
+      const flip = (k: Axis): Axis => (k === "re+" ? "re-" : k === "re-" ? "re+" : k === "im+" ? "im-" : "im+");
+      const hits: Ball[] = [];
+      let decided = true;
+      for (const a of xs) {
+        for (const b of ys) {
+          const ia = axisOf(a);
+          const ib = axisOf(b);
+          const hit =
+            op === "add"
+              ? ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(ib) : null
+              : ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(flip(ib)) : null;
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (!decided) break;
+      }
+      if (decided) return hits;
     }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
@@ -1386,6 +1556,88 @@ export function engineEnclose(
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
   const opFallback = new Set<Node>(), signRead = new Set<Node>();
+  /** Unscaled rotSub nodes. A failed axis rule falls through to the gates. */
+  const rots = new Map<Node, { a: Node; b: Node; viaExp: boolean }>();
+  const rotFallback = new Set<Node>();
+  /** Positive integer by shape: 1, the programs 2/3/4, the K 19 add, or a product of those. */
+  const posIntStruct = (node: Node, depth: number): bigint | null => {
+    if (depth > 16) return null;
+    const known = closedInt(node);
+    if (known !== null && known > B0) return known;
+    const sum = shortAddOf(node);
+    if (sum) {
+      const left = posIntStruct(sum.x, depth + 1);
+      const right = posIntStruct(sum.y, depth + 1);
+      if (left === null || right === null) return null;
+      const total = left + right;
+      return total > B0 && total <= Q_LIMIT ? total : null;
+    }
+    const op = matchOp(node);
+    if (op?.op === "mul" && op.y) {
+      const left = posIntStruct(op.x, depth + 1);
+      const right = posIntStruct(op.y, depth + 1);
+      if (left === null || right === null || left <= B0 || right <= B0) return null;
+      const total = left * right;
+      return total > B0 && total <= Q_LIMIT ? total : null;
+    }
+    if (op?.op === "sq") {
+      const left = posIntStruct(op.x, depth + 1);
+      if (left === null || left <= B0) return null;
+      const total = left * left;
+      return total <= Q_LIMIT ? total : null;
+    }
+    return null;
+  };
+  const posIntOf = (node: Node, balls: Ball[]): bigint | null => {
+    if (balls.length !== 1) return null;
+    const b = balls[0] as Ball;
+    if (b.re.exact && b.re.v.isFinite() && isExactZero(b.im) && b.re.v.gt(0) && b.re.v.isInteger()) {
+      const rat = qOfDecimal(b.re.v);
+      if (rat.d === B1 && rat.n > B0 && rat.n <= Q_LIMIT) return rat.n;
+    }
+    const total = posIntStruct(node, 0);
+    if (total === null) return null;
+    if (!b.re.v.isFinite() || !b.re.r.isFinite() || !b.im.v.isFinite()) return null;
+    if (!isExactZero(b.im) && b.im.v.abs().gt(b.im.r)) return null;
+    const gap = b.re.v.sub(new B(total.toString())).abs();
+    if (gap.gt(b.re.r) || !b.re.r.lt("0.5")) return null;
+    return total;
+  };
+  /**
+   * rotSub's a − b when a is an exact axis infinity and b an exact finite real:
+   * that infinity. The gates assume exp(+∞ + iθ) = +∞ and turn ∞i − (−1) into +∞.
+   */
+  const axisMinusReal = (rot: { viaExp: boolean }, as: Ball[], bs: Ball[]): Ball[] | null => {
+    const axisOf = (ball: Ball): Ball | null => {
+      if (isInf(ball.re) && ball.re.exact && isExactZero(ball.im) && !ball.im.v.isNeg()) return { re: infinite(ball.re.v.isNeg()), im: signedZero(false) };
+      if (isInf(ball.im) && ball.im.exact && isExactZero(ball.re) && !ball.re.v.isNeg()) return { re: signedZero(false), im: infinite(ball.im.v.isNeg()) };
+      return null;
+    };
+    const finiteReal = (ball: Ball) => ball.re.exact && ball.re.v.isFinite() && isExactZero(ball.im);
+    const hits: Ball[] = [];
+    for (const a0 of as) {
+      let mins: Ball[];
+      if (rot.viaExp) {
+        if (!isInf(a0.re) || !a0.re.exact || a0.re.v.isNeg() || a0.im.q === undefined || !a0.im.v.isFinite()) return null;
+        try {
+          mins = expBalls(a0);
+        } catch (err) {
+          if (err instanceof BallFail) return null;
+          throw err;
+        }
+      } else mins = [a0];
+      for (const m of mins) {
+        const ax = axisOf(m);
+        if (!ax) return null;
+        for (const b of bs) {
+          if (!finiteReal(b)) return null;
+          hits.push(ax);
+          if (hits.length > MAX_BRANCHES) return null;
+        }
+      }
+    }
+    return hits.length > 0 ? hits : null;
+  };
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -1881,7 +2133,15 @@ export function engineEnclose(
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
         const op = useWords ? matchOp(n) : null;
-        if (op) {
+        // rotSub is also the div word (divide by iπ). The axis rule has to run
+        // before that div, whose gates turn ∞i − (−1) into a real +∞.
+        const rot = useWords ? plainSubOf(n) : null;
+        if (rot) {
+          rots.set(n, rot);
+          if (op) ops.set(n, op);
+          stack.push({ n: rot.b, seen: false });
+          stack.push({ n: rot.a, seen: false });
+        } else if (op) {
           ops.set(n, op);
           if (op.y) stack.push({ n: op.y, seen: false });
           stack.push({ n: op.x, seen: false });
@@ -1889,11 +2149,31 @@ export function engineEnclose(
           stack.push({ n: n.b, seen: false });
           stack.push({ n: n.a, seen: false });
         }
+      } else if (rots.has(n) && !rotFallback.has(n)) {
+        const rot = rots.get(n) as { a: Node; b: Node; viaExp: boolean };
+        const as = memo.get(rot.a);
+        const bs = memo.get(rot.b);
+        const direct = as && bs ? axisMinusReal(rot, as, bs) : null;
+        if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) put(n, direct);
+        else {
+          rotFallback.add(n);
+          const op = ops.get(n);
+          stack.push({ n, seen: true });
+          if (op) {
+            if (op.y && !memo.has(op.y)) stack.push({ n: op.y, seen: false });
+            if (!memo.has(op.x)) stack.push({ n: op.x, seen: false });
+          } else {
+            stack.push({ n: n.b, seen: false });
+            stack.push({ n: n.a, seen: false });
+          }
+        }
       } else if (ops.has(n) && !opFallback.has(n)) {
         const op = ops.get(n) as { op: string; x: Node; y?: Node };
         const xs = memo.get(op.x);
         const ys = op.y ? memo.get(op.y) : undefined;
-        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        const ix = xs ? posIntOf(op.x, xs) : null;
+        const iy = op.y && ys ? posIntOf(op.y, ys) : null;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, ix, iy) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
