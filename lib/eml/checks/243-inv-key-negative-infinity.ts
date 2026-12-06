@@ -84,6 +84,10 @@ const checkModule: CheckModule = {
       shown({ node: compileSubmission("(1/(pi-pi)*(-1))*2", "2", "2").node }),
       "−∞",
     );
+
+    // πi − πi is +0i, and 1/(+0i) is −∞i. Folding it to a real +0 certified +∞.
+    const imagDiff = binary("sub", binary("mul", push("pi"), push("i")), binary("mul", push("pi"), push("i")));
+    expect("keys 1/(pi*i-pi*i)", shown(unary("inv", imagDiff)), "refused");
   },
 };
 

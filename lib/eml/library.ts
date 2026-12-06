@@ -705,11 +705,13 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   return node;
 }
 
-/** a ± b is an exact 0 when both are the same recorded multiple of π or πi. */
+/** a ± b is an exact real 0 when both are the same recorded multiple of π. */
 function angleDifferenceIsZero(a: Node, b: Node, sub: boolean): boolean {
   const left = factsOf(a).angle;
   const right = factsOf(b).angle;
-  if (!left || !right || left.unit !== right.unit) return false;
+  // πi − πi is +0i (Annex G.5.2), not a real +0. Folding that unit to tZero()
+  // made 1/(πi−πi) certify +∞ on the key routes. Leave πi on the circuit.
+  if (!left || !right || left.unit !== "real" || right.unit !== "real") return false;
   const sign = sub ? BigInt(-1) : BigInt(1);
   return left.q.n * right.q.d + sign * right.q.n * left.q.d === BigInt(0);
 }
