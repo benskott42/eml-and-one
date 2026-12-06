@@ -30,13 +30,14 @@ import type { CheckModule } from "./_types";
  * Check 220's infinite-field words are in the matrix. The #208 word-at-−0 cases are in it too.
  * 218-filed-negative-zero.json lists certified-value disagreements measured on the named main.
  * A loaded word that reads a −0 field refuses, so those rows are not filed. A −0 built
- * inside the word still certifies two values; those rows are filed and not fixed here.
+ * inside the word used to certify the other sign; the loaded route now refuses those, and
+ * the list no longer carries them.
  * The list waives nothing else, and each filed row names the text each route certified.
  * A route that certifies while every other route refuses or has no link is printed and
  * counted. That is not a failure: certify versus refuse is not a disagreement.
  * `EML_218_MUTANT=1` changes the wire reading of one agreeing row so this check fails.
  * `EML_218_MUTANT=z-sign` drops a leading minus on z for the typed route.
- * `EML_218_MUTANT=swap` exchanges the two certified texts on one filed row.
+ * `EML_218_MUTANT=swap` plants a second certificate on 1/(x*(−1)), which is no longer filed.
  */
 
 /** The screen's exact path: pack, post to the worker function, read the report. */
@@ -200,7 +201,7 @@ const MATRIX: MatrixRow[] = [
       ["218-neg0-x-over-y", "x/y", { ...PLAIN, x: "-i", y: "-0" }, bin("div", loadKey("x"), loadKey("y"))],
       ["218-neg0-x-times-2", "x*2", { ...PLAIN, x: "-0" }, bin("mul", loadKey("x"), pushKey("2"))],
       ["218-neg0-x-over-x", "x/x", { ...PLAIN, x: "-0" }, bin("div", loadKey("x"), loadKey("x"))],
-      // A −0 built inside the word, not stored in the field. Loaded still certifies the other infinity.
+      // A −0 built inside the word, not stored in the field. The loaded route refuses it.
       ["218-neg0-1-over-x-times-neg1", "1/(x*(-1))", { ...PLAIN, x: "0" }, una("inv", bin("mul", loadKey("x"), pushKey("-1")))],
       ["218-neg0-exp-1-over-x-times-neg1", "exp(1/(x*(-1)))", { ...PLAIN, x: "0" }, una("exp", una("inv", bin("mul", loadKey("x"), pushKey("-1"))))],
       ["218-neg0-1-over-xy", "1/(x*y)", { ...PLAIN, x: "0", y: "-1" }, una("inv", bin("mul", loadKey("x"), loadKey("y")))],
@@ -426,15 +427,7 @@ const checkModule: CheckModule = {
         readings.typed = app(typedNode(row.source, { ...row.f, z: row.f.z.replace(/^-/, "") }));
       }
       if (mutant === "swap" && row.fixtureId === "218-neg0-1-over-x-times-neg1") {
-        const texts = [...new Set(ROUTE_NAMES.map((name) => readings[name]).filter((value) => !CERTIFIED_SKIP.has(value)))];
-        const a = texts[0];
-        const b = texts[1];
-        if (a !== undefined && b !== undefined && texts.length === 2) {
-          for (const name of ROUTE_NAMES) {
-            if (readings[name] === a) readings[name] = b;
-            else if (readings[name] === b) readings[name] = a;
-          }
-        }
+        readings.loaded = readings.typed === "−∞" ? "∞" : "−∞";
       }
       for (const name of ROUTE_NAMES) {
         if (readings[name] === undefined) ctx.fail("FAIL check 218 route did not run", row.fixtureId, name);

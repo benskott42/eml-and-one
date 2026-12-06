@@ -277,12 +277,20 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // Two sound enclosures of the same circuit: with the operation words applied directly
   // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
   // need. Each certificate is proved on its own, so the first one that decides is printed.
+  // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
+  // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  let signBlocked = false;
   for (const words of [true, false]) {
+    if (signBlocked) break;
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
+        if (enc.reason === "zero-sign") {
+          signBlocked = true;
+          break;
+        }
         if (isPermanentFailure(enc.reason)) break;
         continue;
       }
@@ -304,7 +312,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
   // after both normal enclosures refuse, so a row they decide is unchanged.
-  if (performance.now() <= deadline) {
+  if (!signBlocked && performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
