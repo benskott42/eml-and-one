@@ -2,7 +2,8 @@
  * The ball engine's exact report (docs/design/ball-engine.md §4).
  *
  * One adaptive loop: enclose at 120 digits, double to 240 and 480, and stop as
- * soon as every part is decided (a part that contains 0 is held one doubling, to 240). A part is decided when
+ * soon as every part is decided (a part that contains 0 is held one doubling, to 240; a bound
+ * accepted there is tried again at 480, see climbBound). A part is decided when
  *   - every candidate holds the same exact point there (an exact 0, ±∞, or a
  *     leaf or marked integer that no rounding touched), or
  *   - the union of the candidates' intervals excludes 0 and both of its ends
@@ -23,6 +24,11 @@ export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;
 /** The precision from which a part that contains 0 is reported as a bound. */
 const BOUND_PRECISION = 240;
+/**
+ * The most time the climb past an accepted bound may take. The row already has an answer,
+ * so it does not get the rest of the evaluation's budget.
+ */
+const CLIMB_MS = 2_000;
 
 /** A circuit the builder replaced by something that is not its value. The ball has no remainder for it. */
 export function structuralRefusal(root: Node): string | null {
@@ -285,7 +291,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) });
+      return ballSingular(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }));
     }
   }
   // The ordinary word walk sends an exact −0 to the gates, and a word whose
@@ -312,11 +318,83 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) });
+      return ballSingular(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }));
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);
+}
+
+/**
+ * A bound accepted below the cap only says the radius there still covered the part:
+ * −5−10^(−300)·i shows "0 to 237 digits" at 240 and its digits at 480. Enclose once
+ * more at the cap, the same way, and print that unless it says less than `held` anywhere.
+ * `held` also stands when the cap's walk fails, does not decide, or runs out of time.
+ */
+function climbBound(held: ExactReport, P: number, root: Node, env: Record<string, BallValue>, envText: string, facts: string, budget: { maxNodes?: number; deadline: number; words: boolean; signed?: boolean }): ExactReport {
+  const cap = BALL_LADDER[BALL_LADDER.length - 1] as number;
+  if (!held.zeroBound || P >= cap) return held;
+  const deadline = Math.min(budget.deadline, performance.now() + CLIMB_MS);
+  let enc: BallEncloseResult;
+  try {
+    enc = cachedEnclose(root, env, envText, facts, cap, { ...budget, deadline });
+  } catch (err) {
+    if (err instanceof EmlLimitError) return held;
+    throw err;
+  }
+  if (!enc.ok) return held;
+  const deeper = decide(enc.balls, cap, true);
+  if (typeof deeper === "string" || !keeps(held.parts as ExactParts, deeper.parts as ExactParts)) return held;
+  return { ...briefer(held, deeper), touchedLn0: held.touchedLn0 || enc.ln0, ...(held.nearCut ? { nearCut: true } : {}) };
+}
+
+/** The most characters a part may grow by on the climb before the shorter one is printed. */
+const CLIMB_GROWTH = 40;
+
+/**
+ * More precision can turn a part that printed as −5 into −5.000… with hundreds of digits,
+ * because it now sees the value is not −5. Such a part keeps what `held` printed, which is
+ * still certified; the other part keeps its gain.
+ */
+function briefer(held: ExactReport, deeper: Omit<ExactReport, "touchedLn0">): Omit<ExactReport, "touchedLn0"> {
+  const was = held.parts as ExactParts;
+  const now = deeper.parts as ExactParts;
+  const grew = (k: "re" | "im") => {
+    const a = was[k];
+    const b = now[k];
+    return a.kind === "digits" && b.kind === "digits" && b.text.length > a.text.length + CLIMB_GROWTH;
+  };
+  const re = grew("re");
+  const im = grew("im");
+  if (!re && !im) return deeper;
+  const parts: ExactParts = { re: re ? was.re : now.re, im: im ? was.im : now.im };
+  const zeroBound = zeroBoundOf(parts);
+  return {
+    value: { re: re ? held.value.re : deeper.value.re, im: im ? held.value.im : deeper.value.im },
+    singular: deeper.singular,
+    engine: "ball",
+    text: partsText(parts),
+    digits: Math.min(held.digits as number, deeper.digits as number),
+    parts,
+    ...(zeroBound ? { zeroBound } : {}),
+  };
+}
+
+/** Whether `next` says at least what `held` says, part by part. */
+export function keeps(held: ExactParts, next: ExactParts): boolean {
+  const part = (a: ExactPart, b: ExactPart): boolean => {
+    // A bound is improved by a smaller bound, by digits, or by a point.
+    if (a.kind === "bound") return b.kind !== "bound" || b.n >= a.n;
+    if (a.kind === "exact") return b.kind === "exact" && b.text === a.text;
+    if (b.kind === "bound") return false;
+    return b.kind === "exact" || b.text === a.text || mantissa(b.text) > mantissa(a.text);
+  };
+  return part(held.re, next.re) && part(held.im, next.im);
+}
+
+/** The digits a printed part carries before its power of ten. */
+function mantissa(text: string): number {
+  return (text.split("×")[0] as string).replace(/\D/g, "").length;
 }
 
 function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, "touchedLn0"> | "more" | "refuse" {
