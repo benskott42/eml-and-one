@@ -1,7 +1,7 @@
 import { INITIAL_X, INITIAL_Y, INITIAL_Z } from "@/components/keyTables";
 import { PRECISIONS, type PrecisionOption } from "./BallCertPanel";
 import { compileSubmission } from "@/components/submitTurn";
-import { type Node, substitute } from "@/lib/eml/node";
+import { type Node, isolateCircuit, nodeFromRpn, substitute } from "@/lib/eml/node";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 import type { Entry, FieldTexts, Mode } from "./entry";
 
@@ -171,12 +171,19 @@ function sameCircuit(a: Node, b: Node): boolean {
   return true;
 }
 
+/** What the screen says about a circuit, as text. Two circuits with the same text read alike. */
+export type Reading = (node: Node) => string;
+
 /**
  * What a link must carry to show `top` again, or null when no link can.
  * It is read from the value itself, never from the expression or program box,
  * which may since have moved on. `current` is what the x, y and z fields hold now.
+ *
+ * A key result is rebuilt from its caption or its presses, which carry the gates and
+ * not what the builders noted about them. So the rebuilt circuit is read, and it is
+ * linked only when it reads as the screen does.
  */
-export function shareTarget(top: Entry | undefined, current: Required<FieldTexts>): ShareTarget | null {
+export function shareTarget(top: Entry | undefined, current: Required<FieldTexts>, read: Reading): ShareTarget | null {
   const texts = { ...current, ...top?.fieldTexts };
   const fields = { xText: texts.x, yText: texts.y, zText: texts.z };
   if (!top) return fields;
@@ -185,24 +192,30 @@ export function shareTarget(top: Entry | undefined, current: Required<FieldTexts
     if ("expr" in source) return { ...fields, expr: source.expr };
     return source.prog.length <= MAX_LINK_PROGRAM ? { ...fields, prog: source.prog } : null;
   }
-  // A key result. Its caption is used only if it compiles back to the very same circuit.
-  let node = top.node;
   try {
     // A key pressed on a loaded word of x, y or z leaves the letters in the circuit.
-    if (top.boundNodes) node = substitute(node, top.boundNodes);
-  } catch {
-    return null;
-  }
-  try {
-    if (sameCircuit(node, compileSubmission(top.caption, texts.x, texts.y, texts.z).node)) {
-      return { ...fields, expr: top.caption };
+    // `target` is the circuit the screen read; substituting afterwards is another one.
+    const evaluated = top.target ?? top.node;
+    const letters = top.boundNodes ? substitute(top.node, top.boundNodes) : top.node;
+    const circuits = evaluated === letters ? [evaluated] : [evaluated, letters];
+    const shown = read(evaluated);
+    const reads = (node: Node) => read(node) === shown;
+    try {
+      // The caption is used only if it compiles back to the very same gates.
+      const compiled = compileSubmission(top.caption, texts.x, texts.y, texts.z).node;
+      if (circuits.some((node) => sameCircuit(node, compiled)) && reads(compiled)) return { ...fields, expr: top.caption };
+    } catch {
+      /* the caption is clipped, or is not in the expression language */
+    }
+    for (const node of circuits) {
+      const presses = pressPreviewForNode(node);
+      if (!presses || !presses.copyable || presses.usesVariables || presses.full.length > MAX_LINK_PROGRAM) continue;
+      const prog = presses.full.replace(/0/g, "E");
+      // A fresh build, as the page that opens the link makes it.
+      if (reads(isolateCircuit(() => nodeFromRpn(prog.split(""))))) return { ...fields, prog };
     }
   } catch {
-    /* the caption is clipped, or is not in the expression language */
-  }
-  const presses = pressPreviewForNode(node);
-  if (presses && presses.copyable && !presses.usesVariables && presses.full.length <= MAX_LINK_PROGRAM) {
-    return { ...fields, prog: presses.full.replace(/0/g, "E") };
+    return null;
   }
   return null;
 }
