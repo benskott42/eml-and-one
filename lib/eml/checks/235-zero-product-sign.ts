@@ -1,5 +1,10 @@
+import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressBinary } from "../../../components/calculator/operands";
+import { readScalar } from "../../../components/keyTables";
+import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
-import { V, type Node } from "../node";
+import { variableRpnFromNode } from "../export";
+import { V, nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { reportText, type ExactReport } from "../report";
@@ -11,6 +16,12 @@ import type { CheckModule } from "./_types";
  * was knowable: a proven integer past the float range (10^309), or a real
  * quotient whose enclosure was not stored ((3·π)/2). sign(0·a) is sign(a).
  * A product whose imaginary part is −0 stays refused: the screen would print +0.
+ *
+ * One sign for 0·a holds only when both factors carry their true signs. A zero
+ * inside a quotient's gate walk is a limit: given one sign there, (x/0)/1 at
+ * x = i certified ∞ for ∞i. A product with an infinity no limit rule decides
+ * refuses: (x/0)·1 at x = i printed ∞ (before this PR too). Each row is the
+ * true value or a refusal, on the typed, loaded and keys routes.
  */
 function text(report: ExactReport): string {
   return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "");
@@ -23,6 +34,36 @@ function typed(source: string): { ball: string; wire: string } {
     ball: text(ballExactReport(node, {}, { maxNodes: 80_000 })),
     wire: text(reportUnpacked(packed.tokens, packed.root, 80_000).report),
   };
+}
+
+type Key = { k: "x" } | { k: "num"; t: string } | { k: "bin"; n: string; l: Key; r: Key };
+const X: Key = { k: "x" };
+const num = (t: string): Key => ({ k: "num", t });
+const bin = (n: string, l: Key, r: Key): Key => ({ k: "bin", n, l, r });
+
+function viaKeys(key: Key, x: string): Entry {
+  if (key.k === "num") return entry(readScalar(key.t, "x"), key.t, "exact");
+  if (key.k === "x") return entry(nodeFromRpn(["x"]), "x", "exact", {}, { x: readScalar(x, "x") });
+  const l = viaKeys(key.l, x);
+  const r = viaKeys(key.r, x);
+  const pressed = pressBinary(key.n, l, r);
+  return entry(pressed.node, key.n, "exact", pressed.bound, pressed.boundNodes, pressed.skipAgreement, pressed.target);
+}
+
+/** typed, loaded (the exported word with the x field), and keys readings of one row. */
+function routes(source: string, x: string, key: Key): Array<[string, string]> {
+  const report = (node: Node) => text(ballExactReport(node, {}, { maxNodes: 80_000 }));
+  const out: Array<[string, string]> = [["typed", report(compileSubmission(source, x, "0").node)]];
+  const word = variableRpnFromNode(compileExpression(source, { x: V("x") as Node }), 100_000);
+  if (word) {
+    const rpn = Array.isArray(word) ? word.join("") : word;
+    const fields: Record<string, Node> = rpn.includes("x") ? { x: readScalar(x, "x") } : {};
+    const item = entry(nodeFromRpn(rpn.split("")), rpn, "exact", {}, fields);
+    out.push(["loaded", report(item.target ?? item.node)]);
+  } else out.push(["loaded", "no word"]);
+  const keyed = viaKeys(key, x);
+  out.push(["keys", report(keyed.target ?? keyed.node)]);
+  return out;
 }
 
 function bound(source: string, re: number, im: number): string {
@@ -88,6 +129,26 @@ const checkModule: CheckModule = {
     // The sign is not read: 2 to a zero power is 1, including the refused product.
     const power = bound("2^((z)*0)", -1, -1);
     if (power !== "1") ctx.fail("FAIL check 235 power", power);
+
+    // A non-real infinity through /1, /2 or ·1. want is the true value (C7, real
+    // divisor part by part); refusable rows may also refuse. A real ∞ or −∞ here
+    // is the dropped imaginary infinity.
+    const lead = bin("add", num("-2"), bin("mul", num("1e-20"), num("i")));
+    const infRows: Array<[string, string, Key, string, boolean]> = [
+      ["(x/0)/1", "i", bin("div", bin("div", X, num("0")), num("1")), "∞i", false],
+      ["(x/0)/1", "-i", bin("div", bin("div", X, num("0")), num("1")), "−∞i", false],
+      ["(x/0)/2", "i", bin("div", bin("div", X, num("0")), num("2")), "∞i", false],
+      ["(x/0)/1", "-1-i", bin("div", bin("div", X, num("0")), num("1")), "−∞ − ∞i", true],
+      ["(x/(-0))/1", "-2+1e-20*i", bin("div", bin("div", X, num("-0")), num("1")), "∞ − ∞i", true],
+      ["(x/(-0))/1", "1+1e-20*i", bin("div", bin("div", X, num("-0")), num("1")), "−∞ − ∞i", true],
+      ["((-2+1e-20*i)/(-0))/((-2+1e-20*i)^0)", "0", bin("div", bin("div", lead, num("-0")), bin("pow", lead, num("0"))), "∞ − ∞i", true],
+      ["(x/0)*1", "i", bin("mul", bin("div", X, num("0")), num("1")), "∞i", true],
+    ];
+    for (const [source, x, key, want, mayRefuse] of infRows) {
+      for (const [route, got] of routes(source, x, key)) {
+        if (got !== want && !(mayRefuse && got === "refused")) ctx.fail("FAIL check 235 infinity", route, source, "x =", x, "got", got, "want", want);
+      }
+    }
   },
 };
 
