@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1105,6 +1105,17 @@ function pureImagFactor(node: Node): boolean {
   return range.im.lo > 0 || range.im.hi < 0;
 }
 
+/** A pure imaginary factor whose imaginary part is proven positive: i, 2i, not −i. */
+function upperImagFactor(node: Node): boolean {
+  if (!pureImagFactor(node)) return false;
+  const unit = factsOf(node).imaginaryUnit;
+  if (unit !== undefined) return unit === 1;
+  const v = node.type === "input" ? node.value : knownValue(node);
+  if (v) return v.im > 0;
+  const range = rangeOf(node);
+  return !!range.im && range.im.lo > 0;
+}
+
 /** For the parser's complex-zero guard: a factor proven off the real axis. */
 export function nonRealFactor(node: Node): boolean {
   return definitelyNonReal(node);
@@ -1220,20 +1231,28 @@ function sameShape(node: Node, pattern: Node): boolean {
   return node.type === "one";
 }
 
-/** The integer 0 or an input +0. A computed zero is not one: folding it to the shared leaf changes a later sign. */
-function literalPositiveZero(node: Node): boolean {
-  if (node === tZero()) return true;
-  // cos(x) at x = 0 multiplies this integer by i. Pointer equality misses the
-  // field's copy, and that product was refused. 0.1+0.2−0.3 is a different tree.
-  if (
+/**
+ * A field's integer 0: the zero program built in an earlier circuit, as typed
+ * 0, 0.0 or 1−1. It is a real zero, and cos of a real zero of either sign is
+ * the real 1. Products and sums with it keep refusing.
+ * A zero whose signed parts are not tracked (i·0, 0/i, 0−0·i build the same
+ * program) is not one: cos(0−0i) is 1+0i, and −cos of it is on the lower bank.
+ */
+function fieldZero(node: Node): boolean {
+  if (node === tZero()) return false;
+  return (
     provenInteger(node) === BigInt(0) &&
+    !isComplexZero(node) &&
     !isUnverified(node) &&
     !isExactUnsure(node) &&
     !dependsOnUnverified(node) &&
     sameShape(node, tZero())
-  ) {
-    return true;
-  }
+  );
+}
+
+/** The integer 0 or an input +0. A computed zero is not one: folding it to the shared leaf changes a later sign. */
+function literalPositiveZero(node: Node): boolean {
+  if (node === tZero()) return true;
   return node.type === "input" && certifiedZeroSign(node) === 1;
 }
 
@@ -1321,12 +1340,13 @@ function tMulBuild(a: Node, b: Node): Node {
       // Literal +0 uses the product word. A computed zero, or −0, stays unverified.
       if (zSign === -1 || !literalPositiveZero(zeroNode)) return refuseZeroProduct(a, b, other);
     } else if (other.type !== "var") {
-      // A computed +0 times a pure imaginary factor is not the integer 0·i that
-      // cos(0) needs. (0.1+0.2−0.3)·7 is a real factor and keeps its sign.
+      // A computed +0 times a pure imaginary factor is not the integer 0·i.
+      // (0.1+0.2−0.3)·7 is a real factor and keeps its sign.
       if (zSign === 1 && !literalPositiveZero(zeroNode) && pureImagFactor(other)) return refuseZeroProduct(a, b, other);
-      // +0 times a certified positive real, a cap-erased tiny, or a pure
-      // imaginary factor. cos(0) multiplies 0 by i and needs that +0.
-      if (sign === 1 && zSign === 1 && (factorIsReal(other) || pureImagFactor(other))) return tZero();
+      // +0 times a certified positive real, a cap-erased tiny, or a factor on
+      // the upper imaginary axis. 0·(−i) is −0i: the real +0 leaf would make
+      // ln(−4 + 0·(−i)) the upper bank, so a lower-axis factor refuses below.
+      if (sign === 1 && zSign === 1 && (factorIsReal(other) || upperImagFactor(other))) return tZero();
       if (!factorIsReal(other)) return refuseZeroProduct(a, b, other);
       // sign(0·a) = sign(a) for a certified real.
       if (sign !== null) return zSign === sign ? tZero() : negativeZero();
@@ -2232,11 +2252,16 @@ export function tCos(t: Node): Node {
   // cos is even. A certified −0 times i is unverified, so cos of that zero is
   // cos of +0, which is the same value, before that product is built.
   if (certifiedZeroSign(t) === -1) return tCos(tZero());
+  // A field's zero may be a real or an imaginary zero of either sign. cos of
+  // each one is the real 1, so it is cos of the integer 0.
+  if (fieldZero(t)) return tCos(tZero());
   // cos x = sin(x + π/2).
   const twelfths = piTwelfths(t);
   const special = sinAtPiMultiple(twelfths === null ? null : (twelfths + 6) % 24);
   if (special) return special;
-  const it = tMul(tI(), t);
+  // i·(+0) has no certified sign as a product. cos is even, so at a literal +0
+  // the exponent is that same +0.
+  const it = literalPositiveZero(t) ? tZero() : tMul(tI(), t);
   const node = flagAngle(tHalfOf(tAdd(tExp(it), tExp(tNeg(it)))), t, false);
   noteBuiltFrom(node, { cosArg: t });
   return noteFn(noteRealImage(node, t, Math.cos, 1), "cos", t);
