@@ -1939,6 +1939,20 @@ export function tSqrt(t: Node): Node {
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.
   if (v && imagZero(v) && v.re === Number.POSITIVE_INFINITY) return rememberDirection(t, 0);
   if (v && imagZero(v) && v.re === Number.NEGATIVE_INFINITY) return rememberDirection(t, 1);
+  // A directed real ±∞ (−inf, inf·(−1)) has no float ±∞, so the checks above miss it.
+  // The square-root word then has no quarter, and a later product certifies a real ∞.
+  // The turn is the same one a typed ±∞ takes, on the positive magnitude.
+  const dir = directionOf(t);
+  if (dir) {
+    const q = ((dir.quarter % 4) + 4) % 4;
+    if (q === 0) return rememberDirection(dir.magnitude, 0);
+    if (q === 2) return rememberDirection(dir.magnitude, 1);
+  }
+  // A real pole (1/0, −1/0, 1/(−0)) is ±∞ with neither a float ∞ nor a quarter.
+  // The pole fact on an imaginary quotient such as i/0 is not this sign.
+  const pole = realInfinitySign(t);
+  if (pole === 1) return rememberDirection(t, 0);
+  if (pole === -1) return rememberDirection(domainNeg(t), 1);
   // sqrt(−0) is −0. The short word returns +0, and 1 over that is the wrong infinity.
   // An unverified −0 is not that leaf: returning it would certify the sign.
   if (v && Object.is(v.re, -0) && imagZero(v) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return negativeZero();

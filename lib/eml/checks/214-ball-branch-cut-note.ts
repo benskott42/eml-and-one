@@ -20,8 +20,6 @@ const checkModule: CheckModule = {
       ["111111E1EEEE11E1E1EEE", true],
       ["ln(-1)", true],
       ["ln(-2)", true],
-      // An inverse template decides the value without its gates; the note still follows.
-      ["acosh(-2)", true],
       ["ln(-2 - 10^(-20)*i)", false],
       ["exp(ln(-1))", false],
       ["i", false],

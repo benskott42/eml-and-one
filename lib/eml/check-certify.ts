@@ -64,7 +64,6 @@ const refusedRows = [
   "ln(ln(0))*i",
   "exp(-ln(ln(0))*i)",
   "ln(ln(0))*2",
-  "sqrt(-inf)*2",
   "1/exp(ln(ln(0))*i)",
   "exp(-(ln(ln(0))*i))",
 ];
@@ -76,6 +75,8 @@ const keptRows: Array<[string, string]> = [
   ["(inf*i)^3", "−∞i"],
   ["inf*i*i", "−∞"],
   ["sqrt(ln(0))", "∞i"],
+  // sqrt of a directed −∞ is +∞i. The product keeps that quarter. A real ∞ here was the square-root word dropping it.
+  ["sqrt(-inf)*2", "∞i"],
   ["ln(ln(0))", "∞ + 3.14159265359i"],
   ["ln(-inf)", "∞ + 3.14159265359i"],
   ["ln(0)^2", "∞"],
