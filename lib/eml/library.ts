@@ -2920,7 +2920,11 @@ function literalNodeBuild(text: string): Node {
     // 1.000…0 is 1. A short significand further right is the exponent form, with
     // the same limits (40 digits, scale up to 10^6). Past either limit the
     // refusal names it, instead of "Cannot read the number".
-    const fracSig = frac.replace(/0+$/, "");
+    // A trailing-zero regex backtracks over a long run of zeros that ends in
+    // another digit, so walk back from the end (linear in the fraction).
+    let end = frac.length;
+    while (end > 0 && frac[end - 1] === "0") end -= 1;
+    const fracSig = frac.slice(0, end);
     const digitsSig = `${whole}${fracSig}`.replace(/^0+(?=\d)/, "") || "0";
     if (!fracSig) {
       if (digitsSig === "0" && sign < 0) return negativeZero();
