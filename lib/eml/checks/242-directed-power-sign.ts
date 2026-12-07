@@ -98,6 +98,18 @@ const checkModule: CheckModule = {
       ["(-1/0)*cos(1)^3", "−∞"],
       ["((1/0)*cos(1))^3", "∞"],
       ["((-1/0)*cos(2))^(-3)", "0"],
+      // A pole built by a division or a sum has the same lost note.
+      ["((cos(2)/0)*2)^2", "∞"],
+      ["((cos(2)/0)*2)^3", "−∞"],
+      ["((atan(-1)/0)*2)^2", "∞"],
+      ["exp(((cos(2)/0)*2)^2)", "∞"],
+      ["((sqrt(2)*(-(1/0)))+1)^3", "−∞"],
+      ["(cos(2)/0)^3", "−∞"],
+      ["(tanh(-1)/0)^3", "−∞"],
+      ["((10^400)*(1/0))^3", "∞"],
+      // Two unsigned-constant poles used to cancel their errors.
+      ["((tanh(-1)/0)^3*((-1/0)*2)^3)", "∞"],
+      ["((10^400)*(-1/0))^3*(1/((-sqrt(2))*0))^3", "∞"],
     ];
     for (const [source, want] of rows) {
       const typedText = typed(source);
