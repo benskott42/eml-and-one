@@ -2682,8 +2682,11 @@ export function engineEnclose(
         const pierced = matched && matched.op !== "abs" && (holeInAbs(n, matched.x) || (matched.y !== undefined && holeInAbs(n, matched.y)));
         if (pierced && n === root) fail("abs");
         const op = pierced ? null : matched;
-        // A pierced match reads ±z, so the axis rule must not take it either.
-        const rot = useWords && !pierced ? plainSubOf(n) : null;
+        // The abs word's outer negation is also a plain subtraction. The axis rule
+        // on it reads the ±z inside, so abs(∞i) printed ∞i. The abs word, a pierced
+        // match, and a subtraction whose operand sits inside an abs word all skip it.
+        const rotMatch = useWords && !pierced && matched?.op !== "abs" && !isAbsShape(n) ? plainSubOf(n) : null;
+        const rot = rotMatch && !holeInAbs(n, rotMatch.a) && !holeInAbs(n, rotMatch.b) ? rotMatch : null;
         if (rot) {
           rots.set(n, rot);
           if (op) ops.set(n, op);

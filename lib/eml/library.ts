@@ -2773,7 +2773,16 @@ function absShape(t: Node): Node {
 export function tAbsReal(t: Node): Node {
   refuseComplex(t, "abs");
   if (provenReal(t)) return tAbs(t);
-  return absShape(t);
+  const node = absShape(t);
+  // An operand that may be infinite and is not a proved real: the engine reads the
+  // abs word only for a finite operand, and the gates are ±z. abs(∞i) printed ∞i,
+  // and ln of it ∞ + iπ/2. Refuse rather than certify that. A certified real ±∞
+  // (inf, −inf, a signed pole) keeps main's reading.
+  if (mayBeInfinite(t) || isNonfiniteNode(t)) {
+    if (realInfinitySign(t) !== null) return tAbs(t);
+    return markUnverified(node);
+  }
+  return node;
 }
 
 /**

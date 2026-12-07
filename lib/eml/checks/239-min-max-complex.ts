@@ -1,11 +1,13 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
+import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
 import { EmlError, V, nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
-import { reportText } from "../report";
+import { reportText, type ExactReport } from "../report";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -16,12 +18,19 @@ import type { CheckModule } from "./_types";
  * of zero: the formula's absolute value had mapped both zeros to +0.
  * hypot stays the principal square root. One neighbor is filed below.
  */
+function cert(report: ExactReport): string {
+  return report.unverified ? "refused" : reportText(report).replace(/​/g, "");
+}
+
+function app(item: Pick<Entry, "node" | "target">): string {
+  return cert(ballExactReport(item.target ?? item.node, {}, { maxNodes: 80_000 }));
+}
+
 function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
   const packed = packCircuit(item.target ?? item.node);
   const bound = item.target ? undefined : item.boundNodes;
   const envNodes = bound ? Object.fromEntries(Object.entries(bound).map(([name, node]) => [name, packCircuit(node)])) : undefined;
-  const report = reportUnpacked(packed.tokens, packed.root, 80_000, {}, envNodes).report;
-  return report.unverified ? "refused" : reportText(report).replace(/​/g, "");
+  return cert(reportUnpacked(packed.tokens, packed.root, 80_000, {}, envNodes).report);
 }
 
 function typed(source: string, x = "1", y = "2"): string {
@@ -39,13 +48,32 @@ function wordOf(source: string): string {
   return Array.isArray(word) ? word.join("") : word;
 }
 
-function word(source: string, x: string, y = "0"): string {
+function loadedEntry(source: string, x = "1", y = "2"): Entry {
   const text = wordOf(source);
   const fields: Record<string, Node> = {};
   if (text.includes("x")) fields.x = readScalar(x, "x");
   if (text.includes("y")) fields.y = readScalar(y, "y");
-  return shown(entry(nodeFromRpn(text.split("")), text, "exact", {}, fields));
+  return entry(nodeFromRpn(text.split("")), text, "exact", {}, fields);
 }
+
+function word(source: string, x: string, y = "0"): string {
+  return shown(loadedEntry(source, x, y));
+}
+
+function keyUnary(op: string, argBuilder: () => Entry): { keys: string; keysWire: string } {
+  try {
+    const arg = argBuilder();
+    const pressed = pressUnary(op, arg);
+    const item = entry(pressed.node, op, "exact", arg.bound, arg.boundNodes, arg.skipAgreement, pressed.target);
+    return { keys: app(item), keysWire: shown(item) };
+  } catch (err) {
+    if (err instanceof EmlError) return { keys: "refused", keysWire: "refused" };
+    throw err;
+  }
+}
+
+const pushScalar = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+const loadVar = (text: string): Entry => entry(nodeFromRpn(["x"]), "x", "exact", {}, { x: readScalar(text, "x") });
 
 const checkModule: CheckModule = {
   id: 239,
@@ -124,11 +152,50 @@ const checkModule: CheckModule = {
     for (const [source, want] of composed) expect(`typed ${source}`, typed(source), want);
     expect("typed abs(min(x,y)) x=-0 y=0", typed("abs(min(x,y))", "-0", "0"), "0");
 
-    // A word that reads a −0 field stays refused (check 223). Real words do not.
-    expect("word min(x,y) x=-0 y=0", word("min(x,y)", "-0", "0"), "refused");
-    expect("word min(x,y) x=3 y=4", word("min(x,y)", "3", "4"), "3");
-    expect("word max(x,y) x=3 y=4", word("max(x,y)", "3", "4"), "4");
-    expect("word min(x,y) x=-7 y=-3", word("min(x,y)", "-7", "-3"), "−7");
+    // Loaded route: signed zeros and abs(min/max) compositions match typed,
+    // and words reading a −0 field stay refused (check 223).
+    const loadedRows: Array<[string, string, string, string]> = [
+      ["max(-0,0)", "1", "2", "0"],
+      ["1/min(-0,0)", "1", "2", "−∞"],
+      ["1/max(-0,-0)", "1", "2", "−∞"],
+      ["abs(min(-0,0))", "1", "2", "0"],
+      ["abs(max(-0,-0))", "1", "2", "0"],
+      ["1/abs(min(-0,0))", "1", "2", "∞"],
+      ["ln(abs(min(-0,0)))", "1", "2", "−∞"],
+      ["sqrt(abs(min(-0,0)))", "1", "2", "0"],
+      ["min(x,y)", "-0", "0", "refused"],
+      ["1/min(x,y)", "-0", "0", "refused"],
+      ["1/abs(min(x,y))", "-0", "0", "refused"],
+      ["min(x,y)", "3", "4", "3"],
+      ["max(x,y)", "3", "4", "4"],
+      ["min(x,y)", "-7", "-3", "−7"],
+    ];
+    for (const [source, x, y, want] of loadedRows) {
+      const item = loadedEntry(source, x, y);
+      expect(`loaded ${source} x=${x} y=${y}`, app(item), want);
+      expect(`loaded-wire ${source} x=${x} y=${y}`, shown(item), want);
+    }
+
+    // Keys route: pressing stack keys on min/max and abs(min/max) values.
+    const keyRows: Array<[string, string, () => Entry, string]> = [
+      ["inv", "push min(-0,0)", () => pushScalar("min(-0,0)"), "−∞"],
+      ["inv", "push max(-0,-0)", () => pushScalar("max(-0,-0)"), "−∞"],
+      ["minus", "push min(-0,0)", () => pushScalar("min(-0,0)"), "0"],
+      ["sqrt", "push min(-0,0)", () => pushScalar("min(-0,0)"), "−0"],
+      ["inv", "push abs(min(-0,0))", () => pushScalar("abs(min(-0,0))"), "∞"],
+      ["ln", "push abs(min(-0,0))", () => pushScalar("abs(min(-0,0))"), "−∞"],
+      ["minus", "push abs(min(-0,0))", () => pushScalar("abs(min(-0,0))"), "−0"],
+      ["sqrt", "push abs(min(-0,0))", () => pushScalar("abs(min(-0,0))"), "0"],
+      ["inv", "load min(-0,0)", () => loadVar("min(-0,0)"), "−∞"],
+      ["inv", "load abs(min(-0,0))", () => loadVar("abs(min(-0,0))"), "∞"],
+      ["inv", "push min(3+4*i,5+12*i)", () => pushScalar("min(3+4*i,5+12*i)"), "refused"],
+      ["inv", "load min(3+4*i,5+12*i)", () => loadVar("min(3+4*i,5+12*i)"), "refused"],
+    ];
+    for (const [op, label, argBuilder, want] of keyRows) {
+      const got = keyUnary(op, argBuilder);
+      expect(`keys ${op}(${label})`, got.keys, want);
+      expect(`keys-wire ${op}(${label})`, got.keysWire, want);
+    }
 
     // hypot is the principal square root, scored against mpmath, not a refusal.
     expect("hypot(3,4)", typed("hypot(3,4)"), "5");
