@@ -6,7 +6,15 @@ import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
-import { V, isolateCircuit, nodeFromRpn, type Node } from "../node";
+import {
+  V,
+  exportPrecisionRegistry,
+  importPrecisionRegistry,
+  isolateCircuit,
+  nodeFromRpn,
+  resetPrecisionRegistryForTests,
+  type Node,
+} from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { exactPayload, reportText } from "../report";
@@ -31,6 +39,21 @@ function wordOf(source: string): string {
   const w = variableRpnFromNode(compileExpression(source, { x: V("x"), y: V("y"), z: V("z") }), 100_000);
   if (!w) throw new Error("no word for " + source);
   return Array.isArray(w) ? w.join("") : w;
+}
+
+/**
+ * The word read in a fresh session: no structural notes from the typed build (a pasted
+ * program on another browser). Restores the registry afterwards, as check 109 does.
+ */
+function freshSession(word: string): string {
+  const snapshot = exportPrecisionRegistry();
+  resetPrecisionRegistryForTests();
+  try {
+    return read(isolateCircuit(() => nodeFromRpn(word.split(""))));
+  } finally {
+    resetPrecisionRegistryForTests();
+    importPrecisionRegistry(snapshot);
+  }
 }
 
 /** The screen's reading of the word loaded, and of the link's word opened fresh (null: no link). */
@@ -117,6 +140,12 @@ const checkModule: CheckModule = {
       const { loaded, link } = loadedReadings(source);
       if (loaded !== want && !refuses(loaded)) ctx.fail("FAIL check 242 loaded", source, "got", loaded, "want", want);
       if (link !== null && link !== want && !refuses(link)) ctx.fail("FAIL check 242 link", source, "got", link, "want", want);
+      // The word opened fresh, as a pasted program. Without the notes a bare pole word can
+      // read the other infinity (main does too), but a power of a pole is never finite:
+      // the circuit built from a note-only pole read 1, −1 and e.
+      const fresh = freshSession(wordOf(source));
+      const infinite = ["∞", "−∞", "0", "−0"].includes(fresh) || refuses(fresh);
+      if (!infinite) ctx.fail("FAIL check 242 fresh", source, "got", fresh, "want", want);
     }
   },
 };

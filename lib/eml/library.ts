@@ -1808,15 +1808,21 @@ export function tPow(a: Node, b: Node): Node {
   // power word drops or garbles it, and a compensating error elsewhere would pass for a value.
   if (!bareSafeInfinity(a) && (dir || pole !== null || mayBeInfinite(a) || isNonfiniteNode(a) || realInfinitySign(a) !== null)) {
     const e = integerExponent(b);
-    if (e !== null && e > BigInt(0)) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+    if (e !== null && e > BigInt(0)) {
+      // Keep the circuit the earlier rule built (a directed word, or the power word), so the
+      // word opened fresh reads as it did before. Only the certificate is withdrawn.
+      if (dir) {
+        const turn = axisTurn(dir.quarter * Number(e % BigInt(4)));
+        return markUnverified(markInfiniteSource(E(E(positiveRealInfinity(dir.magnitude), turn), ONE)));
+      }
+      return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+    }
   }
   if (dir || pole !== null) {
     const exp = integerExponent(b);
     const quarter = dir ? dir.quarter : pole === -1 ? 2 : 0;
     if (exp !== null && exp > BigInt(0)) {
-      // The circuit is built from a. When a's own circuit does not read its sign (the sign is
-      // only in a note), the word opened fresh is another value: refuse the power.
-      if (!bareSafeInfinity(a)) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+      // a is bareSafe here (the guard above refused every other infinity).
       const magnitude = dir ? dir.magnitude : pole === -1 ? domainNeg(a) : a;
       bareSafe.add(magnitude);
       return rememberDirection(magnitude, quarter * Number(exp % BigInt(4)));
