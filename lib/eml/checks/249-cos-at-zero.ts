@@ -63,6 +63,19 @@ function keysSqrt(x: string): { app: string; wire: string } {
   return routes(item.target ?? item.node);
 }
 
+function keysUnary(op: string, x: string): { app: string; wire: string } {
+  const item = unary(op, load(x));
+  return routes(item.target ?? item.node);
+}
+
+function loaded(source: string, x: string): { app: string; wire: string } {
+  const rpn = variableRpnFromNode(compileExpression(source, { x: V("x") }), 100_000);
+  if (rpn === null) return { app: "no-word", wire: "no-word" };
+  const tokens = Array.isArray(rpn) ? rpn : rpn.split("");
+  const item = entry(nodeFromRpn(tokens), tokens.join(""), "exact", {}, { x: readScalar(x, "x") });
+  return routes(item.target ?? item.node);
+}
+
 const engine: ExactEngine = { ballExactReport, exactPayload };
 const screen = (node: Node) => {
   const text = screenReading(engine, node, "exact").replace(/​/g, "");
@@ -86,6 +99,14 @@ const checkModule: CheckModule = {
       ["typed cos(x) at x=0", typed("cos(x)", "0"), "1"],
       ["typed cos(x) at x=0.0", typed("cos(x)", "0.0"), "1"],
       ["typed cos(x) at x=1-1", typed("cos(x)", "1-1"), "1"],
+      ["keys cos(x) at x=0", keysUnary("cos", "0"), "1"],
+      ["keys cos(x) at x=0.0", keysUnary("cos", "0.0"), "1"],
+      ["keys cos(x) at x=1-1", keysUnary("cos", "1-1"), "1"],
+      ["keys cos(x) at x=-0", keysUnary("cos", "-0"), "1"],
+      ["loaded cos(x) at x=0", loaded("cos(x)", "0"), "1"],
+      ["loaded cos(x) at x=0.0", loaded("cos(x)", "0.0"), "1"],
+      ["loaded cos(x) at x=1-1", loaded("cos(x)", "1-1"), "1"],
+      ["loaded cos(x) at x=-0", loaded("cos(x)", "-0"), ["1", "refused"]],
       ["literal cos(0)", literal("cos(0)"), "1"],
       ["typed cos(x) at x=-0", typed("cos(x)", "-0"), "1"],
       ["typed cos(x) at x=1", typed("cos(x)", "1"), "0.540302305868"],
