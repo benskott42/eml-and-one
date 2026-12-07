@@ -28,7 +28,6 @@ import {
   builtHugeAngle,
   tAvg,
   tAbsReal,
-  isMinMaxNegZero,
   tMaxReal,
   tMinReal,
   constantWord,
@@ -73,19 +72,7 @@ const UNARY_ALIAS: Record<string, string> = {
   sigmoid: "sigma",
 };
 
-const UNARY: Record<string, (t: Node) => Node> = {
-  ...unaryBuilders,
-  log: tLn,
-  // abs(−0) stays the leaf main already certifies. abs of a −0 that min or max
-  // handed out is not that leaf: passing it through certified −0, and 1/abs, ln,
-  // negation and sqrt then took the wrong sign. The refusal is a fresh node, so
-  // the min or max result itself still prints its sign.
-  abs: (t) => {
-    if (!isMinMaxNegZero(t)) return tAbsReal(t);
-    taintCount += 1;
-    return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
-  },
-};
+const UNARY: Record<string, (t: Node) => Node> = { ...unaryBuilders, log: tLn, abs: tAbsReal };
 for (const [alias, canon] of Object.entries(UNARY_ALIAS)) {
   const build = unaryBuilders[canon];
   if (build) UNARY[alias] = build;

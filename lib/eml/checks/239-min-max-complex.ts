@@ -106,22 +106,23 @@ const checkModule: CheckModule = {
     ];
     for (const [source, want] of zeros) expect(`typed ${source}`, typed(source), want);
 
-    // abs of a literal −0 is unchanged. abs of a −0 that min or max handed out
-    // refuses, and so does every path built on that abs. The direct rows above stay signed.
-    expect("typed abs(-0)", typed("abs(-0)"), "−0");
-    const composed = [
-      "abs(min(-0,0))",
-      "abs(min(0,-0))",
-      "abs(max(-0,-0))",
-      "1/abs(min(-0,0))",
-      "ln(abs(min(-0,0)))",
-      "-abs(min(-0,0))",
-      "sqrt(abs(min(-0,0)))",
-      "abs(min(-0,1))",
-      "abs(max(-0,-1))",
+    // |−0| = +0, for a literal −0 and for a −0 that min or max handed out (check 230
+    // reads abs as the real modulus). Every path built on that abs reads +0.
+    // The direct rows above stay signed.
+    expect("typed abs(-0)", typed("abs(-0)"), "0");
+    const composed: Array<[string, string]> = [
+      ["abs(min(-0,0))", "0"],
+      ["abs(min(0,-0))", "0"],
+      ["abs(max(-0,-0))", "0"],
+      ["1/abs(min(-0,0))", "∞"],
+      ["ln(abs(min(-0,0)))", "−∞"],
+      ["-abs(min(-0,0))", "−0"],
+      ["sqrt(abs(min(-0,0)))", "0"],
+      ["abs(min(-0,1))", "0"],
+      ["abs(max(-0,-1))", "0"],
     ];
-    for (const source of composed) expect(`typed ${source}`, typed(source), "refused");
-    expect("typed abs(min(x,y)) x=-0 y=0", typed("abs(min(x,y))", "-0", "0"), "refused");
+    for (const [source, want] of composed) expect(`typed ${source}`, typed(source), want);
+    expect("typed abs(min(x,y)) x=-0 y=0", typed("abs(min(x,y))", "-0", "0"), "0");
 
     // A word that reads a −0 field stays refused (check 223). Real words do not.
     expect("word min(x,y) x=-0 y=0", word("min(x,y)", "-0", "0"), "refused");

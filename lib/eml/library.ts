@@ -2801,21 +2801,11 @@ function realExtremePoint(n: Node): number | null {
  * argument is −0, and max takes −0 only when both are.
  */
 /**
- * A certified −0 that min or max produced. It is not the shared −0 leaf:
- * abs of that leaf is already −0, and abs of this result must not be.
- * The parser refuses abs of a node in this set. The node itself still prints −0.
+ * A certified −0 that min or max produced, as its own leaf rather than the shared
+ * −0 leaf. abs of it reads the real modulus, +0 (|−0| = +0), on every route.
  */
-const minMaxNegZeros = new WeakSet<Node>();
-
 function extremeNegZero(): Node {
-  const node = freshInput({ re: -0, im: 0 }, "-0");
-  minMaxNegZeros.add(node);
-  return node;
-}
-
-/** True when `node` is a −0 that min or max handed out. Literal −0 is not. */
-export function isMinMaxNegZero(node: Node): boolean {
-  return minMaxNegZeros.has(node);
+  return freshInput({ re: -0, im: 0 }, "-0");
 }
 
 function handedExtreme(node: Node): Node {
