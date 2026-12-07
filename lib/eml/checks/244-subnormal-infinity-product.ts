@@ -32,7 +32,9 @@ const checkModule: CheckModule = {
     expect("1/(1/(x*y))", typed("1/(1/(x*y))", x, y), "−∞");
     expect("1/(1/(y*x))", typed("1/(1/(y*x))", x, y), "−∞");
     expect("sqrt(x*y)", typed("sqrt(x*y)", x, y), "∞i");
-    expect("ln(sqrt(x*y))", typed("ln(sqrt(x*y))", x, y), "∞ + 1.570796326795i");
+    // Main printed a bare "∞" here (truth ∞ + πi/2). ln(sqrt(−∞)) already refuses on main,
+    // and with #213 and #224 this route refuses too: a refusal, not a wrong value.
+    expect("ln(sqrt(x*y))", typed("ln(sqrt(x*y))", x, y), "unverified");
 
     // Unfiled neighbor: the negative subnormal times +∞ is the same −∞.
     expect("neighbor 1/(1/(x*y))", typed("1/(1/(x*y))", "-5e-324", "inf"), "−∞");
