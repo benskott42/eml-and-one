@@ -5,7 +5,8 @@ import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
-import { EmlLimitError, evaluateReport, precisionNoteOf, type Node } from "./node";
+import { tMaxReal, tMinReal } from "./library";
+import { EmlLimitError, V, evaluateReport, onCircuitIsolate, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -348,9 +349,86 @@ function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
   };
   return go(NAIVE_SUB_TMPL, n);
 }
+function tmplFromNode(n: Node): Tmpl {
+  if (n.type === "one") return { k: "1" };
+  if (n.type === "var") {
+    if (n.name === "x") return { k: "x" };
+    if (n.name === "y") return { k: "y" };
+    throw new Error(`min/max word has var ${n.name}`);
+  }
+  if (n.type !== "eml") throw new Error(`min/max word has ${n.type}`);
+  const a = tmplFromNode(n.a);
+  const b = tmplFromNode(n.b);
+  const sa = a.k === "1" ? 1 : a.k === "E" ? a.sid : 0;
+  const sb = b.k === "1" ? 1 : b.k === "E" ? b.sid : 0;
+  return { k: "E", a, b, sid: sa === 0 || sb === 0 ? 0 : internSid(sa, sb) };
+}
+
+/**
+ * min and max of a variable are still the real formulas. The root is a product
+ * with the 1/2 program, and that factor does not depend on the operands, so
+ * anything else fails on one node identity before the body is walked.
+ * Built lazily: constructing the words pulls the compiler in, and a re-entrant
+ * match while they are being built is not itself a min.
+ */
+let extremeShape: { min: Tmpl; max: Tmpl; right: Node } | null = null;
+let buildingExtreme = false;
+onCircuitIsolate(() => {
+  extremeShape = null;
+});
+function extremeOf(): { min: Tmpl; max: Tmpl; right: Node } | null {
+  if (extremeShape || buildingExtreme) return extremeShape;
+  buildingExtreme = true;
+  try {
+    const x = V("x");
+    const y = V("y");
+    const minN = tMinReal(x, y);
+    const maxN = tMaxReal(x, y);
+    if (minN.type !== "eml" || maxN.type !== "eml" || minN.b !== maxN.b) throw new Error("min and max are not half of a body");
+    extremeShape = { min: tmplFromNode(minN.a), max: tmplFromNode(maxN.a), right: minN.b };
+    return extremeShape;
+  } finally {
+    buildingExtreme = false;
+  }
+}
+
+function bindExtreme(t: Tmpl, n: Node): { x: Node; y: Node } | null {
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    if (u.b.k === "E" && u.b.sid !== 0 && (u.a.k !== "E" || u.a.sid === 0)) return go(u.b, m.b) && go(u.a, m.a);
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  if (!go(t, n) || !bind.x || !bind.y) return null;
+  return { x: bind.x, y: bind.y };
+}
+
+function matchExtreme(n: Node): { op: "min" | "max"; x: Node; y: Node } | null {
+  if (n.type !== "eml") return null;
+  const shape = extremeOf();
+  if (!shape || n.b !== shape.right) return null;
+  const minHit = bindExtreme(shape.min, n.a);
+  if (minHit) return { op: "min", ...minHit };
+  const maxHit = bindExtreme(shape.max, n.a);
+  if (maxHit) return { op: "max", ...maxHit };
+  return null;
+}
+
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   if (n.type !== "eml") return null;
+  // Before mul: the min/max word's root is the multiply-by-1/2 program, and the
+  // generic mul match would bind the formula instead of the two operands.
+  const extreme = matchExtreme(n);
+  if (extreme) return extreme;
   for (const [op, t] of OP_TMPLS) {
     const bind: { x?: Node; y?: Node } = {};
     const go = (u: Tmpl, m: Node): boolean => {
@@ -1655,8 +1733,43 @@ export function engineEnclose(
         return null;
     }
   };
+  /**
+   * min and max are real. An operand off the real axis has no value here: the
+   * formula's gates are a principal square root and would certify one. A finite
+   * exact real is the IEEE choice, so a signed zero is not rebuilt as +0.
+   * An inexact real, or a real infinity, falls through to those gates.
+   */
+  const realExtreme = (op: "min" | "max", x: Ball, y: Ball): Ball | "refuse" | null => {
+    const onReal = (b: Ball) => isExactZero(b.im) && !b.im.v.isNeg();
+    if (!onReal(x) || !onReal(y)) return "refuse";
+    if (!x.re.v.isFinite() || !y.re.v.isFinite() || !x.re.r.isFinite() || !y.re.r.isFinite()) return null;
+    if (!x.re.exact || !y.re.exact || !x.re.r.isZero() || !y.re.r.isZero()) return null;
+    const av = x.re.v;
+    const bv = y.re.v;
+    if (av.isZero() && bv.isZero()) {
+      const neg = op === "min" ? av.isNeg() || bv.isNeg() : av.isNeg() && bv.isNeg();
+      return { re: neg ? NEG_ZERO : ZERO, im: ZERO };
+    }
+    if (av.eq(bv) || av.lt(bv)) return op === "min" ? x : y;
+    return op === "min" ? y : x;
+  };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
   const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, atRoot: boolean, ix: bigint | null = null, iy: bigint | null = null, zeroSignCollapse = false): Ball[] | null => {
+    if ((op === "min" || op === "max") && ys) {
+      if (xs.length === 0 || ys.length === 0) return null;
+      const hits: Ball[] = [];
+      let open = false;
+      for (const x of xs) {
+        for (const y of ys) {
+          const hit = realExtreme(op, x, y);
+          if (hit === "refuse") fail("minmax");
+          else if (hit === null) open = true;
+          else hits.push(hit);
+        }
+      }
+      if (open || hits.length === 0) return null;
+      return hits;
+    }
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
