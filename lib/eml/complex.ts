@@ -346,7 +346,10 @@ export function casinh(z: C): C {
 }
 
 /**
- * Principal arccosh. Real x < −1 keeps a positive real part and imag +π.
+ * Principal arccosh. Annex G follows the sign of an imaginary zero on
+ * (−∞, 1]: Im +0 is the upper bank (x ≤ −1 is acosh(|x|) + iπ), and Im −0,
+ * which unary minus leaves, is the lower bank. A nonzero imaginary part
+ * keeps the side it came from.
  */
 export function cacosh(z: C): C {
   if (Number.isNaN(z.re) || Number.isNaN(z.im)) return { re: NaN, im: NaN };
