@@ -190,7 +190,20 @@ export function shareTarget(top: Entry | undefined, current: Required<FieldTexts
   const source = top.source;
   if (source) {
     if ("expr" in source) return { ...fields, expr: source.expr };
-    return source.prog.length <= MAX_LINK_PROGRAM ? { ...fields, prog: source.prog } : null;
+    if (source.prog.length > MAX_LINK_PROGRAM) return null;
+    // A word opened fresh has lost what the builders noted, so a pole whose sign only a
+    // note knew reads another value: ((−1/0)·cos 2)^3 opened to 1. The link is copied
+    // only when the fresh word reads as the screen does.
+    if (!/[xyz]/.test(source.prog)) {
+      try {
+        const evaluated = top.target ?? top.node;
+        const fresh = isolateCircuit(() => nodeFromRpn(source.prog.split("")));
+        if (read(fresh) !== read(evaluated)) return null;
+      } catch {
+        return null;
+      }
+    }
+    return { ...fields, prog: source.prog };
   }
   try {
     // A key pressed on a loaded word of x, y or z leaves the letters in the circuit.
