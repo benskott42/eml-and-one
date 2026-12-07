@@ -609,7 +609,10 @@ export function tNeg(b: Node): Node {
   const recorded = realSigns.get(b);
   if (recorded !== undefined && out !== b && certifiedZeroSign(out) === null) noteRealSign(out, recorded === 1 ? -1 : 1);
   const pole = poleSigns.get(b);
-  if (pole !== undefined && out !== b) notePoleSign(out, pole === 1 ? -1 : 1);
+  if (pole !== undefined && out !== b) {
+    notePoleSign(out, pole === 1 ? -1 : 1);
+    if (noteOnlyPoles.has(b)) noteOnlyPoles.add(out);
+  }
   return out;
 }
 
@@ -827,6 +830,13 @@ function notePoleSign(node: Node, sign: -1 | 1): Node {
   if (!isUnverified(node) && !isExactUnsure(node) && !dependsOnUnverified(node)) poleSigns.set(node, sign);
   return node;
 }
+
+/**
+ * Poles whose sign lives only in the note. The bare circuit of (−1/0)·cos(2) reads
+ * −∞ and the true value is +∞, so a word built from it must not be certified:
+ * once the note is lost (a program word opened fresh) the power circuit read 1.
+ */
+const noteOnlyPoles = new WeakSet<Node>();
 
 /** A certified real ±∞: a typed or known infinity, ln(0), a directed infinity on the real axis, or a recorded pole. */
 function realInfinitySign(node: Node): -1 | 1 | null {
@@ -1353,14 +1363,21 @@ function notePoleProduct(out: Node, a: Node, b: Node): Node {
   if (isUnverified(out) || isExactUnsure(out) || dependsOnUnverified(out)) return out;
   const pa = poleSignOf(a);
   const pb = poleSignOf(b);
-  if (pa !== null && pb !== null) return notePoleSign(out, pa === pb ? 1 : -1);
+  if (pa !== null && pb !== null) {
+    notePoleSign(out, pa === pb ? 1 : -1);
+    if (noteOnlyPoles.has(a) || noteOnlyPoles.has(b)) noteOnlyPoles.add(out);
+    return out;
+  }
   const pole = pa ?? pb;
   if (pole === null) return out;
   const other = pa !== null ? b : a;
   if (directionOf(other) || !factorIsReal(other)) return out;
   const sign = nonzeroRealSign(other);
   if (sign === null) return out;
-  return notePoleSign(out, pole === sign ? 1 : -1);
+  notePoleSign(out, pole === sign ? 1 : -1);
+  // Only an integer factor is known to leave the sign in the bare product word.
+  if (provenInteger(other) === undefined || noteOnlyPoles.has(pa !== null ? a : b)) noteOnlyPoles.add(out);
+  return out;
 }
 
 function naiveIndeterminate(pole: Node): Node {
@@ -1755,6 +1772,9 @@ export function tPow(a: Node, b: Node): Node {
     const exp = integerExponent(b);
     const quarter = dir ? dir.quarter : pole === -1 ? 2 : 0;
     if (exp !== null && exp > BigInt(0)) {
+      // A pole whose sign only the note knows has a bare circuit that reads another
+      // value, so the power circuit built from it would be certified wrong when opened fresh.
+      if (!dir && noteOnlyPoles.has(a)) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
       const magnitude = dir ? dir.magnitude : pole === -1 ? domainNeg(a) : a;
       return rememberDirection(magnitude, quarter * Number(exp % BigInt(4)));
     }

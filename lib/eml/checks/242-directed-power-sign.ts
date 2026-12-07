@@ -1,10 +1,15 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
 import { pressBinary } from "../../../components/calculator/operands";
+import { screenReading, type ExactEngine } from "../../../components/calculator/exactEngine";
+import { shareTarget } from "../../../components/calculator/shareUrl";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
-import type { Node } from "../node";
+import { ballExactReport } from "../ball-report";
+import { variableRpnFromNode } from "../export";
+import { V, isolateCircuit, nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
-import { reportText } from "../report";
+import { compileExpression } from "../parse";
+import { exactPayload, reportText } from "../report";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -12,7 +17,31 @@ import type { CheckModule } from "./_types";
  * Integer powers of a real pole and of a directed infinity dropped the sign.
  * (−1/0)^3 printed +∞, exp of that printed ∞, and (−∞)^(−1) printed +0.
  * (∞i)^(−2) is the same negative-power rule on another quarter: 1/(−∞) = −0.
+ *
+ * A pole whose sign only a builder's note knew, such as (−1/0)·cos(2), reads −∞ as a bare
+ * word. A power circuit built from it, opened fresh, read 1, and its negation read −1.
+ * That power now refuses, and a link is copied only when the fresh word reads as the screen
+ * does. Each such row must be the true value or a refusal: typed, loaded, and opened by link.
  */
+const engine: ExactEngine = { ballExactReport, exactPayload };
+const read = (node: Node) => screenReading(engine, node, "exact").replace(/​/g, "");
+
+/** The program word of a typed expression. */
+function wordOf(source: string): string {
+  const w = variableRpnFromNode(compileExpression(source, { x: V("x"), y: V("y"), z: V("z") }), 100_000);
+  if (!w) throw new Error("no word for " + source);
+  return Array.isArray(w) ? w.join("") : w;
+}
+
+/** The screen's reading of the word loaded, and of the link's word opened fresh (null: no link). */
+function loadedReadings(source: string): { loaded: string; link: string | null } {
+  const word = wordOf(source);
+  const item: Entry = { ...entry(nodeFromRpn(word.split("")), word, "exact", {}, {}), source: { prog: word }, fieldTexts: {} };
+  const loaded = read(item.target ?? item.node);
+  const target = shareTarget(item, { x: "2", y: "2", z: "3" }, read);
+  if (!target || target.prog === undefined) return { loaded, link: null };
+  return { loaded, link: read(isolateCircuit(() => nodeFromRpn((target.prog ?? "").split("")))) };
+}
 function shown(node: Node): string {
   const packed = packCircuit(node);
   const report = reportUnpacked(packed.tokens, packed.root, 80_000, {}).report;
@@ -50,6 +79,33 @@ const checkModule: CheckModule = {
 
     expect("keys (-1/0)^3", pow("-1/0", "3"), "−∞");
     expect("keys (-inf)^(-1)", pow("-inf", "-1"), "−0");
+
+    // The sign is only in the note: the value, or a refusal, never another value.
+    // (A refusal is "unverified" on the screen and "refused" on the wire.)
+    const refuses = (got: string) => got === "refused" || got === "unverified";
+    const rows: [string, string][] = [
+      ["((-1/0)*cos(2))^3", "∞"],
+      ["((-1/0)*cos(2))^1", "∞"],
+      ["((-1/0)*cos(2))^2", "∞"],
+      ["((-1/0)*cos(2))^9", "∞"],
+      ["((-1/0)*cos(2))^(10^30)", "∞"],
+      ["((-1/0)*cos(2))^sqrt(4)", "∞"],
+      ["-(((-1/0)*cos(2))^3)", "−∞"],
+      ["(((-1/0)*cos(2))^3)^3", "∞"],
+      ["((-1/0)*sin(4))^3", "∞"],
+      ["((-1/0)*atan(-1))^3", "∞"],
+      ["((-1/0)*cos(1))^3", "−∞"],
+      ["(-1/0)*cos(1)^3", "−∞"],
+      ["((1/0)*cos(1))^3", "∞"],
+      ["((-1/0)*cos(2))^(-3)", "0"],
+    ];
+    for (const [source, want] of rows) {
+      const typedText = typed(source);
+      if (typedText !== want && !refuses(typedText)) ctx.fail("FAIL check 242 typed", source, "got", typedText, "want", want);
+      const { loaded, link } = loadedReadings(source);
+      if (loaded !== want && !refuses(loaded)) ctx.fail("FAIL check 242 loaded", source, "got", loaded, "want", want);
+      if (link !== null && link !== want && !refuses(link)) ctx.fail("FAIL check 242 link", source, "got", link, "want", want);
+    }
   },
 };
 
