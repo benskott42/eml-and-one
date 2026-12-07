@@ -2163,7 +2163,8 @@ export function engineEnclose(
   /** A real whose imag sign is +0: a decimal, a rational, an integer, or a word on the real axis. */
   const realPositiveZero = (n: Node, balls: Ball[]): boolean => {
     if (n.type === "input" || n.type === "var") return false;
-    if (cutImagOf(n) === -1) return false;
+    const stamp = cutImagOf(n);
+    if (stamp === -1 || stamp === 0) return false;
     if (provenInteger(n) !== undefined) return true;
     const f = factsOf(n);
     if (f.integer !== undefined || f.decimal != null || f.rational != null || f.real === true) return true;

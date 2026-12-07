@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isComplexZero, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -723,11 +723,6 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   if (!same && !negation && !refused) {
     const zeros = signedZeroSum(a, b, sub);
     if (zeros) return zeros;
-    // 2 − (0·i) is 2−0i (Annex G: a real meets only the real part, and negating
-    // imaginary +0 is −0). The product is the shared real +0, and dropping it
-    // leaves the integer, whose ball is the promotion +0. Keep the sign for the
-    // readers that branch on it. A lone real zero is still an identity.
-    if (sub && isComplexZero(b) && certifiedZeroSign(b) === 1 && realAxis(a)) return noteCutImag(a);
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
     if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
@@ -768,24 +763,17 @@ function exactZero(node: Node): boolean {
   return !!known && known.im === 0 && known.re === 0 && !Object.is(known.re, -0);
 }
 
-/** A real, or a value whose imaginary part is a proven zero. Not an imaginary zero. */
-function realAxis(node: Node): boolean {
-  if (isComplexZero(node) || isUnverified(node) || isExactUnsure(node)) return false;
-  if (provenInteger(node) !== undefined) return true;
-  const f = factsOf(node);
-  if (f.integer !== undefined || f.decimal != null || f.rational != null || f.real) return true;
-  const range = rangeOf(node);
-  return !!range.re && !!range.im && range.im.lo === 0 && range.im.hi === 0;
-}
-
 /**
- * `real` with imaginary −0. Multiplying by a fresh 1 keeps the value and does
- * not stamp the shared integer. The ball still promotes the zero; cutImag is
- * what the inverse readers use.
+ * `real` as a complex value whose imaginary part is the zero `sign` (−1 for
+ * −0, 1 for +0, 0 for a zero whose sign is not known). The parser decides the
+ * sign from the types of the operands (Annex G, no promotion). Multiplying by a
+ * fresh 1 keeps the value, so the mark does not land on a shared node such as
+ * the integer the real is. The ball still promotes the zero; cutImag is what
+ * the inverse readers use.
  */
-export function noteCutImag(real: Node): Node {
-  const copy = rawMul(freshOne(), real);
-  return learn(copy === real ? E(freshOne(), real) : copy, { cutImag: -1 });
+export function noteCutImag(real: Node, sign: -1 | 0 | 1 = -1): Node {
+  // The mul word is a new node over the fresh 1, never the operand itself.
+  return learn(rawMul(freshOne(), real), { cutImag: sign });
 }
 
 /** A known −0 or 0. exactZero leaves −0 out, since −0 is not an identity of a sum. */
@@ -2322,6 +2310,16 @@ function noteTanImage(node: Node, t: Node): Node {
 }
 
 /** The sign of Im(t) when the range proves it. 0 is a proven real. null is unknown. */
+/**
+ * provenImagSign for arcsin and arccos. An argument the parser stamped Im −0
+ * (noteCutImag) is read as the limit from below, so the circuit takes the
+ * bank the ball template certifies, and a word that loses the stamp walks the
+ * same bank.
+ */
+function cutSide(t: Node): 1 | -1 | 0 | null {
+  return cutImagOf(t) === -1 ? -1 : provenImagSign(t);
+}
+
 function provenImagSign(t: Node): 1 | -1 | 0 | null {
   if (provenInteger(t) !== undefined) return 0;
   const range = rangeOf(t);
@@ -2366,7 +2364,7 @@ function minMagnitude(t: Node): number {
  */
 function sqrtOneMinus(t: Node): Node {
   const re = realBounds(t);
-  const side = provenImagSign(t);
+  const side = cutSide(t);
   if (re && re.lo > 1 && side !== null) {
     const turn = side < 0 ? tI() : tNeg(tI());
     return tMul(turn, tSqrt(naiveSub(t, ONE)));
@@ -2378,7 +2376,7 @@ function sqrtOneMinus(t: Node): Node {
 /** √(1 + t), principal. On the real cut t < −1 the value is +i√(−1 − t). */
 function sqrtOnePlus(t: Node): Node {
   const re = realBounds(t);
-  const side = provenImagSign(t);
+  const side = cutSide(t);
   if (re && re.hi < -1 && side !== null) {
     const turn = side < 0 ? tNeg(tI()) : tI();
     const m = rawSubtrahendOk(t) ? naiveSub(tMinusOne(), t) : rawMul(tMinusOne(), naiveSub(t, tMinusOne()));
@@ -2469,7 +2467,7 @@ export function tArcsin(t: Node): Node {
     return noteFn(noteSeriesMeaning(markSeries(series, SMALL_NOTE), "arcsin", t), "asin", t);
   }
   const re = realBounds(t);
-  const side = provenImagSign(t);
+  const side = cutSide(t);
   // side === 0 is Im +0. On x > 1 that is the above bank, the same formula as Im > 0.
   const lower = side === 1 || (side === 0 && !!re && (re.hi < 0 || re.lo > 1));
   // Asymptotic ±i(ln 2 + ln(∓iz)) drops O(1/z²); only switch once 1/z² is past 120 digits (|z| > 10^65).

@@ -2,7 +2,7 @@
 import { type C } from "@/lib/eml/complex";
 import { applyBinaryNode, applyUnaryNode } from "@/lib/eml/library";
 import { E, type Node, input as inputNode, isolateCircuit, substituteFields } from "@/lib/eml/node";
-import { guardKey } from "@/lib/eml/parse";
+import { guardKey, keyArgument, refusedKey } from "@/lib/eml/parse";
 import { type Entry } from "@/components/calculator/entry";
 
 function usedVars(root: Node): Set<string> {
@@ -116,7 +116,10 @@ export type Pressed = { node: Node; target?: Node };
 function press(name: string, args: Node[]): Node {
   return isolateCircuit(() => {
     const [a, b] = args as [Node, Node];
-    const built = name === "eml" ? E(a, b) : args.length === 1 ? applyUnaryNode(name, a) : applyBinaryNode(name, a, b);
+    // arcsin and arccos read the row's imaginary zero, or refuse the press (parse.ts keyArgument).
+    const read = args.length === 1 ? keyArgument(name, a) : a;
+    if (!read) return refusedKey();
+    const built = name === "eml" ? E(a, b) : args.length === 1 ? applyUnaryNode(name, read) : applyBinaryNode(name, a, b);
     return guardKey(name, args, built);
   });
 }
