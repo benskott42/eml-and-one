@@ -1,11 +1,13 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
+import { screenReading, type ExactEngine } from "../../../components/calculator/exactEngine";
 import { pressBinary, pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
-import { nodeFromRpn, type Node } from "../node";
+import { variableRpnFromNode } from "../export";
+import { isolateCircuit, nodeFromRpn, type Node, V } from "../node";
 import { compileExpression } from "../parse";
-import { reportText, type ExactReport } from "../report";
+import { exactPayload, reportText, type ExactReport } from "../report";
 import { reportUnpacked } from "../packed-eval";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
@@ -19,7 +21,9 @@ import type { CheckModule } from "./_types";
  * ln 4 − πi, and treating the field's 0 as the integer 0 certified ln 4 + πi.
  * A typed i·0, 0·i or 0/i builds that same program with no record of which
  * zero it is (0 − 0·i too, and cos(0 − 0i) is 1 + 0i), so cos of one refuses.
- * 0·(−i) is −0i, not the real +0 leaf: ln(−4 + 0·(−i)) read ln 4 + πi.
+ * Products of a literal 0 keep main's folding: 0·(1/i) still prints 0, and
+ * the word exported for ln(0·(−i)) is the folded one, which reads −∞. The raw
+ * product word read −∞ − iπ/2 there (truth −∞ − 0i).
  * Each row wants the Annex G value or a refusal.
  */
 function cert(report: ExactReport): string {
@@ -59,6 +63,21 @@ function keysSqrt(x: string): { app: string; wire: string } {
   return routes(item.target ?? item.node);
 }
 
+const engine: ExactEngine = { ballExactReport, exactPayload };
+const screen = (node: Node) => {
+  const text = screenReading(engine, node, "exact").replace(/​/g, "");
+  return text === "unverified" ? "refused" : text;
+};
+
+/** The word a loaded or shared entry exports, read in a fresh circuit (app) and as a loaded entry (wire column). */
+function word(source: string): { app: string; wire: string } {
+  const rpn = variableRpnFromNode(compileExpression(source, { x: V("x"), y: V("y"), z: V("z") }), 100_000);
+  if (rpn === null) return { app: "no-word", wire: "no-word" };
+  const tokens = Array.isArray(rpn) ? rpn : rpn.split("");
+  const loaded = entry(nodeFromRpn(tokens), tokens.join(""), "exact", {}, {});
+  return { app: screen(isolateCircuit(() => nodeFromRpn(tokens))), wire: screen(loaded.target ?? loaded.node) };
+}
+
 const checkModule: CheckModule = {
   id: 249,
   weight: 400,
@@ -83,8 +102,13 @@ const checkModule: CheckModule = {
       ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "refused"],
       ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "refused"],
       ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "refused"],
-      ["literal ln(-4+0*(-i))", literal("ln(-4+0*(-i))"), "refused"],
-      ["literal ln(-4+(-i)*0)", literal("ln(-4+(-i)*0)"), "refused"],
+      // Main's folding of a literal 0 times a lower imaginary factor stays.
+      ["literal 0*(1/i)", literal("0*(1/i)"), "0"],
+      ["literal ((cos(2)*i)+0)*0", literal("((cos(2)*i)+0)*0"), ["0", "refused"]],
+      // ln(0 − 0i) = −∞ − 0i, read back from the exported word.
+      ...["0*(-i)", "(-i)*0", "(1/i)*0", "0*(i^3)", "0*exp(-i*pi/2)", "0.0*(-i)", "(-i)*0.0", "exp(-i*pi/2)*0"].map(
+        (inner): [string, { app: string; wire: string }, readonly string[]] => [`word ln(${inner})`, word(`ln(${inner})`), ["−∞", "refused"]],
+      ),
       // An imaginary zero times i is a real zero: ln of it is −∞ + πi or refused.
       ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), "refused"],
       ["typed ln(i*x) at x=i*0", typed("ln(i*x)", "i*0"), "refused"],

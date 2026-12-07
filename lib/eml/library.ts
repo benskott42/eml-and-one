@@ -1111,17 +1111,6 @@ function pureImagFactor(node: Node): boolean {
   return range.im.lo > 0 || range.im.hi < 0;
 }
 
-/** A pure imaginary factor whose imaginary part is proven positive: i, 2i, not −i. */
-function upperImagFactor(node: Node): boolean {
-  if (!pureImagFactor(node)) return false;
-  const unit = factsOf(node).imaginaryUnit;
-  if (unit !== undefined) return unit === 1;
-  const v = node.type === "input" ? node.value : knownValue(node);
-  if (v) return v.im > 0;
-  const range = rangeOf(node);
-  return !!range.im && range.im.lo > 0;
-}
-
 /** For the parser's complex-zero guard: a factor proven off the real axis. */
 export function nonRealFactor(node: Node): boolean {
   return definitelyNonReal(node);
@@ -1346,13 +1335,12 @@ function tMulBuild(a: Node, b: Node): Node {
       // Literal +0 uses the product word. A computed zero, or −0, stays unverified.
       if (zSign === -1 || !literalPositiveZero(zeroNode)) return refuseZeroProduct(a, b, other);
     } else if (other.type !== "var") {
-      // A computed +0 times a pure imaginary factor is not the integer 0·i.
-      // (0.1+0.2−0.3)·7 is a real factor and keeps its sign.
+      // A computed +0 times a pure imaginary factor is not the integer 0·i that
+      // cos(0) needs. (0.1+0.2−0.3)·7 is a real factor and keeps its sign.
       if (zSign === 1 && !literalPositiveZero(zeroNode) && pureImagFactor(other)) return refuseZeroProduct(a, b, other);
-      // +0 times a certified positive real, a cap-erased tiny, or a factor on
-      // the upper imaginary axis. 0·(−i) is −0i: the real +0 leaf would make
-      // ln(−4 + 0·(−i)) the upper bank, so a lower-axis factor refuses below.
-      if (sign === 1 && zSign === 1 && (factorIsReal(other) || upperImagFactor(other))) return tZero();
+      // +0 times a certified positive real, a cap-erased tiny, or a pure
+      // imaginary factor. cos(0) multiplies 0 by i and needs that +0.
+      if (sign === 1 && zSign === 1 && (factorIsReal(other) || pureImagFactor(other))) return tZero();
       if (!factorIsReal(other)) return refuseZeroProduct(a, b, other);
       // sign(0·a) = sign(a) for a certified real.
       if (sign !== null) return zSign === sign ? tZero() : negativeZero();
@@ -2272,16 +2260,14 @@ export function tCos(t: Node): Node {
   // cos is even. A certified −0 times i is unverified, so cos of that zero is
   // cos of +0, which is the same value, before that product is built.
   if (certifiedZeroSign(t) === -1) return tCos(tZero());
-  // A field's zero may be a real or an imaginary zero of either sign. cos of
-  // each one is the real 1, so it is cos of the integer 0.
+  // A field's real zero is a second copy of the integer 0, so i·x refused.
+  // cos of a real zero is the real 1: it is cos of the integer 0.
   if (fieldZero(t)) return tCos(tZero());
   // cos x = sin(x + π/2).
   const twelfths = piTwelfths(t);
   const special = sinAtPiMultiple(twelfths === null ? null : (twelfths + 6) % 24);
   if (special) return special;
-  // i·(+0) has no certified sign as a product. cos is even, so at a literal +0
-  // the exponent is that same +0.
-  const it = literalPositiveZero(t) ? tZero() : tMul(tI(), t);
+  const it = tMul(tI(), t);
   const node = flagAngle(tHalfOf(tAdd(tExp(it), tExp(tNeg(it)))), t, false);
   noteBuiltFrom(node, { cosArg: t });
   return noteFn(noteRealImage(node, t, Math.cos, 1), "cos", t);
