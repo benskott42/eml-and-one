@@ -2459,8 +2459,16 @@ export function engineEnclose(
           if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
           // A product with an infinity the limit above did not decide. The gates take
           // ln of it and keep only the magnitude's real direction: (x/0)·1 at x = i
-          // printed ∞ for ∞i.
-          if ((op.op === "mul" || op.op === "twoMul" || op.op === "mulTwo") && (operandInfinite(xs) || operandInfinite(ys))) fail("infinite-product");
+          // printed ∞ for ∞i. At the root that product is the printed value. Below
+          // it, an infinite imaginary part is what the gates lose; ln(0)·(−1) in a
+          // power's gates has a finite one and its exp reads back right.
+          const imagInfinite = (bs: Ball[] | undefined) => !!bs?.some((b) => !b.im.v.isFinite() || !b.im.r.isFinite());
+          if (
+            (op.op === "mul" || op.op === "twoMul" || op.op === "mulTwo") &&
+            (n === root ? operandInfinite(xs) || operandInfinite(ys) : imagInfinite(xs) || imagInfinite(ys))
+          ) {
+            fail("infinite-product");
+          }
           // div, inv and sqrt are proved only up to the sign of a zero. The gate
           // walk subtracts ln of that zero from an exponential and rebuilds it as
           // +0: ln drops the branch once the value is +∞, and exp(−∞) is +0.

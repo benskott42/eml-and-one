@@ -1346,6 +1346,18 @@ function tMulBuild(a: Node, b: Node): Node {
   if (turned(a, quarterB) || turned(b, quarterA)) {
     return markUnverified(markInfiniteSource(rawMul(a, b)));
   }
+  // An infinity with no recorded direction, times an axis factor. The product
+  // word prints a real ∞ for a non-real one ((x/y)·1 at x = cos(2)·i, y = −0
+  // printed ∞ for ∞i), and drops the sign of a −∞ on the left ((x/y)·1 at
+  // x = −1/0, y = 1 printed ∞). Only a float reading of +∞ on the left, or a
+  // real ±∞ on the right, keeps the word.
+  const kept = (v: { re: number; im: number } | null, left: boolean) =>
+    !v || (Number.isFinite(v.re) && Number.isFinite(v.im)) || (v.im === 0 && (v.re === Infinity || (!left && v.re === -Infinity)));
+  const undirected = (inf: Node, quarter: number | null, left: boolean) =>
+    quarter !== null && !directionOf(inf) && (nonFiniteFactor(inf) || mayBeInfinite(inf)) && !kept(floatOf(inf), left);
+  if (undirected(a, quarterB, true) || undirected(b, quarterA, false)) {
+    return markUnverified(markInfiniteSource(rawMul(a, b)));
+  }
   const product = propagateMulSeriesError(derive("mul", carryTinyScale(rawMul(a, b), a, b, "mul"), a, b), a, b);
   // The product word keeps only the cosine of the right-hand factor when the
   // left one is −∞, so ln(0)*2 comes out +∞. Negating makes the sign the
