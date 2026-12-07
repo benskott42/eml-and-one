@@ -148,6 +148,10 @@ const checkModule: CheckModule = {
       ["(x/(-0*10^400))*1", "cos(2)*i", bin("mul", bin("div", X, num("-0*10^400")), num("1")), "∞i", true],
       ["(x/(0*10^400))*1", "-1/0", bin("mul", bin("div", X, num("0*10^400")), num("1")), "−∞", true],
       ["(x/1)*1", "-1/0", bin("mul", bin("div", X, num("1")), num("1")), "−∞", true],
+      // −2·0 is −0, and its reciprocal power −∞. Loaded, the field −2 carries an
+      // unsigned imaginary 0, so the product's sign is not known: refuse, not ∞.
+      ["(x*(0*10^400))^(-1)", "-2", bin("pow", bin("mul", X, num("0*10^400")), num("-1")), "−∞", true],
+      ["(x*0)^(-1)", "-10^309", bin("pow", bin("mul", X, num("0")), num("-1")), "−∞", true],
     ];
     for (const [source, x, key, want, mayRefuse] of infRows) {
       for (const [route, got] of routes(source, x, key)) {

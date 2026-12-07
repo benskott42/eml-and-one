@@ -1858,6 +1858,8 @@ export function engineEnclose(
    * only known up to the sign of a zero.
    */
   const signExact = new Set<Node>();
+  /** Product words of a real and a zero whose result was carried as both signs. */
+  const zeroProducts = new Set<Node>();
   /**
    * The literal 0, program 111E1EE = eml(1, eml(eml(1, 1), 1)) = e − e: +0 wherever it
    * sits, since no input reaches it. Its gate walk gives that one ball.
@@ -2431,6 +2433,14 @@ export function engineEnclose(
         const ix = xs ? posIntOf(op.x, xs) : null;
         const iy = op.y && ys ? posIntOf(op.y, ys) : null;
         const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, n === root, ix, iy, operandsSigned) : null;
+        // 0 times a real whose imaginary 0 is unsigned, unless one signed product was
+        // kept: the product's real 0 has either sign (−2·0 is −0 for −2 + 0i, +0 for
+        // −2 − 0i). A later infinity reads it, and the gates keep one sign: a loaded
+        // (x·y)^(−1) at (−2, 0) printed ∞ for −∞.
+        const realTimesZero = (a: Ball[] | undefined, b: Ball[] | undefined) =>
+          !!a && !!b && a.length > 0 && b.length > 0 && b.every(zeroVector) &&
+          a.every((c) => c.im.v.abs().lte(c.im.r) && c.re.v.isFinite() && c.re.r.isFinite() && c.re.v.abs().gt(c.re.r));
+        if (op.op === "mul" && !(direct && direct.length === 1) && (realTimesZero(xs, ys) || realTimesZero(ys, xs))) zeroProducts.add(n);
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           // 0 times a finite value whose imaginary part is −0. The screen would
           // print that as +0, and so would the sign collapse. Refuse only if the
@@ -2544,5 +2554,6 @@ export function engineEnclose(
   // A finite non-zero did not read it: sqrt(10^(−240) + (−0)) stays 10^(−120).
   const readsZeroSign = out.some(nonFiniteBall) || out.every((b) => isExactZero(b.re) && isExactZero(b.im));
   if (signRead.size > 0 && readsZeroSign) return { ok: false, reason: "zero-sign" };
+  if (zeroProducts.size > 0 && out.some(nonFiniteBall)) return { ok: false, reason: "zero-sign" };
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }
