@@ -5,7 +5,7 @@ import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
 import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
-import { EmlLimitError, precisionNoteOf, type Node } from "./node";
+import { EmlLimitError, evaluateReport, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -1908,10 +1908,28 @@ export function engineEnclose(
     }
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
+  /**
+   * acosh of an exact real x < −1 follows the sign of an imaginary zero. Unary
+   * minus leaves Im −0, whose value is the lower bank. That argument's ball is
+   * Im +0, the same ball as a constructed +0, so neither bank can be certified.
+   * A float Im +0, as in 2−4, keeps the upper bank. An inexact real, such as
+   * −1 − 10^−320, is left to the template.
+   */
+  const acoshImagNegZero = (arg: Node, args: Ball[]): boolean => {
+    const onCut = args.some((a) => a.re.exact && a.re.v.lt(-1) && a.im.exact && a.im.v.isZero());
+    if (!onCut) return false;
+    try {
+      const floated = evaluateReport(arg);
+      return !floated.unverified && Object.is(floated.value.im, -0) && floated.value.re < -1;
+    } catch {
+      return false;
+    }
+  };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
     const args = memo.get(m.arg);
     if (!args) return null;
+    if (m.fn === "acosh" && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
     const out: Ball[] = [];
     for (const a of args) {
       const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);

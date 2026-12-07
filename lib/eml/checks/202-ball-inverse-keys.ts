@@ -16,8 +16,9 @@ import type { CheckModule } from "./_types";
 const ROWS: ReadonlyArray<readonly [string, string]> = [
   ["acos(-i)-acosh(-i)", "0.689422739775 + 2.452169913814i"],
   ["(((acosh((-i)))^(0))-acos((-i)))", "−0.570796326795 − 0.88137358702i"],
-  ["acos(-2)-acosh(-2)", "1.824634756665 − 4.458550550515i"],
-  ["acosh(-2)-asin(-2)", "2.88775422372 + 1.824634756665i"],
+  // acosh(−2) is Im −0. Certifying either bank is the other sign, so it is refused.
+  ["acos(-2)-acosh(-2)", "unverified"],
+  ["acosh(-2)-asin(-2)", "unverified"],
   ["asin(0.5)-atan(0.5)", "0.059951166597"],
   ["atanh(3i)-asinh(3i)", "−1.762747174039 − 0.321750554397i"],
   ["acos(1+i)-asin(1+i)", "0.23831746181 − 2.12255012381i"],
