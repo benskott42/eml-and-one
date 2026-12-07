@@ -944,6 +944,22 @@ function cutArgument(t: Typed, node: Node): Node | null {
 }
 
 /**
+ * The argument arcosh reads. acosh refuses an imaginary −0 on its cut x < 1
+ * (C4), and a stamped field such as −2 − 0i reaches it folded to the real −3
+ * in x − 1, whose ball and float are +0. Such a zero, or one whose sign was
+ * not followed, is refused here. Null means refuse.
+ */
+function acoshArgument(t: Typed, node: Node): Node | null {
+  if (t.t !== "C" || isUnverified(node) || isExactUnsure(node)) return node;
+  if (t.im !== "-0" && t.im !== "?" && t.im !== "x") return node;
+  const iv = rangeOf(node).im;
+  if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
+  const re = realBounds(node);
+  if (re && re.lo >= 1) return node;
+  return null;
+}
+
+/**
  * The type a value keeps when it leaves the parser as a field or a stack row.
  * A complex value with a real value is stamped with its imaginary zero, on a
  * fresh node, so the next expression reads 2 − 0i and not the real 2.
@@ -970,10 +986,12 @@ export function compileField(source: string): Node {
 
 /**
  * The argument a key press reads. arcsin and arccos read the stack row's
- * type (cutArgument); null refuses the press.
+ * type (cutArgument), and arcosh refuses a −0 on its cut (acoshArgument);
+ * null refuses the press.
  */
 export function keyArgument(name: string, arg: Node): Node | null {
   const fn = UNARY_ALIAS[name] ?? name;
+  if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
   if (fn !== "arcsin" && fn !== "arccos") return arg;
   return cutArgument(nodeTyped(arg), arg);
 }
@@ -1019,8 +1037,8 @@ function foldAstBuild(ast: Ast): Node {
     const args = ast.args.map(foldAst);
     const fn = UNARY_ALIAS[ast.name] ?? ast.name;
     const only = ast.args[0];
-    if ((fn === "arcsin" || fn === "arccos") && args.length === 1 && only && args[0]) {
-      const arg = cutArgument(typedOf.get(only) ?? FREE, args[0]);
+    if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh") && args.length === 1 && only && args[0]) {
+      const arg = fn === "arcosh" ? acoshArgument(typedOf.get(only) ?? FREE, args[0]) : cutArgument(typedOf.get(only) ?? FREE, args[0]);
       if (!arg) return refusedLeaf();
       args[0] = arg;
     }

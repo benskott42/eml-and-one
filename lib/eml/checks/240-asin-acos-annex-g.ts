@@ -1,7 +1,12 @@
 import Decimal from "decimal.js";
+import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
+import { readScalar } from "../../../components/keyTables";
+import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
+import { variableRpnFromNode } from "../export";
 import { applyUnaryNode } from "../library";
-import { circuitStats, input, V, type Node } from "../node";
+import { circuitStats, input, nodeFromRpn, V, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { reportText, type ExactReport, type Z } from "../report";
@@ -59,7 +64,8 @@ const PARSED: [string, string][] = [
   ["arcsin(2-i*0)", "1.570796326795 − 1.316957896925i"],
   ["arcsin(2-0*i)+1", "2.570796326795 − 1.316957896925i"],
   ["arcsin(2-i*sin(0))", "1.570796326795 − 1.316957896925i"],
-  ["arcsin(2-i*sin(pi))", "1.570796326795 − 1.316957896925i"],
+  // sin(π) is an exact 0 here, and no rule gives that zero a sign: refused.
+  ["arcsin(2-i*sin(pi))", "refused"],
   ["arcsin(1+2^(-52)-0*i)", "1.570796326795 − 2.107342425545×10^−8i"],
   ["arccos(1+2^(-52)-0*i)", "2.107342425545×10^−8i"],
   ["arccos(2-0*i)", "1.316957896925i"],
@@ -106,6 +112,93 @@ const OUTSIDE: [string, Decimal, Decimal, string][] = [
   ["arccos", JUST.neg(), NEG0, "3.14159265359 + 2.107342425545×10^−8i"],
 ];
 
+/**
+ * The x−0i forms on every route (Annex G type-aware truth, gen.mts in the
+ * review of #229). The circuit folds (2 − 0·i)·1, −((−2) + 0·i) and the real 2
+ * to one node, so the parser follows the types and stamps the −0; a loaded
+ * word reads the stamped circuit. A route may refuse; it may not certify the
+ * other bank. The typed route must give the value. (source, x, y, value, keys)
+ * where keys is the same expression as key presses, or null.
+ */
+type Keys = string | [string, Keys] | [string, Keys, Keys];
+const MINUS_ZERO_I: Keys = ["mul", "0", "i"];
+const ROUTES: [string, string, string, string, Keys | null][] = [
+  ["arcsin(2-0*i)", "0", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["sub", "2", MINUS_ZERO_I]]],
+  ["arcsin(2-i*0)", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arccos(2-0*i)", "0", "0", "1.316957896925i", ["arccos", ["sub", "2", MINUS_ZERO_I]]],
+  ["arcsin((2-0*i)*1)", "0", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["mul", ["sub", "2", MINUS_ZERO_I], "1"]]],
+  ["arcsin(2-0*i+1-1)", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arcsin((2-0*i)/2*2)", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arcsin(2*(1-0*i))", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arcsin(-((-2)+0*i))", "0", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["minus", ["add", "-2", MINUS_ZERO_I]]]],
+  ["arcsin(0-((-2)+0*i))", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arcsin(((-2)+0*i)*(-1))", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arccos(-((-2)+0*i))", "0", "0", "1.316957896925i", null],
+  ["arcsin((1.5-0*i)*1)", "0", "0", "1.570796326795 − 0.962423650119i", null],
+  ["arcsin(2+0/i)", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  ["arcsin(2-sin(0)*i)", "0", "0", "1.570796326795 − 1.316957896925i", null],
+  // (−2 + 0i) − 0i keeps +0: (+0) − (+0) is +0. The left operand is not a real.
+  ["arcsin((-2)+0*i-0*i)", "0", "0", "−1.570796326795 + 1.316957896925i", null],
+  ["arcsin(2-0/i)", "0", "0", "1.570796326795 + 1.316957896925i", null],
+  ["arcsin(2-0*i)+1", "0", "0", "2.570796326795 − 1.316957896925i", ["add", ["arcsin", ["sub", "2", MINUS_ZERO_I]], "1"]],
+  ["-arcsin(2-0*i)", "0", "0", "−1.570796326795 + 1.316957896925i", null],
+  ["2*arcsin(2-0*i)", "0", "0", "3.14159265359 − 2.63391579385i", null],
+  ["arccos(-1-10^(-16)-0*i)", "0", "0", "3.14159265359 + 1.414213562373×10^−8i", null],
+  // Fields: a complex field keeps its imaginary zero through −, ·(−1), ·1 and 0 − x.
+  ["arcsin(x)", "2-0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", "x"]],
+  ["arcsin(x*1)", "2-0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["mul", "x", "1"]]],
+  ["arcsin(x*y)", "2-0*i", "1", "1.570796326795 − 1.316957896925i", ["arcsin", ["mul", "x", "y"]]],
+  ["arcsin(-x)", "-2+0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["minus", "x"]]],
+  ["arcsin(x*(-1))", "-2+0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["mul", "x", "-1"]]],
+  ["arcsin(0-x)", "-2+0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["sub", "0", "x"]]],
+  ["arcsin(y-x)", "-2+0*i", "0", "1.570796326795 − 1.316957896925i", ["arcsin", ["sub", "y", "x"]]],
+  ["arccos(-x)", "-2+0*i", "0", "1.316957896925i", ["arccos", ["minus", "x"]]],
+  ["arcsin(x-0*i)", "-2+0*i", "0", "−1.570796326795 + 1.316957896925i", null],
+  // A real is still +0 on every route.
+  ["arcsin(2)", "0", "0", "1.570796326795 + 1.316957896925i", ["arcsin", "2"]],
+  // arcosh of 0 − 0i is −iπ/2. The −0 must not slip past the sign-reader refusal (C4).
+  ["arcosh(x*y-0*i)", "2", "0", "refused", null],
+];
+
+function routeCert(report: ExactReport): string {
+  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "");
+}
+function routeWire(node: Node): string {
+  const packed = packCircuit(node);
+  return routeCert(reportUnpacked(packed.tokens, packed.root, 80_000).report);
+}
+function loadedNode(source: string, x: string, y: string): Node | null {
+  const word = variableRpnFromNode(compileExpression(source, { x: V("x"), y: V("y") }), 100_000);
+  if (!word) return null;
+  const text = Array.isArray(word) ? word.join("") : word;
+  const bound: Record<string, Node> = {};
+  if (text.includes("x")) bound.x = readScalar(x, "x");
+  if (text.includes("y")) bound.y = readScalar(y, "y");
+  const item: Entry = entry(nodeFromRpn(text.split("")), text, "exact", {}, bound);
+  return item.target ?? item.node;
+}
+function keyEntry(keys: Keys, fields: Record<string, string>): Entry {
+  if (typeof keys === "string") {
+    if (keys !== "x" && keys !== "y") return entry(readScalar(keys, "x"), keys, "exact");
+    const item = entry(nodeFromRpn([keys]), keys, "exact", {}, { [keys]: readScalar(fields[keys] ?? "0", keys) });
+    item.fieldTexts = { [keys]: fields[keys] ?? "0" };
+    return item;
+  }
+  if (keys.length === 2) {
+    const arg = keyEntry(keys[1], fields);
+    const pressed = pressUnary(keys[0], arg);
+    const item = entry(pressed.node, keys[0], "exact", arg.bound, arg.boundNodes, arg.skipAgreement, pressed.target);
+    item.fieldTexts = arg.fieldTexts;
+    return item;
+  }
+  const left = keyEntry(keys[1], fields);
+  const right = keyEntry(keys[2], fields);
+  const pressed = pressBinary(keys[0], left, right);
+  const item = entry(pressed.node, keys[0], "exact", pressed.bound, pressed.boundNodes, pressed.skipAgreement, pressed.target);
+  item.fieldTexts = { ...left.fieldTexts, ...right.fieldTexts };
+  return item;
+}
+
 /** The series blow-up. These trees were 10^12–10^17 presses before the narrow-range reading. */
 const PRESS: [string, string, bigint][] = [
   ["arccos(sin(10^(-6)))", "1.570795326795", BigInt(100_000)],
@@ -140,6 +233,33 @@ const checkModule: CheckModule = {
       const node = compileExpression(`${name}(x)`, { x: V("x") });
       const env = { x: { re, im } };
       both(label, node, want, env);
+    }
+    for (const [source, x, y, want, keys] of ROUTES) {
+      const label = `${source} at x=${x}, y=${y}`;
+      const typedNode = compileSubmission(source, x, y).node;
+      const routes: [string, string][] = [
+        ["typed", routeCert(ballExactReport(typedNode, {}, { maxNodes: 80_000 }))],
+        ["wire", routeWire(typedNode)],
+      ];
+      // The loaded word of a C4 zero (0 − 0i) is the parked sign-reader work (#216).
+      const loaded = want === "refused" ? null : loadedNode(source, x, y);
+      if (loaded) {
+        routes.push(["loaded", routeCert(ballExactReport(loaded, {}, { maxNodes: 80_000 }))]);
+        routes.push(["loaded-wire", routeWire(loaded)]);
+      }
+      if (keys) {
+        const item = keyEntry(keys, { x, y });
+        const node = item.target ?? item.node;
+        routes.push(["keys", routeCert(ballExactReport(node, {}, { maxNodes: 80_000 }))]);
+        routes.push(["keys-wire", routeWire(node)]);
+      }
+      for (const [route, got] of routes) {
+        // The typed route certifies; another route may refuse but never take the other bank.
+        // A loaded word may leave the real part of acos's 0 as a tiny enclosure.
+        const shown = got.replace(/^\(0 to \d+ digits\) \+ /, "");
+        const fine = got === want || (route !== "typed" && route !== "wire" && (got === "refused" || (route.startsWith("loaded") && shown === want)));
+        if (!fine) ctx.fail(`FAIL check 240 ${route} ${label}: got ${got}, want ${want}`);
+      }
     }
     for (const [source, want, cap] of PRESS) {
       const node = compileExpression(source, {});

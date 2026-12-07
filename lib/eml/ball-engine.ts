@@ -2189,11 +2189,33 @@ export function engineEnclose(
       return false;
     }
   };
+  /**
+   * A parser stamp of Im −0, or of a zero whose sign was not followed, under
+   * the argument (library.ts noteCutImag). The stamped node is a fresh 1 times
+   * the real, so its ball and its float are the promotion +0: acoshImagNegZero
+   * cannot see that sign. A field x = −2 − 0i reaches acosh(x − y) this way.
+   */
+  const stampedSign = (arg: Node): boolean => {
+    const seen = new Set<Node>();
+    const stack: Node[] = [arg];
+    while (stack.length && seen.size < 20_000) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      const stamp = cutImagOf(n);
+      if (stamp === -1 || stamp === 0) return true;
+      if (n.type === "eml") stack.push(n.a, n.b);
+    }
+    return stack.length > 0;
+  };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
     let args = memo.get(m.arg);
     if (!args) return null;
     if (m.fn === "acosh" && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
+    // acosh refuses Im −0 on its cut (C4). A stamped −0 under a real-axis
+    // argument is that sign, which the ball no longer carries.
+    if (m.fn === "acosh" && args.some((a) => a.im.exact && a.im.v.isZero()) && stampedSign(m.arg)) fail("acosh-sign");
     // A real is Im +0. Its word carries both imag zeros, including a word that
     // is not a decimal, a rational, or an integer. Certifying both banks hulls
     // them, and keeping only −0 is the lower bank. A lone −0 stays: that
