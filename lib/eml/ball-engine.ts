@@ -2554,6 +2554,25 @@ export function engineEnclose(
   // A finite non-zero did not read it: sqrt(10^(−240) + (−0)) stays 10^(−120).
   const readsZeroSign = out.some(nonFiniteBall) || out.every((b) => isExactZero(b.re) && isExactZero(b.im));
   if (signRead.size > 0 && readsZeroSign) return { ok: false, reason: "zero-sign" };
-  if (zeroProducts.size > 0 && out.some(nonFiniteBall)) return { ok: false, reason: "zero-sign" };
+  // A product carried with both zero signs (zeroProducts), read by an infinite root.
+  // One inside another word's gate walk does not reach the root: that word is decided
+  // on its own operands, as x/y with y = 0 is.
+  if (zeroProducts.size > 0 && out.some(nonFiniteBall)) {
+    // The word's own operands are not its gates: (x·y)^(−1) walks the power's
+    // gates, and x·y under them is still the value the power reads.
+    const underGates = new Set<Node>();
+    for (const f of opFallback) {
+      const word = ops.get(f);
+      if (f.type !== "eml" || !word) continue;
+      const walk: Node[] = [f.a, f.b];
+      while (walk.length) {
+        const m = walk.pop() as Node;
+        if (m === word.x || m === word.y || underGates.has(m)) continue;
+        underGates.add(m);
+        if (m.type === "eml") walk.push(m.a, m.b);
+      }
+    }
+    for (const z of zeroProducts) if (!underGates.has(z)) return { ok: false, reason: "zero-sign" };
+  }
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }
