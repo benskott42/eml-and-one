@@ -279,6 +279,8 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // need. Each certificate is proved on its own, so the first one that decides is printed.
   // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
   // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  // infinite-product means a product met an infinity no limit rule decides. The gates keep
+  // only its real direction ((x/0)·1 at x = i printed ∞ for ∞i), so they are not one either.
   let signBlocked = false;
   for (const words of [true, false]) {
     if (signBlocked) break;
@@ -287,7 +289,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason === "zero-sign") {
+        if (enc.reason === "zero-sign" || enc.reason === "infinite-product") {
           signBlocked = true;
           break;
         }

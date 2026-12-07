@@ -1274,7 +1274,7 @@ export function engineEnclose(
   // to every pair of operand candidates. The normal enclosures do not, so a row
   // they already decide is unchanged.
   const carryZero = budget.signed === true;
-  const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
+  const directOne = (op: string, x: Ball, y: Ball | undefined, signKnown = false): Ball[] | null => {
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
     // part still skips the word and walks the gates.
@@ -1321,7 +1321,10 @@ export function engineEnclose(
         // An imaginary −0 prints as a real 0, so it stays expanded and the walk refuses
         // a zero root (the gates would rebuild that same +0). A finite result such as
         // 2^(0·z) does not read the sign.
-        if (determined && isExactZero(prod.re) && isExactZero(prod.im) && !prod.im.v.isNeg()) return [prod];
+        // Only when both operands carry their true signs (signKnown): a zero met inside a
+        // word's gate walk is a limit, not a signed value. One sign for it let (x/0)/1 at
+        // x = i certify a real ∞ and drop the imaginary infinity.
+        if (signKnown && determined && isExactZero(prod.re) && isExactZero(prod.im) && !prod.im.v.isNeg()) return [prod];
         return bothSigns(prod);
       }
       case "div":
@@ -1341,7 +1344,7 @@ export function engineEnclose(
     }
   };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, signKnown = false): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
@@ -1385,7 +1388,7 @@ export function engineEnclose(
     }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined, signKnown);
     }
     if (xs.length === 0 || (ys && ys.length === 0)) return null;
     const out: Ball[] = [];
@@ -1401,7 +1404,7 @@ export function engineEnclose(
       for (const x of xs) if (!take(directOne(op, x, undefined))) return null;
       return out;
     }
-    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y))) return null;
+    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y, signKnown && xs.length === 1 && ys.length === 1))) return null;
     return out;
   };
 
@@ -1409,6 +1412,25 @@ export function engineEnclose(
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
   const opFallback = new Set<Node>(), signRead = new Set<Node>();
+  /**
+   * Nodes whose balls carry the value's true IEEE signs: a binding, a literal, 1, and a
+   * word decided directly from such operands. A ball out of a gate walk (exp and ln) is
+   * only known up to the sign of a zero.
+   */
+  const signExact = new Set<Node>();
+  /**
+   * The literal 0, program 111E1EE = eml(1, eml(eml(1, 1), 1)) = e − e: +0 wherever it
+   * sits, since no input reaches it. Its gate walk gives that one ball.
+   */
+  const isZeroProgram = (n: Node): boolean =>
+    n.type === "eml" && n.a.type === "one" && n.b.type === "eml" && n.b.b.type === "one" &&
+    n.b.a.type === "eml" && n.b.a.a.type === "one" && n.b.a.b.type === "one";
+  const signedOperand = (n: Node): boolean => {
+    if (signExact.has(n)) return true;
+    const bs = memo.get(n);
+    const b = bs && bs.length === 1 ? bs[0] : undefined;
+    return !!b && isZeroProgram(n) && isExactZero(b.re) && !b.re.v.isNeg() && isExactZero(b.im) && !b.im.v.isNeg();
+  };
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -1880,6 +1902,7 @@ export function engineEnclose(
       }
       else if (n.type === "one") {
         put(n, [leaf(1, 0)]);
+        signExact.add(n);
         words.set(n, "1");
       }
       else if (n.type === "input") {
@@ -1889,7 +1912,10 @@ export function engineEnclose(
         if (!Number.isNaN(ire) && !Number.isFinite(ire) && iim === 0) {
           put(n, [{ re: infinite(ire < 0), im: signedZero(Object.is(iim, -0)), key: atom(`Linf${ire < 0 ? "-" : "+"}`) }]);
         } else if (!Number.isFinite(ire) || !Number.isFinite(iim)) fail("structural:placeholder");
-        else put(n, [leaf(ire, iim)]);
+        else {
+          put(n, [leaf(ire, iim)]);
+          signExact.add(n);
+        }
       }
       else if (n.type === "var") {
         const v = env[n.name];
@@ -1900,6 +1926,7 @@ export function engineEnclose(
           return p.isZero() && p.isNeg() ? -0 : p;
         };
         put(n, [leaf(part(v.re), part(v.im))]);
+        signExact.add(n);
       } else if (!frame.seen) {
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
@@ -1916,7 +1943,8 @@ export function engineEnclose(
         const op = ops.get(n) as { op: string; x: Node; y?: Node };
         const xs = memo.get(op.x);
         const ys = op.y ? memo.get(op.y) : undefined;
-        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        const operandsSigned = signedOperand(op.x) && (!op.y || signedOperand(op.y));
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, operandsSigned) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           // 0 times a finite value whose imaginary part is −0. The screen would
           // print that as +0, and so would the sign collapse. Refuse only if the
@@ -1924,6 +1952,14 @@ export function engineEnclose(
           if (op.op === "mul" && xs && ys && xs.length === 1 && ys.length === 1 && xs[0] && ys[0] && finiteBall(xs[0]) && finiteBall(ys[0])) {
             const hidden = mulBall(xs[0], ys[0]);
             if (isExactZero(hidden.re) && isExactZero(hidden.im) && hidden.im.v.isNeg()) signRead.add(n);
+          }
+          // The one ball keeps true signs: a finite value with no zero part, or the
+          // product of two finite signed operands (sign(0·a) is decided above).
+          const one = direct.length === 1 ? direct[0] : undefined;
+          if (operandsSigned && one && finiteBall(one)) {
+            const finiteOperands = !!xs && xs.every(finiteBall) && (!ys || ys.every(finiteBall));
+            if (!isExactZero(one.re) && !isExactZero(one.im)) signExact.add(n);
+            else if (op.op === "mul" && finiteOperands) signExact.add(n);
           }
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
@@ -1933,6 +1969,10 @@ export function engineEnclose(
           // certify the wrong sign (ln(0) + a tiny prints +∞).
           const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
           if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
+          // A product with an infinity the limit above did not decide. The gates take
+          // ln of it and keep only the magnitude's real direction: (x/0)·1 at x = i
+          // printed ∞ for ∞i.
+          if ((op.op === "mul" || op.op === "twoMul" || op.op === "mulTwo") && (operandInfinite(xs) || operandInfinite(ys))) fail("infinite-product");
           // div, inv and sqrt are proved only up to the sign of a zero. The gate
           // walk subtracts ln of that zero from an exponential and rebuilds it as
           // +0: ln drops the branch once the value is +∞, and exp(−∞) is +0.
