@@ -1493,6 +1493,10 @@ export function engineEnclose(
         // word's gate walk is a limit, not a signed value. One sign for it let (x/0)/1 at
         // x = i certify a real ∞ and drop the imaginary infinity.
         if (signKnown && determined && isExactZero(prod.re) && isExactZero(prod.im) && !prod.im.v.isNeg()) return [prod];
+        // Otherwise a −0 part goes to the gates outside the signed pass, as before
+        // the zero-factor exemption: its expanded candidates let a loaded
+        // ln(1/(x·y)) at (−10^309, 0·10^400) certify ∞ for ∞ + iπ.
+        if (zeroFactor && signedPart && !carryZero) return null;
         return bothSigns(prod);
       }
       case "div":
