@@ -675,12 +675,33 @@ export function naiveSub(a: Node, b: Node): Node {
 }
 
 /**
+ * The abs word is two long negations around √(z·z). Each negation is an
+ * exponential, so peeling that node leaves √(z·z), which is ±z. The mark is
+ * the node absShape built, so a subtraction can keep it instead of its exponent.
+ */
+const absModuli = new WeakSet<Node>();
+
+/** The node `absShape` just built. */
+export function markAbsModulus(n: Node): void {
+  absModuli.add(n);
+}
+
+/** True when this node is an abs word built in this process. */
+export function isMarkedAbs(n: Node): boolean {
+  return absModuli.has(n);
+}
+
+/**
  * naiveSub when a = exp(H) as a word (mul, div, and sqrt end in an exp):
  * sub(a, b) = eml(ln a, exp b), and exp(ln(exp H)) = exp H on every branch,
  * so eml(H, exp b) is the same value and eight tokens shorter.
+ * An abs word is also an exponential. Peeling that minuend drops the modulus
+ * and leaves ±z, so the subtraction stays and the engine still reads |z|.
+ * A product that merely contains an abs word is still peeled: sin and atan
+ * need that exponent.
  */
 function subOfExp(a: Node, b: Node): Node {
-  if (a.type === "eml" && a.a && a.b.type === "one") {
+  if (a.type === "eml" && a.a && a.b.type === "one" && !isMarkedAbs(a)) {
     const { range, int } = rawSubRange(a, b);
     return setRange(E(a.a, E(b, ONE)), range, int);
   }

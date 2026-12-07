@@ -9,6 +9,8 @@ import {
   endInteger,
   decadeOf,
   hiddenUnderflow,
+  isMarkedAbs,
+  markAbsModulus,
   integerQuotient,
   isLostTiny,
   isNegationPair,
@@ -46,8 +48,8 @@ import {
   installIntegerBuilder,
   markExactInt,
 } from "./lowering";
-import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
-import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
+import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
+import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
 import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
@@ -1619,7 +1621,8 @@ function tDivBuild(a: Node, b: Node): Node {
   // the quotient: rewriting it overflows.
   const u = expArgument(a);
   const v = expArgument(b);
-  if (u && v && moderateExponent(u) && moderateExponent(v)) return tExp(tSub(u, v));
+  // An abs word is an exponential too. Rewriting it as its exponent leaves ±z.
+  if (u && v && moderateExponent(u) && moderateExponent(v) && !isMarkedAbs(a) && !isMarkedAbs(b)) return tExp(tSub(u, v));
   const quotient = integerQuotient(a, b);
   if (quotient) return propagateDivSeriesError(quotient, a, b);
   const divided = derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b);
@@ -2714,8 +2717,25 @@ export function tAvg(a: Node, b: Node): Node {
 }
 
 function tAbs(t: Node): Node {
+  // abs(−0) is +0. −0 < 0 is false, so the sign test would return the −0 leaf.
+  if (certifiedZeroSign(t) !== null) return tZero();
   const known = approxValue(t);
   const re = rangeOf(t).re;
+  const im = rangeOf(t).im;
+  if (
+    known &&
+    (known.im === 0 || Object.is(known.im, -0)) &&
+    Object.is(known.re, -0) &&
+    provenReal(t) &&
+    re &&
+    re.lo === 0 &&
+    re.hi === 0 &&
+    im &&
+    im.lo === 0 &&
+    im.hi === 0
+  ) {
+    return tZero();
+  }
   // x or −x only for a sign the range holds.
   if (known && known.im === 0 && re && provenReal(t) && (known.re < 0 ? re.hi <= 0 : re.lo >= 0)) return known.re < 0 ? tNeg(t) : t;
   return tSqrt(tSqr(t));
@@ -2730,12 +2750,30 @@ function refuseComplex(t: Node, name: string): void {
 }
 
 /**
- * |x| for a real x: x or −x when the value is known, else √(x · x) (for a variable,
- * `Eml.AppOps.abs_real_correct`). A value with a proved imaginary part is refused.
+ * The long negation word (`APP_WORDS.neg`), not the short `minus` program.
+ * Two of them around √(z · z) are still ±z on the gates, and the shape is not
+ * a square root a user wrote, so the ball engine can read it as |z|.
+ */
+const ABS_NEG_WORD = "111111111E1EEEE11EEEE1EExE1EE1E";
+const absNegTemplate = memo(() => nodeFromCompact(ABS_NEG_WORD));
+
+function absShape(t: Node): Node {
+  const neg = (n: Node) => substitute(absNegTemplate(), { x: n });
+  const node = neg(neg(tSqrt(tSqr(t))));
+  markAbsModulus(node);
+  return node;
+}
+
+/**
+ * |x| for a real x. A proved real is x, −x, or √(x · x). A proved imaginary part
+ * is refused. Anything else — a variable, a widened −i, a division, a non-integer
+ * power — is the abs word. Its gates are still ±z; the ball engine reads that
+ * shape as the real modulus.
  */
 export function tAbsReal(t: Node): Node {
   refuseComplex(t, "abs");
-  return tAbs(t);
+  if (provenReal(t)) return tAbs(t);
+  return absShape(t);
 }
 
 /** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */

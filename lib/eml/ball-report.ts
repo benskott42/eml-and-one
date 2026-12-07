@@ -260,6 +260,12 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   if (first < 0) first = BALL_LADDER.length - 1;
   let ln0 = false;
   let reason = "undecided";
+  // abs of a non-real value refused the modulus. The gate walk of that word is ±z,
+  // so it is not a second opinion and must not be printed.
+  let absBlocked = false;
+  // A word walk of a circuit that holds an abs word failed. Its gate walk is ±z,
+  // so that walk is not a second opinion. A later precision of the word walk still runs.
+  let absGate = false;
   // The branch-cut note (the point report's nearCut): a finite result whose imaginary part
   // is within 10^(−6) of ±π and came from ln on the negative real axis. It is read after
   // the decision, by a separate gate walk, so it changes no value and no certificate.
@@ -281,16 +287,16 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
   let signBlocked = false;
   for (const words of [true, false]) {
-    if (signBlocked) break;
+    if (absBlocked || signBlocked || (!words && absGate)) break;
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason === "zero-sign") {
-          signBlocked = true;
-          break;
-        }
+        if (enc.reason === "abs") absBlocked = true;
+        if (enc.reason === "abs-gate") absGate = true;
+        if (enc.reason === "zero-sign") signBlocked = true;
+        if (absBlocked || signBlocked) break;
         if (isPermanentFailure(enc.reason)) break;
         continue;
       }
@@ -312,7 +318,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
   // after both normal enclosures refuse, so a row they decide is unchanged.
-  if (!signBlocked && performance.now() <= deadline) {
+  if (!absBlocked && !signBlocked && !absGate && performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
