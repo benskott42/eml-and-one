@@ -133,6 +133,14 @@ const checkModule: CheckModule = {
       // Two unsigned-constant poles used to cancel their errors.
       ["((tanh(-1)/0)^3*((-1/0)*2)^3)", "∞"],
       ["((10^400)*(-1/0))^3*(1/((-sqrt(2))*0))^3", "∞"],
+      // A pole times a non-integer factor kept a noted sign that a sum and a reciprocal
+      // then certified with the other sign, and sqrt of a note-only pole read 1 fresh.
+      ["1/(1/((sqrt(2)*(-(1/0)))+cos(2)))", "−∞"],
+      ["1/((sqrt(2)*(-(1/0)))+cos(2))", "−0"],
+      ["1/((sqrt(2)*(-(1/0)))+atan(-1))", "−0"],
+      ["1/((sqrt(2)*(-(1/0)))+(pi-3))", "−0"],
+      ["1/(((sqrt(2)*(-(1/0)))+(pi-3))^3)", "−0"],
+      ["sqrt((cos(2)/0)*(-3))", "∞"],
     ];
     for (const [source, want] of rows) {
       const typedText = typed(source);

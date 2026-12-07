@@ -1406,9 +1406,12 @@ function notePoleProduct(out: Node, a: Node, b: Node): Node {
   if (directionOf(other) || !factorIsReal(other)) return out;
   const sign = nonzeroRealSign(other);
   if (sign === null) return out;
+  // Note a sign only where the bare product word reads it too: a bare-safe pole times a
+  // proven integer. Any other factor (cos(2), sqrt(2), a note-only pole) left a sign that
+  // sums and reciprocals then certified while the word read the other one.
+  if (provenInteger(other) === undefined || !bareSafeInfinity(pa !== null ? a : b)) return out;
   notePoleSign(out, pole === sign ? 1 : -1);
-  // Only an integer factor is known to leave the sign in the bare product word.
-  if (provenInteger(other) !== undefined && bareSafeInfinity(pa !== null ? a : b)) bareSafe.add(out);
+  bareSafe.add(out);
   return out;
 }
 
