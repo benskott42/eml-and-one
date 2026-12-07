@@ -1084,6 +1084,12 @@ function factorQuarter(node: Node): number | null {
   const imag = pureImagDirection(node);
   if (imag === 1) return 1;
   if (imag === -1) return 3;
+  // The 4-ulp box around a subnormal literal crosses 0, so the range has no
+  // sign. The exact decimal still has one: 5×10^(−324) is positive, and
+  // 5×10^(−324)·(−∞) is −∞. Without this quarter the product word prints −∞
+  // and drops the direction, and 1/(1/(x·y)) comes back +∞.
+  const dec = exactDecimalOf(node);
+  if (dec && dec.n !== BigInt(0) && factorIsReal(node)) return dec.n < BigInt(0) ? 2 : 0;
   return null;
 }
 
@@ -1899,6 +1905,20 @@ export function tSqrt(t: Node): Node {
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.
   if (v && imagZero(v) && v.re === Number.POSITIVE_INFINITY) return rememberDirection(t, 0);
   if (v && imagZero(v) && v.re === Number.NEGATIVE_INFINITY) return rememberDirection(t, 1);
+  // A directed real ±∞ (−inf, inf·(−1)) has no float ±∞, so the checks above miss it.
+  // The square-root word then has no quarter, and a later product certifies a real ∞.
+  // The turn is the same one a typed ±∞ takes, on the positive magnitude.
+  const dir = directionOf(t);
+  if (dir) {
+    const q = ((dir.quarter % 4) + 4) % 4;
+    if (q === 0) return rememberDirection(dir.magnitude, 0);
+    if (q === 2) return rememberDirection(dir.magnitude, 1);
+  }
+  // A real pole (1/0, −1/0, 1/(−0)) is ±∞ with neither a float ∞ nor a quarter.
+  // The pole fact on an imaginary quotient such as i/0 is not this sign.
+  const pole = realInfinitySign(t);
+  if (pole === 1) return rememberDirection(t, 0);
+  if (pole === -1) return rememberDirection(domainNeg(t), 1);
   // sqrt(−0) is −0. The short word returns +0, and 1 over that is the wrong infinity.
   // An unverified −0 is not that leaf: returning it would certify the sign.
   if (v && Object.is(v.re, -0) && imagZero(v) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return negativeZero();
@@ -2896,6 +2916,32 @@ function literalNodeBuild(text: string): Node {
       const signed = sign < 0 ? tNeg(magnitude) : magnitude;
       return noteExactDecimal(signed, { n: BigInt(sign) * BigInt(digits), s: frac.length });
     }
+    // Zeros after the last significant digit are not digits: 0.000…0 is 0 and
+    // 1.000…0 is 1. A short significand further right is the exponent form, with
+    // the same limits (40 digits, scale up to 10^6). Past either limit the
+    // refusal names it, instead of "Cannot read the number".
+    const fracSig = frac.replace(/0+$/, "");
+    const digitsSig = `${whole}${fracSig}`.replace(/^0+(?=\d)/, "") || "0";
+    if (!fracSig) {
+      if (digitsSig === "0" && sign < 0) return negativeZero();
+      return digitsToInteger(sign, digitsSig);
+    }
+    if (digitsSig.length > 40) throw new EmlError("That integer is too long to build from 1.");
+    if (fracSig.length > 1_000_000) throw new EmlError("That exponent is too large to build.");
+    const magnitude = tDiv(digitsToInteger(1, digitsSig), pow10(fracSig.length));
+    const signed = sign < 0 ? tNeg(magnitude) : magnitude;
+    // Within 40 places, the same construction as a short decimal. A trailing zero
+    // must not add a decade the shorter spelling does not have.
+    if (fracSig.length <= 40) {
+      return noteExactDecimal(signed, { n: BigInt(sign) * BigInt(digitsSig), s: fracSig.length });
+    }
+    noteDecade(signed, digitsSig.length - 1 - fracSig.length);
+    if (fracSig.length <= DECIMAL_SCALE_MAX) {
+      noteExactDecimal(signed, { n: BigInt(sign) * BigInt(digitsSig), s: fracSig.length });
+    }
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric) || numeric === 0) return signed;
+    return tagFloat(signed, { re: numeric, im: 0 });
   }
   throw new EmlError(`Cannot read the number ${text}.`);
 }
