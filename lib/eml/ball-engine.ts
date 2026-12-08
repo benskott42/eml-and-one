@@ -3563,7 +3563,7 @@ export function engineEnclose(
   }
   const readsZeroSign = out.some(nonFiniteBall) || zeroOut;
   if (infGate.has(root) && out.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) return { ok: false, reason: "inf-sign" };
-  if (!provedZero && ((signRead.size > 0 && readsZeroSign) || (read.has(root) && (readsZeroSign || cutLater || axis.size > 0)))) {
+  if (!provedZero && ((signRead.size > 0 && readsZeroSign) || (read.has(root) && (readsZeroSign || cutLater)))) {
     return { ok: false, reason: "zero-sign" };
   }
   // A product carried with both zero signs (zeroProducts), read by an infinite root.

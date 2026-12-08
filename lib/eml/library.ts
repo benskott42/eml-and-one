@@ -214,6 +214,7 @@ function expGates(t: Node): Node {
 }
 
 export function tLn(t: Node): Node {
+  if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
   const plus = factsOf(t).builtFrom?.onePlus;
   const minus = factsOf(t).builtFrom?.oneMinus;
   // ln(1+x) = x − x²/2 + … . Keep the leading term once the next term is past 478 digits (decade ≤ −479).
@@ -275,6 +276,10 @@ const unsignedZero = memo(() => {
   unsignedZeros.add(node);
   return node;
 });
+function refuseUnsignedZero(other?: Node): Node {
+  const indet = naiveIndeterminate(programNode("-inf"));
+  return markUnverified(other && hasVar(other) ? rawMul(indet, other) : indet);
+}
 
 /**
  * Odd functions and cos(x)−1 drop a relative x². That term is past 480 digits
@@ -817,7 +822,7 @@ export function tInv(b: Node): Node {
   // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
   // reciprocal flipped. A real directed infinity, a pole, a certified zero, or
   // an imaginary π-difference zero (+0i) takes the same path as 1/x.
-  if (directionOf(b)) return tDiv(ONE, b);
+  if (unsignedZeros.has(b) || directionOf(b)) return tDiv(ONE, b);
   const ang = factsOf(b).angle;
   if (poleSignOf(b) !== null || certifiedZeroSign(b) !== null || (ang?.unit === "imag" && ang.q.n === BigInt(0))) {
     return tDiv(ONE, b);
@@ -1497,21 +1502,24 @@ export function tMul(a: Node, b: Node): Node {
 
 function tMulBuild(a: Node, b: Node): Node {
   // An unsigned 0 from finite/(±∞i) or pure-imag/(±∞) multiplied by a proven finite
-  // non-variable stays unsigned 0 rather than certifying a real −0.
+  // non-variable stays unsigned 0 rather than certifying a real −0; otherwise refuse
+  // so loaded words with a variable binding cannot certify a real −0.
   if (unsignedZeros.has(a) || unsignedZeros.has(b)) {
     const uZero = unsignedZeros.has(a) ? a : b;
     const other = unsignedZeros.has(a) ? b : a;
     if (
-      other.type !== "var" &&
-      provenFinite(other) &&
-      !nonFiniteFactor(other) &&
-      !mayBeInfinite(other) &&
-      !isUnverified(other) &&
-      !isExactUnsure(other) &&
-      !dependsOnUnverified(other)
+      unsignedZeros.has(other) ||
+      (!hasVar(other) &&
+        provenFinite(other) &&
+        !nonFiniteFactor(other) &&
+        !mayBeInfinite(other) &&
+        !isUnverified(other) &&
+        !isExactUnsure(other) &&
+        !dependsOnUnverified(other))
     ) {
       return uZero;
     }
+    return refuseUnsignedZero(other);
   }
   // 0 · ∞ is indeterminate. A known −∞ is not a finite negative factor, so it must not become −0.
   if ((certifiedZeroSign(a) !== null && nonFiniteFactor(b)) || (certifiedZeroSign(b) !== null && nonFiniteFactor(a))) {
@@ -1887,6 +1895,28 @@ export function tDiv(a: Node, b: Node): Node {
 }
 
 function tDivBuild(a: Node, b: Node): Node {
+  // Dividing by an unsigned 0 (from finite/(±∞i) or pure-imag/(±∞)) cannot certify
+  // a real ±∞; dividing an unsigned 0 by a proven finite nonzero or infinity stays
+  // unsigned 0 rather than certifying a real −0.
+  if (unsignedZeros.has(b)) return markMaybeInfinite(refuseUnsignedZero(a), a, b);
+  if (unsignedZeros.has(a)) {
+    const dirDen = directionOf(b);
+    const poleDen = dirDen ? null : realInfinitySign(b);
+    if (
+      !hasVar(b) &&
+      !isUnverified(b) &&
+      !isExactUnsure(b) &&
+      !dependsOnUnverified(b) &&
+      (dirDen ||
+        poleDen !== null ||
+        (provenFinite(b) &&
+          !mayBeInfinite(b) &&
+          (nonzeroRealSign(b) !== null || factorQuarter(b) === 1 || factorQuarter(b) === 3)))
+    ) {
+      return a;
+    }
+    return markMaybeInfinite(refuseUnsignedZero(b), a, b);
+  }
   // A finite numerator over a directed infinity is 0. The quotient word can
   // leave a signed zero in the opposite direction. Over ±∞, a real numerator
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
@@ -2049,6 +2079,16 @@ export function tPow(a: Node, b: Node): Node {
   // A past-cap power of ten has a decade and no float range, so provenFinite
   // missed it and (tan(atan(10^(−400))))^0 stayed the power word.
   if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && finitePowerBase(a)) return recognized(ONE);
+  if (unsignedZeros.has(a)) {
+    if (exactZero(b) || signedZero(b) || zeroExponents.has(b)) return recognized(ONE);
+    if (!hasVar(b) && !isUnverified(b) && !isExactUnsure(b) && !dependsOnUnverified(b)) {
+      const exp = integerExponent(b);
+      if (exp !== null && exp > BigInt(0)) return a;
+      const rb = exactRationalOf(b);
+      if (rb && rb.n > BigInt(0)) return a;
+    }
+    return markMaybeInfinite(refuseUnsignedZero(b), a, b);
+  }
   // (−0)^b. A positive odd integer keeps −0; every other positive real exponent is +0.
   // A negative odd integer of −0 is −∞; every other negative real exponent is +∞.
   // The power word evaluates exp(b·ln(−0)) and loses the sign, so (−0)^(−1) printed +∞.
@@ -2108,6 +2148,7 @@ export function tPow(a: Node, b: Node): Node {
       const turn = Number((exp % BigInt(4) + BigInt(4)) % BigInt(4));
       const q = ((((quarter % 4) + 4) % 4) * turn) % 4;
       if (q === 2) return negativeZero();
+      if (q === 1 || q === 3) return unsignedZero();
       return tZero();
     }
     if (dir) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
@@ -2280,6 +2321,7 @@ function sameFloat(x: number, q: Rational): boolean {
 }
 
 export function tSqrt(t: Node): Node {
+  if (unsignedZeros.has(t)) return t;
   const v = t.type === "input" ? t.value : approxValue(t);
   // sqrt(−∞) is +∞i. The principal value has a non-negative real part, as sqrt(−1) = +i.
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.

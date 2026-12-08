@@ -185,20 +185,21 @@ const checkModule: CheckModule = {
     both("word x/y x=i y=0", loaded("x/y", "i", "0"), "∞i");
     both("word x^y x=i y=0", loaded("x^y", "i", "0"), "1");
 
-    // Section 8. Real +0. Typed is IEEE. The word refuses where the gates would say +0 for −0.
+    // Section 8. Real +0. Both typed and loaded words now print IEEE −0 (#216);
+    // reciprocals of a word-made −0 and −0 fields still refuse.
     const real = (source: string, x: string, y: string, typedWant: string, wordWant: string) => {
       both(`typed ${source} x=${x} y=${y}`, compileSubmission(source, x, y).node, typedWant);
       both(`word ${source} x=${x} y=${y}`, loaded(source, x, y), wordWant);
     };
-    real("x*(-1)", "0", "2", "−0", "refused");
-    real("-x", "0", "2", "−0", "refused");
-    real("x*y", "0", "-1", "−0", "refused");
+    real("x*(-1)", "0", "2", "−0", "−0");
+    real("-x", "0", "2", "−0", "−0");
+    real("x*y", "0", "-1", "−0", "−0");
     real("x*y", "0", "1", "0", "0");
-    real("x/y", "0", "-1", "−0", "refused");
+    real("x/y", "0", "-1", "−0", "−0");
     real("x/y", "0", "1", "0", "0");
     real("y/x", "0", "-1", "−∞", "−∞");
     real("y/x", "0", "1", "∞", "∞");
-    real("x/(-1)", "0", "2", "−0", "refused");
+    real("x/(-1)", "0", "2", "−0", "−0");
     real("x/(+1)", "0", "2", "0", "0");
     real("1/x", "0", "2", "∞", "∞");
     real("(-1)/x", "0", "2", "−∞", "−∞");
@@ -210,7 +211,7 @@ const checkModule: CheckModule = {
     real("1/(x*(-1))", "0", "2", "−∞", "refused");
     real("exp(x*(-1))", "0", "2", "1", "1");
     // Unfiled neighbor of x*(−1): another negative integer factor.
-    real("x*(-2)", "0", "2", "−0", "refused");
+    real("x*(-2)", "0", "2", "−0", "−0");
   },
 };
 
