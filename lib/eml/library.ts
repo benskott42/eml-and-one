@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -234,7 +234,10 @@ export function tLn(t: Node): Node {
     const eq = expArg ? exactRationalOf(expArg) : null;
     if (eq) learn(node, { rational: eq });
   }
-  if (provenInteger(t) === BigInt(0)) markInfiniteSource(node);
+  if (provenInteger(t) === BigInt(0)) {
+    markInfiniteSource(node);
+    bareSafe.add(node);
+  }
   // ln of an imaginary infinity is not the real infinity the log word prints.
   if (oddDirection(t)) return markUnverified(markMaybeInfinite(node, t));
   const inner = plus ?? minus;
@@ -604,12 +607,19 @@ function tSubBuild(a: Node, b: Node): Node {
 
 export function tNeg(b: Node): Node {
   const dir = directionOf(b);
-  if (dir) return rememberDirection(dir.magnitude, dir.quarter + 2);
+  if (dir) {
+    if (bareSafeInfinity(b)) bareSafe.add(dir.magnitude);
+    return rememberDirection(dir.magnitude, dir.quarter + 2);
+  }
   const out = tNegBuild(b);
   const recorded = realSigns.get(b);
   if (recorded !== undefined && out !== b && certifiedZeroSign(out) === null) noteRealSign(out, recorded === 1 ? -1 : 1);
   const pole = poleSigns.get(b);
-  if (pole !== undefined && out !== b) notePoleSign(out, pole === 1 ? -1 : 1);
+  if (pole !== undefined && out !== b) {
+    notePoleSign(out, pole === 1 ? -1 : 1);
+    if (bareSafe.has(b)) bareSafe.add(out);
+  }
+  if (out !== b && bareSafe.has(b)) bareSafe.add(out);
   return out;
 }
 
@@ -828,6 +838,24 @@ function notePoleSign(node: Node, sign: -1 | 1): Node {
   return node;
 }
 
+/**
+ * Infinities whose own bare circuit reads their sign: a typed ±∞, ln(0), an integer over a
+ * certified zero, (±0)^(−n), and the negations, integer multiples and directed forms of those.
+ * Every other pole or infinity carries its sign only in a note. The bare circuit of
+ * (−1/0)·cos(2) reads −∞ and cos(2)/0·2 reads a finite word once squared, so a power circuit
+ * built from one is wrong when the word is opened fresh. tPow builds that circuit only from this set.
+ */
+const bareSafe = new WeakSet<Node>();
+
+function safePole(node: Node): Node {
+  if (poleSigns.has(node)) bareSafe.add(node);
+  return node;
+}
+
+function bareSafeInfinity(node: Node): boolean {
+  return bareSafe.has(node) || (node.type === "input" && realSignedInfinity(node) !== null);
+}
+
 /** A certified real ±∞: a typed or known infinity, ln(0), a directed infinity on the real axis, or a recorded pole. */
 function realInfinitySign(node: Node): -1 | 1 | null {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
@@ -966,6 +994,10 @@ function rememberDirection(magnitude: Node, quarter: number): Node {
   const positive = positiveRealInfinity(magnitude);
   const q = ((quarter % 4) + 4) % 4;
   const node = E(E(positive, axisTurn(q)), ONE);
+  if (bareSafeInfinity(magnitude)) {
+    bareSafe.add(positive);
+    bareSafe.add(node);
+  }
   return learn(node, { infinity: { maybe: true, kind: "directed", magnitude: positive, quarter: q } });
 }
 
@@ -974,8 +1006,21 @@ function directionOf(node: Node): { magnitude: Node; quarter: number } | null {
   if (hit) return hit;
   const sign = realSignedInfinity(node);
   if (sign === 1) return { magnitude: node, quarter: 0 };
-  if (sign === -1) return { magnitude: domainNeg(node), quarter: 2 };
+  if (sign === -1) {
+    const magnitude = domainNeg(node);
+    if (bareSafeInfinity(node)) bareSafe.add(magnitude);
+    return { magnitude, quarter: 2 };
+  }
   return null;
+}
+
+/**
+ * Sign of a real pole (±1/±0), which directionOf does not record.
+ * Null when the node is not a pole, or when it is refused.
+ */
+function poleSignOf(node: Node): -1 | 1 | null {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  return poleSigns.get(node) ?? null;
 }
 
 /** Quarter 1 is +∞i and quarter 3 is −∞i. */
@@ -1211,6 +1256,40 @@ function rawProduct(parts: Node[]): Node {
   return parts.slice(1).reduce((acc, part) => rawMul(acc, part), first);
 }
 
+/**
+ * The same 1-and-EML tree. Hash-consing makes that one node inside a circuit.
+ * A field is built in an earlier circuit, so its integer 0 is a second copy.
+ */
+function sameShape(node: Node, pattern: Node): boolean {
+  if (node === pattern) return true;
+  if (node.type !== pattern.type) return false;
+  if (node.type === "eml" && pattern.type === "eml") return sameShape(node.a, pattern.a) && sameShape(node.b, pattern.b);
+  if (node.type === "var" && pattern.type === "var") return node.name === pattern.name;
+  if (node.type === "input" && pattern.type === "input") {
+    return Object.is(node.value.re, pattern.value.re) && Object.is(node.value.im, pattern.value.im);
+  }
+  return node.type === "one";
+}
+
+/**
+ * A field's integer 0: the zero program built in an earlier circuit, as typed
+ * 0, 0.0 or 1−1. It is a real zero, and cos of a real zero of either sign is
+ * the real 1. Products and sums with it keep refusing.
+ * A zero whose signed parts are not tracked (i·0, 0/i, 0−0·i build the same
+ * program) is not one: cos(0−0i) is 1+0i, and −cos of it is on the lower bank.
+ */
+function fieldZero(node: Node): boolean {
+  if (node === tZero()) return false;
+  return (
+    provenInteger(node) === BigInt(0) &&
+    !isComplexZero(node) &&
+    !isUnverified(node) &&
+    !isExactUnsure(node) &&
+    !dependsOnUnverified(node) &&
+    sameShape(node, tZero())
+  );
+}
+
 /** The integer 0 or an input +0. A computed zero is not one: folding it to the shared leaf changes a later sign. */
 function literalPositiveZero(node: Node): boolean {
   if (node === tZero()) return true;
@@ -1339,8 +1418,35 @@ function tMulBuild(a: Node, b: Node): Node {
   // left one is −∞, so ln(0)*2 comes out +∞. Negating makes the sign the
   // product of the two signs. An infinity on the right already has that sign.
   const direction = realDirection(b);
-  if (negativeRealInfinity(a) && direction !== null && direction !== 0) return tNeg(product);
-  return product;
+  const out = negativeRealInfinity(a) && direction !== null && direction !== 0 ? tNeg(product) : product;
+  // A pole times a finite real keeps the value and drops the pole sign, so
+  // (1/(π−π)·(−1))^3 read +∞. The sign is the product of the two signs.
+  return notePoleProduct(out, a, b);
+}
+
+/** Record the real-pole sign of a product. The circuit is unchanged. */
+function notePoleProduct(out: Node, a: Node, b: Node): Node {
+  if (isUnverified(out) || isExactUnsure(out) || dependsOnUnverified(out)) return out;
+  const pa = poleSignOf(a);
+  const pb = poleSignOf(b);
+  if (pa !== null && pb !== null) {
+    notePoleSign(out, pa === pb ? 1 : -1);
+    if (bareSafeInfinity(a) && bareSafeInfinity(b)) bareSafe.add(out);
+    return out;
+  }
+  const pole = pa ?? pb;
+  if (pole === null) return out;
+  const other = pa !== null ? b : a;
+  if (directionOf(other) || !factorIsReal(other)) return out;
+  const sign = nonzeroRealSign(other);
+  if (sign === null) return out;
+  // Note a sign only where the bare product word reads it too: a bare-safe pole times a
+  // proven integer. Any other factor (cos(2), sqrt(2), a note-only pole) left a sign that
+  // sums and reciprocals then certified while the word read the other one.
+  if (provenInteger(other) === undefined || !bareSafeInfinity(pa !== null ? a : b)) return out;
+  notePoleSign(out, pole === sign ? 1 : -1);
+  bareSafe.add(out);
+  return out;
 }
 
 function naiveIndeterminate(pole: Node): Node {
@@ -1563,7 +1669,11 @@ export function tDiv(a: Node, b: Node): Node {
   // A nonzero real over a certified ±0 is a real ±∞ with the IEEE sign.
   const zDen = certifiedZeroSign(b);
   const sa = zDen !== null && certifiedZeroSign(a) === null ? (a.type === "one" ? 1 : nonzeroRealSign(a)) : null;
-  if (zDen !== null && sa !== null && provenFinite(a)) notePoleSign(out, sa === zDen ? 1 : -1);
+  if (zDen !== null && sa !== null && provenFinite(a)) {
+    notePoleSign(out, sa === zDen ? 1 : -1);
+    // An integer over a zero: the div word reads the sign. cos(2)/0 reads it only from the note.
+    if (a.type === "one" || provenInteger(a) !== undefined) bareSafe.add(out);
+  }
   return out;
 }
 
@@ -1711,26 +1821,56 @@ export function tPow(a: Node, b: Node): Node {
     if (exp !== null && exp < BigInt(0)) {
       const odd = exp % BigInt(2) !== BigInt(0);
       const negative = baseZero === -1 && odd;
-      return notePoleSign(tInv(negative ? negativeZero() : tZero()), negative ? -1 : 1);
+      return safePole(notePoleSign(tInv(negative ? negativeZero() : tZero()), negative ? -1 : 1));
     }
     const rb = exactRationalOf(b);
     if (rb && rb.n > BigInt(0)) return recognized(tZero());
-    if (rb && rb.n < BigInt(0)) return notePoleSign(tInv(tZero()), 1);
+    if (rb && rb.n < BigInt(0)) return safePole(notePoleSign(tInv(tZero()), 1));
     // The sign is the range's: sqrt(2)^2 − 2 reads positive in float64 and is 0.
     const sb = approxValue(b) ? realDirection(b) : null;
     if (sb === 1) return recognized(tZero());
-    if (sb === -1) return notePoleSign(tInv(tZero()), 1);
+    if (sb === -1) return safePole(notePoleSign(tInv(tZero()), 1));
   }
   // An integer power multiplies the quarter turn. ^2 was the only case, so
   // (∞i)^3 stayed the power word and came out a real infinity.
-  // A negative integer power is 0, the same zero as 1 over that infinity.
+  // A negative integer power is the same zero as 1 over that power. On the real
+  // axis the zero keeps its sign: (−∞)^(−1) is −0, and (−∞)^(−2) is +0.
+  // Off the axis it is the unsigned 0, the same 0 as 1/(∞i).
+  // directionOf misses a pole (±1/±0). The power word then drops the sign,
+  // so (−1/0)^3 printed +∞.
   // Any other exponent is not a quarter turn and must not be certified.
   const dir = directionOf(a);
-  if (dir) {
+  const pole = dir ? null : poleSignOf(a);
+  // A positive integer power of an infinity whose sign is not read by its own circuit: the
+  // power word drops or garbles it, and a compensating error elsewhere would pass for a value.
+  if (!bareSafeInfinity(a) && (dir || pole !== null || mayBeInfinite(a) || isNonfiniteNode(a) || realInfinitySign(a) !== null)) {
+    const e = integerExponent(b);
+    if (e !== null && e > BigInt(0)) {
+      // Keep the circuit the earlier rule built (a directed word, or the power word), so the
+      // word opened fresh reads as it did before. Only the certificate is withdrawn.
+      if (dir) {
+        const turn = axisTurn(dir.quarter * Number(e % BigInt(4)));
+        return markUnverified(markInfiniteSource(E(E(positiveRealInfinity(dir.magnitude), turn), ONE)));
+      }
+      return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+    }
+  }
+  if (dir || pole !== null) {
     const exp = integerExponent(b);
-    if (exp !== null && exp > BigInt(0)) return rememberDirection(dir.magnitude, dir.quarter * Number(exp % BigInt(4)));
-    if (exp !== null && exp < BigInt(0)) return tZero();
-    return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
+    const quarter = dir ? dir.quarter : pole === -1 ? 2 : 0;
+    if (exp !== null && exp > BigInt(0)) {
+      // a is bareSafe here (the guard above refused every other infinity).
+      const magnitude = dir ? dir.magnitude : pole === -1 ? domainNeg(a) : a;
+      bareSafe.add(magnitude);
+      return rememberDirection(magnitude, quarter * Number(exp % BigInt(4)));
+    }
+    if (exp !== null && exp < BigInt(0)) {
+      const turn = Number((exp % BigInt(4) + BigInt(4)) % BigInt(4));
+      const q = ((((quarter % 4) + 4) % 4) * turn) % 4;
+      if (q === 2) return negativeZero();
+      return tZero();
+    }
+    if (dir) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
   }
   // (±i)^n is 1, i, −1 or −i. The power word leaves a residue: i^2 + 1 said "couldn't verify".
   const unit = factsOf(a).imaginaryUnit;
@@ -2226,6 +2366,9 @@ export function tCos(t: Node): Node {
   // cos is even. A certified −0 times i is unverified, so cos of that zero is
   // cos of +0, which is the same value, before that product is built.
   if (certifiedZeroSign(t) === -1) return tCos(tZero());
+  // A field's real zero is a second copy of the integer 0, so i·x refused.
+  // cos of a real zero is the real 1: it is cos of the integer 0.
+  if (fieldZero(t)) return tCos(tZero());
   // cos x = sin(x + π/2).
   const twelfths = piTwelfths(t);
   const special = sinAtPiMultiple(twelfths === null ? null : (twelfths + 6) % 24);
