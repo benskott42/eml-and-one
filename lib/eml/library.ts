@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1256,6 +1256,40 @@ function rawProduct(parts: Node[]): Node {
   return parts.slice(1).reduce((acc, part) => rawMul(acc, part), first);
 }
 
+/**
+ * The same 1-and-EML tree. Hash-consing makes that one node inside a circuit.
+ * A field is built in an earlier circuit, so its integer 0 is a second copy.
+ */
+function sameShape(node: Node, pattern: Node): boolean {
+  if (node === pattern) return true;
+  if (node.type !== pattern.type) return false;
+  if (node.type === "eml" && pattern.type === "eml") return sameShape(node.a, pattern.a) && sameShape(node.b, pattern.b);
+  if (node.type === "var" && pattern.type === "var") return node.name === pattern.name;
+  if (node.type === "input" && pattern.type === "input") {
+    return Object.is(node.value.re, pattern.value.re) && Object.is(node.value.im, pattern.value.im);
+  }
+  return node.type === "one";
+}
+
+/**
+ * A field's integer 0: the zero program built in an earlier circuit, as typed
+ * 0, 0.0 or 1−1. It is a real zero, and cos of a real zero of either sign is
+ * the real 1. Products and sums with it keep refusing.
+ * A zero whose signed parts are not tracked (i·0, 0/i, 0−0·i build the same
+ * program) is not one: cos(0−0i) is 1+0i, and −cos of it is on the lower bank.
+ */
+function fieldZero(node: Node): boolean {
+  if (node === tZero()) return false;
+  return (
+    provenInteger(node) === BigInt(0) &&
+    !isComplexZero(node) &&
+    !isUnverified(node) &&
+    !isExactUnsure(node) &&
+    !dependsOnUnverified(node) &&
+    sameShape(node, tZero())
+  );
+}
+
 /** The integer 0 or an input +0. A computed zero is not one: folding it to the shared leaf changes a later sign. */
 function literalPositiveZero(node: Node): boolean {
   if (node === tZero()) return true;
@@ -2332,6 +2366,9 @@ export function tCos(t: Node): Node {
   // cos is even. A certified −0 times i is unverified, so cos of that zero is
   // cos of +0, which is the same value, before that product is built.
   if (certifiedZeroSign(t) === -1) return tCos(tZero());
+  // A field's real zero is a second copy of the integer 0, so i·x refused.
+  // cos of a real zero is the real 1: it is cos of the integer 0.
+  if (fieldZero(t)) return tCos(tZero());
   // cos x = sin(x + π/2).
   const twelfths = piTwelfths(t);
   const special = sinAtPiMultiple(twelfths === null ? null : (twelfths + 6) % 24);
