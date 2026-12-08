@@ -27,12 +27,11 @@ const DEADLINE_MS = 2_000;
 
 /** Source, the point engine's value, and the ball's screen text where it differs. */
 const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string, string?]> = [
-  ["acos(atan((exp(800))))", "1.023227478548i"],
-  ["acos((((2)*(exp(-300)))/(((1e-320))^(1))))", "438.213524119215i"],
+  ["acos(atan((exp(800))))", "−1.023227478548i"],
+  ["acos((((2)*(exp(-300)))/(((1e-320))^(1))))", "−438.213524119215i"],
   ["atan((exp(800)))", "1.570796326795"],
-  // Re is exactly 0 (mpmath, 3,000 digits); the ball proves only a bound for it.
-  ["acos(1e190)", "438.184314849429i", "(0 to 377 digits) + 438.184314849429i"],
-  ["acos(exp(500))", "500.69314718056i"],
+  ["acos(1e190)", "−438.184314849429i"],
+  ["acos(exp(500))", "−500.69314718056i"],
 ];
 
 const SIGNED_ZERO_REFUSALS: readonly string[] = [

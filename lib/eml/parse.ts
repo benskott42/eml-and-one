@@ -56,11 +56,12 @@ import {
   refuseUnsignedZero,
   userNeg,
   unaryBuilders,
+  noteCutImag,
 } from "./library";
-import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
+import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, factsOf, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, terminalZeroSign } from "./facts";
+import { type Gaussian, cutImagOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -362,6 +363,10 @@ type Ast =
  * and i are not in it. Only these leaves start a realness proof.
  */
 const realLeaf = new WeakMap<Ast, number>();
+/** Exact PartSign of a finite numeric literal (before float64 underflow/overflow). */
+const literalSignLeaf = new WeakMap<Ast, PartSign>();
+/** Non-finite numeric literals (e.g. inf), which must never be typed as ±0. */
+const nonFiniteLeaf = new WeakSet<Ast>();
 /** Literals written as a whole number. 2.0000000000000000001 rounds to the float 2 and is not one. */
 const integerLeaf = new WeakSet<Ast>();
 
@@ -526,6 +531,7 @@ function foldAst(ast: Ast): Node {
   const guarded = guardComplexZero(ast, node);
   const known = realAst(ast);
   if (known.real && known.tan) markProvenReal(guarded);
+  typedOf.set(ast, known.real && known.tan ? refineTyped({ t: "R", re: "?" }, guarded) : typedHere(ast, guarded));
   return guarded;
 }
 
@@ -723,10 +729,390 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     : name === "pow" ? { k: "bin", name: "^", args: [first, second] }
     : name === "minus" ? { k: "pre", name: "neg", arg: first }
     : { k: "call", name, args: leaves };
-  for (let k = 0; k < args.length; k += 1) guardComplexZero(leaves[k] as Ast, args[k] as Node);
+  for (let k = 0; k < args.length; k += 1) {
+    guardComplexZero(leaves[k] as Ast, args[k] as Node);
+    typedOf.set(leaves[k] as Ast, nodeTyped(args[k] as Node));
+  }
   // x^0 is 1 even when the exponent's sign was refused (foldAstBuild).
   const taken = name === "pow" && isZeroExponent(args[1] as Node) ? out : refuseFrom(args, out);
-  return keepComplexZero(ast, guardComplexZero(ast, taken));
+  const kept = keepComplexZero(ast, guardComplexZero(ast, taken));
+  // An arithmetic key on a complex row keeps the imaginary zero's sign on the
+  // row it pushes, the way a typed expression's parts do (stampLeaving).
+  const typed = typedHere(ast, kept);
+  const pushed = ast.k === "call" ? kept : stampLeaving(typed, kept);
+  noteKeyType(pushed, typed);
+  return pushed;
+}
+
+/**
+ * Annex G types (n1570 G.5, no promotion), for the sign of an imaginary zero.
+ * A value is real, imaginary or complex. A real has no imaginary part: arcsin
+ * promotes it with +0. A complex value keeps the signed zero its operations
+ * left: 2 − 0·i is 2 − 0i, −((−2) + 0·i) is 2 − 0i, and (2 − 0·i)·1 is still
+ * 2 − 0i. The circuit cannot tell those apart from the real 2 (they fold to the
+ * same node), so the parser follows the parts here. Each part is a sign: pos
+ * or neg for a nonzero, +0 or −0, nz for a nonzero of unknown sign, x for a
+ * sum of nonzeros that may cancel (its value decides), and ? for unknown.
+ * `free` is an expression on a variable: its value is not known yet.
+ */
+type PartSign = "pos" | "neg" | "+0" | "-0" | "nz" | "x" | "?";
+type Typed = { t: "free" } | { t: "R"; re: PartSign } | { t: "I"; im: PartSign } | { t: "C"; re: PartSign; im: PartSign };
+
+const typedOf = new WeakMap<Ast, Typed>();
+const FREE: Typed = { t: "free" };
+const UNKNOWN_C: Typed = { t: "C", re: "?", im: "?" };
+
+const zeroSign = (s: PartSign): boolean => s === "+0" || s === "-0";
+const negSign = (s: PartSign): PartSign => (s === "pos" ? "neg" : s === "neg" ? "pos" : s === "+0" ? "-0" : s === "-0" ? "+0" : s);
+
+function mulSign(a: PartSign, b: PartSign): PartSign {
+  if (a === "?" || b === "?") return "?";
+  if (zeroSign(a) || zeroSign(b)) {
+    if (a === "nz" || b === "nz" || a === "x" || b === "x") return "?";
+    const negative = (s: PartSign) => s === "neg" || s === "-0";
+    return negative(a) !== negative(b) ? "-0" : "+0";
+  }
+  if (a === "x" || b === "x") return "x";
+  if (a === "nz" || b === "nz") return "nz";
+  return (a === "neg") !== (b === "neg") ? "neg" : "pos";
+}
+
+/** IEEE sum of two parts: (+0) + (−0) is +0, and only −0 + −0 is −0. */
+function addSign(a: PartSign, b: PartSign): PartSign {
+  if (a === "?" || b === "?") return "?";
+  if (zeroSign(a) && zeroSign(b)) return a === "-0" && b === "-0" ? "-0" : "+0";
+  if (zeroSign(a)) return b;
+  if (zeroSign(b)) return a;
+  if (a === b && (a === "pos" || a === "neg")) return a;
+  return "x";
+}
+
+/** A divisor's sign acts as a factor's; a zero divisor is not followed. */
+function divSign(a: PartSign, b: PartSign): PartSign {
+  return zeroSign(b) || b === "?" || b === "x" ? "?" : mulSign(a, b);
+}
+
+/** The sign of one part of a node's exact value. A zero is not a sign here. */
+function valueSign(node: Node, part: "re" | "im"): PartSign {
+  const known = knownValue(node);
+  if (known) return known[part] > 0 ? "pos" : known[part] < 0 ? "neg" : "?";
+  const iv = rangeOf(node)[part];
+  if (iv && iv.lo > 0) return "pos";
+  if (iv && iv.hi < 0) return "neg";
+  return "?";
+}
+
+/** Read the sign of a nonzero from the value, and x from whether the value is 0. */
+function refineSign(s: PartSign, node: Node, part: "re" | "im"): PartSign {
+  if (s !== "?" && s !== "nz" && s !== "x") return s;
+  const known = knownValue(node);
+  if (s === "x" && known && known[part] === 0) return "+0";
+  const v = valueSign(node, part);
+  return v === "?" ? s : v;
+}
+
+function refineTyped(t: Typed, node: Node): Typed {
+  if (t.t === "free") return t;
+  if (t.t === "R") return { t: "R", re: refineSign(t.re, node, "re") };
+  if (t.t === "I") return { t: "I", im: refineSign(t.im, node, "im") };
+  return { t: "C", re: refineSign(t.re, node, "re"), im: refineSign(t.im, node, "im") };
+}
+
+const negTyped = (a: Typed): Typed =>
+  a.t === "free" ? a : a.t === "R" ? { t: "R", re: negSign(a.re) } : a.t === "I" ? { t: "I", im: negSign(a.im) } : { t: "C", re: negSign(a.re), im: negSign(a.im) };
+
+const reOf = (a: Typed): PartSign => (a.t === "R" || a.t === "C" ? a.re : "+0");
+const imOf = (a: Typed): PartSign => (a.t === "I" || a.t === "C" ? a.im : "+0");
+
+function addTyped(a: Typed, b: Typed): Typed {
+  if (a.t === "free" || b.t === "free") return FREE;
+  if (a.t === "R" && b.t === "R") return { t: "R", re: addSign(a.re, b.re) };
+  if (a.t === "I" && b.t === "I") return { t: "I", im: addSign(a.im, b.im) };
+  // A real meets only the real part, and an imaginary only the imaginary part.
+  const re = a.t === "I" ? reOf(b) : b.t === "I" ? reOf(a) : addSign(reOf(a), reOf(b));
+  const im = a.t === "R" ? imOf(b) : b.t === "R" ? imOf(a) : addSign(imOf(a), imOf(b));
+  return { t: "C", re, im };
+}
+
+function mulTyped(a: Typed, b: Typed): Typed {
+  if (a.t === "free" || b.t === "free") return FREE;
+  if (a.t === "R" && b.t === "R") return { t: "R", re: mulSign(a.re, b.re) };
+  if (a.t === "R" && b.t === "I") return { t: "I", im: mulSign(a.re, b.im) };
+  if (a.t === "I" && b.t === "R") return { t: "I", im: mulSign(a.im, b.re) };
+  if (a.t === "I" && b.t === "I") return { t: "R", re: negSign(mulSign(a.im, b.im)) };
+  if (a.t === "R" && b.t === "C") return { t: "C", re: mulSign(a.re, b.re), im: mulSign(a.re, b.im) };
+  if (a.t === "C" && b.t === "R") return { t: "C", re: mulSign(a.re, b.re), im: mulSign(a.im, b.re) };
+  if (a.t === "I" && b.t === "C") return { t: "C", re: negSign(mulSign(a.im, b.im)), im: mulSign(a.im, b.re) };
+  if (a.t === "C" && b.t === "I") return { t: "C", re: negSign(mulSign(a.im, b.im)), im: mulSign(a.re, b.im) };
+  if (a.t === "C" && b.t === "C") {
+    return {
+      t: "C",
+      re: addSign(mulSign(a.re, b.re), negSign(mulSign(a.im, b.im))),
+      im: addSign(mulSign(a.re, b.im), mulSign(a.im, b.re)),
+    };
+  }
+  return UNKNOWN_C;
+}
+
+function divTyped(a: Typed, b: Typed): Typed {
+  if (a.t === "free" || b.t === "free") return FREE;
+  if (b.t === "R") {
+    if (a.t === "R") return { t: "R", re: divSign(a.re, b.re) };
+    if (a.t === "I") return { t: "I", im: divSign(a.im, b.re) };
+    return { t: "C", re: divSign(a.re, b.re), im: divSign(a.im, b.re) };
+  }
+  if (b.t === "I") {
+    if (a.t === "R") return { t: "I", im: negSign(divSign(a.re, b.im)) };
+    if (a.t === "I") return { t: "R", re: divSign(a.im, b.im) };
+    return { t: "C", re: divSign(a.im, b.im), im: negSign(divSign(a.re, b.im)) };
+  }
+  return UNKNOWN_C;
+}
+
+/** Real functions of a real, and the odd ones that keep a zero's sign. */
+const KEEP_REAL = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "sqr", "inv", "half", "minus", "sigma", "abs"]);
+const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus"]);
+
+/**
+ * f(arg) by Annex G for a real argument: ln and sqrt of a positive and the
+ * functions above stay real. asin, acos, asinh, acosh and atanh are complex:
+ * on their real domain the imaginary part is +0, or −0 for acos.
+ */
+function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
+  if (arg.t === "free") return FREE;
+  if (arg.t !== "R") return refineTyped(UNKNOWN_C, node);
+  if (KEEP_REAL.has(name)) {
+    if (name === "abs") return refineTyped({ t: "R", re: "?" }, node);
+    if ((name === "exp" && !mayBeInfinite(argNode)) || name === "cosh") return refineTyped({ t: "R", re: "pos" }, node);
+    const re = ODD_REAL.has(name) && zeroSign(arg.re) ? (name === "minus" ? negSign(arg.re) : arg.re) : "?";
+    return refineTyped({ t: "R", re }, node);
+  }
+  const x = realBounds(argNode);
+  if ((name === "ln" || name === "log" || name === "sqrt") && (arg.re === "pos" || (x && x.lo > 0))) {
+    return refineTyped({ t: "R", re: name === "sqrt" ? "pos" : "?" }, node);
+  }
+  if ((name === "ln" || name === "log") && (arg.re === "+0" || (x && x.lo === 0 && x.hi === 0 && arg.re !== "-0"))) {
+    return { t: "R", re: "neg" };
+  }
+  if (name === "sqrt" && (arg.re === "neg" || (x && x.hi < 0))) {
+    return refineTyped({ t: "C", re: "+0", im: "pos" }, node);
+  }
+  if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
+  if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  if (name === "artanh") {
+    if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
+    if (x && x.lo > -1 && x.hi < 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+    const im = valueSign(node, "im");
+    return refineTyped({ t: "C", re: "?", im: im !== "?" ? im : "+0" }, node);
+  }
+  return refineTyped(UNKNOWN_C, node);
+}
+
+function realBounds(node: Node): { lo: number; hi: number } | null {
+  const known = knownValue(node);
+  if (known) return { lo: known.re, hi: known.re };
+  return rangeOf(node).re ?? null;
+}
+
+/** The library's own name for a node's function meaning, for a leaf the keys built. */
+const MEANING_NAME: Record<string, string> = { asin: "arcsin", acos: "arccos", atan: "arctan", atanh: "artanh", asinh: "arsinh", acosh: "arcosh" };
+
+/**
+ * The type of a value that reaches the parser as a node: a field, a stack row,
+ * or a literal. The parser's stamp says complex. Otherwise a value with a
+ * nonzero imaginary part is complex (imaginary when its real part is 0), and a
+ * real value is real unless it is a function's result, whose type is that
+ * function's on its argument.
+ */
+function nodeTyped(node: Node, depth = 0): Typed {
+  if (node.type === "var" || isUnverified(node) || isExactUnsure(node)) return FREE;
+  const pressed = keyTypes.get(node);
+  if (pressed && pressed !== "conflict") return refineTyped(pressed, node);
+  const range = rangeOf(node);
+  const known = knownValue(node);
+  if (!known && (!range.re || !range.im)) return FREE;
+  const stamp = cutImagOf(node);
+  if (stamp !== null) return { t: "C", re: valueSign(node, "re"), im: stamp === 1 ? "+0" : stamp === -1 ? "-0" : "?" };
+  if (isComplexZero(node)) return UNKNOWN_C;
+  const imZero = known ? known.im === 0 : range.im?.lo === 0 && range.im?.hi === 0;
+  if (!imZero) {
+    const reZero = known ? known.re === 0 : range.re?.lo === 0 && range.re?.hi === 0;
+    const im = valueSign(node, "im");
+    return reZero && im !== "?" ? { t: "I", im } : { t: "C", re: reZero ? "?" : valueSign(node, "re"), im };
+  }
+  const meaning = invMeaningsOf(node)[0] ?? meaningsOf(node)[0];
+  if (meaning && meaning.arg !== node) {
+    if (depth > 8) return UNKNOWN_C;
+    const name = MEANING_NAME[meaning.fn] ?? meaning.fn;
+    return callTyped(name, nodeTyped(meaning.arg, depth + 1), node, meaning.arg);
+  }
+  const zero = certifiedZeroSign(node);
+  return { t: "R", re: zero === 1 ? "+0" : zero === -1 ? "-0" : valueSign(node, "re") };
+}
+
+/**
+ * The type a key press gave the row it pushed. A row's value often keeps an
+ * enclosure on its imaginary part that cannot show it is 0, so the type is
+ * kept beside the node. A node two presses typed differently is not read.
+ */
+const keyTypes = new WeakMap<Node, Typed | "conflict">();
+
+function sameTyped(a: Typed, b: Typed): boolean {
+  return a.t === b.t && reOf(a) === reOf(b) && imOf(a) === imOf(b);
+}
+
+function noteKeyType(node: Node, t: Typed): void {
+  if (t.t === "free") return;
+  const prev = keyTypes.get(node);
+  keyTypes.set(node, prev === undefined || (prev !== "conflict" && sameTyped(prev, t)) ? t : "conflict");
+}
+
+function leafTyped(ast: Ast, node: Node): Typed {
+  if (nonFiniteLeaf.has(ast)) return FREE;
+  const sign = literalSignLeaf.get(ast);
+  if (sign !== undefined) return { t: "R", re: sign };
+  const literal = realLeaf.get(ast);
+  if (literal !== undefined) {
+    if (!Number.isFinite(literal)) return FREE;
+    return { t: "R", re: literal > 0 ? "pos" : literal < 0 ? "neg" : Object.is(literal, -0) ? "-0" : "+0" };
+  }
+  return nodeTyped(node);
+}
+
+/** The type of a folded subexpression, from its operands' types (Annex G). */
+function typedHere(ast: Ast, node: Node): Typed {
+  const kid = (a: Ast | undefined): Typed => (a ? (typedOf.get(a) ?? FREE) : FREE);
+  if (ast.k === "n") return leafTyped(ast, node);
+  if (isUnverified(node) || isExactUnsure(node)) return FREE;
+  if (ast.k === "+" || ast.k === "*") {
+    const parts = operandsOf(ast).map(kid);
+    const first = parts[0];
+    if (!first) return FREE;
+    return refineTyped(parts.slice(1).reduce((acc, part) => (ast.k === "+" ? addTyped(acc, part) : mulTyped(acc, part)), first), node);
+  }
+  if (ast.k === "pre") {
+    if (ast.name === "neg") return refineTyped(negTyped(kid(ast.arg)), node);
+    return callTyped("sqrt", kid(ast.arg), node, foldedNodes.get(ast.arg) ?? node);
+  }
+  if (ast.k === "call") {
+    const arg = ast.args[0];
+    const argNode = arg ? foldedNodes.get(arg) : undefined;
+    if (ast.args.length !== 1 || !arg || !argNode) return refineTyped(UNKNOWN_C, node);
+    return callTyped(UNARY_ALIAS[ast.name] ?? ast.name, kid(arg), node, argNode);
+  }
+  const [l, r] = ast.args;
+  const a = kid(l);
+  const b = kid(r);
+  if (ast.name === "-") return refineTyped(addTyped(a, negTyped(b)), node);
+  if (ast.name === "/") return refineTyped(divTyped(a, b), node);
+  if (a.t === "free" || b.t === "free") return FREE;
+  const base = foldedNodes.get(l);
+  const bounds = base ? realBounds(base) : null;
+  const exponent = foldedNodes.get(r);
+  const whole = integerLiteral(r) || (!!exponent && provenInteger(exponent) !== undefined);
+  const posBase = (a.t === "R" && a.re === "pos") || (!!bounds && bounds.lo > 0);
+  if (a.t === "R" && b.t === "R" && (posBase || whole)) {
+    const finite = !(base && mayBeInfinite(base)) && !(exponent && mayBeInfinite(exponent));
+    return refineTyped({ t: "R", re: posBase && finite ? "pos" : "?" }, node);
+  }
+  return refineTyped(UNKNOWN_C, node);
+}
+
+let lastRootTyped: Typed = FREE;
+
+/** A fresh refused leaf: no word carries it, so no other route reads a bank for it. */
+function refusedLeaf(): Node {
+  taintCount += 1;
+  return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
+}
+
+/**
+ * The argument arcsin or arccos reads. A real is Im +0, the circuit's own
+ * reading. A complex value whose imaginary part is −0 is stamped (noteCutImag),
+ * and the library and the ball take the other bank from the stamp. A zero
+ * whose sign was not followed, on or past ±1, is refused: either bank could be
+ * the answer. Null means refuse.
+ */
+function cutArgument(t: Typed, node: Node): Node | null {
+  if (t.t !== "C" || isUnverified(node) || isExactUnsure(node)) return node;
+  const im = t.im;
+  if (im === "pos" || im === "neg" || im === "nz") return node;
+  const known = knownValue(node);
+  if (known && (!Number.isFinite(known.re) || !Number.isFinite(known.im))) return node;
+  if (known && known.re === 0) return node;
+  if (im === "+0") return cutImagOf(node) === null || cutImagOf(node) === 1 ? node : noteCutImag(node, 1);
+  if (im === "-0") return cutImagOf(node) === -1 ? node : noteCutImag(node, -1);
+  const iv = rangeOf(node).im;
+  if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  if (im === "x" && !imZero) return node;
+  const re = realBounds(node);
+  if (re && re.lo > -1 && re.hi < 1) return node;
+  if (!imZero) return cutImagOf(node) === 0 ? node : noteCutImag(node, 0);
+  return null;
+}
+
+/**
+ * The argument arcosh reads. acosh refuses an imaginary −0 on its cut x < 1
+ * (C4), and a stamped field such as −2 − 0i reaches it folded to the real −3
+ * in x − 1, whose ball and float are +0. Such a zero, or one whose sign was
+ * not followed, is refused here. Null means refuse.
+ */
+function acoshArgument(t: Typed, node: Node): Node | null {
+  if (t.t !== "C" || isUnverified(node) || isExactUnsure(node)) return node;
+  if (t.im !== "-0" && t.im !== "?" && t.im !== "x") return node;
+  const known = knownValue(node);
+  const iv = rangeOf(node).im;
+  if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  if (t.im === "x" && !imZero) return node;
+  const re = realBounds(node);
+  if (re && re.lo >= 1) return node;
+  if (t.im === "?" && !imZero) return cutImagOf(node) === 0 ? node : noteCutImag(node, 0);
+  return null;
+}
+
+/**
+ * The type a value keeps when it leaves the parser as a field or a stack row.
+ * A complex value with a real value is stamped with its imaginary zero, on a
+ * fresh node, so the next expression reads 2 − 0i and not the real 2.
+ */
+function stampLeaving(t: Typed, node: Node): Node {
+  if (t.t !== "C" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node)) return node;
+  const im = t.im;
+  if (im === "pos" || im === "neg" || im === "nz") return node;
+  const known = knownValue(node);
+  const range = rangeOf(node);
+  const reOff = known ? known.re !== 0 && Number.isFinite(known.re) : !!range.re && (range.re.lo > 0 || range.re.hi < 0);
+  const imZero = known ? known.im === 0 : range.im?.lo === 0 && range.im?.hi === 0;
+  if (!reOff || !imZero) return node;
+  const sign = im === "+0" ? 1 : im === "-0" ? -1 : 0;
+  return cutImagOf(node) === sign ? node : noteCutImag(node, sign);
+}
+
+/** A field's value. A complex field keeps the sign of its imaginary zero (stampLeaving). */
+export function compileField(source: string): Node {
+  lastRootTyped = FREE;
+  const node = compileExpression(source, {});
+  return stampLeaving(lastRootTyped, node);
+}
+
+/**
+ * The argument a key press reads. arcsin and arccos read the stack row's
+ * type (cutArgument), and arcosh refuses a −0 on its cut (acoshArgument);
+ * null refuses the press.
+ */
+export function keyArgument(name: string, arg: Node): Node | null {
+  const fn = UNARY_ALIAS[name] ?? name;
+  if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
+  if (fn !== "arcsin" && fn !== "arccos" && fn !== "artanh") return arg;
+  return cutArgument(nodeTyped(arg), arg);
+}
+
+/** A refused key press: a fresh leaf, so the refusal stays off shared nodes. */
+export function refusedKey(): Node {
+  return refusedLeaf();
 }
 
 /** The node each folded subexpression produced, for the parent's complex-zero guard. */
@@ -763,6 +1149,13 @@ function foldAstBuild(ast: Ast): Node {
   }
   if (ast.k === "call") {
     const args = ast.args.map(foldAst);
+    const fn = UNARY_ALIAS[ast.name] ?? ast.name;
+    const only = ast.args[0];
+    if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh" || fn === "artanh") && args.length === 1 && only && args[0]) {
+      const arg = fn === "arcosh" ? acoshArgument(typedOf.get(only) ?? FREE, args[0]) : cutArgument(typedOf.get(only) ?? FREE, args[0]);
+      if (!arg) return refusedLeaf();
+      args[0] = arg;
+    }
     return refuseFrom(args, applyNode(ast.name, args));
   }
   const left = foldAst(ast.args[0]);
@@ -811,15 +1204,27 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
       const leaf: Ast = { k: "n", node: literalNode(item.text) };
       const g = literalGaussian(item.text);
       if (g) leaves.set(leaf, g);
-      realLeaf.set(leaf, Number(item.text));
-      if (/^\d+$/.test(item.text.trim())) integerLeaf.add(leaf);
+      const trimmed = item.text.trim();
+      if (/^(?:inf|infinity|∞)$/i.test(trimmed)) {
+        realLeaf.set(leaf, Infinity);
+        nonFiniteLeaf.add(leaf);
+      } else {
+        realLeaf.set(leaf, Number(item.text));
+        const mant = trimmed.split(/[eE]/)[0] ?? "";
+        const neg = mant.startsWith("-");
+        literalSignLeaf.set(leaf, /[1-9]/.test(mant) ? (neg ? "neg" : "pos") : neg ? "-0" : "+0");
+      }
+      if (/^\d+$/.test(trimmed)) integerLeaf.add(leaf);
       stack.push(leaf);
       continue;
     }
     if (item.k === "const") {
       const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
       if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
-      if (item.name !== "i") realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
+      if (item.name !== "i") {
+        realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
+        literalSignLeaf.set(leaf, "pos");
+      }
       stack.push(leaf);
       continue;
     }
@@ -850,6 +1255,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   const root = stack.pop();
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
   const node = foldAst(root);
+  lastRootTyped = typedOf.get(root) ?? FREE;
   const exact = complexGaussian(root, leaves);
   if (exact) learn(node, { gaussian: exact });
   return keepComplexZero(root, node);

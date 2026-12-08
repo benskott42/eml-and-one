@@ -20,7 +20,7 @@ const AC5_ROWS: readonly Ac5Row[] = [
   { source: "asin(tanh((0.5)))", text: "0.480381079134", exactZero: "im" },
   { source: "asin(tanh((e)))", text: "1.439011315964", exactZero: "im" },
   { source: "sqrt(tan((3)))", text: "0.377553364538i", exactZero: "re" },
-  { source: "atanh(tan((1)))", text: "0.761726221781 − 1.570796326795i" },
+  { source: "atanh(tan((1)))", text: "0.761726221781 + 1.570796326795i" },
   { source: "asin((((0.3))^(0.5)))", text: "0.579639740364", exactZero: "im" },
   { source: "asin(ln((pi/2)))", text: "0.468538421745", exactZero: "im" },
   { source: "asin((((0.2))^(1)))", text: "0.20135792079", exactZero: "im" },

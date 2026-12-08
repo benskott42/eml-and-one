@@ -14,6 +14,40 @@ import mpmath as mp
 
 mp.mp.dps = 2500
 
+def _annex_g_asin(z):
+    """Annex G casin with +0 imaginary when the argument lies on the real axis."""
+    if isinstance(z, mp.mpf) or z.imag == 0:
+        x = z if isinstance(z, mp.mpf) else z.real
+        if x > 1:
+            return mp.mpc(mp.pi / 2, mp.acosh(x))
+        if x < -1:
+            return mp.mpc(-mp.pi / 2, mp.acosh(-x))
+        return mp.asin(x)
+    return mp.asin(z)
+
+
+def _annex_g_acos(z):
+    """Annex G cacos with +0 imaginary when the argument lies on the real axis."""
+    if isinstance(z, mp.mpf) or z.imag == 0:
+        x = z if isinstance(z, mp.mpf) else z.real
+        if x > 1:
+            return mp.mpc(0, -mp.acosh(x))
+        if x < -1:
+            return mp.mpc(mp.pi, -mp.acosh(-x))
+        return mp.acos(x)
+    return mp.acos(z)
+
+
+def _annex_g_atanh(z):
+    """Annex G catanh with +0 imaginary when the argument lies on the real axis."""
+    if isinstance(z, mp.mpf) or z.imag == 0:
+        x = z if isinstance(z, mp.mpf) else z.real
+        if abs(x) > 1:
+            return mp.mpc(mp.atanh(1 / x), mp.pi / 2)
+        return mp.atanh(x)
+    return mp.atanh(z)
+
+
 ENV = {
     "mpf": mp.mpf,
     "pi": mp.pi,
@@ -29,12 +63,12 @@ ENV = {
     "sinh": mp.sinh,
     "cosh": mp.cosh,
     "tanh": mp.tanh,
-    "asin": mp.asin,
-    "acos": mp.acos,
+    "asin": _annex_g_asin,
+    "acos": _annex_g_acos,
     "atan": mp.atan,
     "asinh": mp.asinh,
     "acosh": mp.acosh,
-    "atanh": mp.atanh,
+    "atanh": _annex_g_atanh,
 }
 
 

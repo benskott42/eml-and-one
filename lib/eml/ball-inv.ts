@@ -8,7 +8,9 @@ import type { InvFn } from "./facts";
  * disc are the ones in the stage-2 notes: mpmath's side, Hölder h(R) =
  * 2·asin(√(R/2)), and the Lipschitz constant |f′| ≤ (d₊ d₋)^(−1/2) or
  * (d₊ d₋)^(−1) for atanh. A part that is an exact rational multiple of π
- * carries q. An input with Im exactly −0 on a cut is refused.
+ * carries q. asin, acos, and atanh on a real cut follow C99 Annex G: Im +0 is the
+ * bank reached from above, and Im −0 is the bank reached from below.
+ * acosh still refuses an input with Im exactly −0 on a cut.
  *
  * Point values off a cut are computed at P+24 digits. The charged centre
  * error is 10^(8−P)·(1+|f|), which covers a correctly rounded evaluation
@@ -191,7 +193,7 @@ function piAt(P: number): Decimal {
 }
 
 /**
- * Enclosure of f on one rectangle. `refuse` is an Im −0 on a cut. `fallback`
+ * Enclosure of f on one rectangle. `refuse` is an Im −0 on an atanh or acosh cut. `fallback`
  * means the circuit walk should decide (the rectangle is outside these rules).
  */
 export function encloseInv(
@@ -225,12 +227,14 @@ export function encloseInv(
       return { kind: "balls", balls: [ball(partZero(false), partQ(QHALF))] };
     }
     if (x0.eq(1)) {
-      if (fn === "asin") return { kind: "balls", balls: [ball(partQ(QHALF), partZero(false))] };
-      if (fn === "acos" || fn === "acosh") return { kind: "balls", balls: [ball(partZero(false), partZero(false))] };
+      // Annex G: asin keeps the argument's imag sign; acos takes the opposite.
+      if (fn === "asin") return { kind: "balls", balls: [ball(partQ(QHALF), partZero(imNeg0))] };
+      if (fn === "acos") return { kind: "balls", balls: [ball(partZero(false), partZero(!imNeg0))] };
+      if (fn === "acosh") return { kind: "balls", balls: [ball(partZero(false), partZero(false))] };
     }
     if (x0.eq(-1)) {
-      if (fn === "asin") return { kind: "balls", balls: [ball(partQ(QNEGHALF), partZero(false))] };
-      if (fn === "acos") return { kind: "balls", balls: [ball(partQ(QONE), partZero(false))] };
+      if (fn === "asin") return { kind: "balls", balls: [ball(partQ(QNEGHALF), partZero(imNeg0))] };
+      if (fn === "acos") return { kind: "balls", balls: [ball(partQ(QONE), partZero(!imNeg0))] };
       if (fn === "acosh") return { kind: "balls", balls: [ball(partZero(false), partQ(QONE))] };
     }
   }
@@ -293,10 +297,12 @@ export function encloseInv(
   }
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
-  if (cut && imNeg0) return { kind: "refuse" };
+  // asin, acos, and atanh certify both imag signs of a real on the cut (Annex G).
+  // acosh still refuses Im exactly −0.
+  if (cut && imNeg0 && fn === "acosh") return { kind: "refuse" };
 
   if (cut && onReal) {
-    const side = cutValue(fn, x0, P);
+    const side = cutValue(fn, x0, P, imNeg0);
     if (!side) return { kind: "fallback" };
     const dPos = distDown(x0, y0, rx, ry, new Decimal(1));
     const dNeg = distDown(x0, y0, rx, ry, new Decimal(-1));
@@ -369,17 +375,17 @@ function cutValue(fn: InvFn, x0: Decimal, P: number, other = false): Side | null
       const mag = x.abs();
       const a = acoshReal(W, mag);
       const pos = x.gt(1);
-      const lower = pos !== other;
+      // Annex G G.6.2.2: asin(±x ± 0i) = ±π/2 ± i·arcosh(x). `other` is Im −0.
       const re = pos ? W.acos(0) : W.acos(0).neg();
-      const im = lower ? a.neg() : a;
+      const im = other ? a.neg() : a;
       return { v: { re, im }, e: charge(P, re, im) };
     }
     if (fn === "acos") {
       const a = acoshReal(W, x.abs());
       const pos = x.gt(1);
-      const lower = pos !== other;
+      // Annex G: acos(±x ± 0i) = {0 or π} ∓ i·arcosh(x). `other` is Im −0.
       const re = pos ? new W(0) : W.acos(-1);
-      const im = lower ? a : a.neg();
+      const im = other ? a : a.neg();
       return { v: { re, im }, e: charge(P, re, im) };
     }
     if (fn === "acosh") {
@@ -398,9 +404,8 @@ function cutValue(fn: InvFn, x0: Decimal, P: number, other = false): Side | null
     if (fn === "atanh") {
       const ratio = x.add(1).div(x.sub(1)).abs();
       const re = ratio.ln().div(2);
-      const pos = x.gt(1);
-      const lower = pos !== other;
-      const im = lower ? W.acos(0).neg() : W.acos(0);
+      // Annex G G.6.2.3: catanh(x ± 0i) = atanh(1/x) ± iπ/2 for |x| > 1.
+      const im = other ? W.acos(0).neg() : W.acos(0);
       return { v: { re, im }, e: charge(P, re, im) };
     }
   } catch {
@@ -416,8 +421,7 @@ function applyExact(fn: InvFn, x0: Decimal, v: C, rho: Decimal): InvBall {
   if (fn === "acos" && x0.lt(-1)) return ball(partQ(QONE), partBall(v.im, rho));
   if (fn === "acosh" && x0.gt(-1) && x0.lt(1)) return ball(partZero(false), partBall(v.im, rho));
   if (fn === "acosh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEG : QONE));
-  if (fn === "atanh" && x0.gt(1)) return ball(partBall(v.re, rho), partQ(QNEGHALF));
-  if (fn === "atanh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(QHALF));
+  if (fn === "atanh" && (x0.gt(1) || x0.lt(-1))) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEGHALF : QHALF));
   return disc(v, rho, null, null);
 }
 

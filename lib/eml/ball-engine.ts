@@ -3,7 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, cutImagOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { tMaxReal, tMinReal } from "./library";
 import { EmlLimitError, V, evaluateReport, onCircuitIsolate, precisionNoteOf, type Node } from "./node";
@@ -2527,7 +2527,7 @@ export function engineEnclose(
    * contains 0 is refused (the two banks differ by about 2·acosh|x|). On an
    * axis R is purely imaginary, so the real part of A is kept.
    */
-  const widenAsym = (cur: Ball, a: Ball, side: "U" | "L" | undefined): Ball => {
+  const widenAsym = (cur: Ball, a: Ball, side: "U" | "L" | undefined, negZeroStamp = false): Ball => {
     const gap = (v: Decimal, r: Decimal): Decimal => {
       const g = new DD(dn(v)).sub(new DU(r));
       return g.gt(0) ? g : zeroD;
@@ -2539,9 +2539,11 @@ export function engineEnclose(
     const imPos = a.im.v.gt(a.im.r);
     const imNeg = a.im.v.isNeg() && a.im.v.abs().gt(a.im.r);
     const im0 = isExactZero(a.im);
+    const imNeg0 = im0 && (a.im.v.isNeg() || negZeroStamp);
     const rePos = a.re.v.gt(a.re.r);
     const reNeg = a.re.v.isNeg() && a.re.v.abs().gt(a.re.r);
-    const ballSide: "U" | "L" | null = imNeg || (im0 && rePos) ? "U" : imPos || (im0 && reNeg) ? "L" : null;
+    const ballSide: "U" | "L" | null =
+      imNeg || (imNeg0 && (rePos || reNeg)) ? "U" : imPos || (im0 && !imNeg0 && (rePos || reNeg)) ? "L" : null;
     if (!ballSide || (side !== undefined && side !== ballSide)) fail("series-side");
     const m2 = new DD(m).mul(m);
     const num = new DU(1).add(new DU(1).div(m2));
@@ -2590,7 +2592,7 @@ export function engineEnclose(
         for (const a of args as Ball[]) {
           if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
           if (m.fn === "asinAsym") {
-            cur = widenAsym(cur, a, m.side);
+            cur = widenAsym(cur, a, m.side, cutImagOf(m.arg) === -1);
             continue;
           }
           const f = seriesEnclose(m.fn, { v: a.re.v, r: a.re.r }, { v: a.im.v, r: a.im.r }, P);
@@ -3116,6 +3118,18 @@ export function engineEnclose(
     }
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
+  /** A real whose imag sign is +0: a decimal, a rational, an integer, or a word on the real axis. */
+  const realPositiveZero = (n: Node, balls: Ball[]): boolean => {
+    if (n.type === "input" || n.type === "var") return false;
+    const stamp = cutImagOf(n);
+    if (stamp === -1 || stamp === 0) return false;
+    if (provenInteger(n) !== undefined) return true;
+    const f = factsOf(n);
+    if (f.integer !== undefined || f.decimal != null || f.rational != null || f.real === true) return true;
+    // A word-built real (exp, a power) is not one of those facts. Its balls sit
+    // on the axis, and a −0 among them is the negation of +0, not the other bank.
+    return balls.length > 0 && balls.every((b) => b.im.exact && b.im.v.isZero() && b.re.v.isFinite());
+  };
   /**
    * acosh of an exact real x < −1 follows the sign of an imaginary zero. Unary
    * minus leaves Im −0, whose value is the lower bank. That argument's ball is
@@ -3133,11 +3147,50 @@ export function engineEnclose(
       return false;
     }
   };
+  /**
+   * A parser stamp of Im −0, or of a zero whose sign was not followed, under
+   * the argument (library.ts noteCutImag). The stamped node is a fresh 1 times
+   * the real, so its ball and its float are the promotion +0: acoshImagNegZero
+   * cannot see that sign. A field x = −2 − 0i reaches acosh(x − y) this way.
+   */
+  const stampedSign = (arg: Node): boolean => {
+    const seen = new Set<Node>();
+    const stack: Node[] = [arg];
+    while (stack.length && seen.size < 20_000) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      const stamp = cutImagOf(n);
+      if (stamp === -1 || stamp === 0) return true;
+      if (n.type === "eml") stack.push(n.a, n.b);
+    }
+    return stack.length > 0;
+  };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
-    const args = memo.get(m.arg);
+    let args = memo.get(m.arg);
     if (!args) return null;
     if (m.fn === "acosh" && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
+    // acosh refuses Im −0 on its cut (C4). A stamped −0 under a real-axis
+    // argument is that sign, which the ball no longer carries.
+    if (m.fn === "acosh" && args.some((a) => a.im.exact && a.im.v.isZero()) && stampedSign(m.arg)) fail("acosh-sign");
+    // A real is Im +0. Its word carries both imag zeros, including a word that
+    // is not a decimal, a rational, or an integer. Certifying both banks hulls
+    // them, and keeping only −0 is the lower bank. A lone −0 stays: that
+    // operand is the other bank. An input or a variable keeps the sign it was
+    // given. A real minus an imaginary +0 is stamped −0: the ball's +0 is the
+    // promotion, not that sign.
+    if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh") {
+      const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
+      const stamp = cutImagOf(m.arg);
+      if (stamp === 0 && args.some((a) => isExactZero(a.im) && a.re.v.abs().gte(1))) fail("cut-sign");
+      if (stamp === -1) {
+        args = args.map((b) => (isExactZero(b.im) ? { ...b, im: NEG_ZERO } : b));
+      } else if (realPositiveZero(m.arg, args)) {
+        const upper = args.filter((b) => !negZero(b));
+        if (upper.length > 0 && upper.length < args.length) args = upper;
+      }
+    }
     const out: Ball[] = [];
     for (const a of args) {
       const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
@@ -3191,8 +3244,9 @@ export function engineEnclose(
           continue;
         }
         const templ = invOf(invs[0] as InvMeaning);
-        // A cut the template will not certify (Im exactly −0) falls through to the
-        // gate walk. The walk is the round-10 enclosure, which had no wrong certificate.
+        // atanh and acosh refuse Im exactly −0 on a cut and fall through to the
+        // gate walk. asin and acos certify that sign (Annex G). The walk is the
+        // round-10 enclosure, which had no wrong certificate.
         if (Array.isArray(templ)) {
           put(n, templ);
           continue;

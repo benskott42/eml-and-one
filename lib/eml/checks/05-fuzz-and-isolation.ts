@@ -660,7 +660,7 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL asin variable 3+4i", asinVarGot, asinVarExact);
       }
       both("asin above the cut", "arcsin(2+1e-18*i)", Math.PI / 2, Math.acosh(2), 1e-5);
-      both("asin(1e6)", "arcsin(1e6)", Math.PI / 2, -Math.acosh(1e6), 1e-6);
+      both("asin(1e6)", "arcsin(1e6)", Math.PI / 2, Math.acosh(1e6), 1e-6);
       const asinTiny = evaluate(compileExpression("arcsin(1e-300)", {}));
       const asinTinyExact = exactEvaluate(compileExpression("arcsin(1e-300)", {}));
       if (!relClose(asinTiny, c(1e-300), 1e-9) || !exactClose(asinTinyExact, "1e-300", 0, 12)) {
@@ -669,7 +669,8 @@ const checks: CheckModule[] = [
       both("asinh(i)", "asinh(i)", 0, Math.PI / 2, 1e-9);
       both("asinh(-i)", "asinh(-i)", 0, -Math.PI / 2, 1e-9);
       both("asinh(-1e6 i)", "asinh(-1e6*i)", -Math.acosh(1e6), -Math.PI / 2, 1e-6);
-      both("artanh(2)", "artanh(2)", Math.log(3) / 2, -Math.PI / 2, 1e-6);
+      // Annex G: a real argument beyond the cut has +0 imaginary (catanh(2+0i) = atanh(1/2) + i*pi/2).
+      both("artanh(2)", "artanh(2)", Math.log(3) / 2, Math.PI / 2, 1e-6);
       both("sinh tiny imag", "sinh(1e-10*i)", 0, 1e-10, 1e-8);
       const atanhTiny = evaluate(compileExpression("artanh(1e-20)", {}));
       if (!relClose(atanhTiny, c(1e-20), 1e-6)) {
@@ -680,7 +681,7 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL arccos(1)", acosOne);
       }
       both("arccos(-1)", "arccos(-1)", Math.PI, 0, 1e-8);
-      both("arccos(1e8)", "arccos(1e8)", 0, Math.acosh(1e8), 1e-5);
+      both("arccos(1e8)", "arccos(1e8)", 0, -Math.acosh(1e8), 1e-5);
       const subCancel = evaluate(compileExpression("1-(1-2^-52)", {}));
       const subOther = evaluate(compileExpression("(1-2^-52)-1", {}));
       const subSum = evaluate(compileExpression("1-(1+2^-52)", {}));

@@ -56,6 +56,8 @@ export type Wire =
       cz?: 1;
       /** Sign of a refused zero product certain as a final value (facts.ts terminalZeroSign). */
       tz?: -1 | 1;
+      /** Imaginary-zero sign the parser stamped (facts.ts cutImagOf). */
+      iz?: -1 | 0 | 1;
       /** Built from a ln 0, pole, or division by 0: an ∞ − ∞ here can be the value. */
       inf?: 1;
       /**

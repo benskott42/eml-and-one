@@ -31,7 +31,7 @@ const KEPT: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /** Residues of exact 0 (and a real value's imaginary part): still a bound, now from 480 digits. */
-const STILL_BOUND = ["(2^0.5)^2-2", "acos(pi/3)"];
+const STILL_BOUND = ["(2^0.5)^2-2"];
 
 const shown = (r: ExactReport) => (r.unverified ? `refused ${r.ballReason}` : reportText(r).replace(/​/g, ""));
 const app = (source: string) => ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000, deadline: performance.now() + 60_000 });

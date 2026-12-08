@@ -20,6 +20,8 @@ import sys
 
 import mpmath as mp
 
+import oracle
+
 DIGITS = 640
 DPS = 2500
 CONFIRM_DPS = 2550
@@ -40,12 +42,12 @@ ENV = {
     "sinh": mp.sinh,
     "cosh": mp.cosh,
     "tanh": mp.tanh,
-    "asin": mp.asin,
-    "acos": mp.acos,
+    "asin": oracle._annex_g_asin,
+    "acos": oracle._annex_g_acos,
     "atan": mp.atan,
     "asinh": mp.asinh,
     "acosh": mp.acosh,
-    "atanh": mp.atanh,
+    "atanh": oracle._annex_g_atanh,
 }
 NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_])")
 

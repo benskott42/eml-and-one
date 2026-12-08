@@ -247,8 +247,8 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL 1/0", divPos);
       }
 
-      check("arcsin(2)", evaluate(compileExpression("arcsin(2)", {})), c(Math.PI / 2, -1.3169578969248166), 1e-6);
-      check("arccos(2)", evaluate(compileExpression("arccos(2)", {})), c(0, 1.3169578969248166), 1e-6);
+      check("arcsin(2)", evaluate(compileExpression("arcsin(2)", {})), c(Math.PI / 2, 1.3169578969248166), 1e-6);
+      check("arccos(2)", evaluate(compileExpression("arccos(2)", {})), c(0, -1.3169578969248166), 1e-6);
 
       const hugeQuotient = evaluate(compileExpression("1e308/2", {}));
       if (Math.abs(hugeQuotient.re - 5e307) > 1e-6 * 5e307 || hugeQuotient.im !== 0) {

@@ -15,7 +15,7 @@ import {
   unaryNode,
 } from "@/lib/eml/library";
 import { EmlError, type Node, circuitStats } from "@/lib/eml/node";
-import { compileExpression } from "@/lib/eml/parse";
+import { compileField } from "@/lib/eml/parse";
 import { opNoteText } from "@/lib/eml/opNotes";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 
@@ -41,7 +41,7 @@ export function readScalar(text: string, field: "x" | "y" | "z"): Node {
     return scalarNode(trimmed);
   } catch {
     try {
-      return compileExpression(trimmed, {});
+      return compileField(trimmed);
     } catch (err) {
       if (err instanceof EmlError) throw new EmlError(`In ${field}: ${err.message}`);
       throw err;
