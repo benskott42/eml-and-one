@@ -202,6 +202,10 @@ const checkModule: CheckModule = {
       expect(`typed ${src} x=-1`, typed(src, "-1", "0"), "0");
       expectLoaded(src, "refused", { x: "-1" });
     }
+    for (const src of ["(1/(inf*i))^(i*0)", "(i/inf)^(0*i)"]) {
+      expect(`typed ${src}`, typed(src), "refused");
+      expectLoaded(src, "refused");
+    }
   },
 };
 

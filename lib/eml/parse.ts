@@ -52,6 +52,8 @@ import {
   literalNode,
   userAdd,
   userSub,
+  isUnsignedZero,
+  refuseUnsignedZero,
   userNeg,
   unaryBuilders,
 } from "./library";
@@ -659,6 +661,8 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   if (!anyTainted) return out;
   if (ast.k === "bin" && ast.name === "^") {
+    // An unsigned zero raised to a complex zero (e.g. (1/(inf*i))^(i*0)) is NaN, not 1.
+    if (tainted[1] && isUnsignedZero(parts[0] as Node)) return refuseUnsignedZero(parts[1] as Node);
     // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
     if (outZero) {
       complexZeros.add(ast);

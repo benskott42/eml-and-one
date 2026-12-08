@@ -276,7 +276,10 @@ const unsignedZero = memo(() => {
   unsignedZeros.add(node);
   return node;
 });
-function refuseUnsignedZero(other?: Node): Node {
+export function isUnsignedZero(node: Node): boolean {
+  return unsignedZeros.has(node);
+}
+export function refuseUnsignedZero(other?: Node): Node {
   const indet = naiveIndeterminate(programNode("-inf"));
   return markUnverified(other && hasVar(other) ? rawMul(indet, other) : indet);
 }
@@ -2072,15 +2075,8 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
-  // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
-  // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
-  // An infinite base (ln(0)^0) keeps the word and stays undefined.
-  // −0 is that zero too: IEEE pow(0, −0) is 1, and 0^−0 printed undefined.
-  // A past-cap power of ten has a decade and no float range, so provenFinite
-  // missed it and (tan(atan(10^(−400))))^0 stayed the power word.
-  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && finitePowerBase(a)) return recognized(ONE);
   if (unsignedZeros.has(a)) {
-    if (exactZero(b) || signedZero(b) || zeroExponents.has(b)) return recognized(ONE);
+    if (!isComplexZero(b) && (exactZero(b) || signedZero(b))) return recognized(ONE);
     if (!hasVar(b) && !isUnverified(b) && !isExactUnsure(b) && !dependsOnUnverified(b)) {
       const exp = integerExponent(b);
       if (exp !== null && exp > BigInt(0)) return a;
@@ -2089,6 +2085,13 @@ export function tPow(a: Node, b: Node): Node {
     }
     return markMaybeInfinite(refuseUnsignedZero(b), a, b);
   }
+  // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
+  // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
+  // An infinite base (ln(0)^0) keeps the word and stays undefined.
+  // −0 is that zero too: IEEE pow(0, −0) is 1, and 0^−0 printed undefined.
+  // A past-cap power of ten has a decade and no float range, so provenFinite
+  // missed it and (tan(atan(10^(−400))))^0 stayed the power word.
+  if ((exactZero(b) || signedZero(b) || zeroExponents.has(b)) && finitePowerBase(a)) return recognized(ONE);
   // (−0)^b. A positive odd integer keeps −0; every other positive real exponent is +0.
   // A negative odd integer of −0 is −∞; every other negative real exponent is +∞.
   // The power word evaluates exp(b·ln(−0)) and loses the sign, so (−0)^(−1) printed +∞.
