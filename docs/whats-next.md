@@ -28,7 +28,6 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
    a word with its own pole at a finite field (`arctan(x)` at `x = −i` reads `∞` for `−∞i`),
    and the sign of a zero result at a `+0` field (`−x` at `x = 0`
    reads `0` for `−0`).
-   A needless refusal: typed `cos(x)` at `x = 0` says "couldn't verify" though `cos(0)` is `1`.
 1. **Remove the legacy point engine.** Stage 1 is done (#197): checks judge the ball engine, and
    check 216 lists what still imports the old one; that list may only shrink.
 2. **Display wording for tiny parts.** `asin(cosh(10^-236·(1+i)))` prints
