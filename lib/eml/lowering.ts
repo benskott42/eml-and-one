@@ -1144,7 +1144,13 @@ function moderate(a: Node, b: Node): boolean {
 function buildSub(a: Node, b: Node, kFrom: Node = b): Node {
   const range = subRange(a, b);
   const rb = rangeOf(b);
-  if (provenInteger(b) === BigInt(0)) return a;
+  if (provenInteger(b) === BigInt(0)) {
+    // 0·10^400 is an unverified integer 0: the factor is past the float, so the
+    // product is not a certified identity. Returning the minuend certified
+    // 5 − (0·10^400) as 5, and πi + (0·10^400) as πi.
+    if (isUnverified(b) || isExactUnsure(b) || dependsOnUnverified(b)) return unverifiedResult();
+    return a;
+  }
   if (isNegInf(rb) || poleSignOf(b) !== null) return finish(naiveSub(a, b), range);
   const tiny = scaledTinySub(a, b);
   if (tiny) return tiny;
@@ -1310,12 +1316,18 @@ function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
   return rememberSub(buildSub(a, b, kFrom), a, b);
 }
 
+/** Negating an uncertified integer 0 must not become a clean integer 0. */
+function refusedInt(node: Node, src: Node): Node {
+  if (isUnverified(src) || isExactUnsure(src) || dependsOnUnverified(src)) return markUnverified(node);
+  return node;
+}
+
 function safeNeg(b: Node): Node {
   const size = extent(b);
   const ib = provenInteger(b);
   if (size && size.im < Math.PI - CUT_MARGIN && size.re < REAL_CAP) {
     const node = applyProgram("minus", { x: b });
-    if (ib !== undefined) return attachInt(node, -ib);
+    if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
     const range = rangeOf(b);
     if (range.re && range.im) {
       const re = widen(-range.re.hi, -range.re.lo);
@@ -1325,7 +1337,7 @@ function safeNeg(b: Node): Node {
     return node;
   }
   const node = rawMul(oneNeg(), b);
-  if (ib !== undefined) return attachInt(node, -ib);
+  if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
   const range = rangeOf(b);
   if (range.re && range.im) {
     const re = widen(-range.re.hi, -range.re.lo);

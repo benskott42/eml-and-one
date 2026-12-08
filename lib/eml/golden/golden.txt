@@ -164,7 +164,7 @@ expr: ln(-2-10^(-130)*i) | exact: 0.69314718056 − 3.14159265359i | exact-notes
 expr: ln(-2-10^(-20)*i) | exact: 0.69314718056 − 3.14159265359i | exact-notes: certified,ln0 | float: 0.69314718056 + 3.14159265359i | float-notes: ln0,near-cut,differs-from-exact | press: 365+ | round-trip: OK
 expr: ln(0) | exact: −∞ | exact-notes: singular:uses ln 0 = −∞,ln0 | float: −∞ | float-notes: singular:uses ln 0 = −∞,ln0 | press: 13 | round-trip: OK
 expr: ln(0)-1 | exact: −∞ | exact-notes: singular:uses ln 0 = −∞,ln0 | float: −∞ | float-notes: singular:uses ln 0 = −∞,ln0 | press: 13 | round-trip: OK
-expr: ln(0)^(-1) | exact: 0 | exact-notes: certified | float: 0 | float-notes:  | press: 7 | round-trip: OK
+expr: ln(0)^(-1) | exact: −0 | exact-notes: certified | float: −0 | float-notes:  | press: N/A | round-trip: OK
 expr: ln(0)^(-2) | exact: 0 | exact-notes: certified | float: 0 | float-notes:  | press: 7 | round-trip: OK
 expr: ln(0)^2 | exact: ∞ | exact-notes: singular:uses ln 0 = −∞,ln0 | float: ∞ | float-notes: singular:uses ln 0 = −∞,ln0 | press: 47+ | round-trip: OK
 expr: ln(0)^3 | exact: −∞ | exact-notes: singular:uses ln 0 = −∞,ln0 | float: −∞ | float-notes: singular:uses ln 0 = −∞,ln0 | press: 61+ | round-trip: OK

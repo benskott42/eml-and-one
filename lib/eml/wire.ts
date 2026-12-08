@@ -7,7 +7,7 @@ export type Wire =
   /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
   | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
-  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; inf?: 1; cz?: 1 }
+  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; nzr?: 1; nzi?: 1; inf?: 1; cz?: 1 }
   | {
       i: number;
       k: "E";
@@ -116,8 +116,8 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       if (frame.n.type === "one") tokens.push(frame.n === ONE ? { i, k: "1" } : { i, k: "1", own: 1 });
       else if (frame.n.type === "var") tokens.push({ i, k: "v", n: frame.n.name });
       else if (frame.n.type === "input") {
-        // JSON drops Infinity, which is how the fresh worker receives a circuit.
-        // PostMessage keeps it, and nfr/nfi say the same thing either way.
+        // JSON drops Infinity and the sign of zero. The fresh worker receives the
+        // circuit that way. PostMessage keeps both, and nfr/nfi/nzr/nzi say the same.
         const re = frame.n.value.re;
         const im = frame.n.value.im;
         const token: Wire = {
@@ -129,8 +129,10 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
         };
         if (re === Infinity) token.nfr = 1;
         else if (re === -Infinity) token.nfr = -1;
+        else if (Object.is(re, -0)) token.nzr = 1;
         if (im === Infinity) token.nfi = 1;
         else if (im === -Infinity) token.nfi = -1;
+        else if (Object.is(im, -0)) token.nzi = 1;
         packFacts(frame.n, token);
         tokens.push(token);
       }
@@ -269,8 +271,8 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
     if (tok.k === "1") nodes[tok.i] = tok.own ? freshOne() : ONE;
     else if (tok.k === "v") nodes[tok.i] = V(tok.n);
     else if (tok.k === "in") {
-      const re = tok.nfr === 1 ? Infinity : tok.nfr === -1 ? -Infinity : tok.re;
-      const im = tok.nfi === 1 ? Infinity : tok.nfi === -1 ? -Infinity : tok.im;
+      const re = tok.nzr === 1 ? -0 : tok.nfr === 1 ? Infinity : tok.nfr === -1 ? -Infinity : tok.re;
+      const im = tok.nzi === 1 ? -0 : tok.nfi === 1 ? Infinity : tok.nfi === -1 ? -Infinity : tok.im;
       // A finite input leaf is shared by its value. A signless or refused mark must not
       // reach every other −0.
       const node = tok.cz || tok.unver || tok.xu ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
