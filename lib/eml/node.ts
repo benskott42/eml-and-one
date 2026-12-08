@@ -1,4 +1,5 @@
 import { type C, C1, eml } from "./complex";
+import { privateZero, realPlusZero, wordReadsZeroSign } from "./field-sign";
 import { dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
@@ -132,6 +133,13 @@ export function E(a: Node, b: Node): Node {
   if (dependsOnUnverified(a) || dependsOnUnverified(b)) noteDependsUnverified(node);
   cons.set(key, new WeakRef(node));
   released.register(node, key);
+  return node;
+}
+
+/** Un-consed eml node: same children, distinct identity so per-result marks never poison shared nodes. */
+export function freshE(a: Node, b: Node): Node {
+  const node: Node = Object.freeze({ type: "eml", id: nextId++, a, b });
+  if (dependsOnUnverified(a) || dependsOnUnverified(b)) noteDependsUnverified(node);
   return node;
 }
 
@@ -830,21 +838,26 @@ function fieldMayBeInfinite(field: Node): boolean {
 
 /**
  * A program word read with the x, y and z field circuits in place. A word has no
- * builder to guard it, so one that reads a zero with untracked signed parts (i·0)
- * is refused: ln of it printed −∞ + πi. Exact mode also refuses one that reads an
+ * builder to guard it. A complex zero (i·0) is refused only where the result reads
+ * its sign: ln of it printed −∞ + πi, and a sum or a negative factor would print one
+ * sign of two. A sign-insensitive word (2^(i·0), (i·0)·1) keeps the gates' value.
+ * A real +0 multiplied or divided by a negative, or negated, is refused too: the
+ * gates print +0 where IEEE says −0. Exact mode also refuses one that reads an
  * infinite field: its gates have none of the notes a typed sum or product gets, so
  * x + 1 at x = 1/0 printed −∞i. It also refuses one that reads a −0 field: the gates
  * do not carry that sign the way the builders do, so 1/x at x = −0 printed ∞.
  */
 export function substituteFields(root: Node, bindings: Record<string, Node>): Node {
   return isolateCircuit(() => {
-    let signless = false;
     let infinite = false;
     let negativeZero = false;
+    let complexZero = false;
+    let plusZero = false;
     const out = walkPost<Node>(root, (n, a, b) => {
       if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
         const bound = substitute(n, bindings);
-        if (isComplexZero(bound)) signless = true;
+        if (isComplexZero(bound)) complexZero = true;
+        else if (realPlusZero(bound)) plusZero = true;
         if (fieldMayBeInfinite(bound)) infinite = true;
         // Every −0 a field can spell is this leaf. −10^(−400) is not one, though float reads −0.
         if (bound.type === "input" && Object.is(bound.value.re, -0) && bound.value.im === 0) negativeZero = true;
@@ -855,7 +868,24 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     });
     // The word that is only the variable is the field's own circuit.
     if (root.type !== "eml") return out;
-    if (signless) return markUnverified(out);
+    // The integer 0 program also sits inside constants. The sign check splices a
+    // private leaf so those constants are not mistaken for the field, then throws
+    // that copy away. The word that is evaluated is `out`, with the real field.
+    if (complexZero || plusZero) {
+      const complexZeros = new Set<Node>();
+      const plusZeros = new Set<Node>();
+      const zeros = new Map<Node, Node>();
+      const analysis = walkPost<Node>(root, (n, a, b) => {
+        if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
+          const bound = privateZero(substitute(n, bindings), zeros);
+          if (isComplexZero(bound)) complexZeros.add(bound);
+          else if (realPlusZero(bound)) plusZeros.add(bound);
+          return bound;
+        }
+        return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
+      });
+      if (wordReadsZeroSign(analysis, complexZeros, plusZeros)) return markUnverified(out);
+    }
     return infinite || negativeZero ? markExactUnsure(out) : out;
   });
 }
