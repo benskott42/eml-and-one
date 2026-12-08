@@ -1263,7 +1263,7 @@ export function domainSub(a: Node, b: Node, kFrom: Node = b): Node {
 }
 
 /** True when a later field can still make this node infinite. Folding a − a would drop that variable. */
-function mentionsVariable(node: Node): boolean {
+export function mentionsVariable(node: Node): boolean {
   const seen = new Set<Node>();
   const stack: Node[] = [node];
   while (stack.length) {

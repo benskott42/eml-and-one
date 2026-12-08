@@ -1,5 +1,6 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
 import { screenReading, type ExactEngine } from "../../../components/calculator/exactEngine";
+import { pressBinary } from "../../../components/calculator/operands";
 import { shareTarget } from "../../../components/calculator/shareUrl";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
@@ -13,11 +14,13 @@ import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
- * x − x at x = ∞ is indeterminate. Typing refuses. The loaded word used to fold
- * the subtraction while x was still a variable, so the word was the constant 0
- * and the loaded, loaded-wire, and share-loaded routes certified 0.
- * A loaded word that still mentions x refuses an infinite field. A finite field
- * still certifies 0.
+ * W7: x − x at ±∞, ±∞i, ±1/0, ln(0) is indeterminate. Typing refuses. The loaded
+ * word used to fold the subtraction while x was still a variable, so the word was
+ * the constant 0 and the loaded, loaded-wire, and share-loaded routes certified 0.
+ * Keeping the subtraction in the word refuses infinite fields while preserving 0
+ * for finite fields, and field-sign.ts treats self-subtraction `sub(a, a)` as a
+ * zero source so wrapped neighbors (negation, negative scaling, odd/negative
+ * powers, 0−(x−x), etc.) never certify a wrong zero or infinity sign.
  */
 
 const engine: ExactEngine = { ballExactReport, exactPayload };
@@ -62,6 +65,11 @@ function shareLoaded(item: Entry, x: string): string {
   });
   return screen(opened.target ?? opened.node);
 }
+function keySubXX(x: string): Node {
+  const load = (): Entry => entry(nodeFromRpn(["x"]), "x", "exact", {}, { x: readScalar(x, "x") });
+  const p = pressBinary("sub", load(), load());
+  return p.target ?? p.node;
+}
 
 const checkModule: CheckModule = {
   id: 247,
@@ -71,21 +79,65 @@ const checkModule: CheckModule = {
       if (got !== want) ctx.fail("FAIL check 247", label, "got", got, "want", want);
     };
 
-    const inf = loadedEntry("x-x", "inf");
-    const infNode = inf.target ?? inf.node;
-    expect("typed x-x x=inf", app(compileSubmission("x-x", "inf", "2").node), "refused");
-    expect("loaded x-x x=inf", app(infNode), "refused");
-    expect("loaded-wire x-x x=inf", wireOf(infNode), "refused");
-    expect("share-loaded x-x x=inf", shareLoaded(inf, "inf"), "refused");
-
     // The constant 0 word does not mention x. The subtraction has to stay in the word.
-    const word = inf.source && "prog" in inf.source ? inf.source.prog : "";
+    const word = wordOf("x-x");
     if (!word.includes("x")) ctx.fail("FAIL check 247 word dropped x", word);
 
-    // Finite x − x is still 0. The fold is sound once the field is a finite value.
-    const finite = loadedEntry("x-x", "2");
-    expect("loaded x-x x=2", app(finite.target ?? finite.node), "0");
-    expect("typed x-x x=2", app(compileSubmission("x-x", "2", "2").node), "0");
+    // W7: x − x refuses at every infinite/singular field on typed, loaded, loaded-wire, share-loaded, and keys.
+    for (const infField of ["inf", "-inf", "i*inf", "-i*inf", "1/0", "-1/0", "ln(0)"]) {
+      const item = loadedEntry("x-x", infField);
+      const node = item.target ?? item.node;
+      expect(`typed x-x x=${infField}`, app(compileSubmission("x-x", infField, "2").node), "refused");
+      expect(`loaded x-x x=${infField}`, app(node), "refused");
+      expect(`loaded-wire x-x x=${infField}`, wireOf(node), "refused");
+      expect(`share-loaded x-x x=${infField}`, shareLoaded(item, infField), "refused");
+      expect(`keys x-x x=${infField}`, app(keySubXX(infField)), "refused");
+      expect(`keys-wire x-x x=${infField}`, wireOf(keySubXX(infField)), "refused");
+    }
+
+    // Finite x − x still certifies 0 across typed, loaded, loaded-wire, and keys.
+    for (const finField of ["2", "0", "1+i"]) {
+      const item = loadedEntry("x-x", finField);
+      const node = item.target ?? item.node;
+      expect(`typed x-x x=${finField}`, app(compileSubmission("x-x", finField, "2").node), "0");
+      expect(`loaded x-x x=${finField}`, app(node), "0");
+      expect(`loaded-wire x-x x=${finField}`, wireOf(node), "0");
+      expect(`keys x-x x=${finField}`, app(keySubXX(finField)), "0");
+    }
+
+    // Wrapped neighbors at finite x must never certify the wrong zero or infinity sign.
+    for (const [src, xVal] of [
+      ["-(x-x)", "2"],
+      ["-(x-x)", "0"],
+      ["-(x-x)", "1+i"],
+      ["(x-x)*(-1)", "2"],
+      ["(x-x)*(-1)", "0"],
+      ["(-2)*(x-x)", "2"],
+      ["(-2)*(x-x)", "1+i"],
+      ["-(0-(x-x))", "2"],
+      ["-(0-(x-x))", "1+i"],
+      ["(-(x-x))^3", "2"],
+      ["(-(x-x))^(-1)", "2"],
+      ["-(((x+1)-(x+1)))", "-2"],
+    ] as const) {
+      const item = loadedEntry(src, xVal);
+      const node = item.target ?? item.node;
+      expect(`loaded ${src} x=${xVal}`, app(node), "refused");
+      expect(`loaded-wire ${src} x=${xVal}`, wireOf(node), "refused");
+    }
+
+    // Sign-safe wrapped neighbors still certify at finite real x and refuse at ∞.
+    for (const [src, finWant] of [
+      ["0-(x-x)", "0"],
+      ["(x-x)+0", "0"],
+      ["cos(x-x)", "1"],
+      ["exp(x-x)", "1"],
+    ] as const) {
+      const fin = loadedEntry(src, "2");
+      expect(`loaded ${src} x=2`, app(fin.target ?? fin.node), finWant);
+      const inf = loadedEntry(src, "inf");
+      expect(`loaded ${src} x=inf`, app(inf.target ?? inf.node), "refused");
+    }
 
     // Neighbor: the same cancellation inside a sum, not the bare variable.
     const sum = loadedEntry("(x+1)-(x+1)", "inf");
