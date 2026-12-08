@@ -9,7 +9,7 @@
  *
  * Usage:
  *   npx tsx tools/ball-measure/measure.ts --corpus golden|open|fuzz [--seeds 1,2] [--count 750] [--shard k/n]
- *     [--ball as-is|pure] [--no-today] --json out.json
+ *     [--ball as-is|pure|engine] [--no-today] --json out.json
  * Then:
  *   python tools/ball-measure/compare.py out.json [more.json ...]
  */
@@ -210,6 +210,10 @@ function runToday(src: string) {
 }
 
 const f = flags(process.argv.slice(2));
+if (f.ball !== "as-is" && f.ball !== "pure" && f.ball !== "engine") {
+  console.error(`measure.ts: unknown --ball ${f.ball} (as-is, pure, or engine)`);
+  process.exit(1);
+}
 /** as-is: lib/eml/exact-ball.ts. pure: the same file with builder facts ignored (see pure.ts). */
 const ballEnclose = f.ball === "pure" ? pureBallEnclose() : ballEncloseAsIs; // unused for --ball engine
 let cases: Case[] = f.corpus === "golden" ? goldenCases(ROOT) : f.corpus === "open" ? openCases() : fuzzCases(f.count, f.seeds);
