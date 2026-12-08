@@ -66,11 +66,13 @@ const checkModule: CheckModule = {
     const neg = loaded("1/(x*y)", "2i", "-0");
     const negText = cert(ballExactReport(neg, {}, { maxNodes: 80_000 }));
     if (negText !== "refused") ctx.fail("FAIL check 246 neg zero field", negText);
-    // i·(+0) is four signed zeros. That div stays the zero-sign refusal.
-    // The power word is the filed certificate, covered above.
+    // i·(+0): the ball product is four signed zeros. Annex G (G.5.1) keeps it the
+    // imaginary +0, so the div is −∞i, as at (2i, 0) above. #216 stores that zero as
+    // one +0+0i marked imaginary, and the reciprocal reads the factor signs. The div
+    // may certify −∞i or refuse; a real ∞ is wrong.
     const four = loaded("1/(x*y)", "i", "0");
     const fourText = cert(ballExactReport(four, {}, { maxNodes: 80_000 }));
-    if (fourText !== "refused") ctx.fail("FAIL check 246 four-sign div", fourText);
+    if (fourText !== "refused" && fourText !== "−∞i") ctx.fail("FAIL check 246 four-sign div", fourText);
     // The share link reloads the same word. The headline must survive that route.
     const word = wordOf("1/(x*y)");
     const shared = entry(nodeFromRpn(word.split("")), word, "exact", {}, { x: readScalar("2i", "x"), y: readScalar("0", "y") });

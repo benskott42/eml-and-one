@@ -9,6 +9,8 @@ import {
   endInteger,
   decadeOf,
   hiddenUnderflow,
+  isMarkedAbs,
+  markAbsModulus,
   integerQuotient,
   isLostTiny,
   isNegationPair,
@@ -37,6 +39,7 @@ import {
   tagInteger,
   rawDiv,
   rawMul,
+  realDivSign,
   tagReal,
   tagExact,
   tagNear,
@@ -46,9 +49,9 @@ import {
   installIntegerBuilder,
   markExactInt,
 } from "./lowering";
-import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
-import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
+import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -211,6 +214,7 @@ function expGates(t: Node): Node {
 }
 
 export function tLn(t: Node): Node {
+  if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
   const plus = factsOf(t).builtFrom?.onePlus;
   const minus = factsOf(t).builtFrom?.oneMinus;
   // ln(1+x) = x − x²/2 + … . Keep the leading term once the next term is past 478 digits (decade ≤ −479).
@@ -237,6 +241,8 @@ export function tLn(t: Node): Node {
   if (provenInteger(t) === BigInt(0)) {
     markInfiniteSource(node);
     bareSafe.add(node);
+  } else if (certifiedZeroSign(t) !== null) {
+    markInfiniteSource(node);
   }
   // ln of an imaginary infinity is not the real infinity the log word prints.
   if (oddDirection(t)) return markUnverified(markMaybeInfinite(node, t));
@@ -264,7 +270,19 @@ export const tZero = memo(() => tagReal(programNode("0"), 0));
  * Used for finite / (±∞i) and non-real / (±∞) so exact mode certifies 0 while
  * multiplying by −1 or negating does not certify a real −0.
  */
-const unsignedZero = memo(() => E(programNode("-inf"), ONE));
+const unsignedZeros = new WeakSet<Node>();
+const unsignedZero = memo(() => {
+  const node = E(programNode("-inf"), ONE);
+  unsignedZeros.add(node);
+  return node;
+});
+export function isUnsignedZero(node: Node): boolean {
+  return unsignedZeros.has(node);
+}
+export function refuseUnsignedZero(other?: Node): Node {
+  const indet = naiveIndeterminate(programNode("-inf"));
+  return markUnverified(other && hasVar(other) ? rawMul(indet, other) : indet);
+}
 
 /**
  * Odd functions and cos(x)−1 drop a relative x². That term is past 480 digits
@@ -613,6 +631,7 @@ function tSubBuild(a: Node, b: Node): Node {
 }
 
 export function tNeg(b: Node): Node {
+  if (unsignedZeros.has(b)) return b;
   const dir = directionOf(b);
   if (dir) {
     if (bareSafeInfinity(b)) bareSafe.add(dir.magnitude);
@@ -753,9 +772,23 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (zeros) return zeros;
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
-    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
-    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
-    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
+    // (+0) + (−0) is +0, and (+0) − (+0) is +0. a + 0 is a only when a's real part
+    // cannot be −0, and 0 − b is −b only when b's real part cannot be +0. Any other
+    // operand keeps the sum, whose sign the engine reads from the operands. An infinity
+    // passes through: its printed value has no zero part to sign.
+    // tAdd and tSub fold the same identities, so the kept sum is the sub word itself.
+    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) {
+      if (sub || certainInfinity(a) || realPartNotZeroOfSign(a, -1)) return a;
+      return addPositiveZero(a, b);
+    }
+    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (certainInfinity(b) || realPartNotZeroOfSign(b, -1)) return b;
+      return addPositiveZero(b, a);
+    }
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (certainInfinity(b) || realPartNotZeroOfSign(b, 1)) return tNeg(b);
+      return tSub(a, b);
+    }
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
@@ -792,11 +825,7 @@ export function tInv(b: Node): Node {
   // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
   // reciprocal flipped. A real directed infinity, a pole, a certified zero, or
   // an imaginary π-difference zero (+0i) takes the same path as 1/x.
-  const dir = directionOf(b);
-  if (dir) {
-    const quarter = ((dir.quarter % 4) + 4) % 4;
-    if (quarter === 0 || quarter === 2) return tDiv(ONE, b);
-  }
+  if (unsignedZeros.has(b) || directionOf(b)) return tDiv(ONE, b);
   const ang = factsOf(b).angle;
   if (poleSignOf(b) !== null || certifiedZeroSign(b) !== null || (ang?.unit === "imag" && ang.q.n === BigInt(0))) {
     return tDiv(ONE, b);
@@ -804,11 +833,78 @@ export function tInv(b: Node): Node {
   return rawDiv(ONE, b);
 }
 
+const hasVarCache = new WeakMap<Node, boolean>();
+
+function hasVar(node: Node): boolean {
+  const cached = hasVarCache.get(node);
+  if (cached !== undefined) return cached;
+  const stack: Node[] = [node];
+  while (stack.length > 0) {
+    const cur = stack[stack.length - 1]!;
+    if (hasVarCache.has(cur)) {
+      stack.pop();
+      continue;
+    }
+    if (cur.type === "var") {
+      hasVarCache.set(cur, true);
+      stack.pop();
+    } else if (cur.type !== "eml") {
+      hasVarCache.set(cur, false);
+      stack.pop();
+    } else {
+      const a = hasVarCache.get(cur.a);
+      const b = hasVarCache.get(cur.b);
+      if (a === undefined || b === undefined) {
+        if (a === undefined) stack.push(cur.a);
+        if (b === undefined) stack.push(cur.b);
+      } else {
+        hasVarCache.set(cur, a || b);
+        stack.pop();
+      }
+    }
+  }
+  return hasVarCache.get(node) ?? false;
+}
+
 /** A certified finite real, zero included, that is not refused and not marked as maybe infinite. */
 function finiteReal(node: Node): boolean {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node) || mayBeInfinite(node) || nonFiniteFactor(node)) return false;
   if (certifiedZeroSign(node) !== null) return true;
   return factorIsReal(node) && (realSigns.has(node) || provenFinite(node));
+}
+
+/** A certified infinity, real or directed. A node that only may be infinite is not one. */
+function certainInfinity(node: Node): boolean {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return false;
+  return realInfinitySign(node) !== null || directionOf(node) !== null;
+}
+
+/**
+ * node + (+0), kept on the circuit. (−0) + (+0) is +0, so this is not node when node
+ * may be −0. It is built as 0 − (−node), which is +0 for either zero and node
+ * otherwise. node − (−0) would need a −0 constant, and a word prints that as 0.
+ */
+function addPositiveZero(node: Node, zero: Node): Node {
+  return tSub(zero, tNeg(node));
+}
+
+/**
+ * The real part is certified not to be a zero of this sign: a certified zero of the
+ * other sign, a nonzero real with a certified sign, or a known value off 0 on the real
+ * axis. An unbound variable is none of these: its field may be 0, and a field such as
+ * −i has a real −0. The fold that needs this is otherwise the wrong signed zero.
+ */
+function realPartNotZeroOfSign(node: Node, sign: -1 | 1): boolean {
+  if (hasVar(node) || isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return false;
+  const zero = certifiedZeroSign(node);
+  if (zero !== null) return zero !== sign;
+  if (nonzeroRealSign(node) !== null) return true;
+  const facts = factsOf(node);
+  if (facts.imaginaryUnit || (facts.imagRational && facts.imagRational.n !== BigInt(0))) return 1 !== sign;
+  const known = knownValue(node);
+  if (!known || !Number.isFinite(known.re)) return false;
+  if (known.re !== 0) return true;
+  return (Object.is(known.re, -0) ? -1 : 1) !== sign;
 }
 
 function exactZero(node: Node): boolean {
@@ -1279,6 +1375,20 @@ export function isZeroExponent(node: Node): boolean {
   return zeroExponents.has(node);
 }
 
+/**
+ * 0 times a factor whose sign is certain but which is not a ranged real (10^309,
+ * (3·π)/2). The product stays refused, exactly as refuseZeroProduct builds it, so
+ * every builder, key and word that reads it refuses: a word reading a signed zero
+ * has the paths a plain 0 has, and some print the wrong sign (1/(x/y) at
+ * y = −0·10^400 printed 0 for −0). Only its own report, as the root, prints the
+ * recorded sign (ball-report.ts).
+ */
+function terminalZero(a: Node, b: Node, other: Node, sign: -1 | 1): Node {
+  const node = refuseZeroProduct(a, b, other);
+  if (isComplexZero(a) || isComplexZero(b) || isUnverified(other) || isExactUnsure(other) || dependsOnUnverified(other)) return node;
+  return markTerminalZero(node, sign);
+}
+
 function refuseZeroProduct(a: Node, b: Node, other: Node): Node {
   const node = markUnverified(rawMul(a, b));
   if (provenFinite(other)) zeroExponents.add(node);
@@ -1394,6 +1504,26 @@ export function tMul(a: Node, b: Node): Node {
 }
 
 function tMulBuild(a: Node, b: Node): Node {
+  // An unsigned 0 from finite/(±∞i) or pure-imag/(±∞) multiplied by a proven finite
+  // non-variable stays unsigned 0 rather than certifying a real −0; otherwise refuse
+  // so loaded words with a variable binding cannot certify a real −0.
+  if (unsignedZeros.has(a) || unsignedZeros.has(b)) {
+    const uZero = unsignedZeros.has(a) ? a : b;
+    const other = unsignedZeros.has(a) ? b : a;
+    if (
+      unsignedZeros.has(other) ||
+      (!hasVar(other) &&
+        provenFinite(other) &&
+        !nonFiniteFactor(other) &&
+        !mayBeInfinite(other) &&
+        !isUnverified(other) &&
+        !isExactUnsure(other) &&
+        !dependsOnUnverified(other))
+    ) {
+      return uZero;
+    }
+    return refuseUnsignedZero(other);
+  }
   // 0 · ∞ is indeterminate. A known −∞ is not a finite negative factor, so it must not become −0.
   if ((certifiedZeroSign(a) !== null && nonFiniteFactor(b)) || (certifiedZeroSign(b) !== null && nonFiniteFactor(a))) {
     const pole = nonFiniteFactor(a) ? a : b;
@@ -1431,7 +1561,18 @@ function tMulBuild(a: Node, b: Node): Node {
       // +0 times a certified positive real, a cap-erased tiny, or a pure
       // imaginary factor. cos(0) multiplies 0 by i and needs that +0.
       if (sign === 1 && zSign === 1 && (factorIsReal(other) || pureImagFactor(other))) return tZero();
-      if (!factorIsReal(other)) return refuseZeroProduct(a, b, other);
+      if (!factorIsReal(other)) {
+        // 10^309 is a proven integer whose float range overflowed, so it is not
+        // a ranged real. The sign is the integer's. Integer 0 is not this: it is
+        // already a ranged +0, and a negative integer must not certify as +0.
+        const n = provenInteger(other);
+        if (n !== undefined && n !== BigInt(0)) return terminalZero(a, b, other, zSign === (n < BigInt(0) ? -1 : 1) ? 1 : -1);
+        // (3·π)/2 has no stored range: combine keeps a quotient unknown without a
+        // float reading. The enclosure is still a positive real, so 0 times it is +0.
+        const q = quotientFactorSign(other);
+        if (q !== null) return terminalZero(a, b, other, zSign === q ? 1 : -1);
+        return refuseZeroProduct(a, b, other);
+      }
       // sign(0·a) = sign(a) for a certified real.
       if (sign !== null) return zSign === sign ? tZero() : negativeZero();
       // realFactorSign is null. The enclosure does not decide the sign, whether
@@ -1456,6 +1597,26 @@ function tMulBuild(a: Node, b: Node): Node {
   const turned = (inf: Node, quarter: number | null) =>
     (quarter === 1 || quarter === 3) && !directionOf(inf) && (nonFiniteFactor(inf) || mayBeInfinite(inf)) && offAxisInfinity(floatOf(inf));
   if (turned(a, quarterB) || turned(b, quarterA)) {
+    return markUnverified(markInfiniteSource(rawMul(a, b)));
+  }
+  // An infinity with no recorded direction, times an axis factor. The product
+  // word prints a real ∞ for a non-real one ((x/y)·1 at x = cos(2)·i, y = −0
+  // printed ∞ for ∞i), and drops the sign of a −∞ on the left ((x/y)·1 at
+  // x = −1/0, y = 1 printed ∞). Only a float reading of +∞ on the left, or a
+  // real ±∞ on the right, keeps the word. So does ±∞ beside a finite nonzero
+  // imaginary part (ln(−∞)·2): the engine scales that one at the root.
+  const kept = (v: { re: number; im: number } | null, left: boolean) =>
+    !v ||
+    (Number.isFinite(v.re) && Number.isFinite(v.im)) ||
+    (v.im === 0 && (v.re === Infinity || (!left && v.re === -Infinity))) ||
+    (Math.abs(v.re) === Infinity && Number.isFinite(v.im) && v.im !== 0);
+  const undirected = (inf: Node, quarter: number | null, left: boolean) =>
+    quarter !== null &&
+    !directionOf(inf) &&
+    !((quarter === 0 || quarter === 2) && poleSignOf(inf) !== null) &&
+    (nonFiniteFactor(inf) || mayBeInfinite(inf)) &&
+    !kept(floatOf(inf), left);
+  if (undirected(a, quarterB, true) || undirected(b, quarterA, false)) {
     return markUnverified(markInfiniteSource(rawMul(a, b)));
   }
   const product = propagateMulSeriesError(derive("mul", carryTinyScale(rawMul(a, b), a, b, "mul"), a, b), a, b);
@@ -1630,6 +1791,20 @@ function propagateMulSeriesError(out: Node, a: Node, b: Node): Node {
 /** Operands of a quotient word, so a series-error check can read them after the float magnitude underflows. */
 const divOperands = new WeakMap<Node, { num: Node; den: Node }>();
 
+/** Sign of a real quotient, or of the negation of one. Null when the enclosure does not decide. */
+function quotientFactorSign(node: Node): -1 | 1 | null {
+  const of = (part: Node): -1 | 1 | null => {
+    const ops = divOperands.get(part);
+    return ops ? realDivSign(ops.num, ops.den) : null;
+  };
+  const direct = of(node);
+  if (direct !== null) return direct;
+  const neg = factsOf(node).builtFrom?.negOf ?? factsOf(node).builtFrom?.negationOf;
+  if (!neg) return null;
+  const inner = of(neg);
+  return inner === null ? null : inner === 1 ? -1 : 1;
+}
+
 /** Drop the recorded quotient operands. The load-bearing harness calls this; nothing else does. */
 export function suspendDivOperands(node: Node): { restore: () => void; stripped: boolean } {
   const prev = divOperands.get(node);
@@ -1723,16 +1898,39 @@ export function tDiv(a: Node, b: Node): Node {
 }
 
 function tDivBuild(a: Node, b: Node): Node {
+  // Dividing by an unsigned 0 (from finite/(±∞i) or pure-imag/(±∞)) cannot certify
+  // a real ±∞; dividing an unsigned 0 by a proven finite nonzero or infinity stays
+  // unsigned 0 rather than certifying a real −0.
+  if (unsignedZeros.has(b)) return markMaybeInfinite(refuseUnsignedZero(a), a, b);
+  if (unsignedZeros.has(a)) {
+    const dirDen = directionOf(b);
+    const poleDen = dirDen ? null : realInfinitySign(b);
+    if (
+      !hasVar(b) &&
+      !isUnverified(b) &&
+      !isExactUnsure(b) &&
+      !dependsOnUnverified(b) &&
+      (dirDen ||
+        poleDen !== null ||
+        (provenFinite(b) &&
+          !mayBeInfinite(b) &&
+          (nonzeroRealSign(b) !== null || factorQuarter(b) === 1 || factorQuarter(b) === 3)))
+    ) {
+      return a;
+    }
+    return markMaybeInfinite(refuseUnsignedZero(b), a, b);
+  }
   // A finite numerator over a directed infinity is 0. The quotient word can
   // leave a signed zero in the opposite direction. Over ±∞, a real numerator
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
-  // certified is refused; a non-real one keeps the 0.
+  // certified is refused; a non-real one keeps the 0. A recorded real pole such as
+  // 1/(−0) is the same real infinity: x²/(1/(−x)) at x = 0 is +0/(−∞) = −0.
   const dirB = directionOf(b);
-  const poleB = dirB ? null : poleSignOf(b);
+  const poleB = dirB ? null : realInfinitySign(b);
   if (
     (dirB || poleB !== null) &&
     !directionOf(a) &&
-    poleSignOf(a) === null &&
+    realInfinitySign(a) === null &&
     provenFinite(a) &&
     !isUnverified(a) &&
     !isExactUnsure(a) &&
@@ -1803,7 +2001,8 @@ function tDivBuild(a: Node, b: Node): Node {
   // the quotient: rewriting it overflows.
   const u = expArgument(a);
   const v = expArgument(b);
-  if (u && v && moderateExponent(u) && moderateExponent(v)) return tExp(tSub(u, v));
+  // An abs word is an exponential too. Rewriting it as its exponent leaves ±z.
+  if (u && v && moderateExponent(u) && moderateExponent(v) && !isMarkedAbs(a) && !isMarkedAbs(b)) return tExp(tSub(u, v));
   const quotient = integerQuotient(a, b);
   if (quotient) return propagateDivSeriesError(quotient, a, b);
   const divided = derive("div", carryTinyScale(rawDiv(a, b), a, b, "div"), a, b);
@@ -1876,6 +2075,16 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
+  if (unsignedZeros.has(a)) {
+    if (!isComplexZero(b) && (exactZero(b) || signedZero(b))) return recognized(ONE);
+    if (!hasVar(b) && !isUnverified(b) && !isExactUnsure(b) && !dependsOnUnverified(b)) {
+      const exp = integerExponent(b);
+      if (exp !== null && exp > BigInt(0)) return a;
+      const rb = exactRationalOf(b);
+      if (rb && rb.n > BigInt(0)) return a;
+    }
+    return markMaybeInfinite(refuseUnsignedZero(b), a, b);
+  }
   // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
   // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
   // An infinite base (ln(0)^0) keeps the word and stays undefined.
@@ -1942,6 +2151,7 @@ export function tPow(a: Node, b: Node): Node {
       const turn = Number((exp % BigInt(4) + BigInt(4)) % BigInt(4));
       const q = ((((quarter % 4) + 4) % 4) * turn) % 4;
       if (q === 2) return negativeZero();
+      if (q === 1 || q === 3) return unsignedZero();
       return tZero();
     }
     if (dir) return noteFn(markUnverified(markInfiniteSource(applyProgram("pow", { x: a, y: b }))), "pow", a, b);
@@ -2114,6 +2324,7 @@ function sameFloat(x: number, q: Rational): boolean {
 }
 
 export function tSqrt(t: Node): Node {
+  if (unsignedZeros.has(t)) return t;
   const v = t.type === "input" ? t.value : approxValue(t);
   // sqrt(−∞) is +∞i. The principal value has a non-negative real part, as sqrt(−1) = +i.
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.
@@ -2931,8 +3142,25 @@ export function tAvg(a: Node, b: Node): Node {
 }
 
 function tAbs(t: Node): Node {
+  // abs(−0) is +0. −0 < 0 is false, so the sign test would return the −0 leaf.
+  if (certifiedZeroSign(t) !== null) return tZero();
   const known = approxValue(t);
   const re = rangeOf(t).re;
+  const im = rangeOf(t).im;
+  if (
+    known &&
+    (known.im === 0 || Object.is(known.im, -0)) &&
+    Object.is(known.re, -0) &&
+    provenReal(t) &&
+    re &&
+    re.lo === 0 &&
+    re.hi === 0 &&
+    im &&
+    im.lo === 0 &&
+    im.hi === 0
+  ) {
+    return tZero();
+  }
   // x or −x only for a sign the range holds.
   if (known && known.im === 0 && re && provenReal(t) && (known.re < 0 ? re.hi <= 0 : re.lo >= 0)) return known.re < 0 ? tNeg(t) : t;
   return tSqrt(tSqr(t));
@@ -2947,26 +3175,154 @@ function refuseComplex(t: Node, name: string): void {
 }
 
 /**
- * |x| for a real x: x or −x when the value is known, else √(x · x) (for a variable,
- * `Eml.AppOps.abs_real_correct`). A value with a proved imaginary part is refused.
+ * The long negation word (`APP_WORDS.neg`), not the short `minus` program.
+ * Two of them around √(z · z) are still ±z on the gates, and the shape is not
+ * a square root a user wrote, so the ball engine can read it as |z|.
+ */
+const ABS_NEG_WORD = "111111111E1EEEE11EEEE1EExE1EE1E";
+const absNegTemplate = memo(() => nodeFromCompact(ABS_NEG_WORD));
+
+function absShape(t: Node): Node {
+  const neg = (n: Node) => substitute(absNegTemplate(), { x: n });
+  const node = neg(neg(tSqrt(tSqr(t))));
+  markAbsModulus(node);
+  return node;
+}
+
+/**
+ * |x| for a real x. A proved real is x, −x, or √(x · x). A proved imaginary part
+ * is refused. Anything else — a variable, a widened −i, a division, a non-integer
+ * power — is the abs word. Its gates are still ±z; the ball engine reads that
+ * shape as the real modulus.
  */
 export function tAbsReal(t: Node): Node {
   refuseComplex(t, "abs");
-  return tAbs(t);
+  if (provenReal(t)) return tAbs(t);
+  const node = absShape(t);
+  // An operand that may be infinite and is not a proved real: the engine reads the
+  // abs word only for a finite operand, and the gates are ±z. abs(∞i) printed ∞i,
+  // and ln of it ∞ + iπ/2. Refuse rather than certify that. A certified real ±∞
+  // (inf, −inf, a signed pole) keeps main's reading.
+  if (mayBeInfinite(t) || isNonfiniteNode(t) || nonFiniteFactor(t) || realInfinitySign(t) !== null || directionOf(t) !== null) {
+    if (realInfinitySign(t) !== null && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return tAbs(t);
+    return markUnverified(markInfiniteSource(node));
+  }
+  if (isUnverified(t) || dependsOnUnverified(t)) return markUnverified(node);
+  if (isExactUnsure(t)) return markExactUnsure(node);
+  return node;
+}
+
+/**
+ * A finite real point whose value is safe to return as min or max.
+ * Certified ±0 come from the sign, not from `knownValue`: a computed point
+ * whose float is −0 is not a sign this engine will stand behind.
+ * Returns −0 for a certified negative zero, and null when the node is not
+ * that kind of point (a variable, a complex, an interval).
+ */
+function realExtremePoint(n: Node): number | null {
+  if (isUnverified(n) || isExactUnsure(n) || dependsOnUnverified(n)) return null;
+  const z = certifiedZeroSign(n);
+  if (z === -1) return -0;
+  if (z === 1) return 0;
+  if (!provenReal(n)) return null;
+  const v = knownValue(n);
+  if (!v || !Number.isFinite(v.re) || v.im !== 0 || Object.is(v.im, -0) || v.re === 0) return null;
+  return v.re;
+}
+
+/**
+ * IEEE min/max when both operands are known real points. The formula's |a − b|
+ * is the real absolute value, and that maps both zeros to +0, so min(+0, −0)
+ * and max(−0, −0) came out as +0. −0 is below +0: min takes −0 if either
+ * argument is −0, and max takes −0 only when both are.
+ */
+/**
+ * A certified −0 that min or max produced, as its own leaf rather than the shared
+ * −0 leaf. abs of it reads the real modulus, +0 (|−0| = +0), on every route.
+ */
+function extremeNegZero(): Node {
+  return freshInput({ re: -0, im: 0 }, "-0");
+}
+
+function handedExtreme(node: Node): Node {
+  return certifiedZeroSign(node) === -1 ? extremeNegZero() : node;
+}
+
+function pickExtreme(a: Node, b: Node, which: "min" | "max"): Node | null {
+  const ar = realExtremePoint(a);
+  const br = realExtremePoint(b);
+  if (ar === null || br === null) return null;
+  if (ar === 0 && br === 0) {
+    const neg = which === "min" ? Object.is(ar, -0) || Object.is(br, -0) : Object.is(ar, -0) && Object.is(br, -0);
+    return neg ? extremeNegZero() : tZero();
+  }
+  if (ar < br) return which === "min" ? handedExtreme(a) : handedExtreme(b);
+  if (br < ar) return which === "min" ? handedExtreme(b) : handedExtreme(a);
+  return handedExtreme(which === "min" ? a : b);
+}
+
+function extremeFormula(a: Node, b: Node, which: "min" | "max"): Node {
+  return which === "min" ? tHalfOf(tSub(tAdd(a, b), tAbs(tSub(a, b)))) : tHalfOf(tAdd(tAdd(a, b), tAbs(tSub(a, b))));
+}
+
+/**
+ * The formula on two distinct variables. A known range or an identical operand
+ * folds it (a − a is 0, so min(z, z) became z, and a complex 1/(−i) took a
+ * shorter sum). Those folds are the real absolute value, and on a complex
+ * operand they certify a principal square root. Splicing the operands into the
+ * unspecialized word keeps the shape the enclosure recognizes.
+ */
+let canonMin: Node | null = null;
+let canonMax: Node | null = null;
+onCircuitIsolate(() => {
+  canonMin = null;
+  canonMax = null;
+});
+
+function canonicalExtreme(which: "min" | "max"): Node {
+  const cached = which === "min" ? canonMin : canonMax;
+  if (cached) return cached;
+  const built = extremeFormula(V("x"), V("y"), which);
+  if (which === "min") canonMin = built;
+  else canonMax = built;
+  return built;
+}
+
+function unspecializedExtreme(a: Node, b: Node, which: "min" | "max"): Node {
+  if (provenReal(a) && provenReal(b)) return extremeFormula(a, b, which);
+  if (a.type === "var" && b.type === "var" && a !== b) return extremeFormula(a, b, which);
+  const node = substitute(canonicalExtreme(which), { x: a, y: b });
+  if (
+    mayBeInfinite(a) ||
+    mayBeInfinite(b) ||
+    isNonfiniteNode(a) ||
+    isNonfiniteNode(b) ||
+    nonFiniteFactor(a) ||
+    nonFiniteFactor(b) ||
+    realInfinitySign(a) !== null ||
+    realInfinitySign(b) !== null ||
+    directionOf(a) !== null ||
+    directionOf(b) !== null
+  ) {
+    return markUnverified(markInfiniteSource(node));
+  }
+  if (isUnverified(a) || isUnverified(b) || dependsOnUnverified(a) || dependsOnUnverified(b)) return markUnverified(node);
+  if (isExactUnsure(a) || isExactUnsure(b)) return markExactUnsure(node);
+  return node;
 }
 
 /** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */
 export function tMinReal(a: Node, b: Node): Node {
   refuseComplex(a, "min");
   refuseComplex(b, "min");
-  return tHalfOf(tSub(tAdd(a, b), tAbs(tSub(a, b))));
+  return pickExtreme(a, b, "min") ?? unspecializedExtreme(a, b, "min");
 }
 
 /** max(a, b) = (a + b + |a − b|)/2 for real a, b (`Eml.AppMinMax.max_real_correct`). */
 export function tMaxReal(a: Node, b: Node): Node {
   refuseComplex(a, "max");
   refuseComplex(b, "max");
-  return tHalfOf(tAdd(tAdd(a, b), tAbs(tSub(a, b))));
+  return pickExtreme(a, b, "max") ?? unspecializedExtreme(a, b, "max");
 }
 
 export function tHypot(a: Node, b: Node): Node {

@@ -245,11 +245,15 @@ function pad(iv: Iv, by: number): Iv {
 
 function outLo(x: number): number {
   if (!Number.isFinite(x)) return x;
+  // An exact zero has no magnitude to widen, and −0 − 0 stays −0.
+  if (x === 0) return x;
   return x - ulp(x);
 }
 
 function outHi(x: number): number {
   if (!Number.isFinite(x)) return x;
+  // −0 + 0 is +0. Widening an exact −0 must not add the other sign.
+  if (x === 0) return x;
   return x + ulp(x);
 }
 
@@ -435,7 +439,12 @@ function expRange(range: Range): Range {
 
 function lnRange(range: Range): Range {
   if (range.re && range.im && range.re.lo === 0 && range.re.hi === 0 && range.im.lo === 0 && range.im.hi === 0) {
-    return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    if (!Object.is(range.re.lo, -0) && !Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    }
+    if (Object.is(range.re.lo, -0) && Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: Math.PI, hi: outHi(Math.PI) } };
+    }
   }
   // Float64's pi is below pi, so the closed interval is rounded outward.
   return { re: null, im: { lo: -outHi(Math.PI), hi: outHi(Math.PI) } };
@@ -582,6 +591,25 @@ function quotientIv(num: Iv | null, den: Iv): Iv | null {
   return widen(lo, hi);
 }
 
+/**
+ * Sign of a/b when the quotient enclosure is a finite real that does not
+ * straddle 0. Nothing is recorded: a stored non-real quotient made
+ * 0·((cos 2·i)/1) a certified +0, and a stored real one changed cancellation
+ * circuits whose exact value was already 0.
+ */
+export function realDivSign(num: Node, den: Node): -1 | 1 | null {
+  const quotient = ivDiv(rangeOf(num), rangeOf(den));
+  const re = quotient.re;
+  const im = quotient.im;
+  if (!re || !im || im.lo !== 0 || im.hi !== 0) return null;
+  if (!Number.isFinite(re.lo) || !Number.isFinite(re.hi)) return null;
+  if (re.lo > 0) return 1;
+  if (re.hi < 0) return -1;
+  if (Object.is(re.lo, -0) && Object.is(re.hi, -0)) return -1;
+  if (re.lo === 0 && re.hi === 0) return 1;
+  return null;
+}
+
 /** a/b, part by part for a real b, else a·conj(b)/|b|². */
 function ivDiv(a: Range, b: Range): Range {
   if (!a.re || !a.im || !b.re || !b.im) return UNKNOWN;
@@ -675,12 +703,33 @@ export function naiveSub(a: Node, b: Node): Node {
 }
 
 /**
+ * The abs word is two long negations around √(z·z). Each negation is an
+ * exponential, so peeling that node leaves √(z·z), which is ±z. The mark is
+ * the node absShape built, so a subtraction can keep it instead of its exponent.
+ */
+const absModuli = new WeakSet<Node>();
+
+/** The node `absShape` just built. */
+export function markAbsModulus(n: Node): void {
+  absModuli.add(n);
+}
+
+/** True when this node is an abs word built in this process. */
+export function isMarkedAbs(n: Node): boolean {
+  return absModuli.has(n);
+}
+
+/**
  * naiveSub when a = exp(H) as a word (mul, div, and sqrt end in an exp):
  * sub(a, b) = eml(ln a, exp b), and exp(ln(exp H)) = exp H on every branch,
  * so eml(H, exp b) is the same value and eight tokens shorter.
+ * An abs word is also an exponential. Peeling that minuend drops the modulus
+ * and leaves ±z, so the subtraction stays and the engine still reads |z|.
+ * A product that merely contains an abs word is still peeled: sin and atan
+ * need that exponent.
  */
 function subOfExp(a: Node, b: Node): Node {
-  if (a.type === "eml" && a.a && a.b.type === "one") {
+  if (a.type === "eml" && a.a && a.b.type === "one" && !isMarkedAbs(a)) {
     const { range, int } = rawSubRange(a, b);
     return setRange(E(a.a, E(b, ONE)), range, int);
   }
@@ -1140,8 +1189,11 @@ function buildSub(a: Node, b: Node, kFrom: Node = b): Node {
   if (provenInteger(b) === BigInt(0)) {
     // 0·10^400 is an unverified integer 0: the factor is past the float, so the
     // product is not a certified identity. Returning the minuend certified
-    // 5 − (0·10^400) as 5, and πi + (0·10^400) as πi.
-    if (isUnverified(b) || isExactUnsure(b) || dependsOnUnverified(b)) return unverifiedResult();
+    // 5 − (0·10^400) as 5, and πi + (0·10^400) as πi; returning an unverified
+    // minuend (terminalZero) certified (−0·10^400) + 0 as −0 instead of +0.
+    if (isUnverified(a) || isUnverified(b) || isExactUnsure(a) || isExactUnsure(b) || dependsOnUnverified(a) || dependsOnUnverified(b)) {
+      return unverifiedResult();
+    }
     return a;
   }
   if (isNegInf(rb) || poleSignOf(b) !== null) return finish(naiveSub(a, b), range);
@@ -1319,26 +1371,28 @@ function refusedInt(node: Node, src: Node): Node {
 function safeNeg(b: Node): Node {
   const size = extent(b);
   const ib = provenInteger(b);
+  const refused = isUnverified(b) || isExactUnsure(b) || dependsOnUnverified(b);
   if (size && size.im < Math.PI - CUT_MARGIN && size.re < REAL_CAP) {
     const node = applyProgram("minus", { x: b });
-    if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+    // Negating a certified +0 produces −0: never attach integer 0n (which marks +0) to it.
+    if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
     const range = rangeOf(b);
     if (range.re && range.im) {
       const re = widen(-range.re.hi, -range.re.lo);
       const im = widen(-range.im.hi, -range.im.lo);
-      if (re && im) return setRange(node, { re, im });
+      if (re && im) return refusedInt(setRange(node, { re, im }), b);
     }
-    return node;
+    return refusedInt(node, b);
   }
   const node = rawMul(oneNeg(), b);
-  if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+  if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
   const range = rangeOf(b);
   if (range.re && range.im) {
     const re = widen(-range.re.hi, -range.re.lo);
     const im = widen(-range.im.hi, -range.im.lo);
-    if (re && im) return setRange(node, { re, im });
+    if (re && im) return refusedInt(setRange(node, { re, im }), b);
   }
-  return node;
+  return refusedInt(node, b);
 }
 
 const powersOfTen = new Map<number, Node>();

@@ -17,8 +17,8 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
-import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
+import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, input, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;
@@ -253,7 +253,8 @@ function isPermanentFailure(reason: string): boolean {
     reason === "missingVar" ||
     reason === "indeterminate" ||
     reason === "nonfinite" ||
-    reason === "overflow"
+    reason === "overflow" ||
+    reason === "minmax"
   );
 }
 
@@ -263,6 +264,10 @@ function isPermanentFailure(reason: string): boolean {
  * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
  */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
+  // A refused zero product whose sign is certain (library.ts terminalZero), read as the
+  // root itself: 0·10^400 is +0. Anything built on it stays refused.
+  const zeroSign = terminalZeroSign(root);
+  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
@@ -273,6 +278,12 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   if (first < 0) first = BALL_LADDER.length - 1;
   let ln0 = false;
   let reason = "undecided";
+  // abs of a non-real value refused the modulus. The gate walk of that word is ±z,
+  // so it is not a second opinion and must not be printed.
+  let absBlocked = false;
+  // A word walk of a circuit that holds an abs word failed. Its gate walk is ±z,
+  // so that walk is not a second opinion. A later precision of the word walk still runs.
+  let absGate = false;
   // The branch-cut note (the point report's nearCut): a finite result whose imaginary part
   // is within 10^(−6) of ±π and came from ln on the negative real axis. It is read after
   // the decision, by a separate gate walk, so it changes no value and no certificate.
@@ -290,22 +301,42 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // Two sound enclosures of the same circuit: with the operation words applied directly
   // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
   // need. Each certificate is proved on its own, so the first one that decides is printed.
-  // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
-  // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  // zero-sign means a sign reader used a zero the word does not sign. The gate walk
+  // rebuilds that zero as +0 and would certify the other sign or the upper bank, so it is not a second opinion.
+  // zero-unknown means the word walk found an exact 0 whose sign no path proves. A
+  // later walk may still show a part is not 0, but its own exact 0 is no better signed:
+  // the gate walk keeps whichever sign its last gate made. So after it, an all-zero
+  // result refuses.
+  // infinite-product means a product met an infinity no limit rule decides. The gates keep
+  // only its real direction ((x/0)·1 at x = i printed ∞ for ∞i), so they are not one either.
+  // minmax means an operand is off the real axis. The same gates are the principal
+  // square root of the real formula, and they would certify a complex value.
   let signBlocked = false;
+  let zeroUnknown = false;
+  let minmaxBlocked = false;
+  const unsignedZero = (balls: BallOut[]): boolean =>
+    zeroUnknown && balls.length > 0 && balls.every((b) => b.re.exact && b.re.v.isZero() && b.im.exact && b.im.v.isZero());
   for (const words of [true, false]) {
-    if (signBlocked) break;
+    if (absBlocked || signBlocked || minmaxBlocked || (!words && absGate)) break;
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason === "zero-sign") {
-          signBlocked = true;
-          break;
-        }
+        if (enc.reason === "abs") absBlocked = true;
+        if (enc.reason === "abs-gate") absGate = true;
+        // inf-sign: a real ±∞ times a ball the word cannot sign. The gates rebuild that
+        // product and may keep the wrong sign, so they are not a second opinion either.
+        if (enc.reason === "zero-sign" || enc.reason === "inf-sign" || enc.reason === "infinite-product") signBlocked = true;
+        if (enc.reason === "minmax") minmaxBlocked = true;
+        if (absBlocked || signBlocked || minmaxBlocked) break;
+        if (enc.reason === "zero-unknown") zeroUnknown = true;
         if (isPermanentFailure(enc.reason)) break;
         continue;
+      }
+      if (unsignedZero(enc.balls)) {
+        reason = "zero-unknown";
+        break;
       }
       ln0 = ln0 || enc.ln0;
       const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
@@ -325,7 +356,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
   // after both normal enclosures refuse, so a row they decide is unchanged.
-  if (!signBlocked && performance.now() <= deadline) {
+  if (!absBlocked && !signBlocked && !minmaxBlocked && !absGate && performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });
@@ -333,6 +364,10 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = enc.reason;
         if (isPermanentFailure(enc.reason)) break;
         continue;
+      }
+      if (unsignedZero(enc.balls)) {
+        reason = "zero-unknown";
+        break;
       }
       ln0 = ln0 || enc.ln0;
       const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
@@ -427,6 +462,13 @@ function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, 
   const re = decidePart(balls.map((b) => b.re), P);
   const im = decidePart(balls.map((b) => b.im), P);
   if (re.kind === "loose" || im.kind === "loose") return atCap ? "refuse" : "more";
+  // A zero whose candidates disagree on the sign of the real part (+0 vs −0):
+  // printing "0" claims +0, which is false whenever the true value is −0.
+  if (re.kind === "exact" && re.v.isZero() && im.kind === "exact" && im.v.isZero()) {
+    const negRe = balls.some((b) => b.re.v.isNeg());
+    const posRe = balls.some((b) => !b.re.v.isNeg());
+    if (negRe && posRe) return atCap ? "refuse" : "more";
+  }
   // A labelled bound is a decision (design §4). One doubling first, so a tiny part that a
   // 120-digit radius still covers (((1+10^(−130))−1)+i/2) shows its digits instead.
   if ((re.kind === "bound" || im.kind === "bound") && P < BOUND_PRECISION) return "more";

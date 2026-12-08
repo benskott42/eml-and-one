@@ -52,13 +52,15 @@ import {
   literalNode,
   userAdd,
   userSub,
+  isUnsignedZero,
+  refuseUnsignedZero,
   userNeg,
   unaryBuilders,
 } from "./library";
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, factsOf, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified } from "./facts";
+import { type Gaussian, factsOf, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, terminalZeroSign } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -579,11 +581,20 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   const args = operandsOf(ast);
   const parts = args.map((arg) => foldedNodes.get(arg)).filter((node): node is Node => node !== undefined);
-  if (parts.length !== args.length || isUnverified(out) || isExactUnsure(out)) return out;
+  if (parts.length !== args.length || isExactUnsure(out)) return out;
   const tainted = args.map((arg) => complexZeros.has(arg));
+  const anyTainted = tainted.some(Boolean);
+  if (isUnverified(out)) {
+    // A terminalZero product built from a complex zero (e.g. (-10^309)*(0*i)) is not
+    // a real ±0: drop the terminalZero mark by returning a fresh unverified node.
+    if (terminalZeroSign(out) !== null && (anyTainted || parts.some((part) => nonRealFactor(part)))) {
+      taintCount += 1;
+      return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
+    }
+    return out;
+  }
   const zero = (node: Node) => certifiedZeroSign(node);
   const outZero = zero(out) !== null;
-  const anyTainted = tainted.some(Boolean);
   // The raw word can hand back a leaf shared by value, or an operand a stack row
   // still holds. The refusal goes on a copy, so it stays with this result.
   const refuse = (node: Node) => {
@@ -650,6 +661,8 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   if (!anyTainted) return out;
   if (ast.k === "bin" && ast.name === "^") {
+    // An unsigned zero raised to a complex zero (e.g. (1/(inf*i))^(i*0)) is NaN, not 1.
+    if (tainted[1] && isUnsignedZero(parts[0] as Node)) return refuseUnsignedZero(parts[1] as Node);
     // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
     if (outZero) {
       complexZeros.add(ast);

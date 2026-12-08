@@ -29,11 +29,11 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | built-ln-arg | built ln arg | 191 | 0 | 0 | 0 | 198 | 204 |
 | built-one-plus | built one plus | 191 | 0 | 0 | 0 | 198 | 333 |
 | built-one-minus | built one minus | 191 | 0 | 0 | 0 | 198 | 54 |
-| built-negation-of | built negation | 191 | 0 | 0 | 0 | 198 | 144 |
+| built-negation-of | built negation | 191 | 0 | 0 | 0 | 198 | 146 |
 | built-neg-of | built neg | 191 | 0 | 0 | 0 | 198 | 346 |
-| unverified | unverified mark | 191 | 0 | 0 | 0 | 198 | 23 |
+| unverified | unverified mark | 191 | 0 | 0 | 0 | 198 | 22 |
 | exact-unsure | exact-unsure mark | 191 | 0 | 0 | 0 | 198 | 1 |
-| depends-unverified | depends-unverified mark | 191 | 0 | 0 | 0 | 198 | 23 |
+| depends-unverified | depends-unverified mark | 191 | 0 | 0 | 0 | 198 | 22 |
 | proven-real | proven real | 191 | 0 | 0 | 0 | 198 | 2 |
 | series-shortcut | series shortcut | 191 | 0 | 0 | 0 | 198 | 61 |
 | series-error | series error | 191 | 0 | 0 | 0 | 198 | 57 |
@@ -41,7 +41,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | two-scaled | two scaled | 191 | 0 | 0 | 0 | 198 | 15 |
 | scaled-shell | scaled shell | 191 | 0 | 0 | 0 | 198 | 16 |
 | lifted-combine | lifted combine | 191 | 0 | 0 | 0 | 198 | 15 |
-| infinity | infinity | 191 | 0 | 0 | 0 | 198 | 18 |
+| infinity | infinity | 191 | 0 | 0 | 0 | 198 | 21 |
 | imag-rational | imaginary rational | 191 | 0 | 0 | 0 | 198 | 116 |
 | real-sign | real sign | 191 | 0 | 0 | 0 | 198 | 299 |
 | pole-sign | pole sign | 191 | 0 | 0 | 0 | 198 | 5 |

@@ -1,5 +1,5 @@
 {
-  "measuredOn": "0d38072ec7fddbf383255e757631328171f1e37d",
-  "note": "Measured on main 0d38072. A loaded word that reads a −0 field refuses (#208), so 1/x, exp(1/x), y/x, x^y, x/y, x*2, and x/x at a −0 field are not filed: the other routes certify one value. A −0 made inside a word (1/(x*(-1)), exp of that, and 1/(x*y) at (0,−1)) used to be filed here because the loaded route certified the other sign. That route now refuses, so those three rows are gone. Each remaining row would map the route to the text it certified. A swap of those texts fails check 218. Any disagreement whose fixture id is not listed here fails check 218.",
+  "measuredOn": "2260cfb545f7f16cfa3ad19f1ae26838c6d374dd",
+  "note": "Measured on main 2260cfb. A loaded word that reads a −0 field refuses (#208), so 1/x, exp(1/x), y/x, x^y, x/y, x*2, and x/x at a −0 field are not filed: the other routes certify one value. A −0 made inside a word (1/(x*(-1)), exp of that, and 1/(x*y) at (0,−1)) used to be filed here because the loaded route certified the other sign. That route now refuses, so those three rows are gone. Each remaining row would map the route to the text it certified. A swap of those texts fails check 218. Any disagreement whose fixture id is not listed here fails check 218.",
   "rows": []
 }

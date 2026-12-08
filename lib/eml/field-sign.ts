@@ -68,13 +68,19 @@ function parseWord(word: string): Tok | null {
   return st.length === 1 ? (st[0] ?? null) : null;
 }
 
-const templates: Template[] = Object.entries(APP_WORDS)
-  .flatMap(([name, { word }]) => {
-    const tree = parseWord(word);
-    if (!tree) return [];
-    return [{ name, gates: word.split("E").length - 1, tree }];
-  })
-  .sort((a, b) => b.gates - a.gates);
+let _templates: Template[] | null = null;
+function getTemplates(): Template[] {
+  if (!_templates) {
+    _templates = Object.entries(APP_WORDS)
+      .flatMap(([name, { word }]) => {
+        const tree = parseWord(word);
+        if (!tree) return [];
+        return [{ name, gates: word.split("E").length - 1, tree }];
+      })
+      .sort((a, b) => b.gates - a.gates);
+  }
+  return _templates;
+}
 
 function treeGates(root: Node): number {
   const memo = new Map<number, number>();
@@ -221,13 +227,31 @@ function holeSt(holes: St[]): St {
   return "clean";
 }
 
+/** True when a clean node evaluates to exact real +0. */
+function isRealPlusZero(node: Node): boolean {
+  if (node.type === "var") return false;
+  if (provenInteger(node) === BigInt(0)) return true;
+  try {
+    const report = evaluateReport(node);
+    if (report.unverified) return false;
+    return Object.is(report.value.re, 0) && (report.value.im === 0 || Object.is(report.value.im, -0));
+  } catch {
+    return false;
+  }
+}
+
 function apply(name: string, x: St, y: St | null, xn: Node, yn: Node | null): St {
   if (name === "mul") return y === null || !yn ? "read" : mulSt(x, y, xn, yn);
   if (name === "div") return y === null || !yn ? "read" : divSt(x, y, xn, yn);
   if (SCALE.has(name)) return scaleSt(x);
   if (name === "pow") return y === null || !yn ? "read" : powSt(x, y, xn, yn);
+  if (name === "add" && y !== null && yn) {
+    if (x === "dropped" && (y === "plus0" || (y === "clean" && isRealPlusZero(yn)))) return "plus0";
+    if (y === "dropped" && (x === "plus0" || (x === "clean" && isRealPlusZero(xn)))) return "plus0";
+  }
   if (name === "neg") {
     if (x === "plus0") return "dropped";
+    if (x === "dropped") return "plus0";
     if (x === "clean") return "clean";
     return "read";
   }
@@ -266,7 +290,9 @@ export function wordReadsZeroSign(root: Node, z0: ReadonlySet<Node>, plus0: Read
   for (const node of z0) if (!complexZeroIsPlus(node)) return true;
   if (z0.size === 0 && plus0.size === 0) return false;
   const st = classify(root, z0, plus0);
-  return st === "read" || st === "dropped" || st === "z0_dropped";
+  // Real −0 ("dropped") is now printed accurately by ball-engine's signed pass (#216);
+  // only sign-reading operations ("read") and complex-zero −0 ("z0_dropped") refuse.
+  return st === "read" || st === "z0_dropped";
 }
 
 function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): St {
@@ -281,7 +307,7 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
     else {
       const gates = treeGates(node);
       let matched: { name: string; x: Node; y?: Node } | null = null;
-      for (const template of templates) {
+      for (const template of getTemplates()) {
         if (template.gates > gates) continue;
         const bound = matchTemplate(node, template.tree);
         if (bound) {
