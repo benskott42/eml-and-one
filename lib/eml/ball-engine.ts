@@ -2140,6 +2140,15 @@ export function engineEnclose(
       const realExact = d.re.exact && d.re.v.isFinite() && isExactZero(d.im) && !d.im.v.isNeg();
       if (realExact) return [{ re: infinite(xs[0].re.v.isNeg() !== d.re.v.isNeg()), im: signedZero(false) }];
     }
+    const exactImagInf = (b: Ball) => isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg();
+    if (op === "divTwo" && xs.length === 1 && xs[0] && exactImagInf(xs[0])) {
+      return [{ re: signedZero(false), im: infinite(xs[0].im.v.isNeg()) }];
+    }
+    if (op === "div" && ys && xs.length === 1 && ys.length === 1 && xs[0] && ys[0] && exactImagInf(xs[0])) {
+      const d = ys[0];
+      const realNonzero = d.re.exact && d.re.v.isFinite() && !d.re.v.isZero() && isExactZero(d.im) && !d.im.v.isNeg();
+      if (realNonzero) return [{ re: signedZero(false), im: infinite(xs[0].im.v.isNeg() !== d.re.v.isNeg()) }];
+    }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
     }
@@ -2925,6 +2934,10 @@ export function engineEnclose(
       const first = (bs[0] as Ball).re.v.isNeg() ? -1 : 1;
       if (!read.has(n) && !tainted.has(n) && bs.every((b) => (b.re.v.isNeg() ? -1 : 1) === first)) sign = first;
     } else if (zero) {
+      if (useWords && ops.get(n)?.op === "abs" && !read.has(n) && !tainted.has(n)) {
+        certMemo.set(n, 1);
+        return 1;
+      }
       const unanimous = bs.every((b) => b.re.v.isNeg() === (bs[0] as Ball).re.v.isNeg() && !b.im.v.isNeg() && b.kind !== "imag");
       const ballSign: -1 | 1 = (bs[0] as Ball).re.v.isNeg() ? -1 : 1;
       const isZero = (m: Node | undefined) => !!m && (memo.get(m) ?? []).length > 0 && (memo.get(m) as Ball[]).every((b) => isExactZero(b.re) && isExactZero(b.im));
@@ -3571,13 +3584,16 @@ export function engineEnclose(
         if (m.type === "eml") walk.push(m.a, m.b);
       }
     }
-    for (const z of zeroProducts) if (!underGates.has(z)) return { ok: false, reason: "zero-sign" };
+    for (const z of zeroProducts) if (certSign(z) !== 1 && !underGates.has(z)) return { ok: false, reason: "zero-sign" };
   }
   // An exact 0 at the root that still carries both signs, or that was made from a
   // settled +0 by an operation certSign does not name, and whose sign no path proves,
   // is a sign-unknown zero. The screen would print it as +0, so this walk does not
   // decide it. Unlike zero-sign it is not final: a finer rung or the gate walk may
-  // show the value is not 0 at all.
-  if (!provedZero && zeroOut && (unsettledZero(out) || fromSettled.has(root))) return { ok: false, reason: "zero-unknown" };
+  // show the value is not 0 at all (except when the circuit contains an abs word,
+  // whose raw gates are ±z rather than |z|).
+  if (!provedZero && zeroOut && (unsettledZero(out) || fromSettled.has(root))) {
+    return { ok: false, reason: useWords && subtreeHasAbs(root) ? "abs-gate" : "zero-unknown" };
+  }
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
 }

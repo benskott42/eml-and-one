@@ -41,7 +41,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | two-scaled | two scaled | 191 | 0 | 0 | 0 | 198 | 15 |
 | scaled-shell | scaled shell | 191 | 0 | 0 | 0 | 198 | 16 |
 | lifted-combine | lifted combine | 191 | 0 | 0 | 0 | 198 | 15 |
-| infinity | infinity | 191 | 0 | 0 | 0 | 198 | 18 |
+| infinity | infinity | 191 | 0 | 0 | 0 | 198 | 21 |
 | imag-rational | imaginary rational | 191 | 0 | 0 | 0 | 198 | 116 |
 | real-sign | real sign | 191 | 0 | 0 | 0 | 198 | 299 |
 | pole-sign | pole sign | 191 | 0 | 0 | 0 | 198 | 5 |

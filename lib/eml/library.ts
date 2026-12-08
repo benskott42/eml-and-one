@@ -269,7 +269,12 @@ export const tZero = memo(() => tagReal(programNode("0"), 0));
  * Used for finite / (±∞i) and non-real / (±∞) so exact mode certifies 0 while
  * multiplying by −1 or negating does not certify a real −0.
  */
-const unsignedZero = memo(() => E(programNode("-inf"), ONE));
+const unsignedZeros = new WeakSet<Node>();
+const unsignedZero = memo(() => {
+  const node = E(programNode("-inf"), ONE);
+  unsignedZeros.add(node);
+  return node;
+});
 
 /**
  * Odd functions and cos(x)−1 drop a relative x². That term is past 480 digits
@@ -618,6 +623,7 @@ function tSubBuild(a: Node, b: Node): Node {
 }
 
 export function tNeg(b: Node): Node {
+  if (unsignedZeros.has(b)) return b;
   const dir = directionOf(b);
   if (dir) {
     if (bareSafeInfinity(b)) bareSafe.add(dir.magnitude);
@@ -811,11 +817,7 @@ export function tInv(b: Node): Node {
   // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
   // reciprocal flipped. A real directed infinity, a pole, a certified zero, or
   // an imaginary π-difference zero (+0i) takes the same path as 1/x.
-  const dir = directionOf(b);
-  if (dir) {
-    const quarter = ((dir.quarter % 4) + 4) % 4;
-    if (quarter === 0 || quarter === 2) return tDiv(ONE, b);
-  }
+  if (directionOf(b)) return tDiv(ONE, b);
   const ang = factsOf(b).angle;
   if (poleSignOf(b) !== null || certifiedZeroSign(b) !== null || (ang?.unit === "imag" && ang.q.n === BigInt(0))) {
     return tDiv(ONE, b);
@@ -1494,6 +1496,23 @@ export function tMul(a: Node, b: Node): Node {
 }
 
 function tMulBuild(a: Node, b: Node): Node {
+  // An unsigned 0 from finite/(±∞i) or pure-imag/(±∞) multiplied by a proven finite
+  // non-variable stays unsigned 0 rather than certifying a real −0.
+  if (unsignedZeros.has(a) || unsignedZeros.has(b)) {
+    const uZero = unsignedZeros.has(a) ? a : b;
+    const other = unsignedZeros.has(a) ? b : a;
+    if (
+      other.type !== "var" &&
+      provenFinite(other) &&
+      !nonFiniteFactor(other) &&
+      !mayBeInfinite(other) &&
+      !isUnverified(other) &&
+      !isExactUnsure(other) &&
+      !dependsOnUnverified(other)
+    ) {
+      return uZero;
+    }
+  }
   // 0 · ∞ is indeterminate. A known −∞ is not a finite negative factor, so it must not become −0.
   if ((certifiedZeroSign(a) !== null && nonFiniteFactor(b)) || (certifiedZeroSign(b) !== null && nonFiniteFactor(a))) {
     const pole = nonFiniteFactor(a) ? a : b;
@@ -1581,7 +1600,11 @@ function tMulBuild(a: Node, b: Node): Node {
     (v.im === 0 && (v.re === Infinity || (!left && v.re === -Infinity))) ||
     (Math.abs(v.re) === Infinity && Number.isFinite(v.im) && v.im !== 0);
   const undirected = (inf: Node, quarter: number | null, left: boolean) =>
-    quarter !== null && !directionOf(inf) && (nonFiniteFactor(inf) || mayBeInfinite(inf)) && !kept(floatOf(inf), left);
+    quarter !== null &&
+    !directionOf(inf) &&
+    !((quarter === 0 || quarter === 2) && poleSignOf(inf) !== null) &&
+    (nonFiniteFactor(inf) || mayBeInfinite(inf)) &&
+    !kept(floatOf(inf), left);
   if (undirected(a, quarterB, true) || undirected(b, quarterA, false)) {
     return markUnverified(markInfiniteSource(rawMul(a, b)));
   }
