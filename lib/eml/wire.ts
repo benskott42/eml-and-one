@@ -54,6 +54,8 @@ export type Wire =
       xu?: 1;
       /** A zero whose signed parts are not tracked (facts.ts isComplexZero). */
       cz?: 1;
+      /** Sign of a refused zero product certain as a final value (facts.ts terminalZeroSign). */
+      tz?: -1 | 1;
       /** Built from a ln 0, pole, or division by 0: an ∞ − ∞ here can be the value. */
       inf?: 1;
       /**

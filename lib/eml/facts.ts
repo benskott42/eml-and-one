@@ -133,6 +133,15 @@ export type Facts = {
    * the x field, a stack key, or a program word. Crosses the wire as `cz`.
    */
   complexZero?: boolean;
+  /**
+   * The sign of a refused zero product whose value is still certain as a final value:
+   * 0·10^400, 0·10^309 or 0·(3π)/2 (library.ts tMulBuild). The node stays refused,
+   * so every builder, key and word that reads it refuses as before; a word reading a
+   * signed zero has the paths a plain 0 has, and some print the wrong sign. Only the
+   * report of that node itself as the root prints the zero (ball-report.ts).
+   * Crosses the wire as `tz`.
+   */
+  terminalZero?: -1 | 1;
 };
 
 export type WireFacts = {
@@ -155,6 +164,7 @@ export type WireFacts = {
   lc?: 1;
   rl?: 1;
   cz?: 1;
+  tz?: -1 | 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -285,6 +295,7 @@ export function learn(node: Node, facts: Facts): Node {
   }
   if (facts.real) next.real = true;
   if (facts.complexZero) next.complexZero = true;
+  if (facts.terminalZero) next.terminalZero = facts.terminalZero;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -299,7 +310,8 @@ export function learn(node: Node, facts: Facts): Node {
     next.recognized ||
     next.builtFrom ||
     next.real ||
-    next.complexZero
+    next.complexZero ||
+    next.terminalZero
   ) {
     table.set(node, next);
   }
@@ -599,6 +611,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.refused?.exactUnsure) target.xu = 1;
   if (f.real) target.rl = 1;
   if (f.complexZero) target.cz = 1;
+  if (f.terminalZero) target.tz = f.terminalZero;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -644,6 +657,7 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.dec !== undefined) noteDecade(node, source.dec);
   if (source.rl) markProvenReal(node);
   if (source.cz) markComplexZero(node);
+  if (source.tz) markTerminalZero(node, source.tz);
 }
 
 /** Record that the node is a zero whose signed parts are not tracked (see Facts.complexZero). */
@@ -653,6 +667,16 @@ export function markComplexZero(node: Node): Node {
 
 export function isComplexZero(node: Node): boolean {
   return factsOf(node).complexZero === true;
+}
+
+/** Record the sign of a refused zero product that is certain as a final value (see Facts.terminalZero). */
+export function markTerminalZero(node: Node, sign: -1 | 1): Node {
+  return learn(node, { terminalZero: sign });
+}
+
+/** The sign recorded by markTerminalZero, or null. */
+export function terminalZeroSign(node: Node): -1 | 1 | null {
+  return factsOf(node).terminalZero ?? null;
 }
 
 /** Record that the parser proved this node's value real (see Facts.real). */

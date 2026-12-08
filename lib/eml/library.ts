@@ -49,7 +49,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1190,6 +1190,20 @@ export function isZeroExponent(node: Node): boolean {
   return zeroExponents.has(node);
 }
 
+/**
+ * 0 times a factor whose sign is certain but which is not a ranged real (10^309,
+ * (3·π)/2). The product stays refused, exactly as refuseZeroProduct builds it, so
+ * every builder, key and word that reads it refuses: a word reading a signed zero
+ * has the paths a plain 0 has, and some print the wrong sign (1/(x/y) at
+ * y = −0·10^400 printed 0 for −0). Only its own report, as the root, prints the
+ * recorded sign (ball-report.ts).
+ */
+function terminalZero(a: Node, b: Node, other: Node, sign: -1 | 1): Node {
+  const node = refuseZeroProduct(a, b, other);
+  if (isUnverified(other) || isExactUnsure(other) || dependsOnUnverified(other)) return node;
+  return markTerminalZero(node, sign);
+}
+
 function refuseZeroProduct(a: Node, b: Node, other: Node): Node {
   const node = markUnverified(rawMul(a, b));
   if (provenFinite(other)) zeroExponents.add(node);
@@ -1313,11 +1327,11 @@ function tMulBuild(a: Node, b: Node): Node {
         // a ranged real. The sign is the integer's. Integer 0 is not this: it is
         // already a ranged +0, and a negative integer must not certify as +0.
         const n = provenInteger(other);
-        if (n !== undefined && n !== BigInt(0)) return zSign === (n < BigInt(0) ? -1 : 1) ? tZero() : negativeZero();
+        if (n !== undefined && n !== BigInt(0)) return terminalZero(a, b, other, zSign === (n < BigInt(0) ? -1 : 1) ? 1 : -1);
         // (3·π)/2 has no stored range: combine keeps a quotient unknown without a
         // float reading. The enclosure is still a positive real, so 0 times it is +0.
         const q = quotientFactorSign(other);
-        if (q !== null) return zSign === q ? tZero() : negativeZero();
+        if (q !== null) return terminalZero(a, b, other, zSign === q ? 1 : -1);
         return refuseZeroProduct(a, b, other);
       }
       // sign(0·a) = sign(a) for a certified real.
