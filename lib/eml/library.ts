@@ -260,6 +260,13 @@ export const tE = memo(() => tagReal(programNode("e"), Math.E));
 export const tZero = memo(() => tagReal(programNode("0"), 0));
 
 /**
+ * An exact 0 circuit without a certified real sign (`exp(−∞) − ln 1 = 0`).
+ * Used for finite / (±∞i) and non-real / (±∞) so exact mode certifies 0 while
+ * multiplying by −1 or negating does not certify a real −0.
+ */
+const unsignedZero = memo(() => E(programNode("-inf"), ONE));
+
+/**
  * Odd functions and cos(x)−1 drop a relative x². That term is past 480 digits
  * only once |x| ≤ 10^(−241). exp(x)−1, ln(1+x), and sqrt(1+x)−1 drop a relative
  * x; at decade ≤ −479 (|x| < 10^(−478)) the dropped x²/2 term is marked via
@@ -715,6 +722,17 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   return node;
 }
 
+/** a ± b is an exact real 0 when both are the same recorded multiple of π. */
+function angleDifferenceIsZero(a: Node, b: Node, sub: boolean): boolean {
+  const left = factsOf(a).angle;
+  const right = factsOf(b).angle;
+  // πi − πi is +0i (Annex G.5.2), not a real +0. Folding that unit to tZero()
+  // made 1/(πi−πi) certify +∞ on the key routes. Leave πi on the circuit.
+  if (!left || !right || left.unit !== "real" || right.unit !== "real") return false;
+  const sign = sub ? BigInt(-1) : BigInt(1);
+  return left.q.n * right.q.d + sign * right.q.n * left.q.d === BigInt(0);
+}
+
 function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   const same = a === b;
   const negation = !sub && isNegationPair(a, b);
@@ -743,6 +761,20 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
     if (left && right && right.inf && right.sign !== undefined && !left.inf && finiteReal(a)) return sub ? tNeg(b) : b;
   }
+  // Each key press rebuilds π, so π − π is two circuits, not one node minus itself.
+  // The angle fact is 0. After the working precision has been raised, the ball
+  // only bounds that circuit, and 1 over the bound is an untracked infinity.
+  if (
+    !negation &&
+    !refused &&
+    !dependsOnUnverified(a) &&
+    !dependsOnUnverified(b) &&
+    maxSeriesErrorExp(a) === undefined &&
+    maxSeriesErrorExp(b) === undefined &&
+    angleDifferenceIsZero(a, b, sub)
+  ) {
+    return tZero();
+  }
   const node = sub ? tSub(a, b) : tAdd(a, b);
   // Identical subtraction stays on the circuit so ∞ − ∞ is undefined, not 0.
   if (same && sub) return node;
@@ -756,6 +788,19 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
 }
 
 export function tInv(b: Node): Node {
+  // 1/(±∞) is a signed zero. Typed division returns it. The raw quotient word
+  // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
+  // reciprocal flipped. A real directed infinity, a pole, a certified zero, or
+  // an imaginary π-difference zero (+0i) takes the same path as 1/x.
+  const dir = directionOf(b);
+  if (dir) {
+    const quarter = ((dir.quarter % 4) + 4) % 4;
+    if (quarter === 0 || quarter === 2) return tDiv(ONE, b);
+  }
+  const ang = factsOf(b).angle;
+  if (poleSignOf(b) !== null || certifiedZeroSign(b) !== null || (ang?.unit === "imag" && ang.q.n === BigInt(0))) {
+    return tDiv(ONE, b);
+  }
   return rawDiv(ONE, b);
 }
 
@@ -1683,14 +1728,43 @@ function tDivBuild(a: Node, b: Node): Node {
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
   // certified is refused; a non-real one keeps the 0.
   const dirB = directionOf(b);
-  if (dirB && !directionOf(a) && provenFinite(a) && !isUnverified(a) && !isExactUnsure(a) && !dependsOnUnverified(a)) {
-    const quarter = ((dirB.quarter % 4) + 4) % 4;
+  const poleB = dirB ? null : poleSignOf(b);
+  if (
+    (dirB || poleB !== null) &&
+    !directionOf(a) &&
+    poleSignOf(a) === null &&
+    provenFinite(a) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a)
+  ) {
+    const quarter = dirB ? ((dirB.quarter % 4) + 4) % 4 : poleB === -1 ? 2 : 0;
     if ((quarter === 0 || quarter === 2) && (factorIsReal(a) || certifiedZeroSign(a) !== null)) {
       const sa = certifiedZeroSign(a) ?? realFactorSign(a);
       if (sa === null) return markUnverified(rawDiv(a, b));
       return sa === (quarter === 0 ? 1 : -1) ? tZero() : negativeZero();
     }
+    if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
+  }
+  // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
+  // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
+  const angB = factsOf(b).angle;
+  if (
+    angB?.unit === "imag" &&
+    angB.q.n === BigInt(0) &&
+    !directionOf(a) &&
+    poleSignOf(a) === null &&
+    certifiedZeroSign(a) === null &&
+    provenFinite(a) &&
+    factorIsReal(a) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a)
+  ) {
+    const sa = a.type === "one" ? 1 : nonzeroRealSign(a);
+    if (sa === null) return markUnverified(rawDiv(a, b));
+    return rememberDirection(tDiv(ONE, tZero()), sa === 1 ? 3 : 1);
   }
   // ±0 over a finite nonzero real: the sign is the product of the signs.
   // The quotient word prints an unsigned 0, so 0/(−(e^0.5)^2) was 0 and not −0.
