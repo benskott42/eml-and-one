@@ -2446,9 +2446,11 @@ export function engineEnclose(
     // operand is the other bank. An input or a variable keeps the sign it was
     // given. A real minus an imaginary +0 is stamped −0: the ball's +0 is the
     // promotion, not that sign.
-    if (m.fn === "asin" || m.fn === "acos") {
+    if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh") {
       const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
-      if (cutImagOf(m.arg) === -1) {
+      const stamp = cutImagOf(m.arg);
+      if (stamp === 0 && args.some((a) => isExactZero(a.im) && a.re.v.abs().gte(1))) fail("cut-sign");
+      if (stamp === -1) {
         args = args.map((b) => ({ ...b, im: NEG_ZERO }));
       } else if (realPositiveZero(m.arg, args)) {
         const upper = args.filter((b) => !negZero(b));

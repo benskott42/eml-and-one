@@ -48,7 +48,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -781,9 +781,22 @@ function exactZero(node: Node): boolean {
  * the integer the real is. The ball still promotes the zero; cutImag is what
  * the inverse readers use.
  */
+const cutUnwrapped = new WeakMap<Node, Node>();
+
 export function noteCutImag(real: Node, sign: -1 | 0 | 1 = -1): Node {
   // The mul word is a new node over the fresh 1, never the operand itself.
-  return learn(rawMul(freshOne(), real), { cutImag: sign });
+  const node = learn(rawMul(freshOne(), real), { cutImag: sign });
+  cutUnwrapped.set(node, cutUnwrapped.get(real) ?? real);
+  const kv = knownValue(real);
+  if (kv) tagExact(node, kv);
+  else {
+    const approx = approxValue(real);
+    const range = rangeOf(real);
+    if (approx && range.re && range.im) tagNear(node, approx, range);
+  }
+  const rs = realSigns.get(real);
+  if (rs !== undefined) noteRealSign(node, rs);
+  return node;
 }
 
 /** A known −0 or 0. exactZero leaves −0 out, since −0 is not an identity of a sum. */
@@ -2464,7 +2477,7 @@ function cutSide(t: Node): 1 | -1 | 0 | null {
 }
 
 function provenImagSign(t: Node): 1 | -1 | 0 | null {
-  if (provenInteger(t) !== undefined) return 0;
+  if (provenInteger(t) !== undefined || factsOf(t).real) return 0;
   const range = rangeOf(t);
   if (!range.im) return null;
   if (range.im.lo === 0 && range.im.hi === 0) return 0;
@@ -2500,32 +2513,71 @@ function minMagnitude(t: Node): number {
   return Math.hypot(gap(re), gap(im));
 }
 
+function realAxisSign(node: Node): -1 | 0 | 1 | null {
+  return realSigns.get(node) ?? realDirection(node);
+}
+
+function provenAboveOne(t: Node): boolean {
+  const base = cutUnwrapped.get(t) ?? t;
+  if (provenImagSign(base) !== 0) return false;
+  const re = realBounds(base);
+  if (re && re.lo > 1) return true;
+  const f = factsOf(base).builtFrom;
+  if (f?.onePlus && realAxisSign(f.onePlus) === 1) return true;
+  if (f?.oneMinus && realAxisSign(f.oneMinus) === -1) return true;
+  if (f?.expArg && realAxisSign(f.expArg) === 1) return true;
+  if (re && re.lo >= 1 && re.hi >= 1) {
+    const d = realBounds(tSub(base, ONE));
+    if (d && d.lo > 0) return true;
+  }
+  return false;
+}
+
+function provenBelowNegOne(t: Node): boolean {
+  const base = cutUnwrapped.get(t) ?? t;
+  if (provenImagSign(base) !== 0) return false;
+  const re = realBounds(base);
+  if (re && re.hi < -1) return true;
+  const f = factsOf(base).builtFrom;
+  if (f?.negOf && provenAboveOne(f.negOf)) return true;
+  const sub = subOperandsOf(base);
+  if (sub && provenInteger(sub.left) === BigInt(-1) && realAxisSign(sub.right) === 1) return true;
+  const sum = sumOperandsOf(base);
+  if (sum) {
+    if (provenInteger(sum.left) === BigInt(-1) && realAxisSign(sum.right) === -1) return true;
+    if (provenInteger(sum.right) === BigInt(-1) && realAxisSign(sum.left) === -1) return true;
+  }
+  return false;
+}
+
 /**
  * √(1 − t), principal. On the real cut t > 1 a real is Im +0, so the value is
  * −i√(t − 1), the bank reached from above (Annex G). Im < 0 is +i√(t − 1).
  * Otherwise −(t − 1).
  */
 function sqrtOneMinus(t: Node): Node {
-  const re = realBounds(t);
+  const base = cutUnwrapped.get(t) ?? t;
+  const re = realBounds(base);
   const side = cutSide(t);
-  if (re && re.lo > 1 && side !== null) {
+  if (((re && re.lo > 1) || provenAboveOne(t)) && side !== null) {
     const turn = side < 0 ? tI() : tNeg(tI());
-    return tMul(turn, tSqrt(naiveSub(t, ONE)));
+    return tMul(turn, tSqrt(naiveSub(base, ONE)));
   }
-  if (re && re.hi < 1 && rawSubtrahendOk(t)) return tSqrt(naiveSub(ONE, t));
-  return tSqrt(rawMul(tMinusOne(), naiveSub(t, ONE)));
+  if (re && re.hi < 1 && rawSubtrahendOk(base)) return tSqrt(naiveSub(ONE, base));
+  return tSqrt(rawMul(tMinusOne(), naiveSub(base, ONE)));
 }
 
 /** √(1 + t), principal. On the real cut t < −1 the value is +i√(−1 − t). */
 function sqrtOnePlus(t: Node): Node {
-  const re = realBounds(t);
+  const base = cutUnwrapped.get(t) ?? t;
+  const re = realBounds(base);
   const side = cutSide(t);
-  if (re && re.hi < -1 && side !== null) {
+  if (((re && re.hi < -1) || provenBelowNegOne(t)) && side !== null) {
     const turn = side < 0 ? tNeg(tI()) : tI();
-    const m = rawSubtrahendOk(t) ? naiveSub(tMinusOne(), t) : rawMul(tMinusOne(), naiveSub(t, tMinusOne()));
+    const m = rawSubtrahendOk(base) ? naiveSub(tMinusOne(), base) : rawMul(tMinusOne(), naiveSub(base, tMinusOne()));
     return tMul(turn, tSqrt(m));
   }
-  return tSqrt(naiveSub(t, tMinusOne()));
+  return tSqrt(naiveSub(base, tMinusOne()));
 }
 
 /**
@@ -2568,16 +2620,17 @@ export function tArcsin(t: Node): Node {
     if (err !== null) markSeriesError(out, err);
     return out;
   }
-  const known = knownValue(t);
+  const base = cutUnwrapped.get(t) ?? t;
+  const known = knownValue(base);
   if (known && (known.im === 0 || Object.is(known.im, -0)) && (known.re === 1 || known.re === -1)) {
     const half = tHalfOf(tPi());
     const value = known.re < 0 ? tNeg(half) : half;
     // A real is Im +0, and ±π/2 already has that imag sign. Im −0 has to stay
     // on the marked inverse so the ball can attach the other zero.
-    if (Object.is(known.im, -0)) return noteInvMeaning(rawMul(freshOne(), value), "asin", t);
+    if (Object.is(known.im, -0) || cutImagOf(t) === -1) return noteInvMeaning(rawMul(freshOne(), value), "asin", t);
     return recognized(value);
   }
-  if (provenInteger(t) === BigInt(0)) return recognized(tZero());
+  if (provenInteger(base) === BigInt(0)) return recognized(tZero());
   const box = asinhBox(t);
   // Below 10^(−4), the adaptive factored Horner series avoids float64 cancellation
   // while keeping the truncation tail past 124 digits. Below 10^(−60) the x³/6
@@ -2609,21 +2662,22 @@ export function tArcsin(t: Node): Node {
     }
     return noteFn(noteSeriesMeaning(markSeries(series, SMALL_NOTE), "arcsin", t), "asin", t);
   }
-  const re = realBounds(t);
+  const re = realBounds(base);
   const side = cutSide(t);
+  const above = provenAboveOne(t);
   // side === 0 is Im +0. On x > 1 that is the above bank, the same formula as Im > 0.
-  const lower = side === 1 || (side === 0 && !!re && (re.hi < 0 || re.lo > 1));
+  const lower = side === 1 || (side === 0 && ((!!re && re.hi < 0) || above));
   // Asymptotic ±i(ln 2 + ln(∓iz)) drops O(1/z²); only switch once 1/z² is past 120 digits (|z| > 10^65).
-  const minMag = minMagnitude(t);
+  const minMag = minMagnitude(base);
   if (side !== null && minMag > 1e65) {
     const asym = lower
-      ? tMul(tI(), tAdd(tLn(tTwo()), tLn(tMul(tNeg(tI()), t))))
-      : tMul(tNeg(tI()), tAdd(tLn(tTwo()), tLn(tMul(tI(), t))));
+      ? tMul(tI(), tAdd(tLn(tTwo()), tLn(tMul(tNeg(tI()), base))))
+      : tMul(tNeg(tI()), tAdd(tLn(tTwo()), tLn(tMul(tI(), base))));
     return noteFn(noteSeriesMeaning(markSeries(asym, "series shortcut: large-argument asymptotic"), "asinAsym", t, lower ? "L" : "U"), "asin", t);
   }
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
-  const it = tMul(tI(), t);
-  const upper = side === -1 || (side === 0 && !!re && re.lo >= 0 && !(re.lo > 1));
+  const it = tMul(tI(), base);
+  const upper = side === -1 || (side === 0 && !!re && re.lo >= 0 && !above);
   if (lower) return noteFn(noteInvMeaning(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t), "asin", t);
   if (upper) return noteFn(noteInvMeaning(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t), "asin", t);
   const lnP = tLn(tAdd(it, rad));
@@ -2634,20 +2688,23 @@ export function tArcsin(t: Node): Node {
 
 /** −i·Log(z + i·√(1 − z)·√(1 + z)), for z next to 1, where it does not cancel. */
 function arccosNearOne(t: Node): Node {
+  const base = cutUnwrapped.get(t) ?? t;
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
-  return noteFn(noteInvMeaning(tMul(tNeg(tI()), tLn(tAdd(t, tMul(tI(), rad)))), "acos", t), "acos", t);
+  return noteFn(noteInvMeaning(tMul(tNeg(tI()), tLn(tAdd(base, tMul(tI(), rad)))), "acos", t), "acos", t);
 }
 
 export function tArccos(t: Node): Node {
-  const exact = knownValue(t);
+  const base = cutUnwrapped.get(t) ?? t;
+  const exact = knownValue(base);
+  const negZeroIm = (exact && Object.is(exact.im, -0)) || cutImagOf(t) === -1;
   // Annex G: acos(±1 + 0i) has imag −0, acos(±1 − 0i) has imag +0. The real
   // shortcuts are that +0 imag. A real argument is Im +0, so it stays marked
   // and the ball attaches −0. Im −0 is already the real value.
   if (exact && imagZero(exact) && exact.re === 1) {
-    return Object.is(exact.im, -0) ? recognized(tZero()) : noteInvMeaning(recognized(tZero()), "acos", t);
+    return negZeroIm ? recognized(tZero()) : noteInvMeaning(recognized(tZero()), "acos", t);
   }
   if (exact && imagZero(exact) && exact.re === -1) {
-    return Object.is(exact.im, -0) ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
+    return negZeroIm ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
   }
   // Near +1 the range midpoint cannot tell 1 from 1 + 10^(−16): returning 0 printed
   // 0 for arccos(1 + 10^(−16)), which is 1.414×10^(−8) i. π/2 − arcsin cancels to a
@@ -2655,7 +2712,7 @@ export function tArccos(t: Node): Node {
   // Near −1, π − arccos(−z) is the other bank: negation flips Im +0 to −0, and
   // Annex G's acos of the positive side is already negative imag, so the
   // difference comes out positive. The ball template reads the argument.
-  const known = tightValue(t);
+  const known = tightValue(base);
   if (known && imagZero(known) && known.re === 1) return arccosNearOne(t);
   // acos = π/2 − asin, so a real x > 1 has negative imaginary part (Annex G).
   return noteFn(noteInvMeaning(noteRealImage(tSub(tHalfOf(tPi()), tArcsin(t)), t, Math.acos, 2), "acos", t), "acos", t);
@@ -2706,16 +2763,16 @@ export function tArctan(t: Node): Node {
       return noteFn(noteRealArctan(tSub(tHalfOf(tPi()), tArctan(tExp(tNeg(expArg)))), t), "atan", t);
     }
   }
-  // A pure imaginary iy with |y| > 1 is i·artanh(y) on this cut.
-  // artanh(−2) = −artanh(2), so arctan(−2i) = −π/2 − (artanh 2) i.
+  // A pure imaginary iy with |y| > 1 is i·artanh(y) on mpmath's cut.
+  // artanh_mpmath(−2) = −artanh_mpmath(2), so arctan(−2i) = −π/2 − (artanh 2) i.
   if (range.re && range.im && Math.abs(range.re.lo) < 1e-6 && Math.abs(range.re.hi) < 1e-6 && (range.im.lo > 1 || range.im.hi < -1)) {
-    return noteFn(noteInvMeaning(tMul(tI(), tArtanh(tMul(tNeg(tI()), t))), "atan", t), "atan", t);
+    return noteFn(noteInvMeaning(tMul(tI(), tArtanhClosed(tMul(tNeg(tI()), t), "mpmath")), "atan", t), "atan", t);
   }
-  // arctan z = −i·artanh(iz), which holds on both cuts because tArtanhClosed is
-  // mpmath's atanh. Bypass tArtanh's < 1e-6 linear shortcut here: tArctan already
+  // arctan z = −i·artanh(iz), which holds on both cuts using mpmath's atanh.
+  // Bypass tArtanh's < 1e-6 linear shortcut here: tArctan already
   // handled tiny arguments via tinyRealArgument / oddSeries above, so 1e-20 < |z| < 1e-6
   // stays on the exact closed form instead of dropping z³/3.
-  return noteFn(noteInvMeaning(noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t))), t), "atan", t), "atan", t);
+  return noteFn(noteInvMeaning(noteRealArctan(tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), t), "mpmath")), t), "atan", t), "atan", t);
 }
 
 function asinhBox(t: Node): number | null {
@@ -2803,35 +2860,52 @@ export function tArcosh(t: Node): Node {
 }
 
 /**
- * ½ ln|(1+x)/(1−x)| − iπ/2 for a real x > 1.
- * (1+x)/(1−x) is negative, and this cut's log of a negative real has argument −π,
- * so the half-turn is the lower bank. This matches mpmath's atanh.
- * C99 catanh of a real above 1, with a +0 imaginary part, returns +iπ/2.
+ * ½ ln|(1+x)/(1−x)| + imagSign·iπ/2 for a real x > 1.
+ * Annex G catanh(x + 0i) uses +iπ/2; catanh(x − 0i) uses −iπ/2.
+ * mpmath's atanh (used by tArctan) uses −iπ/2 for x > 1.
  */
-function artanhAboveOne(t: Node): Node {
-  const ratio = tDiv(tAdd(t, ONE), tSub(t, ONE));
-  return noteInvMeaning(tSub(tHalfOf(tLn(tAbs(ratio))), tMul(tI(), tHalfOf(tPi()))), "atanh", t);
+function artanhAboveOne(base: Node, imagSign: -1 | 1, arg?: Node): Node {
+  const ratio = tDiv(tAdd(base, ONE), tSub(base, ONE));
+  const re = tHalfOf(tLn(tAbs(ratio)));
+  const im = tMul(tI(), tHalfOf(tPi()));
+  const out = imagSign > 0 ? tAdd(re, im) : tSub(re, im);
+  return arg ? noteInvMeaning(out, "atanh", arg) : out;
 }
 
-function tArtanhClosed(t: Node): Node {
+/** −½ ln|(1−x)/(−1−x)| + imagSign·iπ/2 for a real x < −1 (Annex G catanh). */
+function artanhBelowNegOne(base: Node, imagSign: -1 | 1, arg: Node): Node {
+  const neg = tNeg(base);
+  const ratio = tDiv(tAdd(neg, ONE), tSub(neg, ONE));
+  const re = tNeg(tHalfOf(tLn(tAbs(ratio))));
+  const im = tMul(tI(), tHalfOf(tPi()));
+  return noteInvMeaning(imagSign > 0 ? tAdd(re, im) : tSub(re, im), "atanh", arg);
+}
+
+function tArtanhClosed(t: Node, bank: "annexG" | "mpmath" = "annexG"): Node {
+  const base = cutUnwrapped.get(t) ?? t;
   // artanh(±1) is ±∞, kept as ln 0 so it has a direction. The quotient of square
   // roots divides by a 0 and gives an infinity with none, which i·artanh(1) turned
   // into a real ∞.
-  const unit = provenInteger(t);
+  const unit = provenInteger(base);
   if (unit === BigInt(1)) return tNeg(tLn(tZero()));
   if (unit === BigInt(-1)) return tLn(tZero());
   // The real-axis circuit is for a proven real with the whole range past ±1. A range
   // midpoint read Im ∈ [0, 5·10^(−324)] as 0, and atanh(2 + e^(−2000) i) took the other bank.
-  const re = realBounds(t);
-  const real = provenImagSign(t) === 0;
-  if (real && re && re.lo > 1) return noteFn(artanhAboveOne(t), "atanh", t);
-  if (real && re && re.hi < -1) return noteFn(tNeg(artanhAboveOne(tNeg(t))), "atanh", t);
-  // Log(√(1+z) / √(1−z)) with the principal √ and Log. It equals ½(ln(1+z) − ln(1−z))
-  // (DLMF 4.37.24, mpmath's atanh) exactly: half a difference of two Args in (−π, π]
-  // stays inside (−π, π), so no 2πi is lost. ½·Log((1+z)/(1−z)) put a real above 1 on
-  // the other bank (+iπ/2) whenever the range table had no point for it, so
-  // atanh(1.694^3) was +iπ/2 while atanh(4.861) was −iπ/2, both certified.
-  return noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, t)), tSqrt(tSub(ONE, t)))), "atanh", t), "atanh", t);
+  const re = realBounds(base);
+  const real = provenImagSign(base) === 0;
+  if (bank === "mpmath") {
+    if (real && re && re.lo > 1) return noteFn(artanhAboveOne(base, -1), "atanh", t);
+    if (real && re && re.hi < -1) return noteFn(tNeg(artanhAboveOne(tNeg(base), -1)), "atanh", t);
+    return noteFn(tLn(tDiv(tSqrt(tAdd(ONE, base)), tSqrt(tSub(ONE, base)))), "atanh", t);
+  }
+  const side = cutSide(t);
+  if (real && (side === 0 || cutImagOf(t) === -1)) {
+    const imagSign: -1 | 1 = side === -1 ? -1 : 1;
+    if (provenAboveOne(t)) return noteFn(artanhAboveOne(base, imagSign, t), "atanh", t);
+    if (provenBelowNegOne(t)) return noteFn(artanhBelowNegOne(base, imagSign, t), "atanh", t);
+  }
+  // Log(√(1+z) / √(1−z)) with the principal √ and Log.
+  return noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, base)), tSqrt(tSub(ONE, base)))), "atanh", t), "atanh", t);
 }
 
 export function tArtanh(t: Node): Node {

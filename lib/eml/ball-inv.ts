@@ -8,9 +8,9 @@ import type { InvFn } from "./facts";
  * disc are the ones in the stage-2 notes: mpmath's side, Hölder h(R) =
  * 2·asin(√(R/2)), and the Lipschitz constant |f′| ≤ (d₊ d₋)^(−1/2) or
  * (d₊ d₋)^(−1) for atanh. A part that is an exact rational multiple of π
- * carries q. asin and acos on a real cut follow C99 Annex G: Im +0 is the
+ * carries q. asin, acos, and atanh on a real cut follow C99 Annex G: Im +0 is the
  * bank reached from above, and Im −0 is the bank reached from below.
- * atanh and acosh still refuse an input with Im exactly −0 on a cut.
+ * acosh still refuses an input with Im exactly −0 on a cut.
  *
  * Point values off a cut are computed at P+24 digits. The charged centre
  * error is 10^(8−P)·(1+|f|), which covers a correctly rounded evaluation
@@ -297,9 +297,9 @@ export function encloseInv(
   }
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
-  // asin and acos certify both imag signs of a real on the cut (Annex G).
-  // atanh and acosh still refuse Im exactly −0.
-  if (cut && imNeg0 && fn !== "asin" && fn !== "acos") return { kind: "refuse" };
+  // asin, acos, and atanh certify both imag signs of a real on the cut (Annex G).
+  // acosh still refuses Im exactly −0.
+  if (cut && imNeg0 && fn === "acosh") return { kind: "refuse" };
 
   if (cut && onReal) {
     const side = cutValue(fn, x0, P, imNeg0);
@@ -404,9 +404,8 @@ function cutValue(fn: InvFn, x0: Decimal, P: number, other = false): Side | null
     if (fn === "atanh") {
       const ratio = x.add(1).div(x.sub(1)).abs();
       const re = ratio.ln().div(2);
-      const pos = x.gt(1);
-      const lower = pos !== other;
-      const im = lower ? W.acos(0).neg() : W.acos(0);
+      // Annex G G.6.2.3: catanh(x ± 0i) = atanh(1/x) ± iπ/2 for |x| > 1.
+      const im = other ? W.acos(0).neg() : W.acos(0);
       return { v: { re, im }, e: charge(P, re, im) };
     }
   } catch {
@@ -422,8 +421,7 @@ function applyExact(fn: InvFn, x0: Decimal, v: C, rho: Decimal): InvBall {
   if (fn === "acos" && x0.lt(-1)) return ball(partQ(QONE), partBall(v.im, rho));
   if (fn === "acosh" && x0.gt(-1) && x0.lt(1)) return ball(partZero(false), partBall(v.im, rho));
   if (fn === "acosh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEG : QONE));
-  if (fn === "atanh" && x0.gt(1)) return ball(partBall(v.re, rho), partQ(QNEGHALF));
-  if (fn === "atanh" && x0.lt(-1)) return ball(partBall(v.re, rho), partQ(QHALF));
+  if (fn === "atanh" && (x0.gt(1) || x0.lt(-1))) return ball(partBall(v.re, rho), partQ(v.im.isNeg() ? QNEGHALF : QHALF));
   return disc(v, rho, null, null);
 }
 

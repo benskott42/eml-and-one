@@ -53,7 +53,7 @@ const checkModule: CheckModule = {
     const eps200 = new D1000("1e-200");
     const onePlus200 = new D1000(1).add(eps200);
     const oneMinus200 = new D1000(1).sub(eps200);
-    const sqrt1p200 = onePlus200.mul(onePlus200).sub(1).sqrt(); // cos(asin(1+1e-200)) = i*sqrt((1+eps)^2 - 1)
+    const sqrt1p200 = onePlus200.mul(onePlus200).sub(1).sqrt(); // cos(asin(1+1e-200)) = -i*sqrt((1+eps)^2 - 1) (Annex G +0i)
     const sqrt1m200 = new D1000(1).sub(oneMinus200.mul(oneMinus200)).sqrt(); // sin(acos(1-1e-200)) = sqrt(1 - (1-eps)^2)
 
     const trigCases: Array<{
@@ -64,7 +64,7 @@ const checkModule: CheckModule = {
       require120: boolean;
     }> = [
       { source: "cos(asin(cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
-      { source: "cos(asin(1 + 1e-200))", wantRe: zero1000, wantIm: sqrt1p200, wantShown: "1.414213562373×10^−100i", require120: false },
+      { source: "cos(asin(1 + 1e-200))", wantRe: zero1000, wantIm: sqrt1p200.neg(), wantShown: "−1.414213562373×10^−100i", require120: false },
       { source: "sin(acos(1 - 1e-200))", wantRe: sqrt1m200, wantIm: zero1000, wantShown: "1.414213562373×10^−100 + (0 to 377 digits)i", require120: false },
       { source: "cos(asin(-cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
     ];
@@ -106,7 +106,7 @@ const checkModule: CheckModule = {
     }> = [
       { source: "asin(cosh(1e-320))", wantRe: halfPi1000, wantIm: sinh1e320, require120: true },
       { source: "asin(-cosh(1e-320))", wantRe: negHalfPi1000, wantIm: sinh1e320, require120: true },
-      { source: "asin(1 + 1e-200)", wantRe: halfPi1000, wantIm: onePlus200.acosh().neg(), require120: true },
+      { source: "asin(1 + 1e-200)", wantRe: halfPi1000, wantIm: onePlus200.acosh(), require120: true },
       { source: "acos(1 - 1e-200)", wantRe: oneMinus200.acos(), wantIm: zero1000, require120: true },
       { source: "acos(-cosh(1e-320))", wantRe: pi1000, wantIm: sinh1e320.neg(), require120: true },
       { source: "acos(-cos(1e-320))", wantRe: pi1000, wantIm: zero1000, require120: true },
@@ -115,7 +115,7 @@ const checkModule: CheckModule = {
       {
         source: "atanh(1 + 1e-200)",
         wantRe: new D1000("2").add(eps200).div(eps200).ln().div(2),
-        wantIm: negHalfPi1000,
+        wantIm: halfPi1000,
         require120: false,
       },
       {

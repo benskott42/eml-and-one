@@ -669,7 +669,8 @@ const checks: CheckModule[] = [
       both("asinh(i)", "asinh(i)", 0, Math.PI / 2, 1e-9);
       both("asinh(-i)", "asinh(-i)", 0, -Math.PI / 2, 1e-9);
       both("asinh(-1e6 i)", "asinh(-1e6*i)", -Math.acosh(1e6), -Math.PI / 2, 1e-6);
-      both("artanh(2)", "artanh(2)", Math.log(3) / 2, -Math.PI / 2, 1e-6);
+      // Annex G: a real argument beyond the cut has +0 imaginary (catanh(2+0i) = atanh(1/2) + i*pi/2).
+      both("artanh(2)", "artanh(2)", Math.log(3) / 2, Math.PI / 2, 1e-6);
       both("sinh tiny imag", "sinh(1e-10*i)", 0, 1e-10, 1e-8);
       const atanhTiny = evaluate(compileExpression("artanh(1e-20)", {}));
       if (!relClose(atanhTiny, c(1e-20), 1e-6)) {

@@ -59,7 +59,7 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf } from "./facts";
+import { type Gaussian, cutImagOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -524,7 +524,7 @@ function foldAst(ast: Ast): Node {
   const guarded = guardComplexZero(ast, node);
   const known = realAst(ast);
   if (known.real && known.tan) markProvenReal(guarded);
-  typedOf.set(ast, typedHere(ast, guarded));
+  typedOf.set(ast, known.real && known.tan ? refineTyped({ t: "R", re: "?" }, guarded) : typedHere(ast, guarded));
   return guarded;
 }
 
@@ -680,8 +680,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const kept = keepComplexZero(ast, guardComplexZero(ast, taken));
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
-  if (ast.k === "call") return kept;
-  return stampLeaving(typedHere(ast, kept), kept);
+  const typed = typedHere(ast, kept);
+  const pushed = ast.k === "call" ? kept : stampLeaving(typed, kept);
+  noteKeyType(pushed, typed);
+  return pushed;
 }
 
 /**
@@ -706,12 +708,13 @@ const zeroSign = (s: PartSign): boolean => s === "+0" || s === "-0";
 const negSign = (s: PartSign): PartSign => (s === "pos" ? "neg" : s === "neg" ? "pos" : s === "+0" ? "-0" : s === "-0" ? "+0" : s);
 
 function mulSign(a: PartSign, b: PartSign): PartSign {
-  if (a === "?" || b === "?" || a === "x" || b === "x") return "?";
+  if (a === "?" || b === "?") return "?";
   if (zeroSign(a) || zeroSign(b)) {
-    if (a === "nz" || b === "nz") return "?";
+    if (a === "nz" || b === "nz" || a === "x" || b === "x") return "?";
     const negative = (s: PartSign) => s === "neg" || s === "-0";
     return negative(a) !== negative(b) ? "-0" : "+0";
   }
+  if (a === "x" || b === "x") return "x";
   if (a === "nz" || b === "nz") return "nz";
   return (a === "neg") !== (b === "neg") ? "neg" : "pos";
 }
@@ -822,11 +825,14 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (arg.t !== "R") return refineTyped(UNKNOWN_C, node);
   if (KEEP_REAL.has(name)) {
     if (name === "abs") return refineTyped({ t: "R", re: "?" }, node);
+    if ((name === "exp" && !mayBeInfinite(argNode)) || name === "cosh") return refineTyped({ t: "R", re: "pos" }, node);
     const re = ODD_REAL.has(name) && zeroSign(arg.re) ? (name === "minus" ? negSign(arg.re) : arg.re) : "?";
     return refineTyped({ t: "R", re }, node);
   }
   const x = realBounds(argNode);
-  if ((name === "ln" || name === "log" || name === "sqrt") && x && x.lo > 0) return refineTyped({ t: "R", re: "?" }, node);
+  if ((name === "ln" || name === "log" || name === "sqrt") && (arg.re === "pos" || (x && x.lo > 0))) {
+    return refineTyped({ t: "R", re: name === "sqrt" ? "pos" : "?" }, node);
+  }
   if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
@@ -852,6 +858,8 @@ const MEANING_NAME: Record<string, string> = { asin: "arcsin", acos: "arccos", a
  */
 function nodeTyped(node: Node, depth = 0): Typed {
   if (node.type === "var" || isUnverified(node) || isExactUnsure(node)) return FREE;
+  const pressed = keyTypes.get(node);
+  if (pressed && pressed !== "conflict") return refineTyped(pressed, node);
   const range = rangeOf(node);
   const known = knownValue(node);
   if (!known && (!range.re || !range.im)) return FREE;
@@ -872,6 +880,23 @@ function nodeTyped(node: Node, depth = 0): Typed {
   }
   const zero = certifiedZeroSign(node);
   return { t: "R", re: zero === 1 ? "+0" : zero === -1 ? "-0" : valueSign(node, "re") };
+}
+
+/**
+ * The type a key press gave the row it pushed. A row's value often keeps an
+ * enclosure on its imaginary part that cannot show it is 0, so the type is
+ * kept beside the node. A node two presses typed differently is not read.
+ */
+const keyTypes = new WeakMap<Node, Typed | "conflict">();
+
+function sameTyped(a: Typed, b: Typed): boolean {
+  return a.t === b.t && reOf(a) === reOf(b) && imOf(a) === imOf(b);
+}
+
+function noteKeyType(node: Node, t: Typed): void {
+  if (t.t === "free") return;
+  const prev = keyTypes.get(node);
+  keyTypes.set(node, prev === undefined || (prev !== "conflict" && sameTyped(prev, t)) ? t : "conflict");
 }
 
 function leafTyped(ast: Ast, node: Node): Typed {
@@ -909,7 +934,13 @@ function typedHere(ast: Ast, node: Node): Typed {
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
   const bounds = base ? realBounds(base) : null;
-  if (a.t === "R" && b.t === "R" && ((bounds && bounds.lo > 0) || integerLiteral(r))) return refineTyped({ t: "R", re: "?" }, node);
+  const exponent = foldedNodes.get(r);
+  const whole = integerLiteral(r) || (!!exponent && provenInteger(exponent) !== undefined);
+  const posBase = (a.t === "R" && a.re === "pos") || (!!bounds && bounds.lo > 0);
+  if (a.t === "R" && b.t === "R" && (posBase || whole)) {
+    const finite = !(base && mayBeInfinite(base)) && !(exponent && mayBeInfinite(exponent));
+    return refineTyped({ t: "R", re: posBase && finite ? "pos" : "?" }, node);
+  }
   return refineTyped(UNKNOWN_C, node);
 }
 
@@ -938,6 +969,7 @@ function cutArgument(t: Typed, node: Node): Node | null {
   if (im === "-0") return cutImagOf(node) === -1 ? node : noteCutImag(node, -1);
   const iv = rangeOf(node).im;
   if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
+  if (im === "x" && !(iv && iv.lo === 0 && iv.hi === 0)) return node;
   const re = realBounds(node);
   if (re && re.lo > -1 && re.hi < 1) return node;
   return null;
@@ -954,6 +986,7 @@ function acoshArgument(t: Typed, node: Node): Node | null {
   if (t.im !== "-0" && t.im !== "?" && t.im !== "x") return node;
   const iv = rangeOf(node).im;
   if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
+  if (t.im === "x" && !(iv && iv.lo === 0 && iv.hi === 0)) return node;
   const re = realBounds(node);
   if (re && re.lo >= 1) return node;
   return null;
@@ -992,7 +1025,7 @@ export function compileField(source: string): Node {
 export function keyArgument(name: string, arg: Node): Node | null {
   const fn = UNARY_ALIAS[name] ?? name;
   if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
-  if (fn !== "arcsin" && fn !== "arccos") return arg;
+  if (fn !== "arcsin" && fn !== "arccos" && fn !== "artanh") return arg;
   return cutArgument(nodeTyped(arg), arg);
 }
 
@@ -1037,7 +1070,7 @@ function foldAstBuild(ast: Ast): Node {
     const args = ast.args.map(foldAst);
     const fn = UNARY_ALIAS[ast.name] ?? ast.name;
     const only = ast.args[0];
-    if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh") && args.length === 1 && only && args[0]) {
+    if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh" || fn === "artanh") && args.length === 1 && only && args[0]) {
       const arg = fn === "arcosh" ? acoshArgument(typedOf.get(only) ?? FREE, args[0]) : cutArgument(typedOf.get(only) ?? FREE, args[0]);
       if (!arg) return refusedLeaf();
       args[0] = arg;

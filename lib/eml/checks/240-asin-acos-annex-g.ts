@@ -79,6 +79,14 @@ const PARSED: [string, string][] = [
   ["arccos(-1-10^(-200))", "3.14159265359 − 1.414213562373×10^−100i"],
   ["arccos(-1-2^(-60))", "3.14159265359 − 1.317089015965×10^−9i"],
   ["arccos(-exp(10^(-20)))", "3.14159265359 − 1.414213562373×10^−10i"],
+  // Real atanh beyond the cut is Annex G with +0i (+iπ/2); explicit −0i flips to −iπ/2.
+  ["artanh(2)", "0.549306144334 + 1.570796326795i"],
+  ["artanh(-2)", "−0.549306144334 + 1.570796326795i"],
+  ["artanh(2-0*i)", "0.549306144334 − 1.570796326795i"],
+  ["artanh(-2-0*i)", "−0.549306144334 − 1.570796326795i"],
+  ["artanh(2-i*sin(pi))", "refused"],
+  ["arccos(sqrt(2^(10^(-30))))+1", "1 − 8.325546111577×10^−16i"],
+  ["arcosh(ln(2^(10^(-30)))+1)", "1.177410022515×10^−15"],
 ];
 
 /** Already-built x±0i. The typed `(-0)*i` sum is refused, so that sign is on the input. Typed `x-0*i` is in PARSED. */
@@ -158,6 +166,14 @@ const ROUTES: [string, string, string, string, Keys | null][] = [
   ["arcsin(2)", "0", "0", "1.570796326795 + 1.316957896925i", ["arcsin", "2"]],
   // arcosh of 0 − 0i is −iπ/2. The −0 must not slip past the sign-reader refusal (C4).
   ["arcosh(x*y-0*i)", "2", "0", "refused", null],
+  // Real and −0i atanh and near-cut ±1±ε routes.
+  ["artanh(2)", "0", "0", "0.549306144334 + 1.570796326795i", ["artanh", "2"]],
+  ["artanh(-2)", "0", "0", "−0.549306144334 + 1.570796326795i", ["artanh", "-2"]],
+  ["artanh(2-0*i)", "0", "0", "0.549306144334 − 1.570796326795i", ["artanh", ["sub", "2", MINUS_ZERO_I]]],
+  ["artanh(x)", "2-0*i", "0", "0.549306144334 − 1.570796326795i", ["artanh", "x"]],
+  ["artanh(-x)", "-2+0*i", "0", "0.549306144334 − 1.570796326795i", ["artanh", ["minus", "x"]]],
+  ["arcsin(1+10^(-30))", "0", "0", "1.570796326795 + 1.414213562373×10^−15i", null],
+  ["arcsin(-1-10^(-30)-0*i)", "0", "0", "−1.570796326795 − 1.414213562373×10^−15i", null],
 ];
 
 function routeCert(report: ExactReport): string {

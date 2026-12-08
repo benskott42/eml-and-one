@@ -28,10 +28,10 @@ const ROWS: [string, string][] = [
   [`atanh(sqrt(2)+i*${ABOVE})+1`, "1.88137358702 + 1.570796326795i"],
   [`atanh(-2+i*${ABOVE})+1`, "0.450693855666 + 1.570796326795i"],
   [`atanh(-2+i*${BELOW})+1`, "0.450693855666 − 1.570796326795i"],
-  // A real on the cut still takes the real-axis bank.
-  ["atanh(2)+1", "1.549306144334 − 1.570796326795i"],
+  // A real on the cut is Im +0: Annex G gives +iπ/2 on both x > 1 and x < −1.
+  ["atanh(2)+1", "1.549306144334 + 1.570796326795i"],
   ["atanh(-2)+1", "0.450693855666 + 1.570796326795i"],
-  ["atanh(sqrt(2))+1", "1.88137358702 − 1.570796326795i"],
+  ["atanh(sqrt(2))+1", "1.88137358702 + 1.570796326795i"],
   // A float 1 is not the exact value. A real above 1 is Im +0, so these
   // are the Annex G upper bank (negative acos imag), not mpmath's.
   [`arccos(${NEAR})+1`, "1 − 1.177410022515×10^−15i"],
