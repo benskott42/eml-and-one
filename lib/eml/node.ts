@@ -1,5 +1,5 @@
 import { type C, C1, eml } from "./complex";
-import { privateZero, realPlusZero, wordReadsZeroSign } from "./field-sign";
+import { privateZero, realPlusZero, wordHasSelfSub, wordReadsZeroSign } from "./field-sign";
 import { dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
@@ -871,7 +871,7 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     // The integer 0 program also sits inside constants. The sign check splices a
     // private leaf so those constants are not mistaken for the field, then throws
     // that copy away. The word that is evaluated is `out`, with the real field.
-    if (complexZero || plusZero) {
+    if (complexZero || plusZero || wordHasSelfSub(out)) {
       const complexZeros = new Set<Node>();
       const plusZeros = new Set<Node>();
       const zeros = new Map<Node, Node>();

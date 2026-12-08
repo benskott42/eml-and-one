@@ -1314,6 +1314,22 @@ export function domainSub(a: Node, b: Node, kFrom: Node = b): Node {
   return markMaybeInfinite(domainSubBuild(a, b, kFrom), a, b);
 }
 
+/** True when a later field can still make this node infinite. Folding a − a would drop that variable. */
+export function mentionsVariable(node: Node): boolean {
+  const seen = new Set<Node>();
+  const stack: Node[] = [node];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.type === "var") return true;
+    if (cur.type === "eml") {
+      stack.push(cur.a, cur.b);
+    }
+  }
+  return false;
+}
+
 function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
   const folded = cancelledSummand(a, b);
   if (folded) return folded;
@@ -1336,6 +1352,9 @@ function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
     if (isExactUnsure(a)) return markExactUnsure(naiveSub(ONE, ONE));
     // a − a of a refused node is not the certified +0. The fresh difference stays refused.
     if (isUnverified(a) || dependsOnUnverified(a)) return markUnverified(naiveSub(ONE, ONE));
+    // A free variable is not a finite value yet. x − x folded to the constant 0 word,
+    // so a loaded x = ∞ certified 0. ∞ − ∞ is indeterminate; the subtraction stays.
+    if (mentionsVariable(a)) return rememberSub(buildSub(a, b, kFrom), a, b);
     return zeroNode();
   }
   const carried = overflowIntDiff(a, b);

@@ -1,4 +1,4 @@
-import { APP_WORDS } from "./export";
+import { APP_SUB_WORD, APP_WORDS } from "./export";
 import { dependsOnUnverified, isComplexZero, isUnverified, markComplexZero, provenInteger } from "./facts";
 import { evaluateReport, input, type Node } from "./node";
 
@@ -70,15 +70,14 @@ function parseWord(word: string): Tok | null {
 
 let _templates: Template[] | null = null;
 function getTemplates(): Template[] {
-  if (!_templates) {
-    _templates = Object.entries(APP_WORDS)
-      .flatMap(([name, { word }]) => {
-        const tree = parseWord(word);
-        if (!tree) return [];
-        return [{ name, gates: word.split("E").length - 1, tree }];
-      })
-      .sort((a, b) => b.gates - a.gates);
-  }
+  if (_templates) return _templates;
+  _templates = [...Object.entries(APP_WORDS), ["sub", { word: APP_SUB_WORD }] as const]
+    .flatMap(([name, { word }]) => {
+      const tree = parseWord(word);
+      if (!tree) return [];
+      return [{ name, gates: word.split("E").length - 1, tree }];
+    })
+    .sort((a, b) => b.gates - a.gates);
   return _templates;
 }
 
@@ -207,6 +206,20 @@ function isMinusOne(node: Node): boolean {
   }
 }
 
+/** True when a clean node evaluates to exact real +0 (including raw EML gate trees for 0). */
+function isRealZero(node: Node): boolean {
+  if (realPlusZero(node)) return true;
+  if (node.type === "var") return false;
+  try {
+    const report = evaluateReport(node);
+    if (report.unverified) return false;
+    const { re, im } = report.value;
+    return Object.is(re, 0) && (im === 0 || Object.is(im, -0));
+  } catch {
+    return false;
+  }
+}
+
 function powSt(base: St, expn: St, baseN: Node, expnN: Node): St {
   if (base === "read" || expn === "read") return "read";
   if (base === "z0" || base === "z0_dropped" || base === "z0_val" || base === "dropped") return "read";
@@ -227,28 +240,24 @@ function holeSt(holes: St[]): St {
   return "clean";
 }
 
-/** True when a clean node evaluates to exact real +0. */
-function isRealPlusZero(node: Node): boolean {
-  if (node.type === "var") return false;
-  if (provenInteger(node) === BigInt(0)) return true;
-  try {
-    const report = evaluateReport(node);
-    if (report.unverified) return false;
-    return Object.is(report.value.re, 0) && (report.value.im === 0 || Object.is(report.value.im, -0));
-  } catch {
-    return false;
-  }
-}
-
 function apply(name: string, x: St, y: St | null, xn: Node, yn: Node | null): St {
+  if (name === "add" || name === "sub") {
+    if (y === null || !yn) return "read";
+    if (name === "add") {
+      if (x === "dropped" && (y === "plus0" || (y === "clean" && isRealZero(yn)))) return "plus0";
+      if (y === "dropped" && (x === "plus0" || (x === "clean" && isRealZero(xn)))) return "plus0";
+    }
+    if ((x !== "clean" && x !== "plus0") || (y !== "clean" && y !== "plus0")) return "read";
+    if (name === "sub" && xn === yn) {
+      return x === "plus0" || realSign(xn) !== null || isRealZero(xn) ? "plus0" : "z0";
+    }
+    if ((x === "plus0" || isRealZero(xn)) && (y === "plus0" || isRealZero(yn))) return "plus0";
+    return "clean";
+  }
   if (name === "mul") return y === null || !yn ? "read" : mulSt(x, y, xn, yn);
   if (name === "div") return y === null || !yn ? "read" : divSt(x, y, xn, yn);
   if (SCALE.has(name)) return scaleSt(x);
   if (name === "pow") return y === null || !yn ? "read" : powSt(x, y, xn, yn);
-  if (name === "add" && y !== null && yn) {
-    if (x === "dropped" && (y === "plus0" || (y === "clean" && isRealPlusZero(yn)))) return "plus0";
-    if (y === "dropped" && (x === "plus0" || (x === "clean" && isRealPlusZero(xn)))) return "plus0";
-  }
   if (name === "neg") {
     if (x === "plus0") return "dropped";
     if (x === "dropped") return "plus0";
@@ -280,6 +289,26 @@ function contains(root: Node, mark: ReadonlySet<Node>): boolean {
   return false;
 }
 
+/** True when a substituted word contains a self-subtraction `sub(a, a)` that can produce a zero. */
+export function wordHasSelfSub(root: Node): boolean {
+  const subTemplate = getTemplates().find((t) => t.name === "sub");
+  if (!subTemplate) return false;
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || seen.has(node.id)) continue;
+    seen.add(node.id);
+    if (node.type !== "eml") continue;
+    if (treeGates(node) >= subTemplate.gates) {
+      const bound = matchTemplate(node, subTemplate.tree);
+      if (bound && bound.y === bound.x) return true;
+    }
+    stack.push(node.a, node.b);
+  }
+  return false;
+}
+
 /**
  * True when this substituted word must not certify: it reads a complex zero's
  * sign, or the gates would print +0 where real arithmetic says −0.
@@ -288,7 +317,7 @@ function contains(root: Node, mark: ReadonlySet<Node>): boolean {
  */
 export function wordReadsZeroSign(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): boolean {
   for (const node of z0) if (!complexZeroIsPlus(node)) return true;
-  if (z0.size === 0 && plus0.size === 0) return false;
+  if (z0.size === 0 && plus0.size === 0 && !wordHasSelfSub(root)) return false;
   const st = classify(root, z0, plus0);
   // Real −0 ("dropped") is now printed accurately by ball-engine's signed pass (#216);
   // only sign-reading operations ("read") and complex-zero −0 ("z0_dropped") refuse.
@@ -317,11 +346,11 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
       }
       if (!matched) {
         if (contains(node, z0)) st = "read";
-        else if (plus0.size > 0 && contains(node, plus0)) {
+        else {
           const sa = go(node.a);
           const sb = go(node.b);
-          st = sa === "read" || sb === "read" || sa === "dropped" || sb === "dropped" ? "read" : "clean";
-        } else st = "clean";
+          st = (sa === "clean" || sa === "plus0") && (sb === "clean" || sb === "plus0") ? "clean" : "read";
+        }
       } else {
         const xs = go(matched.x);
         const ys = matched.y ? go(matched.y) : null;
