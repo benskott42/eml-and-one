@@ -146,10 +146,15 @@ function plain(abs: Decimal, places: number): string {
   return abs.toFixed(places, Decimal.ROUND_HALF_UP).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
+/** Thirteen significant digits, the screen's scientific form. */
+function scientific(abs: Decimal): string {
+  return abs.toExponential(12, Decimal.ROUND_HALF_UP).replace(/\.?0+e/, "e").replace("e+", "×10^").replace("e-", "×10^−");
+}
+
 /** The screen's rounding of a nonzero finite magnitude: twelve places, or thirteen significant digits. */
 function magText(abs: Decimal): string {
   if (abs.lt("1e16") && abs.gte("1e-6")) return plain(abs, 12);
-  return abs.toExponential(12, Decimal.ROUND_HALF_UP).replace(/\.?0+e/, "e").replace("e+", "×10^").replace("e-", "×10^−");
+  return scientific(abs);
 }
 
 function exactText(v: Decimal): string {
@@ -185,7 +190,15 @@ function decidePart(comps: BallCompOut[], P: number): Part {
     const a = neg ? hi.abs() : lo;
     const b = neg ? lo.abs() : hi;
     let text = magText(a);
-    if (text !== magText(b)) return { kind: "loose" };
+    if (text !== magText(b)) {
+      // Fixed point stops at 10^16 and scientific form starts there. A radius
+      // around exactly ±10^16 prints one end each way even when both ends are
+      // the same thirteen significant digits (1×10^16).
+      const sa = scientific(a);
+      const sb = scientific(b);
+      if (sa !== sb) return { kind: "loose" };
+      text = sa;
+    }
     // Twelve places can hide a tail the ball proves (1 − 10^(−72) would print as 1). Show the
     // digits that tell it apart, by the screen's rule: a text much rounder than the value.
     if (!text.includes("×")) {

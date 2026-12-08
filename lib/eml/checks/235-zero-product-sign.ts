@@ -143,8 +143,8 @@ const checkModule: CheckModule = {
       ["(x/(-0))/1", "1+1e-20*i", bin("div", bin("div", X, num("-0")), num("1")), "−∞ − ∞i", true],
       ["((-2+1e-20*i)/(-0))/((-2+1e-20*i)^0)", "0", bin("div", bin("div", lead, num("-0")), bin("pow", lead, num("0"))), "∞ − ∞i", true],
       ["(x/0)*1", "i", bin("mul", bin("div", X, num("0")), num("1")), "∞i", true],
-      // 0·10^400 now certifies ±0, so these quotients newly certify. The product
-      // word dropped ∞i, and the sign of a −∞ on its left (also with /1 on main).
+      // 0·10^400 certifies ±0 only at the root, so expressions built on it refuse
+      // (or have no 1-only word when −0 is an input), rather than dropping ∞i or signs.
       ["(x/(-0*10^400))*1", "cos(2)*i", bin("mul", bin("div", X, num("-0*10^400")), num("1")), "∞i", true],
       ["(x/(0*10^400))*1", "-1/0", bin("mul", bin("div", X, num("0*10^400")), num("1")), "−∞", true],
       ["(x/1)*1", "-1/0", bin("mul", bin("div", X, num("1")), num("1")), "−∞", true],
@@ -155,8 +155,17 @@ const checkModule: CheckModule = {
     ];
     for (const [source, x, key, want, mayRefuse] of infRows) {
       for (const [route, got] of routes(source, x, key)) {
-        if (got !== want && !(mayRefuse && got === "refused")) ctx.fail("FAIL check 235 infinity", route, source, "x =", x, "got", got, "want", want);
+        if (got !== want && !(mayRefuse && (got === "refused" || (route === "loaded" && got === "no word")))) {
+          ctx.fail("FAIL check 235 infinity", route, source, "x =", x, "got", got, "want", want);
+        }
       }
+    }
+
+    // Adding 0 to a terminalZero must stay refused (or +0), never inherit −0: (−0)+(+0) = +0.
+    // A complex zero (0·i) times a huge integer must also stay refused, not print real −0.
+    for (const src of ["(-0*10^400)+0", "((3*pi/2)*(-sin(0)))+0", "(-0*10^400)-0", "(0*10^400)/1", "(-0*10^400)^1", "(-10^309)*(0*i)"]) {
+      const got = typed(src);
+      if (got.ball !== "refused" || got.wire !== "refused") ctx.fail("FAIL check 235 terminalZero outer", src, got.ball, got.wire);
     }
   },
 };
