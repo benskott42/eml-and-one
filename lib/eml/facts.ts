@@ -142,6 +142,14 @@ export type Facts = {
    * Crosses the wire as `tz`.
    */
   terminalZero?: -1 | 1;
+  /**
+   * A complex-typed value with a real value: the sign of its imaginary zero,
+   * which the ball would promote to +0. −1 is Im −0 (a real minus an imaginary
+   * +0), 1 is Im +0, and 0 is a zero whose sign the parser could not follow.
+   * Only the parser stamps it, on a fresh node (library.ts noteCutImag).
+   * Crosses the wire as `iz`.
+   */
+  cutImag?: -1 | 0 | 1;
 };
 
 export type WireFacts = {
@@ -165,6 +173,7 @@ export type WireFacts = {
   rl?: 1;
   cz?: 1;
   tz?: -1 | 1;
+  iz?: -1 | 0 | 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -296,6 +305,7 @@ export function learn(node: Node, facts: Facts): Node {
   if (facts.real) next.real = true;
   if (facts.complexZero) next.complexZero = true;
   if (facts.terminalZero) next.terminalZero = facts.terminalZero;
+  if (facts.cutImag === -1 || facts.cutImag === 0 || facts.cutImag === 1) next.cutImag = facts.cutImag;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -311,7 +321,8 @@ export function learn(node: Node, facts: Facts): Node {
     next.builtFrom ||
     next.real ||
     next.complexZero ||
-    next.terminalZero
+    next.terminalZero ||
+    next.cutImag !== undefined
   ) {
     table.set(node, next);
   }
@@ -612,6 +623,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.real) target.rl = 1;
   if (f.complexZero) target.cz = 1;
   if (f.terminalZero) target.tz = f.terminalZero;
+  if (f.cutImag === -1 || f.cutImag === 0 || f.cutImag === 1) target.iz = f.cutImag;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -658,6 +670,7 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.rl) markProvenReal(node);
   if (source.cz) markComplexZero(node);
   if (source.tz) markTerminalZero(node, source.tz);
+  if (source.iz === -1 || source.iz === 0 || source.iz === 1) learn(node, { cutImag: source.iz });
 }
 
 /** Record that the node is a zero whose signed parts are not tracked (see Facts.complexZero). */
@@ -677,6 +690,12 @@ export function markTerminalZero(node: Node, sign: -1 | 1): Node {
 /** The sign recorded by markTerminalZero, or null. */
 export function terminalZeroSign(node: Node): -1 | 1 | null {
   return factsOf(node).terminalZero ?? null;
+}
+
+/** Imaginary-zero sign the parser stamped (Facts.cutImag), or null for no stamp. */
+export function cutImagOf(node: Node): -1 | 0 | 1 | null {
+  const sign = factsOf(node).cutImag;
+  return sign === -1 || sign === 0 || sign === 1 ? sign : null;
 }
 
 /** Record that the parser proved this node's value real (see Facts.real). */

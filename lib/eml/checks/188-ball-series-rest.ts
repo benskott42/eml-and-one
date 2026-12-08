@@ -20,8 +20,8 @@ const ROWS: Array<[string, string]> = [
   ["asinh(1e200)", "461.210165779369"],
   ["atanh((exp(-1000)))", "5.075958897549×10^−435"],
   ["(sinh((exp(-1000)))-sin((10^(-130))))", "−1×10^−130"],
-  ["(sin(sin((1e-320)))*asin((((10^300))^(1))))", "1.570796326795×10^−320 − 6.914686750788×10^−318i"],
-  ["((((((2))^(i)))^(i))-((asin((10^300)))^(2)))", "478126.961214094376 + 2172.312909814943i"],
+  ["(sin(sin((1e-320)))*asin((((10^300))^(1))))", "1.570796326795×10^−320 + 6.914686750788×10^−318i"],
+  ["((((((2))^(i)))^(i))-((asin((10^300)))^(2)))", "478126.961214094376 − 2172.312909814943i"],
   ["atanh(((exp(-1000))/(exp(800))))", "1.861798063065×10^−782"],
   // Regression for self-looping SeriesMeaning (m.arg === n) and float-underflow tiny sinh/atanh.
   ["sinh(exp(-1000))", "5.075958897549×10^−435"],
@@ -68,7 +68,7 @@ const checkModule: CheckModule = {
     const bigNodes: Node[] = [];
     walk(big, new Set(), bigNodes);
     const sides = bigNodes.flatMap((n) => seriesMeaningsOf(n).filter((m) => m.fn === "asinAsym").map((m) => m.side));
-    if (sides.length !== 1 || sides[0] !== "U") ctx.fail(`FAIL series-rest side: asin(10^200) marks ${sides.join(",") || "none"}`);
+    if (sides.length !== 1 || sides[0] !== "L") ctx.fail(`FAIL series-rest side: asin(10^200) marks ${sides.join(",") || "none"}`);
     // Cancellation around a float-underflowed sinh/atanh (where tinyTailExp is null) must not fold to exact 0.
     for (const cancel of [
       "(sinh(exp(-1000)+exp(-1001))+1)-((exp(-1000)+exp(-1001))+1)",

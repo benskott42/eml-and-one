@@ -369,14 +369,16 @@ export function cacosh(z: C): C {
   };
 }
 
-/** Principal arcsin. Real values outside [−1, 1] have a negative imag for x > 1. */
+/** Principal arcsin. A real x > 1 is Im +0, so the imag part is +arcosh(x) (Annex G). */
 export function casin(z: C): C {
-  if (z.im === 0 && Number.isFinite(z.re) && Math.abs(z.re) <= 1) {
+  if ((z.im === 0 || Object.is(z.im, -0)) && Number.isFinite(z.re) && Math.abs(z.re) <= 1) {
     return { re: Math.asin(z.re), im: 0 };
   }
-  // The lower cut: arcsin(x > 1) = π/2 − i·arcosh(x). arccos(2) is then +i·arcosh(2).
-  if (z.im === 0 && Number.isFinite(z.re) && z.re > 1) return { re: Math.PI / 2, im: -Math.acosh(z.re) };
-  if (z.im === 0 && Number.isFinite(z.re) && z.re < -1) return { re: -Math.PI / 2, im: Math.acosh(-z.re) };
+  // Annex G: asin(x ± 0i) = π/2 ± i·arcosh(x) for x > 1, and the matching sign for x < −1.
+  if (!Object.is(z.im, -0) && z.im === 0 && Number.isFinite(z.re) && z.re > 1) return { re: Math.PI / 2, im: Math.acosh(z.re) };
+  if (Object.is(z.im, -0) && Number.isFinite(z.re) && z.re > 1) return { re: Math.PI / 2, im: -Math.acosh(z.re) };
+  if (!Object.is(z.im, -0) && z.im === 0 && Number.isFinite(z.re) && z.re < -1) return { re: -Math.PI / 2, im: Math.acosh(-z.re) };
+  if (Object.is(z.im, -0) && Number.isFinite(z.re) && z.re < -1) return { re: -Math.PI / 2, im: -Math.acosh(-z.re) };
   const s = casinh({ re: -z.im, im: z.re });
   return { re: s.im, im: -s.re };
 }

@@ -33,7 +33,8 @@ const ROWS: Array<[string, string | null]> = [
   ["2*3", "6"],
   // F3, per part: a bound beside digits keeps its place. Word matching may prove the
   // zero part exact; either certificate is the value, and the check pins what this engine prints.
-  ["acos(2)", "1.316957896925i"],
+  // Annex G, not mpmath: a real above 1 is Im +0, so acos is on the upper bank.
+  ["acos(2)", "−1.316957896925i"],
   ["tan(pi/3)", "1.732050807569"],
   ["sinh(-i)", "−0.841470984808i"],
   ["(-1)^0.5", "i"],

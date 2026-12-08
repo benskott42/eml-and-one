@@ -1,7 +1,7 @@
 import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
 import { applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
 
 export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isTwoScaled, markInfiniteSource, markMaybeInfinite, markTwoScaled, mayBeInfinite, noteDecade, noteLiftedCombine, noteLostTiny, noteNonfinite, noteOverflow, noteScaledShell };
 
@@ -150,7 +150,8 @@ export function noteRealArctan(node: Node, arg: Node): Node {
     const hi = Math.min(near + pad, -Number.MIN_VALUE);
     const lo = far - pad;
     if (!(hi < 0) || !Number.isFinite(lo)) return node;
-    return setRange(node, { re: { lo: Math.min(lo, hi), hi }, im: { lo: 0, hi: 0 } });
+    const box = { lo: Math.min(lo, hi), hi };
+    return setRange(node, { re: box, im: { lo: 0, hi: 0 } }, undefined, { re: (box.lo + box.hi) / 2, im: 0 });
   }
   if (range.re.lo > 0) {
     const near = Math.atan(range.re.lo);
@@ -158,7 +159,8 @@ export function noteRealArctan(node: Node, arg: Node): Node {
     const lo = Math.max(near - pad, Number.MIN_VALUE);
     const hi = far + pad;
     if (!(lo > 0) || !Number.isFinite(hi)) return node;
-    return setRange(node, { re: { lo, hi: Math.max(lo, hi) }, im: { lo: 0, hi: 0 } });
+    const box = { lo, hi: Math.max(lo, hi) };
+    return setRange(node, { re: box, im: { lo: 0, hi: 0 } }, undefined, { re: (box.lo + box.hi) / 2, im: 0 });
   }
   return node;
 }
@@ -212,12 +214,12 @@ export function noteRealImage(node: Node, arg: Node, fn: (x: number) => number, 
     if (side === "negative") return node;
     const left = y - slack;
     if (!(left > 0)) return node;
-    return setRange(node, { re: { lo: left, hi: Math.min(y + slack, most) }, im: { lo: 0, hi: 0 } });
+    return setRange(node, { re: { lo: left, hi: Math.min(y + slack, most) }, im: { lo: 0, hi: 0 } }, undefined, { re: y, im: 0 });
   }
   if (y < -slack) {
     const right = y + slack;
     if (!(right < 0)) return node;
-    return setRange(node, { re: { lo: Math.max(y - slack, -most), hi: right }, im: { lo: 0, hi: 0 } });
+    return setRange(node, { re: { lo: Math.max(y - slack, -most), hi: right }, im: { lo: 0, hi: 0 } }, undefined, { re: y, im: 0 });
   }
   return node;
 }
@@ -354,24 +356,27 @@ export function knownValue(node: Node): { re: number; im: number } | null {
  * precision: its sign, its zero and its being whole prove nothing.
  */
 export function approxValue(node: Node): { re: number; im: number } | null {
-  return knownValue(node) ?? approximations.get(node) ?? subnormalReading(rangeOf(node));
+  return knownValue(node) ?? approximations.get(node) ?? narrowReading(rangeOf(node));
 }
 
-/** The smallest normal float. Below it a rounded result keeps only a few digits. */
+/**
+ * The middle of a narrow subnormal range that keeps off 0. A real image of a
+ * normal argument keeps the float passed to setRange; reading every narrow box
+ * certified 1 + exp(−300) − 1, which is below the working precision and stays
+ * refused. The width test is at most a sixteenth of the larger end, and the
+ * larger end is below the smallest normal. A range that touches 0 is not read,
+ * so this never invents a sign. It chooses a circuit. It is not a certificate.
+ */
 const MIN_NORMAL = 2 ** -1022;
 
-/**
- * The middle of a narrow range that is subnormal and keeps off 0. Such a range
- * is a few units of the last place wide, and the circuits for 10^(−320) are
- * chosen from its value, as for any other literal.
- */
-function subnormalReading(range: Range): { re: number; im: number } | null {
+function narrowReading(range: Range): { re: number; im: number } | null {
   if (!range.re || !range.im) return null;
   const middle = (iv: Iv): number | null => {
     if (iv.lo === 0 && iv.hi === 0) return 0;
+    if (!Number.isFinite(iv.lo) || !Number.isFinite(iv.hi)) return null;
     const reach = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
     const offZero = iv.lo > 0 || iv.hi < 0;
-    return offZero && reach < MIN_NORMAL && iv.hi - iv.lo <= reach / 16 ? (iv.lo + iv.hi) / 2 : null;
+    return offZero && reach > 0 && reach < MIN_NORMAL && iv.hi - iv.lo <= reach / 16 ? (iv.lo + iv.hi) / 2 : null;
   };
   const re = middle(range.re);
   const im = middle(range.im);
@@ -729,7 +734,11 @@ export function isMarkedAbs(n: Node): boolean {
  * need that exponent.
  */
 function subOfExp(a: Node, b: Node): Node {
-  if (a.type === "eml" && a.a && a.b.type === "one" && !isMarkedAbs(a)) {
+  // Unwrapping exp(H) − b into eml(H, exp b) drops a mark that lived on the
+  // exponential. asin and acos wear that mark, and the ball reads it; without
+  // the node, arcsin(z) + 1 certifies the circuit's other bank.
+  const marked = invMeaningsOf(a).some((m) => m.fn === "asin" || m.fn === "acos");
+  if (!marked && a.type === "eml" && a.a && a.b.type === "one" && !isMarkedAbs(a)) {
     const { range, int } = rawSubRange(a, b);
     return setRange(E(a.a, E(b, ONE)), range, int);
   }
@@ -1314,6 +1323,22 @@ export function domainSub(a: Node, b: Node, kFrom: Node = b): Node {
   return markMaybeInfinite(domainSubBuild(a, b, kFrom), a, b);
 }
 
+/** True when a later field can still make this node infinite. Folding a − a would drop that variable. */
+export function mentionsVariable(node: Node): boolean {
+  const seen = new Set<Node>();
+  const stack: Node[] = [node];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || seen.has(cur)) continue;
+    seen.add(cur);
+    if (cur.type === "var") return true;
+    if (cur.type === "eml") {
+      stack.push(cur.a, cur.b);
+    }
+  }
+  return false;
+}
+
 function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
   const folded = cancelledSummand(a, b);
   if (folded) return folded;
@@ -1336,6 +1361,9 @@ function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
     if (isExactUnsure(a)) return markExactUnsure(naiveSub(ONE, ONE));
     // a − a of a refused node is not the certified +0. The fresh difference stays refused.
     if (isUnverified(a) || dependsOnUnverified(a)) return markUnverified(naiveSub(ONE, ONE));
+    // A free variable is not a finite value yet. x − x folded to the constant 0 word,
+    // so a loaded x = ∞ certified 0. ∞ − ∞ is indeterminate; the subtraction stays.
+    if (mentionsVariable(a)) return rememberSub(buildSub(a, b, kFrom), a, b);
     return zeroNode();
   }
   const carried = overflowIntDiff(a, b);
