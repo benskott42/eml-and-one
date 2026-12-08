@@ -192,25 +192,20 @@ def _balanced(source: str, open_at: int) -> str | None:
 
 
 def annex_g(source: str, hit: mp.mpc) -> mp.mpc:
-    """Record on-cut Annex G sources so alternate-precision cut flips are not accepted.
+    """Record real x > 1 asin/acos/atanh sources so alternate-precision cut flips are not accepted.
 
-    oracle.eval_mp already evaluates asin, acos, atanh, and asinh on the Annex G
-    +0 bank, so `hit` is already the expected value.
+    oracle.eval_mp already evaluates asin, acos, and atanh on the Annex G Im +0
+    bank, so `hit` is already the expected value.
     """
-    match = re.search(r"(?<![A-Za-z])(arcsin|arccos|asin|acos|artanh|atanh|arsinh|asinh)\(", source)
+    match = re.search(r"(?<![A-Za-z])(?:arcsin|arccos|asin|acos|artanh|atanh)\(", source)
     if not match:
         return hit
-    fn = match.group(1)
     arg = _balanced(source, match.end() - 1)
     if arg is None:
         return hit
     try:
         z = eval_mp(arg)
     except Exception:
-        return hit
-    if fn in ("arsinh", "asinh"):
-        if z.real == 0 and z.imag < -1:
-            _annex_real.add(source)
         return hit
     if z.imag != 0 or not (z.real > 1):
         return hit

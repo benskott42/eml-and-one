@@ -3120,7 +3120,9 @@ export function tArsinh(t: Node): Node {
     const y = tMul(tI(), t);
     return noteFn(tSub(tNeg(tArcosh(y)), tMul(tI(), tHalfOf(tPi()))), "asinh", t);
   }
-  const node = noteRealImage(tMul(tNeg(tI()), tArcsin(tMul(tI(), t))), t, Math.asinh, 1);
+  const scaled = tMul(tI(), t);
+  const asinArg = re && re.lo === 0 && re.hi === 0 && im && im.hi < 0 ? noteCutImag(scaled, -1) : scaled;
+  const node = noteRealImage(tMul(tNeg(tI()), tArcsin(asinArg)), t, Math.asinh, 1);
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
   return noteFn(node, "asinh", t);
 }

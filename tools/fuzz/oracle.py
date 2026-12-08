@@ -48,13 +48,6 @@ def _annex_g_atanh(z):
     return mp.atanh(z)
 
 
-def _annex_g_asinh(z):
-    """Annex G casinh with +0 real when the argument lies on the negative imaginary cut (-inf*i, -i)."""
-    if not isinstance(z, mp.mpf) and z.real == 0 and z.imag < -1:
-        return mp.mpc(mp.acosh(-z.imag), -mp.pi / 2)
-    return mp.asinh(z)
-
-
 ENV = {
     "mpf": mp.mpf,
     "pi": mp.pi,
@@ -73,7 +66,7 @@ ENV = {
     "asin": _annex_g_asin,
     "acos": _annex_g_acos,
     "atan": mp.atan,
-    "asinh": _annex_g_asinh,
+    "asinh": mp.asinh,
     "acosh": mp.acosh,
     "atanh": _annex_g_atanh,
 }
