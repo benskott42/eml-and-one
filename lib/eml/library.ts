@@ -17,7 +17,6 @@ import {
   approxValue,
   knownValue,
   mayBeInfinite,
-  mentionsVariable,
   markInfiniteSource,
   markMaybeInfinite,
   noteDecade,
@@ -756,8 +755,7 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     // on the circuit, so the sum carries the bound instead of dropping it.
     if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
     if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
-    // 0 − b is −b except when b can evaluate to +0 (0 − (+0) = +0, whereas −(+0) = −0).
-    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined && !mentionsVariable(b)) return tNeg(b);
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;

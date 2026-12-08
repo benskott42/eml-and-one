@@ -82,6 +82,9 @@ const checkModule: CheckModule = {
     // The constant 0 word does not mention x. The subtraction has to stay in the word.
     const word = wordOf("x-x");
     if (!word.includes("x")) ctx.fail("FAIL check 247 word dropped x", word);
+    // 0 − x must stay on the compact negation word (31 tokens), not expand to 571+ tokens.
+    const negWord = wordOf("0-x");
+    if (negWord.length !== 31) ctx.fail("FAIL check 247 0-x word length", negWord.length, "want 31");
 
     // W7: x − x refuses at every infinite/singular field on typed, loaded, loaded-wire, share-loaded, and keys.
     for (const infField of ["inf", "-inf", "i*inf", "-i*inf", "1/0", "-1/0", "ln(0)"]) {
@@ -114,6 +117,8 @@ const checkModule: CheckModule = {
       ["(x-x)*(-1)", "0"],
       ["(-2)*(x-x)", "2"],
       ["(-2)*(x-x)", "1+i"],
+      ["0-(x-x)", "2"],
+      ["0-(x-x)", "inf"],
       ["-(0-(x-x))", "2"],
       ["-(0-(x-x))", "1+i"],
       ["(-(x-x))^3", "2"],
@@ -128,7 +133,6 @@ const checkModule: CheckModule = {
 
     // Sign-safe wrapped neighbors still certify at finite real x and refuse at ∞.
     for (const [src, finWant] of [
-      ["0-(x-x)", "0"],
       ["(x-x)+0", "0"],
       ["cos(x-x)", "1"],
       ["exp(x-x)", "1"],

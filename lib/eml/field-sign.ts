@@ -68,13 +68,19 @@ function parseWord(word: string): Tok | null {
   return st.length === 1 ? (st[0] ?? null) : null;
 }
 
-const templates: Template[] = [...Object.entries(APP_WORDS), ["sub", { word: APP_SUB_WORD }] as const]
-  .flatMap(([name, { word }]) => {
-    const tree = parseWord(word);
-    if (!tree) return [];
-    return [{ name, gates: word.split("E").length - 1, tree }];
-  })
-  .sort((a, b) => b.gates - a.gates);
+let _templates: Template[] | null = null;
+
+function getTemplates(): Template[] {
+  if (_templates) return _templates;
+  _templates = [...Object.entries(APP_WORDS), ["sub", { word: APP_SUB_WORD }] as const]
+    .flatMap(([name, { word }]) => {
+      const tree = parseWord(word);
+      if (!tree) return [];
+      return [{ name, gates: word.split("E").length - 1, tree }];
+    })
+    .sort((a, b) => b.gates - a.gates);
+  return _templates;
+}
 
 function treeGates(root: Node): number {
   const memo = new Map<number, number>();
@@ -279,10 +285,9 @@ function contains(root: Node, mark: ReadonlySet<Node>): boolean {
   return false;
 }
 
-const subTemplate = templates.find((t) => t.name === "sub");
-
 /** True when a substituted word contains a self-subtraction `sub(a, a)` that can produce a zero. */
 export function wordHasSelfSub(root: Node): boolean {
+  const subTemplate = getTemplates().find((t) => t.name === "sub");
   if (!subTemplate) return false;
   const seen = new Set<number>();
   const stack: Node[] = [root];
@@ -325,7 +330,7 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
     else {
       const gates = treeGates(node);
       let matched: { name: string; x: Node; y?: Node } | null = null;
-      for (const template of templates) {
+      for (const template of getTemplates()) {
         if (template.gates > gates) continue;
         const bound = matchTemplate(node, template.tree);
         if (bound) {
