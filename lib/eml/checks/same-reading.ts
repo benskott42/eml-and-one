@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { ballExactReport } from "../ball-report";
 import type { ExactPart } from "../exact-parts";
@@ -48,16 +49,21 @@ const checkModule: CheckModule = {
     if (script.includes("--ball engine")) ctx.fail("FAIL run-all.sh: --ball engine has no candidate balls for compare.py");
     const measureSrc = readFileSync(path.join(repoRoot, "tools/ball-measure/measure.ts"), "utf8");
     if (!measureSrc.includes("[--ball as-is|pure|engine]")) ctx.fail("FAIL measure.ts usage does not list as-is, pure, and engine");
+    const cli = existsSync(tsxCli)
+      ? tsxCli
+      : path.join(path.dirname(createRequire(import.meta.url).resolve("tsx/package.json")), "dist", "cli.mjs");
     const measure = (ball: string) =>
       spawnSync(
         process.execPath,
-        [tsxCli, path.join(repoRoot, "tools/ball-measure/measure.ts"), "--corpus", "open", "--limit", "1", "--no-today", "--ball", ball],
+        [cli, path.join(repoRoot, "tools/ball-measure/measure.ts"), "--corpus", "open", "--limit", "1", "--no-today", "--ball", ball],
         { cwd: repoRoot, encoding: "utf8" },
       );
     const accepted = measure("as-is");
     if (accepted.status !== 0) ctx.fail(`FAIL measure.ts --ball as-is exited ${accepted.status}: ${accepted.stderr}`);
     const rejected = measure("nope");
-    if (rejected.status === 0) ctx.fail("FAIL measure.ts accepted --ball nope");
+    if (rejected.status === 0 || !rejected.stderr.includes("unknown --ball nope")) {
+      ctx.fail(`FAIL measure.ts did not reject --ball nope (exit ${rejected.status}): ${rejected.stderr}`);
+    }
 
     const node = compileExpression("(-11-10^(-300)*i)", {});
     const real = performance.now.bind(performance);
