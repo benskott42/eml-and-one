@@ -783,11 +783,16 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
 export function tInv(b: Node): Node {
   // 1/(±∞) is a signed zero. Typed division returns it. The raw quotient word
   // prints an unsigned 0, so the inv key certified +0 for −∞ and the next
-  // reciprocal flipped. A real directed infinity takes the same path as 1/x.
+  // reciprocal flipped. A real directed infinity, a pole, a certified zero, or
+  // an imaginary π-difference zero (+0i) takes the same path as 1/x.
   const dir = directionOf(b);
   if (dir) {
     const quarter = ((dir.quarter % 4) + 4) % 4;
     if (quarter === 0 || quarter === 2) return tDiv(ONE, b);
+  }
+  const ang = factsOf(b).angle;
+  if (poleSignOf(b) !== null || certifiedZeroSign(b) !== null || (ang?.unit === "imag" && ang.q.n === BigInt(0))) {
+    return tDiv(ONE, b);
   }
   return rawDiv(ONE, b);
 }
@@ -1716,14 +1721,41 @@ function tDivBuild(a: Node, b: Node): Node {
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
   // certified is refused; a non-real one keeps the 0.
   const dirB = directionOf(b);
-  if (dirB && !directionOf(a) && provenFinite(a) && !isUnverified(a) && !isExactUnsure(a) && !dependsOnUnverified(a)) {
-    const quarter = ((dirB.quarter % 4) + 4) % 4;
+  const poleB = dirB ? null : poleSignOf(b);
+  if (
+    (dirB || poleB !== null) &&
+    !directionOf(a) &&
+    poleSignOf(a) === null &&
+    provenFinite(a) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a)
+  ) {
+    const quarter = dirB ? ((dirB.quarter % 4) + 4) % 4 : poleB === -1 ? 2 : 0;
     if ((quarter === 0 || quarter === 2) && (factorIsReal(a) || certifiedZeroSign(a) !== null)) {
       const sa = certifiedZeroSign(a) ?? realFactorSign(a);
       if (sa === null) return markUnverified(rawDiv(a, b));
       return sa === (quarter === 0 ? 1 : -1) ? tZero() : negativeZero();
     }
-    return tZero();
+  }
+  // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
+  // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
+  const angB = factsOf(b).angle;
+  if (
+    angB?.unit === "imag" &&
+    angB.q.n === BigInt(0) &&
+    !directionOf(a) &&
+    poleSignOf(a) === null &&
+    certifiedZeroSign(a) === null &&
+    provenFinite(a) &&
+    factorIsReal(a) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a)
+  ) {
+    const sa = a.type === "one" ? 1 : nonzeroRealSign(a);
+    if (sa === null) return markUnverified(rawDiv(a, b));
+    return rememberDirection(tDiv(ONE, tZero()), sa === 1 ? 3 : 1);
   }
   // ±0 over a finite nonzero real: the sign is the product of the signs.
   // The quotient word prints an unsigned 0, so 0/(−(e^0.5)^2) was 0 and not −0.
