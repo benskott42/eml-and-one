@@ -3423,8 +3423,12 @@ export function engineEnclose(
         const cleanZero = !bad.has(op.x) && !read.has(op.x) && (!op.y || (!bad.has(op.y) && !read.has(op.y)));
         const hasAbs = subtreeHasAbs(op.x) || (op.y !== undefined && subtreeHasAbs(op.y));
         opInternal = internal.has(n);
-        const direct = xs && (!op.y || ys) && !readsImagZero ? directOp(op.op, xs, ys, n === root, ix, iy, cleanZero, operandsSigned, hasAbs) : null;
+        let direct = xs && (!op.y || ys) && !readsImagZero ? directOp(op.op, xs, ys, n === root, ix, iy, cleanZero, operandsSigned, hasAbs) : null;
         opInternal = false;
+        if (direct && cutImagOf(n) === 1) {
+          const posIm = direct.filter((b) => !(isExactZero(b.im) && b.im.v.isNeg()));
+          if (posIm.length > 0) direct = posIm;
+        }
         // 0 times a real whose imaginary 0 is unsigned, unless one signed product was
         // kept: the product's real 0 has either sign (−2·0 is −0 for −2 + 0i, +0 for
         // −2 − 0i). A later infinity reads it, and the gates keep one sign: a loaded

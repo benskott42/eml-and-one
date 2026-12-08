@@ -21,31 +21,31 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| beside-sum | beside sum | 189 | 0 | 0 | 2 | 198 | 2 |
-| built-real-sum | built real sum | 191 | 0 | 0 | 0 | 198 | 348 |
-| built-real-sub | built real sub | 191 | 0 | 0 | 0 | 198 | 268 |
-| built-cos-arg | built cos arg | 191 | 0 | 0 | 0 | 198 | 2 |
-| built-exp-arg | built exp arg | 191 | 0 | 0 | 0 | 198 | 286 |
-| built-ln-arg | built ln arg | 191 | 0 | 0 | 0 | 198 | 204 |
-| built-one-plus | built one plus | 191 | 0 | 0 | 0 | 198 | 333 |
-| built-one-minus | built one minus | 191 | 0 | 0 | 0 | 198 | 54 |
-| built-negation-of | built negation | 191 | 0 | 0 | 0 | 198 | 146 |
-| built-neg-of | built neg | 191 | 0 | 0 | 0 | 198 | 346 |
-| unverified | unverified mark | 191 | 0 | 0 | 0 | 198 | 22 |
-| exact-unsure | exact-unsure mark | 191 | 0 | 0 | 0 | 198 | 1 |
-| depends-unverified | depends-unverified mark | 191 | 0 | 0 | 0 | 198 | 22 |
-| proven-real | proven real | 191 | 0 | 0 | 0 | 198 | 2 |
-| series-shortcut | series shortcut | 191 | 0 | 0 | 0 | 198 | 61 |
-| series-error | series error | 191 | 0 | 0 | 0 | 198 | 57 |
-| lost-tiny | lost tiny | 191 | 0 | 0 | 0 | 198 | 282 |
-| two-scaled | two scaled | 191 | 0 | 0 | 0 | 198 | 15 |
-| scaled-shell | scaled shell | 191 | 0 | 0 | 0 | 198 | 16 |
-| lifted-combine | lifted combine | 191 | 0 | 0 | 0 | 198 | 15 |
-| infinity | infinity | 191 | 0 | 0 | 0 | 198 | 21 |
-| imag-rational | imaginary rational | 191 | 0 | 0 | 0 | 198 | 116 |
-| real-sign | real sign | 191 | 0 | 0 | 0 | 198 | 299 |
-| pole-sign | pole sign | 191 | 0 | 0 | 0 | 198 | 5 |
-| div-operands | quotient operands | 191 | 0 | 0 | 0 | 198 | 183 |
+| beside-sum | beside sum | 195 | 0 | 0 | 2 | 192 | 2 |
+| built-real-sum | built real sum | 197 | 0 | 0 | 0 | 192 | 348 |
+| built-real-sub | built real sub | 197 | 0 | 0 | 0 | 192 | 268 |
+| built-cos-arg | built cos arg | 197 | 0 | 0 | 0 | 192 | 2 |
+| built-exp-arg | built exp arg | 197 | 0 | 0 | 0 | 192 | 286 |
+| built-ln-arg | built ln arg | 197 | 0 | 0 | 0 | 192 | 204 |
+| built-one-plus | built one plus | 197 | 0 | 0 | 0 | 192 | 334 |
+| built-one-minus | built one minus | 197 | 0 | 0 | 0 | 192 | 54 |
+| built-negation-of | built negation | 197 | 0 | 0 | 0 | 192 | 146 |
+| built-neg-of | built neg | 197 | 0 | 0 | 0 | 192 | 346 |
+| unverified | unverified mark | 197 | 0 | 0 | 0 | 192 | 22 |
+| exact-unsure | exact-unsure mark | 197 | 0 | 0 | 0 | 192 | 1 |
+| depends-unverified | depends-unverified mark | 197 | 0 | 0 | 0 | 192 | 22 |
+| proven-real | proven real | 197 | 0 | 0 | 0 | 192 | 2 |
+| series-shortcut | series shortcut | 197 | 0 | 0 | 0 | 192 | 61 |
+| series-error | series error | 197 | 0 | 0 | 0 | 192 | 57 |
+| lost-tiny | lost tiny | 197 | 0 | 0 | 0 | 192 | 282 |
+| two-scaled | two scaled | 197 | 0 | 0 | 0 | 192 | 15 |
+| scaled-shell | scaled shell | 197 | 0 | 0 | 0 | 192 | 16 |
+| lifted-combine | lifted combine | 197 | 0 | 0 | 0 | 192 | 15 |
+| infinity | infinity | 197 | 0 | 0 | 0 | 192 | 21 |
+| imag-rational | imaginary rational | 197 | 0 | 0 | 0 | 192 | 116 |
+| real-sign | real sign | 197 | 0 | 0 | 0 | 192 | 299 |
+| pole-sign | pole sign | 197 | 0 | 0 | 0 | 192 | 5 |
+| div-operands | quotient operands | 197 | 0 | 0 | 0 | 192 | 183 |
 
 ## Not exercised
 
@@ -53,8 +53,8 @@ The named set never carried these facts. Stripping them is not a measurement.
 
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| built-sqrt-arg | built sqrt arg | 191 | 0 | 0 | 0 | 198 | 0 |
-| complex-zero | complex-zero mark | 191 | 0 | 0 | 0 | 198 | 0 |
+| built-sqrt-arg | built sqrt arg | 197 | 0 | 0 | 0 | 192 | 0 |
+| complex-zero | complex-zero mark | 197 | 0 | 0 | 0 | 192 | 0 |
 
 ## Unclassified
 
