@@ -57,8 +57,9 @@ import {
 } from "./library";
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
-import { E, ONE, EmlError, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, terminalZeroSign } from "./facts";
+import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
+import { type Gaussian, factsOf, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, terminalZeroSign } from "./facts";
+import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -534,6 +535,9 @@ function foldAst(ast: Ast): Node {
  */
 const complexZeros = new WeakSet<Ast>();
 
+/** Subset of complexZeros whose Annex G imaginary part is −0 (0/i, 0·(−i), 0−0·i). */
+const negImagZeros = new WeakSet<Ast>();
+
 /** Calls whose value at ±0 ± 0i does not depend on the imaginary zero's sign, beyond the zero itself. */
 const ZERO_SAFE_CALLS = new Set(["sin", "cos", "tan", "sinh", "cosh", "tanh", "exp", "arcsin", "arccos", "arctan", "arsinh", "artanh", "sigma"]);
 
@@ -570,6 +574,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   foldedNodes.set(ast, out);
   if (ast.k === "n") {
     if (isComplexZero(out)) complexZeros.add(ast);
+    if (isNegImagComplexZero(out)) negImagZeros.add(ast);
     return out;
   }
   const args = operandsOf(ast);
@@ -601,6 +606,16 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
     const hasZero = outZero || parts.some((part) => zero(part) !== null);
     if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
+    // (+0+0i)·i is −0+(+0)i (Annex G G.5.1), and (±0i)·(±0i) is −0. A real +0·i is +0i.
+    // All fold to the shared +0 leaf, so a complex zero times ±i or another complex zero
+    // must not certify that leaf.
+    const taintedZeros = parts.filter((part, k) => tainted[k] === true && zero(part) !== null).length;
+    if (
+      (taintedZeros >= 1 && parts.some((part) => unitImagFactor(part) !== 0 || lowerImagFactor(part))) ||
+      taintedZeros >= 2
+    ) {
+      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    }
     // +0 times positive reals and at most one ±i is +0 in every grouping and algorithm.
     // A marked zero times −i is not: −i is −0 − i, and −0 − (±0) is either zero.
     let units = 0;
@@ -621,6 +636,9 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     });
     if (!plain) return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
     complexZeros.add(ast);
+    if (parts.some((part) => unitImagFactor(part) === -1 || lowerImagFactor(part)) || args.some((arg) => negImagZeros.has(arg))) {
+      negImagZeros.add(ast);
+    }
     return out;
   }
   if (ast.k === "bin" && ast.name === "/") {
@@ -630,36 +648,59 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     if (zero(a) === null || mayBeInfinite(b)) return out;
     // A denominator not certified real can carry a signed zero part: 0/(−i) is −0 or +0 by algorithm.
     if (!tainted[0] && (b.type === "var" || realFactor(b))) return out;
-    // +0 over i is +0, and a marked +0 over a positive real is +0. Anything else
+    // +0 over i is +0−0i (Annex G), and a marked +0 over a positive real keeps its mark. Anything else
     // depends on the imaginary zero or on the division algorithm: (−0)/i and 0/(−i).
-    // The quotient word printed 0/i as −0, so the +0 leaf is returned here.
+    // The quotient word printed 0/i as −0, so the +0 leaf is returned here, tagged as −0i.
     const overI = zero(a) === 1 && !tainted[0] && unitImagFactor(b) === 1;
     if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b));
     complexZeros.add(ast);
+    if (overI || negImagZeros.has(args[0] as Ast)) negImagZeros.add(ast);
     return overI ? tZero() : out;
   }
   if (!anyTainted) return out;
   if (ast.k === "bin" && ast.name === "^") {
     // A marked zero to a power that is still a zero keeps the mark; 1/z or a branch of z does not.
-    if (outZero) complexZeros.add(ast);
-    else if (!tainted[0]) return out;
+    if (outZero) {
+      complexZeros.add(ast);
+      if (negImagZeros.has(args[0] as Ast)) negImagZeros.add(ast);
+    } else if (!tainted[0]) return out;
     else if (!isZeroExponent(parts[1] as Node) && zero(parts[1] as Node) === null) return refuse(rawMul(ONE, out));
     return out;
   }
   // ln(+0 ± 0i) is −∞ ± 0i either way; ln(−0 ± 0i) is −∞ ± πi.
   const lnOfPlusZero = (ast.k === "call" && (ast.name === "ln" || ast.name === "log") && parts.length === 1 && zero(parts[0] as Node) === 1);
   if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero) return refuse(rawMul(ONE, out));
-  if (outZero) complexZeros.add(ast);
+  if (outZero) {
+    complexZeros.add(ast);
+    if (
+      (ast.k === "bin" && ast.name === "-" && (tainted[1] || negImagZeros.has(args[0] as Ast))) ||
+      args.some((arg) => negImagZeros.has(arg))
+    ) {
+      negImagZeros.add(ast);
+    }
+  }
   return out;
 }
 
 /**
- * The node carries the complex-zero mark out of its expression. The shared −0 leaf
- * is copied first, so the mark stays off every other −0.
+ * The node carries the complex-zero mark out of its expression. Shared zero nodes
+ * (−0 input or the integer 0 program) are copied first so the mark never poisons
+ * later literals in the same circuit.
  */
 function keepComplexZero(ast: Ast, node: Node): Node {
   if (!complexZeros.has(ast) || certifiedZeroSign(node) === null) return node;
-  return markComplexZero(node.type === "input" ? freshInput(node.value, node.label) : node);
+  let copy: Node;
+  if (node.type === "input") {
+    copy = freshInput(node.value, node.label);
+  } else if (node.type === "eml") {
+    copy = freshE(node.a, node.b);
+    learn(copy, factsOf(node));
+  } else {
+    copy = node;
+  }
+  markComplexZero(copy);
+  if (negImagZeros.has(ast)) markNegImagComplexZero(copy);
+  return copy;
 }
 
 /**
