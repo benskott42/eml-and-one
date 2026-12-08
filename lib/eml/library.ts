@@ -260,6 +260,13 @@ export const tE = memo(() => tagReal(programNode("e"), Math.E));
 export const tZero = memo(() => tagReal(programNode("0"), 0));
 
 /**
+ * An exact 0 circuit without a certified real sign (`exp(−∞) − ln 1 = 0`).
+ * Used for finite / (±∞i) and non-real / (±∞) so exact mode certifies 0 while
+ * multiplying by −1 or negating does not certify a real −0.
+ */
+const unsignedZero = memo(() => E(programNode("-inf"), ONE));
+
+/**
  * Odd functions and cos(x)−1 drop a relative x². That term is past 480 digits
  * only once |x| ≤ 10^(−241). exp(x)−1, ln(1+x), and sqrt(1+x)−1 drop a relative
  * x; at decade ≤ −479 (|x| < 10^(−478)) the dropped x²/2 term is marked via
@@ -1737,6 +1744,8 @@ function tDivBuild(a: Node, b: Node): Node {
       if (sa === null) return markUnverified(rawDiv(a, b));
       return sa === (quarter === 0 ? 1 : -1) ? tZero() : negativeZero();
     }
+    if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
+    return tZero();
   }
   // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
   // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
