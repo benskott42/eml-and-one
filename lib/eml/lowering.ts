@@ -838,6 +838,8 @@ export function certifiedZeroSign(node: Node): -1 | 1 | null {
       return Object.is(re, -0) ? -1 : 1;
     }
   }
+  // An imaginary angle difference such as πi − πi is +0i, not a real +0.
+  if (factsOf(node).angle?.unit === "imag") return null;
   // A computed point with real part +0 is the exact 0 already used as an identity.
   // A point whose real part is −0 is not: two negative zeros print that, and it is not a sign.
   const known = knownValue(node);
@@ -1282,7 +1284,8 @@ function domainSubBuild(a: Node, b: Node, kFrom: Node = b): Node {
   const pb = poleSignOf(b);
   if (pa !== null && pb !== null && pa === pb) return rememberSub(naiveSub(a, b), a, b);
   // Identical nodes cancel before a huge term is rewritten. A marked node stays on the ordinary circuit.
-  if (a === b && !mayBeInfinite(a)) {
+  // An imaginary angle such as πi − πi is +0i (Annex G.5.2), not a real +0.
+  if (a === b && !mayBeInfinite(a) && factsOf(a).angle?.unit !== "imag") {
     // The shared zero leaf must stay unmarked. A series shortcut that returned
     // its argument makes f(x) − x the same node twice; that zero is not certified
     // (and must not feed into further arithmetic as a certified 0).
