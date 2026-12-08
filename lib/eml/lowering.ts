@@ -439,7 +439,12 @@ function expRange(range: Range): Range {
 
 function lnRange(range: Range): Range {
   if (range.re && range.im && range.re.lo === 0 && range.re.hi === 0 && range.im.lo === 0 && range.im.hi === 0) {
-    return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    if (!Object.is(range.re.lo, -0) && !Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    }
+    if (Object.is(range.re.lo, -0) && Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: Math.PI, hi: outHi(Math.PI) } };
+    }
   }
   // Float64's pi is below pi, so the closed interval is rounded outward.
   return { re: null, im: { lo: -outHi(Math.PI), hi: outHi(Math.PI) } };
@@ -698,12 +703,33 @@ export function naiveSub(a: Node, b: Node): Node {
 }
 
 /**
+ * The abs word is two long negations around √(z·z). Each negation is an
+ * exponential, so peeling that node leaves √(z·z), which is ±z. The mark is
+ * the node absShape built, so a subtraction can keep it instead of its exponent.
+ */
+const absModuli = new WeakSet<Node>();
+
+/** The node `absShape` just built. */
+export function markAbsModulus(n: Node): void {
+  absModuli.add(n);
+}
+
+/** True when this node is an abs word built in this process. */
+export function isMarkedAbs(n: Node): boolean {
+  return absModuli.has(n);
+}
+
+/**
  * naiveSub when a = exp(H) as a word (mul, div, and sqrt end in an exp):
  * sub(a, b) = eml(ln a, exp b), and exp(ln(exp H)) = exp H on every branch,
  * so eml(H, exp b) is the same value and eight tokens shorter.
+ * An abs word is also an exponential. Peeling that minuend drops the modulus
+ * and leaves ±z, so the subtraction stays and the engine still reads |z|.
+ * A product that merely contains an abs word is still peeled: sin and atan
+ * need that exponent.
  */
 function subOfExp(a: Node, b: Node): Node {
-  if (a.type === "eml" && a.a && a.b.type === "one") {
+  if (a.type === "eml" && a.a && a.b.type === "one" && !isMarkedAbs(a)) {
     const { range, int } = rawSubRange(a, b);
     return setRange(E(a.a, E(b, ONE)), range, int);
   }
@@ -1345,26 +1371,28 @@ function refusedInt(node: Node, src: Node): Node {
 function safeNeg(b: Node): Node {
   const size = extent(b);
   const ib = provenInteger(b);
+  const refused = isUnverified(b) || isExactUnsure(b) || dependsOnUnverified(b);
   if (size && size.im < Math.PI - CUT_MARGIN && size.re < REAL_CAP) {
     const node = applyProgram("minus", { x: b });
-    if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+    // Negating a certified +0 produces −0: never attach integer 0n (which marks +0) to it.
+    if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
     const range = rangeOf(b);
     if (range.re && range.im) {
       const re = widen(-range.re.hi, -range.re.lo);
       const im = widen(-range.im.hi, -range.im.lo);
-      if (re && im) return setRange(node, { re, im });
+      if (re && im) return refusedInt(setRange(node, { re, im }), b);
     }
-    return node;
+    return refusedInt(node, b);
   }
   const node = rawMul(oneNeg(), b);
-  if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+  if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
   const range = rangeOf(b);
   if (range.re && range.im) {
     const re = widen(-range.re.hi, -range.re.lo);
     const im = widen(-range.im.hi, -range.im.lo);
-    if (re && im) return setRange(node, { re, im });
+    if (re && im) return refusedInt(setRange(node, { re, im }), b);
   }
-  return node;
+  return refusedInt(node, b);
 }
 
 const powersOfTen = new Map<number, Node>();
