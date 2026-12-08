@@ -161,7 +161,7 @@
         "uncertified": 198,
         "different": 0,
         "error": 0,
-        "strippedRows": 144
+        "strippedRows": 146
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -193,7 +193,7 @@
         "uncertified": 198,
         "different": 0,
         "error": 0,
-        "strippedRows": 23
+        "strippedRows": 22
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -225,7 +225,7 @@
         "uncertified": 198,
         "different": 0,
         "error": 0,
-        "strippedRows": 23
+        "strippedRows": 22
       },
       "fixtures": [],
       "class": "not-load-bearing"

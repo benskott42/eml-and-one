@@ -753,9 +753,23 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (zeros) return zeros;
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
-    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
-    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
-    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
+    // (+0) + (−0) is +0, and (+0) − (+0) is +0. a + 0 is a only when a's real part
+    // cannot be −0, and 0 − b is −b only when b's real part cannot be +0. Any other
+    // operand keeps the sum, whose sign the engine reads from the operands. An infinity
+    // passes through: its printed value has no zero part to sign.
+    // tAdd and tSub fold the same identities, so the kept sum is the sub word itself.
+    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) {
+      if (sub || certainInfinity(a) || realPartNotZeroOfSign(a, -1)) return a;
+      return addPositiveZero(a, b);
+    }
+    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (certainInfinity(b) || realPartNotZeroOfSign(b, -1)) return b;
+      return addPositiveZero(b, a);
+    }
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      if (certainInfinity(b) || realPartNotZeroOfSign(b, 1)) return tNeg(b);
+      return tSub(a, b);
+    }
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
@@ -809,6 +823,40 @@ function finiteReal(node: Node): boolean {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node) || mayBeInfinite(node) || nonFiniteFactor(node)) return false;
   if (certifiedZeroSign(node) !== null) return true;
   return factorIsReal(node) && (realSigns.has(node) || provenFinite(node));
+}
+
+/** A certified infinity, real or directed. A node that only may be infinite is not one. */
+function certainInfinity(node: Node): boolean {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return false;
+  return realInfinitySign(node) !== null || directionOf(node) !== null;
+}
+
+/**
+ * node + (+0), kept on the circuit. (−0) + (+0) is +0, so this is not node when node
+ * may be −0. It is built as 0 − (−node), which is +0 for either zero and node
+ * otherwise. node − (−0) would need a −0 constant, and a word prints that as 0.
+ */
+function addPositiveZero(node: Node, zero: Node): Node {
+  return tSub(zero, tNeg(node));
+}
+
+/**
+ * The real part is certified not to be a zero of this sign: a certified zero of the
+ * other sign, a nonzero real with a certified sign, or a known value off 0 on the real
+ * axis. An unbound variable is none of these: its field may be 0, and a field such as
+ * −i has a real −0. The fold that needs this is otherwise the wrong signed zero.
+ */
+function realPartNotZeroOfSign(node: Node, sign: -1 | 1): boolean {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return false;
+  const zero = certifiedZeroSign(node);
+  if (zero !== null) return zero !== sign;
+  if (nonzeroRealSign(node) !== null) return true;
+  const facts = factsOf(node);
+  if (facts.imaginaryUnit || (facts.imagRational && facts.imagRational.n !== BigInt(0))) return 1 !== sign;
+  const known = knownValue(node);
+  if (!known || !Number.isFinite(known.re)) return false;
+  if (known.re !== 0) return true;
+  return (Object.is(known.re, -0) ? -1 : 1) !== sign;
 }
 
 function exactZero(node: Node): boolean {
@@ -1726,13 +1774,14 @@ function tDivBuild(a: Node, b: Node): Node {
   // A finite numerator over a directed infinity is 0. The quotient word can
   // leave a signed zero in the opposite direction. Over ±∞, a real numerator
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
-  // certified is refused; a non-real one keeps the 0.
+  // certified is refused; a non-real one keeps the 0. A recorded real pole such as
+  // 1/(−0) is the same real infinity: x²/(1/(−x)) at x = 0 is +0/(−∞) = −0.
   const dirB = directionOf(b);
-  const poleB = dirB ? null : poleSignOf(b);
+  const poleB = dirB ? null : realInfinitySign(b);
   if (
     (dirB || poleB !== null) &&
     !directionOf(a) &&
-    poleSignOf(a) === null &&
+    realInfinitySign(a) === null &&
     provenFinite(a) &&
     !isUnverified(a) &&
     !isExactUnsure(a) &&

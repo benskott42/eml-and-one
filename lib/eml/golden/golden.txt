@@ -7,7 +7,7 @@ expr: -4*i+1 | exact: 1 − 4i | exact-notes: certified,ln0 | float: 1 − 4i | 
 expr: -5e-801 | exact: −5×10^−801 | exact-notes: certified,ln0 | float: −0 | float-notes: ln0,underflowed,differs-from-exact | press: 84993+ | round-trip: OK
 expr: -cos(1e119) | exact: — | exact-notes: couldn't verify | float: −0.5 | float-notes: ln0,underflowed | press: 51065+ | round-trip: OK
 expr: ((1+1/10^130)-1)+i/2 | exact: 1×10^−130 + 0.5i | exact-notes: certified,ln0 | float: 0.5i | float-notes: ln0,differs-from-exact | press: 8725+ | round-trip: OK
-expr: ((1+10^-500)-1)+i/2 | exact: (0 to 475 digits) + 0.5i | exact-notes: certified,re:0-to-475-digits,ln0 | float: 0.5i | float-notes: ln0,underflowed | press: 1307+ | round-trip: OK
+expr: ((1+10^-500)-1)+i/2 | exact: (0 to 476 digits) + 0.5i | exact-notes: certified,re:0-to-476-digits,ln0 | float: 0.5i | float-notes: ln0,underflowed | press: 1307+ | round-trip: OK
 expr: ((1+10^(-110))-1)+i*-1/2 | exact: 1×10^−110 − 0.5i | exact-notes: certified,ln0 | float: −0.5i ≈ | float-notes: ln0,differs-from-exact | press: 2931+ | round-trip: OK
 expr: ((1+10^(-110))-1)+i*1/2 | exact: 1×10^−110 + 0.5i | exact-notes: certified,ln0 | float: 0.5i ≈ | float-notes: ln0,differs-from-exact | press: 2749+ | round-trip: OK
 expr: ((1+10^(-110))-1)+i*1/3 | exact: 1×10^−110 + 0.333333333333i | exact-notes: certified,ln0 | float: 0.333333333333i ≈ | float-notes: ln0,differs-from-exact | press: 2879+ | round-trip: OK

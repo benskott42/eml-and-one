@@ -290,9 +290,16 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // Two sound enclosures of the same circuit: with the operation words applied directly
   // (ball-engine.ts OP_WORDS), then the plain gate walk, whose keys some exact cancellations
   // need. Each certificate is proved on its own, so the first one that decides is printed.
-  // zero-sign means a div, inv or sqrt read a zero the word does not sign. The gate walk
-  // rebuilds that zero as +0 and would certify the opposite sign, so it is not a second opinion.
+  // zero-sign means a sign reader used a zero the word does not sign. The gate walk
+  // rebuilds that zero as +0 and would certify the other sign or the upper bank, so it is not a second opinion.
+  // zero-unknown means the word walk found an exact 0 whose sign no path proves. A
+  // later walk may still show a part is not 0, but its own exact 0 is no better signed:
+  // the gate walk keeps whichever sign its last gate made. So after it, an all-zero
+  // result refuses.
   let signBlocked = false;
+  let zeroUnknown = false;
+  const unsignedZero = (balls: BallOut[]): boolean =>
+    zeroUnknown && balls.length > 0 && balls.every((b) => b.re.exact && b.re.v.isZero() && b.im.exact && b.im.v.isZero());
   for (const words of [true, false]) {
     if (signBlocked) break;
     for (let step = first; step < BALL_LADDER.length; step += 1) {
@@ -300,12 +307,19 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
-        if (enc.reason === "zero-sign") {
+        // inf-sign: a real ±∞ times a ball the word cannot sign. The gates rebuild that
+        // product and may keep the wrong sign, so they are not a second opinion either.
+        if (enc.reason === "zero-sign" || enc.reason === "inf-sign") {
           signBlocked = true;
           break;
         }
+        if (enc.reason === "zero-unknown") zeroUnknown = true;
         if (isPermanentFailure(enc.reason)) break;
         continue;
+      }
+      if (unsignedZero(enc.balls)) {
+        reason = "zero-unknown";
+        break;
       }
       ln0 = ln0 || enc.ln0;
       const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
@@ -333,6 +347,10 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = enc.reason;
         if (isPermanentFailure(enc.reason)) break;
         continue;
+      }
+      if (unsignedZero(enc.balls)) {
+        reason = "zero-unknown";
+        break;
       }
       ln0 = ln0 || enc.ln0;
       const decided = decide(enc.balls, P, P === BALL_LADDER[BALL_LADDER.length - 1]);
