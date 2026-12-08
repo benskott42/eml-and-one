@@ -37,7 +37,7 @@ const checkModule: CheckModule = {
     let markdown = "";
     try {
       report = JSON.parse(readFileSync(jsonPath, "utf8")) as typeof report;
-      markdown = readFileSync(mdPath, "utf8");
+      markdown = readFileSync(mdPath, "utf8").replace(/\r\n/g, "\n");
     } catch (err) {
       ctx.fail("FAIL check 228 report", err instanceof Error ? err.message : String(err));
       return;
