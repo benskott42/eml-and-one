@@ -2532,10 +2532,59 @@ export function engineEnclose(
     } else if (zero) {
       const unanimous = bs.every((b) => b.re.v.isNeg() === (bs[0] as Ball).re.v.isNeg() && !b.im.v.isNeg() && b.kind !== "imag");
       const ballSign: -1 | 1 = (bs[0] as Ball).re.v.isNeg() ? -1 : 1;
-      const op = useWords ? (matchNamed(n, "neg") ?? ops.get(n) ?? naiveSubOp(n)) : null;
+      const isZero = (m: Node | undefined) => !!m && (memo.get(m) ?? []).length > 0 && (memo.get(m) as Ball[]).every((b) => isExactZero(b.re) && isExactZero(b.im));
+      // rotSub lowers a ± b as ln(...)/(iπ); when complex operands cancel to 0 (e.g.
+      // i + (−i) inside cos(π/2)), dividing 0 by iπ leaves bothSigns unsettled even
+      // though the operand parts prove the IEEE sign componentwise.
+      const sumOp = useWords ? sumOperandsOf(n) : undefined;
+      const subOp = !sumOp && useWords ? subOperandsOf(n) : undefined;
+      const rot = !sumOp && !subOp && useWords ? rots.get(n) : undefined;
+      const bin = sumOp
+        ? { a: sumOp.left, b: sumOp.right, sub: false }
+        : subOp
+          ? { a: subOp.left, b: subOp.right, sub: true }
+          : rot && !rot.viaExp
+            ? { a: rot.a, b: rot.b, sub: true }
+            : null;
+      if (
+        bin &&
+        bin.a !== n &&
+        bin.b !== n &&
+        !bad.has(bin.a) &&
+        !read.has(bin.a) &&
+        !tainted.has(bin.a) &&
+        !imagZero.has(bin.a) &&
+        !fromSettled.has(bin.a) &&
+        !bad.has(bin.b) &&
+        !read.has(bin.b) &&
+        !tainted.has(bin.b) &&
+        !imagZero.has(bin.b) &&
+        !fromSettled.has(bin.b) &&
+        (!isZero(bin.a) || certSign(bin.a, depth + 1) !== null) &&
+        (!isZero(bin.b) || certSign(bin.b, depth + 1) !== null)
+      ) {
+        const as = memo.get(bin.a);
+        const bsBin = memo.get(bin.b);
+        if (as && bsBin && as.length > 0 && bsBin.length > 0 && as.every(finiteBall) && bsBin.every(finiteBall)) {
+          const binPartSign = (xs: Comp[], ys: Comp[]): -1 | 1 | null => {
+            const allNonZero = (cs: Comp[]) => cs.every((c) => !isExactZero(c) && c.v.abs().gt(c.r));
+            if (allNonZero(xs) && allNonZero(ys)) return 1;
+            const exactZeroSign = (cs: Comp[]): -1 | 1 | null =>
+              cs.every((c) => isExactZero(c) && c.v.isNeg() === (cs[0] as Comp).v.isNeg()) ? ((cs[0] as Comp).v.isNeg() ? -1 : 1) : null;
+            const sx = exactZeroSign(xs);
+            const sy = exactZeroSign(ys);
+            if (sx === null || sy === null) return null;
+            const right = bin.sub ? (sy === 1 ? -1 : 1) : sy;
+            return sx === -1 && right === -1 ? -1 : 1;
+          };
+          const reSign = binPartSign(as.map((b) => b.re), bsBin.map((b) => b.re));
+          const imSign = binPartSign(as.map((b) => b.im), bsBin.map((b) => b.im));
+          if (reSign !== null && imSign === 1) sign = reSign;
+        }
+      }
+      const op = sign === null && useWords ? (matchNamed(n, "neg") ?? ops.get(n) ?? naiveSubOp(n)) : null;
       const sx = op ? certSign(op.x, depth + 1) : null;
       const sy = op?.y ? certSign(op.y, depth + 1) : null;
-      const isZero = (m: Node | undefined) => !!m && (memo.get(m) ?? []).length > 0 && (memo.get(m) as Ball[]).every((b) => isExactZero(b.re) && isExactZero(b.im));
       if (op) {
         switch (op.op) {
           case "neg":
@@ -2566,7 +2615,7 @@ export function engineEnclose(
             }
             break;
         }
-      } else if (unanimous && (n.type === "var" || n.type === "input" || n.type === "one" || provenInteger(n) === B0 || (closed(n) && quiet(n)))) {
+      } else if (sign === null && unanimous && (n.type === "var" || n.type === "input" || n.type === "one" || provenInteger(n) === B0 || (closed(n) && quiet(n)))) {
         sign = ballSign;
       }
     }
