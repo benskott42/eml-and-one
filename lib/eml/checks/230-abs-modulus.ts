@@ -134,6 +134,12 @@ const checkModule: CheckModule = {
       ["ln(abs((-inf)*i))", "1", "2", "refused", "refused"],
       ["ln(abs(x/y))", "-inf", "i", "refused", "refused"],
       ["abs(-inf)", "1", "2", "∞", "refused"],
+      // Signed-zero regressions on abs(min/max) and 0 ± x / 0 − x loaded into x.
+      ["-(x)", "abs(min(2,-0))", "2", "−0", "−0"],
+      ["0-(x)", "abs(min(-0,-0))", "2", "0", "0"],
+      ["0-(x)", "-0", "2", "0", "refused"],
+      ["0+(x)", "-0", "2", "0", "refused"],
+      ["(x)+0", "-0", "2", "0", "refused"],
     ];
     for (const [source, x, y, wantTyped, wantWord] of rows) {
       expect(`typed ${source} x=${x} y=${y}`, typed(source, x, y), wantTyped);

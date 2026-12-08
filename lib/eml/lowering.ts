@@ -435,7 +435,12 @@ function expRange(range: Range): Range {
 
 function lnRange(range: Range): Range {
   if (range.re && range.im && range.re.lo === 0 && range.re.hi === 0 && range.im.lo === 0 && range.im.hi === 0) {
-    return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    if (!Object.is(range.re.lo, -0) && !Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: 0, hi: 0 } };
+    }
+    if (Object.is(range.re.lo, -0) && Object.is(range.re.hi, -0) && !Object.is(range.im.lo, -0) && !Object.is(range.im.hi, -0)) {
+      return { re: { lo: -Infinity, hi: -Infinity }, im: { lo: Math.PI, hi: outHi(Math.PI) } };
+    }
   }
   // Float64's pi is below pi, so the closed interval is rounded outward.
   return { re: null, im: { lo: -outHi(Math.PI), hi: outHi(Math.PI) } };
@@ -1337,26 +1342,28 @@ function refusedInt(node: Node, src: Node): Node {
 function safeNeg(b: Node): Node {
   const size = extent(b);
   const ib = provenInteger(b);
+  const refused = isUnverified(b) || isExactUnsure(b) || dependsOnUnverified(b);
   if (size && size.im < Math.PI - CUT_MARGIN && size.re < REAL_CAP) {
     const node = applyProgram("minus", { x: b });
-    if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+    // Negating a certified +0 produces −0: never attach integer 0n (which marks +0) to it.
+    if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
     const range = rangeOf(b);
     if (range.re && range.im) {
       const re = widen(-range.re.hi, -range.re.lo);
       const im = widen(-range.im.hi, -range.im.lo);
-      if (re && im) return setRange(node, { re, im });
+      if (re && im) return refusedInt(setRange(node, { re, im }), b);
     }
-    return node;
+    return refusedInt(node, b);
   }
   const node = rawMul(oneNeg(), b);
-  if (ib !== undefined) return refusedInt(attachInt(node, -ib), b);
+  if (ib !== undefined && (ib !== BigInt(0) || refused)) return refusedInt(attachInt(node, -ib), b);
   const range = rangeOf(b);
   if (range.re && range.im) {
     const re = widen(-range.re.hi, -range.re.lo);
     const im = widen(-range.im.hi, -range.im.lo);
-    if (re && im) return setRange(node, { re, im });
+    if (re && im) return refusedInt(setRange(node, { re, im }), b);
   }
-  return node;
+  return refusedInt(node, b);
 }
 
 const powersOfTen = new Map<number, Node>();

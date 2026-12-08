@@ -239,6 +239,8 @@ export function tLn(t: Node): Node {
   if (provenInteger(t) === BigInt(0)) {
     markInfiniteSource(node);
     bareSafe.add(node);
+  } else if (certifiedZeroSign(t) !== null) {
+    markInfiniteSource(node);
   }
   // ln of an imaginary infinity is not the real infinity the log word prints.
   if (oddDirection(t)) return markUnverified(markMaybeInfinite(node, t));
@@ -737,9 +739,12 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     if (zeros) return zeros;
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
     // on the circuit, so the sum carries the bound instead of dropping it.
-    if (exactZero(b) && maxSeriesErrorExp(b) === undefined) return a;
-    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return b;
-    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) return tNeg(b);
+    // Subtracting +0 is an exact IEEE identity for every value (−0 − (+0) = −0), while
+    // +0 + x and 0 − x must stay on the circuit whenever x may be ±0 at runtime (including
+    // variables or operands without a certified nonzero sign or infinity direction).
+    if (exactZero(b) && maxSeriesErrorExp(b) === undefined && (sub || zeroIdentitySafe(a))) return a;
+    if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined && zeroIdentitySafe(b)) return b;
+    if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined && zeroIdentitySafe(b)) return tNeg(b);
     // ±∞ beside a certified finite real is that infinity. The add word runs
     // ∞ − ∞ inside, so 1/0 − 2 was refused and exp(1/0 − 2) printed undefined.
     if (left && right && left.inf && left.sign !== undefined && !right.inf && finiteReal(b)) return a;
@@ -759,6 +764,48 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
 
 export function tInv(b: Node): Node {
   return rawDiv(ONE, b);
+}
+
+const hasVarCache = new WeakMap<Node, boolean>();
+
+function hasVar(node: Node): boolean {
+  const cached = hasVarCache.get(node);
+  if (cached !== undefined) return cached;
+  const stack: Node[] = [node];
+  while (stack.length > 0) {
+    const cur = stack[stack.length - 1]!;
+    if (hasVarCache.has(cur)) {
+      stack.pop();
+      continue;
+    }
+    if (cur.type === "var") {
+      hasVarCache.set(cur, true);
+      stack.pop();
+    } else if (cur.type !== "eml") {
+      hasVarCache.set(cur, false);
+      stack.pop();
+    } else {
+      const a = hasVarCache.get(cur.a);
+      const b = hasVarCache.get(cur.b);
+      if (a === undefined || b === undefined) {
+        if (a === undefined) stack.push(cur.a);
+        if (b === undefined) stack.push(cur.b);
+      } else {
+        hasVarCache.set(cur, a || b);
+        stack.pop();
+      }
+    }
+  }
+  return hasVarCache.get(node) ?? false;
+}
+
+/** True when dropping +0 in +0 + n, n + (+0), or +0 − n → −n cannot alter any ±0 sign. */
+function zeroIdentitySafe(node: Node): boolean {
+  if (hasVar(node)) return false;
+  if (directionOf(node) !== null) return true;
+  if (nonzeroRealSign(node) === null && !pureImagFactor(node)) return false;
+  const known = knownValue(node);
+  return !known || (!Object.is(known.re, -0) && !Object.is(known.im, -0));
 }
 
 /** A certified finite real, zero included, that is not refused and not marked as maybe infinite. */
@@ -2921,10 +2968,12 @@ export function tAbsReal(t: Node): Node {
   // abs word only for a finite operand, and the gates are ±z. abs(∞i) printed ∞i,
   // and ln of it ∞ + iπ/2. Refuse rather than certify that. A certified real ±∞
   // (inf, −inf, a signed pole) keeps main's reading.
-  if (mayBeInfinite(t) || isNonfiniteNode(t)) {
-    if (realInfinitySign(t) !== null) return tAbs(t);
-    return markUnverified(node);
+  if (mayBeInfinite(t) || isNonfiniteNode(t) || nonFiniteFactor(t) || realInfinitySign(t) !== null || directionOf(t) !== null) {
+    if (realInfinitySign(t) !== null && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return tAbs(t);
+    return markUnverified(markInfiniteSource(node));
   }
+  if (isUnverified(t) || dependsOnUnverified(t)) return markUnverified(node);
+  if (isExactUnsure(t)) return markExactUnsure(node);
   return node;
 }
 
@@ -3007,7 +3056,24 @@ function canonicalExtreme(which: "min" | "max"): Node {
 function unspecializedExtreme(a: Node, b: Node, which: "min" | "max"): Node {
   if (provenReal(a) && provenReal(b)) return extremeFormula(a, b, which);
   if (a.type === "var" && b.type === "var" && a !== b) return extremeFormula(a, b, which);
-  return substitute(canonicalExtreme(which), { x: a, y: b });
+  const node = substitute(canonicalExtreme(which), { x: a, y: b });
+  if (
+    mayBeInfinite(a) ||
+    mayBeInfinite(b) ||
+    isNonfiniteNode(a) ||
+    isNonfiniteNode(b) ||
+    nonFiniteFactor(a) ||
+    nonFiniteFactor(b) ||
+    realInfinitySign(a) !== null ||
+    realInfinitySign(b) !== null ||
+    directionOf(a) !== null ||
+    directionOf(b) !== null
+  ) {
+    return markUnverified(markInfiniteSource(node));
+  }
+  if (isUnverified(a) || isUnverified(b) || dependsOnUnverified(a) || dependsOnUnverified(b)) return markUnverified(node);
+  if (isExactUnsure(a) || isExactUnsure(b)) return markExactUnsure(node);
+  return node;
 }
 
 /** min(a, b) = (a + b − |a − b|)/2 for real a, b (`Eml.AppMinMax.min_real_correct`). */

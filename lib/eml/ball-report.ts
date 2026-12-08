@@ -438,6 +438,13 @@ function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, 
   const re = decidePart(balls.map((b) => b.re), P);
   const im = decidePart(balls.map((b) => b.im), P);
   if (re.kind === "loose" || im.kind === "loose") return atCap ? "refuse" : "more";
+  // A zero whose candidates disagree on the sign of the real part (+0 vs −0):
+  // printing "0" claims +0, which is false whenever the true value is −0.
+  if (re.kind === "exact" && re.v.isZero() && im.kind === "exact" && im.v.isZero()) {
+    const negRe = balls.some((b) => b.re.v.isNeg());
+    const posRe = balls.some((b) => !b.re.v.isNeg());
+    if (negRe && posRe) return atCap ? "refuse" : "more";
+  }
   // A labelled bound is a decision (design §4). One doubling first, so a tiny part that a
   // 120-digit radius still covers (((1+10^(−130))−1)+i/2) shows its digits instead.
   if ((re.kind === "bound" || im.kind === "bound") && P < BOUND_PRECISION) return "more";

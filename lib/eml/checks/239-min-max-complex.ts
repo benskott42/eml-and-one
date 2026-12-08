@@ -151,6 +151,25 @@ const checkModule: CheckModule = {
     ];
     for (const [source, want] of composed) expect(`typed ${source}`, typed(source), want);
     expect("typed abs(min(x,y)) x=-0 y=0", typed("abs(min(x,y))", "-0", "0"), "0");
+    // Blocker 1: ln(min/max -> -0) * scale keeps the -iπ / +iπ partner.
+    expect("typed ln(min(2,-0))*(-1)", typed("ln(min(2,-0))*(-1)"), "∞ − 3.14159265359i");
+    expect("typed ln(min(2,-0))*2", typed("ln(min(2,-0))*2"), "−∞ + 6.28318530718i");
+    expect("typed ln(min(2,-0))/(-1)", typed("ln(min(2,-0))/(-1)"), "∞ − 3.14159265359i");
+    expect("typed -ln(min(2,-0))", typed("-ln(min(2,-0))"), "∞ − 3.14159265359i");
+    expect("typed ln(max(-0,-2))*(-1)", typed("ln(max(-0,-2))*(-1)"), "∞ − 3.14159265359i");
+    expect("typed ln(max(-x,y))*(-1) x=0 y=-2", typed("ln(max(-x,y))*(-1)", "0", "-2"), "∞ − 3.14159265359i");
+    expect("typed ln(max(-8,-0))*(-1)", typed("ln(max(-8,-0))*(-1)"), "∞ − 3.14159265359i");
+    // Blocker 2: non-finite min/max operands refuse self-subtraction instead of folding to 0.
+    expect("typed ((max(x,abs(y)))-(max(x,abs(y)))) x=-inf y=1", typed("((max(x,abs(y)))-(max(x,abs(y))))", "-inf", "1"), "refused");
+    expect("typed ((max(x,abs(y)))-(max(x,abs(y)))) x=1 y=-inf", typed("((max(x,abs(y)))-(max(x,abs(y))))", "1", "-inf"), "refused");
+    expect("typed (max(-inf,1))-(max(-inf,1))", typed("(max(-inf,1))-(max(-inf,1))"), "refused");
+    expect("typed (min(inf,1))-(min(inf,1))", typed("(min(inf,1))-(min(inf,1))"), "refused");
+    // Blocker 3: signed zero -0 vs +0 on typed route.
+    expect("typed -(min(x,y)) x=2 y=0", typed("-(min(x,y))", "2", "0"), "−0");
+    expect("typed ln(max(x,y))*(-1) x=0 y=1", typed("ln(max(x,y))*(-1)", "0", "1"), "−0");
+    expect("typed ln(max(x,y))*(-1) x=1 y=1", typed("ln(max(x,y))*(-1)", "1", "1"), "−0");
+    expect("typed ln(min(x,y))*(-1) x=1 y=1", typed("ln(min(x,y))*(-1)", "1", "1"), "−0");
+    expect("typed 0-(x) x=max(0,0)", typed("0-(x)", "max(0,0)"), "0");
 
     // Loaded route: signed zeros and abs(min/max) compositions match typed,
     // and words reading a −0 field stay refused (check 223).
@@ -169,6 +188,17 @@ const checkModule: CheckModule = {
       ["min(x,y)", "3", "4", "3"],
       ["max(x,y)", "3", "4", "4"],
       ["min(x,y)", "-7", "-3", "−7"],
+      ["ln(max(-x,y))*(-1)", "0", "-2", "refused"],
+      ["-(x)", "max(-0.5,0)", "2", "−0"],
+      ["-(min(x,y))", "2", "0", "refused"],
+      ["ln(x)*(-1)", "max(-1,abs(1))", "2", "−0"],
+      ["ln(x)*(-1)", "max(0,abs(1))", "2", "−0"],
+      ["ln(x)*(-1)", "max(-(-1),0)", "2", "−0"],
+      ["ln(max(x,y))*(-1)", "0", "1", "refused"],
+      ["ln(max(x,y))*(-1)", "1", "1", "refused"],
+      ["ln(min(x,y))*(-1)", "1", "1", "refused"],
+      ["0-(x)", "max(0,0)", "2", "0"],
+      ["0-(x)", "min(2,2)-max(2,2)", "2", "0"],
     ];
     for (const [source, x, y, want] of loadedRows) {
       const item = loadedEntry(source, x, y);
@@ -190,6 +220,10 @@ const checkModule: CheckModule = {
       ["inv", "load abs(min(-0,0))", () => loadVar("abs(min(-0,0))"), "∞"],
       ["inv", "push min(3+4*i,5+12*i)", () => pushScalar("min(3+4*i,5+12*i)"), "refused"],
       ["inv", "load min(3+4*i,5+12*i)", () => loadVar("min(3+4*i,5+12*i)"), "refused"],
+      ["minus", "push max(-0.5,0)", () => pushScalar("max(-0.5,0)"), "−0"],
+      ["minus", "load max(-0.5,0)", () => loadVar("max(-0.5,0)"), "−0"],
+      ["minus", "push min(2,0)", () => pushScalar("min(2,0)"), "−0"],
+      ["minus", "load abs(min(2,-0))", () => loadVar("abs(min(2,-0))"), "−0"],
     ];
     for (const [op, label, argBuilder, want] of keyRows) {
       const got = keyUnary(op, argBuilder);

@@ -1739,7 +1739,7 @@ export function engineEnclose(
   // template also matches a subtree of another word, and replacing that subtree
   // changes the gates around it. An i-turn is left to the gates.
   const offAxisRealInf = (b: Ball): boolean =>
-    isInf(b.re) && b.re.exact && !b.re.v.isNeg() && b.im.v.isFinite() && b.im.r.isFinite() && b.im.v.gt(b.im.r);
+    isInf(b.re) && b.re.exact && b.im.v.isFinite() && b.im.r.isFinite() && b.im.v.abs().gt(b.im.r);
   const realFactor = (b: Ball): Comp | null =>
     isExactZero(b.im) && !b.im.v.isNeg() && b.re.v.isFinite() && b.re.r.isFinite() && !isExactZero(b.re) && b.re.v.abs().gt(b.re.r) ? b.re : null;
   const scalePartner = (inf: Ball, by: Comp, divide: boolean): Ball | null => {
@@ -1843,6 +1843,15 @@ export function engineEnclose(
   const directOne = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean): Ball[] | null => {
     const scaled = scaleOffAxis(op, x, y, atRoot);
     if (scaled) return scaled;
+    // An off-axis real infinity (ln(-inf) or ln(-0)) at the root that scaleOffAxis did not
+    // decide must not fall through to mul/div/neg gates, which drop the imaginary partner.
+    if (
+      atRoot &&
+      (op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo" || op === "mul" || op === "div") &&
+      (offAxisRealInf(x) || (!!y && offAxisRealInf(y)))
+    ) {
+      fail("nonfinite");
+    }
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. A real or
     // imaginary operand keeps that sign in the word (G.5). Any other −0 part still
