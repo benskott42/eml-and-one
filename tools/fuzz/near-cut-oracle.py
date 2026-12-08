@@ -192,12 +192,12 @@ def _balanced(source: str, open_at: int) -> str | None:
 
 
 def annex_g(source: str, hit: mp.mpc) -> mp.mpc:
-    """asin/acos of a real x > 1: Annex G Im +0, the conjugate of mpmath.
+    """Record real x > 1 asin/acos/atanh sources so alternate-precision cut flips are not accepted.
 
-    A real is Im +0. Off the axis, and on (−∞, −1], mpmath already matches
-    Annex G, so those values are left alone.
+    oracle.eval_mp already evaluates asin, acos, and atanh on the Annex G Im +0
+    bank, so `hit` is already the expected value.
     """
-    match = re.search(r"(?<![A-Za-z])(?:arcsin|arccos|asin|acos)\(", source)
+    match = re.search(r"(?<![A-Za-z])(?:arcsin|arccos|asin|acos|artanh|atanh)\(", source)
     if not match:
         return hit
     arg = _balanced(source, match.end() - 1)
@@ -210,7 +210,7 @@ def annex_g(source: str, hit: mp.mpc) -> mp.mpc:
     if z.imag != 0 or not (z.real > 1):
         return hit
     _annex_real.add(source)
-    return mp.conj(hit)
+    return hit
 
 
 def ball_excludes(ball: dict, want: mp.mpc, source: str | None) -> bool:

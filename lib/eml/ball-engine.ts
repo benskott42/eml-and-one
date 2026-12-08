@@ -2044,7 +2044,7 @@ export function engineEnclose(
    * contains 0 is refused (the two banks differ by about 2·acosh|x|). On an
    * axis R is purely imaginary, so the real part of A is kept.
    */
-  const widenAsym = (cur: Ball, a: Ball, side: "U" | "L" | undefined): Ball => {
+  const widenAsym = (cur: Ball, a: Ball, side: "U" | "L" | undefined, negZeroStamp = false): Ball => {
     const gap = (v: Decimal, r: Decimal): Decimal => {
       const g = new DD(dn(v)).sub(new DU(r));
       return g.gt(0) ? g : zeroD;
@@ -2056,9 +2056,11 @@ export function engineEnclose(
     const imPos = a.im.v.gt(a.im.r);
     const imNeg = a.im.v.isNeg() && a.im.v.abs().gt(a.im.r);
     const im0 = isExactZero(a.im);
+    const imNeg0 = im0 && (a.im.v.isNeg() || negZeroStamp);
     const rePos = a.re.v.gt(a.re.r);
     const reNeg = a.re.v.isNeg() && a.re.v.abs().gt(a.re.r);
-    const ballSide: "U" | "L" | null = imNeg || (im0 && rePos) ? "U" : imPos || (im0 && reNeg) ? "L" : null;
+    const ballSide: "U" | "L" | null =
+      imNeg || (imNeg0 && (rePos || reNeg)) ? "U" : imPos || (im0 && !imNeg0 && (rePos || reNeg)) ? "L" : null;
     if (!ballSide || (side !== undefined && side !== ballSide)) fail("series-side");
     const m2 = new DD(m).mul(m);
     const num = new DU(1).add(new DU(1).div(m2));
@@ -2106,7 +2108,7 @@ export function engineEnclose(
         for (const a of args as Ball[]) {
           if (!a.re.v.isFinite() || !a.im.v.isFinite()) fail("series-arg");
           if (m.fn === "asinAsym") {
-            cur = widenAsym(cur, a, m.side);
+            cur = widenAsym(cur, a, m.side, cutImagOf(m.arg) === -1);
             continue;
           }
           const f = seriesEnclose(m.fn, { v: a.re.v, r: a.re.r }, { v: a.im.v, r: a.im.r }, P);
@@ -2451,7 +2453,7 @@ export function engineEnclose(
       const stamp = cutImagOf(m.arg);
       if (stamp === 0 && args.some((a) => isExactZero(a.im) && a.re.v.abs().gte(1))) fail("cut-sign");
       if (stamp === -1) {
-        args = args.map((b) => ({ ...b, im: NEG_ZERO }));
+        args = args.map((b) => (isExactZero(b.im) ? { ...b, im: NEG_ZERO } : b));
       } else if (realPositiveZero(m.arg, args)) {
         const upper = args.filter((b) => !negZero(b));
         if (upper.length > 0 && upper.length < args.length) args = upper;

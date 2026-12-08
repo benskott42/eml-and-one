@@ -274,7 +274,7 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL exact tan near pole imag", nearPole.re.toString(), nearPole.im.toString());
       }
       const atanh = exactToFloat(exactEvaluate(compileExpression("artanh(2)", {})));
-      if (Math.abs(atanh.re - Math.log(3) / 2) > 1e-9 || Math.abs(atanh.im + Math.PI / 2) > 1e-9) {
+      if (Math.abs(atanh.re - Math.log(3) / 2) > 1e-9 || Math.abs(atanh.im - Math.PI / 2) > 1e-9) {
         ctx.fail("FAIL artanh lower cut", atanh);
       }
       const flagged = (source: string) => {

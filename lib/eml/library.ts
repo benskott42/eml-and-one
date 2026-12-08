@@ -2038,6 +2038,7 @@ export function tPow(a: Node, b: Node): Node {
 }
 
 function provenReal(node: Node): boolean {
+  if (provenInteger(node) !== undefined || exactDecimalOf(node) !== null || exactRationalOf(node) !== null || factsOf(node).real) return true;
   const im = rangeOf(node).im;
   return !!im && im.lo === 0 && im.hi === 0;
 }
@@ -2551,7 +2552,7 @@ function cutSide(t: Node): 1 | -1 | 0 | null {
 }
 
 function provenImagSign(t: Node): 1 | -1 | 0 | null {
-  if (provenInteger(t) !== undefined || factsOf(t).real) return 0;
+  if (provenInteger(t) !== undefined || exactDecimalOf(t) !== null || exactRationalOf(t) !== null || factsOf(t).real) return 0;
   const range = rangeOf(t);
   if (!range.im) return null;
   if (range.im.lo === 0 && range.im.hi === 0) return 0;
@@ -2566,7 +2567,19 @@ function realBounds(t: Node): { lo: number; hi: number } | null {
     const n = Number(int);
     return Number.isFinite(n) ? { lo: n, hi: n } : null;
   }
-  return rangeOf(t).re;
+  const re = rangeOf(t).re;
+  if (re) return re;
+  const dec = exactDecimalOf(t);
+  if (dec) {
+    const v = Number(dec.n) * 10 ** -dec.s;
+    if (Number.isFinite(v)) return roundedOut(v, v, 4);
+  }
+  const rat = exactRationalOf(t);
+  if (rat) {
+    const v = Number(rat.n) / Number(rat.d);
+    if (Number.isFinite(v)) return roundedOut(v, v, 4);
+  }
+  return null;
 }
 
 /** The raw sub program keeps a tiny imaginary part. It needs a moderate real subtrahend. */
@@ -2896,7 +2909,7 @@ export function tArsinh(t: Node): Node {
     const y = tMul(tI(), t);
     return noteFn(tSub(tNeg(tArcosh(y)), tMul(tI(), tHalfOf(tPi()))), "asinh", t);
   }
-  const node = tMul(tNeg(tI()), tArcsin(tMul(tI(), t)));
+  const node = noteRealImage(tMul(tNeg(tI()), tArcsin(tMul(tI(), t))), t, Math.asinh, 1);
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
   return noteFn(node, "asinh", t);
 }
@@ -2930,6 +2943,10 @@ export function tArcosh(t: Node): Node {
   if (canAnnotate) notePrecision(node, { kind: "arcosh", arg: t });
   // arcosh(−∞) is +∞ + πi and arcosh(+∞) is +∞. The circuit is ∞ − ∞ and was certified undefined.
   if (realSignedInfinity(t) !== null || directedRealInfinity(t, 0) || directedRealInfinity(t, 2)) return markUnverified(node);
+  const re = realBounds(t);
+  if (re && re.lo > 1 && provenImagSign(t) === 0) {
+    noteRealImage(node, t, Math.acosh, 1 / Math.sqrt(Math.max(1e-12, re.lo * re.lo - 1)));
+  }
   return node;
 }
 

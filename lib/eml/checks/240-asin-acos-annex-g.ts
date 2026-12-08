@@ -87,6 +87,10 @@ const PARSED: [string, string][] = [
   ["artanh(2-i*sin(pi))", "refused"],
   ["arccos(sqrt(2^(10^(-30))))+1", "1 − 8.325546111577×10^−16i"],
   ["arcosh(ln(2^(10^(-30)))+1)", "1.177410022515×10^−15"],
+  // Non-finite 0 - inf*i must never be typed as 0 - 0i or stamped cutImag = -1.
+  ["arcsin(0-inf*i)", "refused"],
+  ["arccos(0-inf*i)", "refused"],
+  ["artanh(0-inf*i)", "refused"],
 ];
 
 /** Already-built x±0i. The typed `(-0)*i` sum is refused, so that sign is on the input. Typed `x-0*i` is in PARSED. */
@@ -174,6 +178,11 @@ const ROUTES: [string, string, string, string, Keys | null][] = [
   ["artanh(-x)", "-2+0*i", "0", "0.549306144334 − 1.570796326795i", ["artanh", ["minus", "x"]]],
   ["arcsin(1+10^(-30))", "0", "0", "1.570796326795 + 1.414213562373×10^−15i", null],
   ["arcsin(-1-10^(-30)-0*i)", "0", "0", "−1.570796326795 − 1.414213562373×10^−15i", null],
+  // Negated real-valued complex inverses (-asinh(2), -acosh(3)) carry Im -0 on all routes including loaded.
+  ["arcsin(-asinh(2))", "0", "0", "−1.570796326795 − 0.910203733965i", null],
+  ["artanh(-asinh(2))", "0", "0", "−0.853119467441 − 1.570796326795i", null],
+  ["arcsin(-acosh(3))", "0", "0", "−1.570796326795 − 1.167638751208i", null],
+  ["artanh(-acosh(3))", "0", "0", "−0.643527098981 − 1.570796326795i", null],
 ];
 
 function routeCert(report: ExactReport): string {

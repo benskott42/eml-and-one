@@ -70,10 +70,9 @@ const checkModule: CheckModule = {
       const wired = exactPayload(reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report);
       if (JSON.stringify(wired) !== JSON.stringify(exactPayload(rep))) ctx.fail(`FAIL fail-class wire ${source}`);
     }
-    // acos(π/3) has an Im −0 candidate, so the template declines and the walk runs.
-    // The imaginary digits are the value; the real part is a bound around 0.
+    // acos(π/3) is a real x > 1 (Im +0): Annex G takes the −i bank with exact 0 real part.
     const cut = ballExactReport(compileExpression("acos(pi/3)", {}), {}, { maxNodes: 80_000, deadline: performance.now() + 20_000 });
-    if (reportText(cut) !== "(0 to 473 digits) + 0.306042108613i") ctx.fail(`FAIL fail-class cut: acos(pi/3) got ${cut.unverified ? cut.ballReason : reportText(cut)}`);
+    if (reportText(cut) !== "−0.306042108613i") ctx.fail(`FAIL fail-class cut: acos(pi/3) got ${cut.unverified ? cut.ballReason : reportText(cut)}`);
     const z = V("z");
     for (const [fn, name, len, hash] of WORDS) {
       const root = fn(z);

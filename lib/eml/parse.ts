@@ -361,6 +361,10 @@ type Ast =
  * and i are not in it. Only these leaves start a realness proof.
  */
 const realLeaf = new WeakMap<Ast, number>();
+/** Exact PartSign of a finite numeric literal (before float64 underflow/overflow). */
+const literalSignLeaf = new WeakMap<Ast, PartSign>();
+/** Non-finite numeric literals (e.g. inf), which must never be typed as ±0. */
+const nonFiniteLeaf = new WeakSet<Ast>();
 /** Literals written as a whole number. 2.0000000000000000001 rounds to the float 2 and is not one. */
 const integerLeaf = new WeakSet<Ast>();
 
@@ -874,10 +878,21 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if ((name === "ln" || name === "log" || name === "sqrt") && (arg.re === "pos" || (x && x.lo > 0))) {
     return refineTyped({ t: "R", re: name === "sqrt" ? "pos" : "?" }, node);
   }
+  if ((name === "ln" || name === "log") && (arg.re === "+0" || (x && x.lo === 0 && x.hi === 0 && arg.re !== "-0"))) {
+    return { t: "R", re: "neg" };
+  }
+  if (name === "sqrt" && (arg.re === "neg" || (x && x.hi < 0))) {
+    return refineTyped({ t: "C", re: "+0", im: "pos" }, node);
+  }
   if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
-  if (x && name === "artanh" && x.lo > -1 && x.hi < 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  if (name === "artanh") {
+    if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
+    if (x && x.lo > -1 && x.hi < 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+    const im = valueSign(node, "im");
+    return refineTyped({ t: "C", re: "?", im: im !== "?" ? im : "+0" }, node);
+  }
   return refineTyped(UNKNOWN_C, node);
 }
 
@@ -941,8 +956,14 @@ function noteKeyType(node: Node, t: Typed): void {
 }
 
 function leafTyped(ast: Ast, node: Node): Typed {
+  if (nonFiniteLeaf.has(ast)) return FREE;
+  const sign = literalSignLeaf.get(ast);
+  if (sign !== undefined) return { t: "R", re: sign };
   const literal = realLeaf.get(ast);
-  if (literal !== undefined) return { t: "R", re: literal > 0 ? "pos" : literal < 0 ? "neg" : Object.is(literal, -0) ? "-0" : "+0" };
+  if (literal !== undefined) {
+    if (!Number.isFinite(literal)) return FREE;
+    return { t: "R", re: literal > 0 ? "pos" : literal < 0 ? "neg" : Object.is(literal, -0) ? "-0" : "+0" };
+  }
   return nodeTyped(node);
 }
 
@@ -1005,14 +1026,17 @@ function cutArgument(t: Typed, node: Node): Node | null {
   const im = t.im;
   if (im === "pos" || im === "neg" || im === "nz") return node;
   const known = knownValue(node);
+  if (known && (!Number.isFinite(known.re) || !Number.isFinite(known.im))) return node;
   if (known && known.re === 0) return node;
   if (im === "+0") return cutImagOf(node) === null || cutImagOf(node) === 1 ? node : noteCutImag(node, 1);
   if (im === "-0") return cutImagOf(node) === -1 ? node : noteCutImag(node, -1);
   const iv = rangeOf(node).im;
   if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
-  if (im === "x" && !(iv && iv.lo === 0 && iv.hi === 0)) return node;
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  if (im === "x" && !imZero) return node;
   const re = realBounds(node);
   if (re && re.lo > -1 && re.hi < 1) return node;
+  if (!imZero) return cutImagOf(node) === 0 ? node : noteCutImag(node, 0);
   return null;
 }
 
@@ -1025,11 +1049,14 @@ function cutArgument(t: Typed, node: Node): Node | null {
 function acoshArgument(t: Typed, node: Node): Node | null {
   if (t.t !== "C" || isUnverified(node) || isExactUnsure(node)) return node;
   if (t.im !== "-0" && t.im !== "?" && t.im !== "x") return node;
+  const known = knownValue(node);
   const iv = rangeOf(node).im;
   if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
-  if (t.im === "x" && !(iv && iv.lo === 0 && iv.hi === 0)) return node;
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  if (t.im === "x" && !imZero) return node;
   const re = realBounds(node);
   if (re && re.lo >= 1) return node;
+  if (t.im === "?" && !imZero) return cutImagOf(node) === 0 ? node : noteCutImag(node, 0);
   return null;
 }
 
@@ -1164,15 +1191,27 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
       const leaf: Ast = { k: "n", node: literalNode(item.text) };
       const g = literalGaussian(item.text);
       if (g) leaves.set(leaf, g);
-      realLeaf.set(leaf, Number(item.text));
-      if (/^\d+$/.test(item.text.trim())) integerLeaf.add(leaf);
+      const trimmed = item.text.trim();
+      if (/^(?:inf|infinity|∞)$/i.test(trimmed)) {
+        realLeaf.set(leaf, Infinity);
+        nonFiniteLeaf.add(leaf);
+      } else {
+        realLeaf.set(leaf, Number(item.text));
+        const mant = trimmed.split(/[eE]/)[0] ?? "";
+        const neg = mant.startsWith("-");
+        literalSignLeaf.set(leaf, /[1-9]/.test(mant) ? (neg ? "neg" : "pos") : neg ? "-0" : "+0");
+      }
+      if (/^\d+$/.test(trimmed)) integerLeaf.add(leaf);
       stack.push(leaf);
       continue;
     }
     if (item.k === "const") {
       const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
       if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
-      if (item.name !== "i") realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
+      if (item.name !== "i") {
+        realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
+        literalSignLeaf.set(leaf, "pos");
+      }
       stack.push(leaf);
       continue;
     }
