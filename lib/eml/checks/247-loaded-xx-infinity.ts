@@ -82,9 +82,9 @@ const checkModule: CheckModule = {
     // The constant 0 word does not mention x. The subtraction has to stay in the word.
     const word = wordOf("x-x");
     if (!word.includes("x")) ctx.fail("FAIL check 247 word dropped x", word);
-    // 0 − x must stay on the compact negation word (31 tokens), not expand to 571+ tokens.
+    // 0 − x keeps the subtraction word (#216) so 0 − (+0) = +0 rather than −0.
     const negWord = wordOf("0-x");
-    if (negWord.length !== 31) ctx.fail("FAIL check 247 0-x word length", negWord.length, "want 31");
+    if (!negWord.includes("x")) ctx.fail("FAIL check 247 0-x word dropped x", negWord);
 
     // W7: x − x refuses at every infinite/singular field on typed, loaded, loaded-wire, share-loaded, and keys.
     for (const infField of ["inf", "-inf", "i*inf", "-i*inf", "1/0", "-1/0", "ln(0)"]) {
@@ -109,26 +109,28 @@ const checkModule: CheckModule = {
     }
 
     // Wrapped neighbors at finite x must never certify the wrong zero or infinity sign.
-    for (const [src, xVal] of [
-      ["-(x-x)", "2"],
-      ["-(x-x)", "0"],
-      ["-(x-x)", "1+i"],
-      ["(x-x)*(-1)", "2"],
-      ["(x-x)*(-1)", "0"],
-      ["(-2)*(x-x)", "2"],
-      ["(-2)*(x-x)", "1+i"],
-      ["0-(x-x)", "2"],
-      ["0-(x-x)", "inf"],
-      ["-(0-(x-x))", "2"],
-      ["-(0-(x-x))", "1+i"],
-      ["(-(x-x))^3", "2"],
-      ["(-(x-x))^(-1)", "2"],
-      ["-(((x+1)-(x+1)))", "-2"],
+    // With #216's signed-zero pass, real −0 ("dropped") and 0−(+0)=+0 certify accurately,
+    // while complex-zero, power, and infinite neighbors stay refused.
+    for (const [src, xVal, want] of [
+      ["-(x-x)", "2", "−0"],
+      ["-(x-x)", "0", "−0"],
+      ["-(x-x)", "1+i", "refused"],
+      ["(x-x)*(-1)", "2", "−0"],
+      ["(x-x)*(-1)", "0", "−0"],
+      ["(-2)*(x-x)", "2", "−0"],
+      ["(-2)*(x-x)", "1+i", "refused"],
+      ["0-(x-x)", "2", "0"],
+      ["0-(x-x)", "inf", "refused"],
+      ["-(0-(x-x))", "2", "−0"],
+      ["-(0-(x-x))", "1+i", "refused"],
+      ["(-(x-x))^3", "2", "refused"],
+      ["(-(x-x))^(-1)", "2", "refused"],
+      ["-(((x+1)-(x+1)))", "-2", "−0"],
     ] as const) {
       const item = loadedEntry(src, xVal);
       const node = item.target ?? item.node;
-      expect(`loaded ${src} x=${xVal}`, app(node), "refused");
-      expect(`loaded-wire ${src} x=${xVal}`, wireOf(node), "refused");
+      expect(`loaded ${src} x=${xVal}`, app(node), want);
+      expect(`loaded-wire ${src} x=${xVal}`, wireOf(node), want);
     }
 
     // Sign-safe wrapped neighbors still certify at finite real x and refuse at ∞.

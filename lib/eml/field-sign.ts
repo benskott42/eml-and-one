@@ -247,6 +247,9 @@ function apply(name: string, x: St, y: St | null, xn: Node, yn: Node | null): St
       if (x === "dropped" && (y === "plus0" || (y === "clean" && isRealZero(yn)))) return "plus0";
       if (y === "dropped" && (x === "plus0" || (x === "clean" && isRealZero(xn)))) return "plus0";
     }
+    if (name === "sub" && y === "dropped" && (x === "plus0" || (x === "clean" && isRealZero(xn)))) {
+      return "plus0";
+    }
     if ((x !== "clean" && x !== "plus0") || (y !== "clean" && y !== "plus0")) return "read";
     if (name === "sub" && xn === yn) {
       return x === "plus0" || realSign(xn) !== null || isRealZero(xn) ? "plus0" : "z0";
