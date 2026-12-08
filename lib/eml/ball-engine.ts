@@ -3,9 +3,9 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
-import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
-import { EmlLimitError, precisionNoteOf, type Node } from "./node";
+import { EmlLimitError, evaluateReport, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -99,7 +99,13 @@ function qOfDecimal(v: Decimal): Q {
 const Q_LIMIT = BigInt("1000000000000000000000000");
 
 type Comp = { v: Decimal; r: Decimal; exact: boolean; q?: Q; key?: number };
-type Ball = { re: Comp; im: Comp; key?: number };
+/** Annex G axis: a real has no imaginary part, an imaginary has no real part. Absent means complex. */
+type Axis = "real" | "imag";
+/**
+ * `sure`: every exact-zero part has its Annex G sign. Leaves and G.5 results on sure
+ * operands are; a gate walk's zero is not (the gates rebuild a zero as +0).
+ */
+type Ball = { re: Comp; im: Comp; key?: number; kind?: Axis; sure?: boolean };
 
 class BallFail extends Error {
   constructor(reason = "fail") {
@@ -224,8 +230,99 @@ function tmplOf(word: string): Tmpl {
   return st[0] as Tmpl;
 }
 const OP_TMPLS: Array<[string, Tmpl]> = Object.entries(OP_WORDS).map(([k, w]) => [k, tmplOf(w)]);
+/** x^(−1), the power word. An imaginary-zero reciprocal is replaced after these gates. */
+const POW_TMPL: Tmpl = tmplOf("1111yEE1EE11xE1EEE1EE1E1E");
+/** The program for −1 (`best-known.json`). The exponent of a reciprocal power. */
+const MINUS_ONE_TMPL: Tmpl = tmplOf("11111E1EEEE11EE");
 /** The short 11-token subtraction word `eml(ln x, exp y)` (lowering's naiveSub), not a rotation. */
 const NAIVE_SUB_TMPL: Tmpl = tmplOf("11xE1EEy1EE");
+/**
+ * best-known.json `add` (K 19): x + y while Im(x + y) is in (−π, π].
+ * Integer literals past 4 are this word on an exact integer (5 = 4 + 1), not the long add.
+ */
+const SHORT_ADD_TMPL: Tmpl = tmplOf("1111y1EEE1EEx1EE1EE");
+/** best-known.json programs for 2, 3 and 4: exact integers the K 19 add builds on. */
+const SMALL_INTS: ReadonlyArray<readonly [bigint, Tmpl]> = [
+  [B2, tmplOf("111111EEE1EE11EE1EE")],
+  [BigInt(3), tmplOf("11111111EEE1EE11EEE1EE11EE1EE")],
+  [BigInt(4), tmplOf("1111111111EEE1EE11EEE1EE11EEE1EE11EE1EE")],
+];
+function closedInt(n: Node): bigint | null {
+  if (n.type === "one") return B1;
+  const s = nodeSid(n);
+  if (s === 0) return null;
+  for (const [v, t] of SMALL_INTS) if (t.k === "E" && t.sid === s) return v;
+  return null;
+}
+/** iπ and iπ-strict, the divisor of lowering's unscaled rotSub. */
+const IPI_SIDS: ReadonlySet<number> = new Set(
+  [tmplOf(WORD_IPI), tmplOf("111111E1E1EEE1EE11E1EEE")].map((t) => (t.k === "E" ? t.sid : 0)),
+);
+function isIpiNode(n: Node): boolean {
+  const s = nodeSid(n);
+  return s !== 0 && IPI_SIDS.has(s);
+}
+const isOneNode = (n: Node | undefined): boolean => !!n && n.type === "one";
+const emlOf = (n: Node | undefined): { a: Node; b: Node } | null => (n && n.type === "eml" && n.a && n.b ? { a: n.a, b: n.b } : null);
+const expOf = (n: Node | undefined): Node | null => {
+  const e = emlOf(n);
+  return e && isOneNode(e.b) ? e.a : null;
+};
+const lnOf = (n: Node | undefined): Node | null => {
+  const e = emlOf(n);
+  if (!e || !isOneNode(e.a)) return null;
+  const inner = emlOf(expOf(e.b) ?? undefined);
+  return inner && isOneNode(inner.a) ? inner.b : null;
+};
+/** a, b of the div word exp(ln a − ln b). */
+const divOf = (n: Node | undefined): [Node, Node] | null => {
+  const g = emlOf(expOf(n) ?? undefined);
+  if (!g) return null;
+  const lb = emlOf(lnOf(g.a) ?? undefined);
+  const ea = emlOf(expOf(g.b) ?? undefined);
+  return lb && isOneNode(lb.a) && ea && isOneNode(ea.a) ? [ea.b, lb.b] : null;
+};
+/**
+ * Unscaled rotSub, a − b. The minuend is `a` itself, or exp(a) when the circuit
+ * dropped ln(exp(H)) (`viaExp`). The rotation's proof takes exp(+∞ + iθ) = +∞,
+ * so an imaginary infinity on the minuend comes out a real +∞.
+ */
+function plainSubOf(n: Node): { a: Node; b: Node; viaExp: boolean } | null {
+  const d = divOf(n);
+  if (!d || !isIpiNode(d[1])) return null;
+  const s = emlOf(d[0]);
+  if (!s) return null;
+  const body = emlOf(s.a);
+  if (!body || !isOneNode(body.a)) return null;
+  const inner = emlOf(expOf(body.b) ?? undefined);
+  if (!inner) return null;
+  const t1 = emlOf(inner.b);
+  if (!t1) return null;
+  const b = expOf(t1.b);
+  if (!b || b === n || t1.a === n) return null;
+  const x = lnOf(t1.a);
+  if (x && x !== n) return { a: x, b, viaExp: false };
+  return { a: t1.a, b, viaExp: true };
+}
+/** The K 19 add word, or null. Both holes are bound. */
+function shortAddOf(n: Node): { x: Node; y: Node } | null {
+  if (n.type !== "eml") return null;
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  if (!go(SHORT_ADD_TMPL, n) || !bind.x || !bind.y) return null;
+  return { x: bind.x, y: bind.y };
+}
 function isNaiveSubOf(n: Node, x: Node, y: Node): boolean {
   const go = (u: Tmpl, m: Node): boolean => {
     if (u.k === "x") return m === x;
@@ -258,6 +355,35 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
     if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
   }
   return null;
+}
+
+function matchShape(t: Tmpl, n: Node): { x?: Node; y?: Node } | null {
+  const bind: { x?: Node; y?: Node } = {};
+  const go = (u: Tmpl, m: Node): boolean => {
+    if (u.k === "x" || u.k === "y") {
+      const prev = bind[u.k];
+      if (prev) return prev === m;
+      bind[u.k] = m;
+      return true;
+    }
+    if (u.k === "1") return m.type === "one";
+    if (m.type !== "eml") return false;
+    if (u.sid !== 0) return nodeSid(m) === u.sid;
+    // The power word's spine is E(…, 1). Check that leaf before the holey side,
+    // or every gate walks the whole word.
+    if (u.b.k === "1") return m.b.type === "one" && go(u.a, m.a);
+    if (u.a.k === "1") return m.a.type === "one" && go(u.b, m.b);
+    return go(u.a, m.a) && go(u.b, m.b);
+  };
+  return go(t, n) ? bind : null;
+}
+
+/** The power word with exponent −1: x^(−1). Any other exponent is not this. */
+function matchPowMinusOne(n: Node): { x: Node; y: Node } | null {
+  if (n.type !== "eml") return null;
+  const bind = matchShape(POW_TMPL, n);
+  if (!bind?.x || !bind.y || !matchShape(MINUS_ONE_TMPL, bind.y)) return null;
+  return { x: bind.x, y: bind.y };
 }
 
 /** library.ts LEAD_NOTE: an odd function replaced by its argument, for |x| ≤ 10^(−241). */
@@ -662,30 +788,137 @@ export function engineEnclose(
     return { v, r: a.r.add(b.r).add(ulp(v)), exact: false, ...(key !== undefined ? { key } : {}) };
   };
 
-  const subBall = (a: Ball, b: Ball): Ball => {
+  const finishSub = (a: Ball, b: Ball, re: Comp, im: Comp, kind?: Axis): Ball => {
     if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
-    const re = subComp(a.re, b.re);
-    const im = subComp(a.im, b.im);
-    // a − 0 is a itself, signed zeros and key included.
-    if (re === a.re && im === a.im) return a;
-    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return zeroBall(re, im);
+    // a − 0 is a itself, signed zeros and key included. A new axis is not the same ball.
+    if (re === a.re && im === a.im && kind === a.kind) return a;
+    const tagged = (ball: Ball): Ball => (kind ? { ...ball, kind } : ball);
+    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return tagged(zeroBall(re, im));
     if (a.key !== undefined && b.key !== undefined) {
       const key = keyDiff(a.key, b.key);
       // Two finite values with one exact value subtract to an exact +0.
-      if (key === EMPTY && !isInf(re) && !isInf(im)) return zeroBall(ZERO, ZERO);
-      return { re, im, key };
+      if (key === EMPTY && !isInf(re) && !isInf(im)) return tagged(zeroBall(ZERO, ZERO));
+      return tagged({ re, im, key });
     }
-    return { re, im };
+    return tagged({ re, im });
   };
-
   const negComp = (c: Comp): Comp => {
     const k = compKey(c);
     return { v: c.v.neg(), r: c.r, exact: c.exact, ...(c.q !== undefined ? { q: qNeg(c.q) } : {}), ...(k !== undefined ? { key: keyNeg(k) } : {}) };
   };
-  /** a + b as a − (−b); the negation is exact, signed zeros follow IEEE (−0 + −0 = −0). */
+  /**
+   * Negation keeps the axis. A real's absent imaginary part stays +0: flipping it to −0
+   * would make the next add do (+0)+(−0)=+0 and drop a signed imaginary zero (Annex G G.5.2).
+   */
+  const negTyped = (b: Ball): Ball => ({
+    re: b.kind === "imag" ? b.re : negComp(b.re),
+    im: b.kind === "real" ? b.im : negComp(b.im),
+    ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}),
+    ...(b.kind ? { kind: b.kind } : {}),
+  });
+  /**
+   * Annex G G.5.2: a real is added only to the real part, an imaginary only to the
+   * imaginary part. The other part is copied, so (+0)+(−0) never runs on it.
+   * Two complexes stay on the four-part sum (the untyped path).
+   */
+  const addTyped = (a: Ball, b: Ball, sub: boolean): Ball => {
+    const sb = sub ? negTyped(b) : b;
+    const aR = a.kind === "real";
+    const bR = sb.kind === "real";
+    const aI = a.kind === "imag";
+    const bI = sb.kind === "imag";
+    let re: Comp;
+    let im: Comp;
+    if (aR && bR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = ZERO;
+    } else if (aI && bI) {
+      re = ZERO;
+      im = subComp(a.im, negComp(sb.im));
+    } else if (aR && bI) {
+      re = a.re;
+      im = sb.im;
+    } else if (aI && bR) {
+      re = sb.re;
+      im = a.im;
+    } else if (aR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = sb.im;
+    } else if (bR) {
+      re = subComp(a.re, negComp(sb.re));
+      im = a.im;
+    } else if (aI) {
+      re = sb.re;
+      im = subComp(a.im, negComp(sb.im));
+    } else {
+      re = a.re;
+      im = subComp(a.im, negComp(sb.im));
+    }
+    const kind = a.kind && a.kind === sb.kind ? a.kind : undefined;
+    // key(a)+key(sb) = key(a)−key(−sb). For a subtraction, sb is already −b, so this is key(a)−key(b).
+    return finishSub(a, negTyped(sb), re, im, kind);
+  };
+  /**
+   * Balls whose Annex G value differs from promoted arithmetic by the sign of an
+   * exact zero. directOne must not run plusZero or bothSigns over these.
+   */
+  const annexKept = new WeakSet<Ball>();
+  const sameZeroOrPart = (p: Comp, q: Comp): boolean => {
+    if (isExactZero(p) && isExactZero(q)) return true;
+    return p.exact === q.exact && p.v.eq(q.v) && p.r.eq(q.r) && p.v.isNeg() === q.v.isNeg();
+  };
+  /** Annex G when only an exact-zero sign moves. A different radius or magnitude stays promoted. */
+  const keepAnnex = (annex: Ball, promo: Ball): Ball => {
+    if (!sameZeroOrPart(annex.re, promo.re) || !sameZeroOrPart(annex.im, promo.im)) return promo;
+    const signMoved = (p: Comp, q: Comp) => isExactZero(p) && isExactZero(q) && p.v.isNeg() !== q.v.isNeg();
+    if (signMoved(annex.re, promo.re) || signMoved(annex.im, promo.im)) {
+      // A nonzero part with a radius is not one of the exact signed-zero pins.
+      // Keeping the annex sign there drops the other sign the old ball carried,
+      // and a later add no longer widens that part into a bound.
+      const point = (c: Comp) => c.exact || isExactZero(c);
+      if (point(annex.re) && point(annex.im)) {
+        annexKept.add(annex);
+        return annex;
+      }
+      return promo;
+    }
+    return annex.kind && !promo.kind ? { ...promo, kind: annex.kind } : promo;
+  };
+  /**
+   * The zero signs G.5 reads are certain: a flagged ball, or no exact zero on a part the
+   * axis uses. A typed ball's absent part is not read.
+   */
+  const isSure = (b: Ball): boolean =>
+    b.sure === true || (b.kind === "real" ? !isExactZero(b.re) : b.kind === "imag" ? !isExactZero(b.im) : !isExactZero(b.re) && !isExactZero(b.im));
+  /**
+   * keepAnnex on sure operands. The result is sure when each of its exact-zero parts
+   * is the annex part with the annex sign.
+   */
+  const keepSure = (annex: Ball, promo: Ball): Ball => {
+    const r = keepAnnex(annex, promo);
+    const agrees = (p: Comp, q: Comp) => !isExactZero(p) || (isExactZero(q) && p.v.isNeg() === q.v.isNeg());
+    if (!agrees(r.re, annex.re) || !agrees(r.im, annex.im)) return r;
+    const out = { ...r, sure: true };
+    if (annexKept.has(r)) annexKept.add(out);
+    return out;
+  };
+  const subParts = (a: Ball, b: Ball): Ball => finishSub(a, b, subComp(a.re, b.re), subComp(a.im, b.im));
+  const subBall = (a: Ball, b: Ball): Ball => {
+    if (!a.kind && !b.kind) return subParts(a, b);
+    // A zero sign G.5 would copy or move is not certain: the promoted, untyped difference.
+    if (!isSure(a) || !isSure(b)) return subParts(a, b);
+    return keepSure(addTyped(a, b, true), subParts(a, b));
+  };
+  /** a + b as a − (−b) when both are complex. A real or imaginary operand uses G.5.2. */
   const addBall = (a: Ball, b: Ball): Ball => {
-    if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
-    return subBall(a, { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) });
+    const negB: Ball = { re: negComp(b.re), im: negComp(b.im), ...(b.key !== undefined ? { key: keyNeg(b.key) } : {}) };
+    const promo = (): Ball => {
+      if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
+      return subParts(a, negB);
+    };
+    if (!a.kind && !b.kind) return promo();
+    if (!isSure(a) || !isSure(b)) return promo();
+    return keepSure(addTyped(a, b, false), promo());
   };
 
   /** cos and sin of an exact angle on an axis (0, ±1, signed zeros as exact mode snaps them), or null. */
@@ -986,7 +1219,7 @@ export function engineEnclose(
       const x = expArg.get(y.key);
       if (x && (x.re.v.isFinite() || (isInf(x.re) && x.re.v.isNeg()))) {
         if (zeroVector(y)) sawLn0 = true;
-        if (principal(x)) return [isExactZero(x.re) && x.re.v.isNeg() ? { ...x, re: ZERO, key: undefined } : x];
+        if (principal(x)) return [isExactZero(x.re) && x.re.v.isNeg() ? { ...x, re: ZERO, key: undefined, sure: undefined } : x];
         // ln(exp(a + iqπ)) = a + i·wrap(q)·π for every exact rational q (exp has period 2πi).
         if (x.im.q !== undefined) {
           const re = isExactZero(x.re) && x.re.v.isNeg() ? ZERO : x.re;
@@ -1212,10 +1445,50 @@ export function engineEnclose(
   };
   /** a − b of two parts, without their keys (a product's part keys are not the factors'). */
   const plainSub = (a: Comp, b: Comp): Comp => subComp({ v: a.v, r: a.r, exact: a.exact, ...(a.q !== undefined ? { q: a.q } : {}) }, { v: b.v, r: b.r, exact: b.exact, ...(b.q !== undefined ? { q: b.q } : {}) });
-  const mulBall = (x: Ball, y: Ball): Ball => ({
+  /**
+   * Finite signed-zero product. A zero factor keeps sign(x) XOR sign(y); mulPart would return +0.
+   * That sign is known only when both factors' signs are: an exact zero, or a part that
+   * excludes 0. A zero times a ball that straddles 0 (or 0·∞) is null: the caller keeps
+   * the promoted product and its sign-unknown zero.
+   */
+  const knownSign = (c: Comp): boolean => isExactZero(c) || (c.v.isFinite() && c.r.isFinite() && !c.v.isZero() && c.v.abs().gt(c.r));
+  const mulZero = (x: Comp, y: Comp): Comp | null => {
+    if (!isExactZero(x) && !isExactZero(y)) return mulPart(x, y);
+    if (!knownSign(x) || !knownSign(y)) return null;
+    return signedZero(x.v.isNeg() !== y.v.isNeg());
+  };
+  /**
+   * Annex G G.5.1. A real or imaginary operand is not promoted, so a real times a
+   * complex scales each part and never adds (+0) to a signed imaginary zero.
+   * Two complexes keep the four-multiply formula.
+   */
+  const mulPromo = (x: Ball, y: Ball): Ball => ({
     re: plainSub(mulPart(x.re, y.re), mulPart(x.im, y.im)),
     im: plainSub(mulPart(x.re, y.im), negComp(mulPart(x.im, y.re))),
   });
+  const mulBall = (x: Ball, y: Ball): Ball => {
+    const promo = mulPromo(x, y);
+    const kx = x.kind;
+    const ky = y.kind;
+    if (!kx && !ky) return promo;
+    // G.5 reads the factors' zero signs. A zero from a gate walk has none: promoted.
+    if (!isSure(x) || !isSure(y)) return promo;
+    const neg = (c: Comp | null): Comp | null => (c ? negComp(c) : null);
+    const parts: [Comp | null, Comp | null, Axis | undefined] =
+      kx === "real" && ky === "real" ? [mulZero(x.re, y.re), ZERO, "real"]
+      : kx === "imag" && ky === "imag" ? [neg(mulZero(x.im, y.im)), ZERO, "real"]
+      : kx === "real" && ky === "imag" ? [ZERO, mulZero(x.re, y.im), "imag"]
+      : kx === "imag" && ky === "real" ? [ZERO, mulZero(y.re, x.im), "imag"]
+      : kx === "real" ? [mulZero(x.re, y.re), mulZero(x.re, y.im), undefined]
+      : ky === "real" ? [mulZero(y.re, x.re), mulZero(y.re, x.im), undefined]
+      : kx === "imag" ? [neg(mulZero(x.im, y.im)), mulZero(x.im, y.re), undefined]
+      : [neg(mulZero(y.im, x.im)), mulZero(y.im, x.re), undefined];
+    const [re, im, kind] = parts;
+    // A zero sign the factors do not fix: the promoted product, untyped, so the caller
+    // carries that zero as both signs.
+    if (!re || !im) return promo;
+    return keepSure({ re, im, ...(kind ? { kind } : {}) }, promo);
+  };
   /** p / m for a real ball m that excludes 0: |p/m − p₀/m₀| ≤ (rp + |p₀/m₀|·rm) / (|m₀| − rm). */
   const divReal = (p: Comp, m: Comp): Comp | null => {
     if (!m.v.abs().gt(m.r)) return null;
@@ -1236,12 +1509,30 @@ export function engineEnclose(
     return { v, r: p.r.add(up(v).mul(m.r)).div(low).add(ulp(v).mul(2)), exact: false };
   };
   const divBall = (x: Ball, y: Ball): Ball | null => {
-    // x / y = x·conj(y) / |y|².
-    const num = mulBall(x, { re: y.re, im: negComp(y.im) });
-    const m2 = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    // x / y = x·conj(y) / |y|². Promoted conj flips a real's absent +0 into −0.
+    const promoNum = mulPromo(x, { re: y.re, im: negComp(y.im) });
+    const promoM = plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
+    const promoRe = divReal(promoNum.re, promoM);
+    const promoIm = divReal(promoNum.im, promoM);
+    const promo = promoRe && promoIm ? { re: promoRe, im: promoIm } : null;
+    if (!x.kind && !y.kind) return promo;
+    if (!isSure(x) || !isSure(y)) return promo;
+    const yConj: Ball =
+      y.kind === "real"
+        ? { re: y.re, im: ZERO, kind: "real" }
+        : y.kind === "imag"
+          ? { re: ZERO, im: negComp(y.im), kind: "imag" }
+          : { re: y.re, im: negComp(y.im) };
+    const num = mulBall(x, yConj);
+    const m2 = y.kind === "real" ? mulPart(y.re, y.re) : y.kind === "imag" ? mulPart(y.im, y.im) : plainSub(mulPart(y.re, y.re), negComp(mulPart(y.im, y.im)));
     const re = divReal(num.re, m2);
     const im = divReal(num.im, m2);
-    return re && im ? { re, im } : null;
+    if (!re || !im) return promo;
+    let kind = num.kind;
+    if (y.kind === "imag") kind = num.kind === "real" ? "imag" : num.kind === "imag" ? "real" : undefined;
+    if (!y.kind) kind = undefined;
+    const annex = { re: kind === "imag" ? ZERO : re, im: kind === "real" ? ZERO : im, ...(kind ? { kind } : {}) };
+    return promo ? keepAnnex(annex, promo) : annex;
   };
   const halfComp = (c: Comp): Comp => {
     if (c.q !== undefined) return fromQ(qMul(c.q, QHALF));
@@ -1265,17 +1556,75 @@ export function engineEnclose(
   // to every pair of operand candidates. The normal enclosures do not, so a row
   // they already decide is unchanged.
   const carryZero = budget.signed === true;
-  const directOne = (op: string, x: Ball, y: Ball | undefined): Ball[] | null => {
+  // ln(−∞ + 0i) is +∞ + iπ (Annex G). The mul and div gates keep only the infinite
+  // part, so a real scale was certified as a real infinity: ln(−∞)·(−1) as −∞,
+  // ln(−∞)/2 as +∞. Scale the finite partner on the root word only. The mul
+  // template also matches a subtree of another word, and replacing that subtree
+  // changes the gates around it. An i-turn is left to the gates.
+  const offAxisRealInf = (b: Ball): boolean =>
+    isInf(b.re) && b.re.exact && !b.re.v.isNeg() && b.im.v.isFinite() && b.im.r.isFinite() && b.im.v.gt(b.im.r);
+  const realFactor = (b: Ball): Comp | null =>
+    isExactZero(b.im) && !b.im.v.isNeg() && b.re.v.isFinite() && b.re.r.isFinite() && !isExactZero(b.re) && b.re.v.abs().gt(b.re.r) ? b.re : null;
+  const scalePartner = (inf: Ball, by: Comp, divide: boolean): Ball | null => {
+    const im = divide ? divReal(inf.im, by) : mulPart(inf.im, by);
+    if (!im || !im.v.isFinite() || !im.r.isFinite()) return null;
+    return { re: infinite(inf.re.v.isNeg() !== by.v.isNeg()), im };
+  };
+  const scaleOffAxis = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean): Ball[] | null => {
+    if (!atRoot) return null;
+    const xOff = offAxisRealInf(x);
+    const yOff = !!y && offAxisRealInf(y);
+    if (!xOff && !yOff) return null;
+    if (op === "neg" && xOff && !y) {
+      const im = negComp(x.im);
+      return im.v.isFinite() && im.r.isFinite() ? [{ re: infinite(!x.re.v.isNeg()), im }] : null;
+    }
+    if ((op === "twoMul" || op === "mulTwo") && xOff) {
+      const hit = scalePartner(x, { v: new B(2), r: zeroU, exact: true }, false);
+      return hit ? [hit] : null;
+    }
+    if (op === "divTwo" && xOff) {
+      const im = halfComp(x.im);
+      return im.v.isFinite() && im.r.isFinite() ? [{ re: infinite(x.re.v.isNeg()), im }] : null;
+    }
+    if (op === "mul" && y) {
+      const inf = xOff && !yOff ? x : yOff && !xOff ? y : null;
+      const by = inf === x ? realFactor(y) : inf === y ? realFactor(x) : null;
+      if (!inf || !by) return null;
+      const hit = scalePartner(inf, by, false);
+      return hit ? [hit] : null;
+    }
+    if (op === "div" && y && xOff && !yOff) {
+      const by = realFactor(y);
+      if (!by) return null;
+      const hit = scalePartner(x, by, true);
+      return hit ? [hit] : null;
+    }
+    return null;
+  };
+  const directOne = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean): Ball[] | null => {
+    const scaled = scaleOffAxis(op, x, y, atRoot);
+    if (scaled) return scaled;
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
-    // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. Any other −0
-    // part still skips the word and walks the gates.
+    // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. A real or
+    // imaginary operand keeps that sign in the word (G.5). Any other −0 part still
+    // skips the word and walks the gates.
     if ((op === "twoMul" || op === "mulTwo" || op === "divTwo") && isExactZero(x.re) && x.re.v.isNeg() && isExactZero(x.im) && !x.im.v.isNeg()) {
-      return [{ re: NEG_ZERO, im: ZERO }];
+      return [{ re: NEG_ZERO, im: ZERO, kind: "real" }];
     }
     if (!finiteBall(x) || (y && !finiteBall(y))) return null;
     const signedPart = negZeroPart(x) || (y !== undefined && negZeroPart(y));
-    if (signedPart && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
-    const plusZero = (b: Ball): Ball => ({ re: isExactZero(b.re) ? ZERO : b.re, im: isExactZero(b.im) ? ZERO : b.im, ...(b.key !== undefined ? { key: b.key } : {}) });
+    // A real or imaginary operand takes G.5 even when a part is −0. Promoting it
+    // and walking the gates adds (+0) to that −0. Complex operands still do.
+    const onAxis = x.kind === "real" || x.kind === "imag" || y?.kind === "real" || y?.kind === "imag";
+    const axisArith = onAxis && (op === "add" || op === "sub" || op === "mul" || op === "sq" || op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo");
+    if (signedPart && !axisArith && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
+    const plusZero = (b: Ball): Ball => ({
+      re: isExactZero(b.re) ? ZERO : b.re,
+      im: isExactZero(b.im) ? ZERO : b.im,
+      ...(b.key !== undefined ? { key: b.key } : {}),
+      ...(b.kind ? { kind: b.kind } : {}),
+    });
     // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
     // decision that depends on the sign has to hold for both.
     const bothSigns = (b: Ball | null): Ball[] | null => {
@@ -1284,29 +1633,57 @@ export function engineEnclose(
       const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
       const out: Ball[] = [];
       for (const re of res) for (const im of ims) out.push({ re, im });
-      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}) }];
+      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}), ...(b.kind ? { kind: b.kind } : {}) }];
       return out;
     };
+    // A product or negation is one value when G.5 moved a zero sign (annexKept), when it
+    // is a sure complex, or when it is a sure typed zero (the used part an exact zero of
+    // certain sign). A typed nonzero keeps its absent part as both signs, as the promoted
+    // word does, so it walks the same gates and reciprocal reads as before G.5.
+    const oneValue = (s: Ball): boolean => {
+      if (annexKept.has(s)) return true;
+      if (!s.sure) return false;
+      return s.kind === "real" ? isExactZero(s.re) : s.kind === "imag" ? isExactZero(s.im) : true;
+    };
     switch (op) {
-      case "add":
-        return y ? [plusZero(addBall(x, y))] : null;
-      case "sub":
-        return y ? [plusZero(subBall(x, y))] : null;
+      case "add": {
+        if (!y) return null;
+        const s = addBall(x, y);
+        return [s.sure ? s : plusZero(s)];
+      }
+      case "sub": {
+        if (!y) return null;
+        const s = subBall(x, y);
+        return [s.sure ? s : plusZero(s)];
+      }
       case "mulTwo":
-      case "twoMul":
-        return [plusZero(addBall(x, x))];
+      case "twoMul": {
+        const s = addBall(x, x);
+        return [s.sure ? s : plusZero(s)];
+      }
       case "divTwo":
-        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im) })];
-      case "sq":
-        return [plusZero(mulBall(x, x))];
-      case "mul":
-        return y ? bothSigns(mulBall(x, y)) : null;
-      case "div":
-        return y ? bothSigns(divBall(x, y)) : null;
+        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im), ...(x.kind ? { kind: x.kind } : {}) })];
+      case "sq": {
+        const s = mulBall(x, x);
+        return [s.sure ? s : plusZero(s)];
+      }
+      case "mul": {
+        if (!y) return null;
+        const s = mulBall(x, y);
+        return oneValue(s) ? [s] : bothSigns(s);
+      }
+      case "div": {
+        if (!y) return null;
+        const s = divBall(x, y);
+        return s && annexKept.has(s) ? [s] : bothSigns(s);
+      }
       case "inv":
         return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
-      case "neg":
-        return bothSigns({ re: negComp(x.re), im: negComp(x.im) });
+      case "neg": {
+        const promo: Ball = { re: negComp(x.re), im: negComp(x.im) };
+        const s = x.kind && isSure(x) ? keepSure(negTyped(x), promo) : promo;
+        return oneValue(s) ? [s] : bothSigns(s);
+      }
       case "sqrt": {
         if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
         const out: Ball[] = [];
@@ -1318,7 +1695,7 @@ export function engineEnclose(
     }
   };
   /** The ball of a recognized word on its operands' balls, or null to evaluate the gates instead. */
-  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined): Ball[] | null => {
+  const directOp = (op: string, xs: Ball[], ys: Ball[] | undefined, atRoot: boolean, ix: bigint | null = null, iy: bigint | null = null): Ball[] | null => {
     // An exact real ±∞ (imaginary part +0). The gates are exp and ln, so once ln of a
     // directed infinity succeeds they rebuild the magnitude and can drop the product's
     // sign. The word is the operation: × and √ of an exact real infinity are the limit,
@@ -1338,15 +1715,45 @@ export function engineEnclose(
       const im = comp(fin.im);
       return re && im ? { re, im } : null;
     };
+    // n·(∞ + i·qπ) and (∞ + i·qπ)/n for a positive integer n. ln of an axis
+    // infinity is this shape (ln(−∞) = ∞ + iπ, ln(∞i) = ∞ + i·π/2). The mul and
+    // div words are exp(ln a ± ln b), and ln of +∞ collapses any finite θ to a
+    // signed 0, so a loaded (ln 0)^3 was +∞ and (ln(ln 0))/2 was a real +∞.
+    // `known` is that integer when the factor's circuit is the K 19 add of two
+    // smaller ones (5 = 4 + 1) and the enclosure is only the rounding of that sum.
+    const factorInt = (fin: Ball, known: bigint | null): bigint | null => {
+      if (!fin.re.v.isFinite() || !fin.re.r.isFinite() || !fin.im.v.isFinite() || !fin.im.r.isFinite()) return null;
+      if (known !== null) {
+        if (!isExactZero(fin.im) && fin.im.v.abs().gt(fin.im.r)) return null;
+        const gap = fin.re.v.sub(new B(known.toString())).abs();
+        return !gap.gt(fin.re.r) && fin.re.r.lt("0.5") ? known : null;
+      }
+      if (!fin.re.exact || !isExactZero(fin.im)) return null;
+      const rat = qOfDecimal(fin.re.v);
+      if (rat.d !== B1 || rat.n <= B0 || rat.n > Q_LIMIT) return null;
+      return rat.n;
+    };
+    const angleScaled = (inf: Ball, n: bigint, divide: boolean): Ball | null => {
+      if (n <= B0 || n > Q_LIMIT) return null;
+      if (!isInf(inf.re) || !inf.re.exact || inf.re.v.isNeg() || inf.im.q === undefined) return null;
+      if (!inf.im.v.isFinite() || !inf.im.r.isFinite()) return null;
+      const coeff = divide ? qOf(B1, n) : qOf(n);
+      return { re: infinite(false), im: fromQ(qMul(inf.im.q, coeff)) };
+    };
     if (op === "mul" && ys && xs.length > 0 && ys.length > 0) {
       const hits: Ball[] = [];
       let decided = true;
       for (const a of xs) {
         for (const b of ys) {
+          const na = factorInt(a, ix);
+          const nb = factorInt(b, iy);
           const hit =
             exactRealInf(a) && exactRealInf(b)
               ? { re: infinite(a.re.v.isNeg() !== b.re.v.isNeg()), im: signedZero(false) }
-              : infTimesFinite(a, b) ?? infTimesFinite(b, a);
+              : infTimesFinite(a, b) ??
+                infTimesFinite(b, a) ??
+                (nb !== null ? angleScaled(a, nb, false) : null) ??
+                (na !== null ? angleScaled(b, na, false) : null);
           if (!hit) {
             decided = false;
             break;
@@ -1357,12 +1764,65 @@ export function engineEnclose(
       }
       if (decided) return hits;
     }
+    if ((op === "div" || op === "divTwo") && xs.length > 0 && (op === "divTwo" || (ys && ys.length > 0))) {
+      const n = op === "divTwo" ? B2 : iy;
+      if (n !== null && n > B0) {
+        const hits: Ball[] = [];
+        let decided = true;
+        for (const a of xs) {
+          const hit = angleScaled(a, n, true);
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (decided) return hits;
+      }
+    }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
     }
+    // An exact axis infinity beside an exact finite real is that infinity.
+    // The add word's rotation gates turn −∞ + 1 and ∞i + 1 into a real +∞,
+    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction.
+    if ((op === "add" || op === "sub") && ys && xs.length > 0 && ys.length > 0) {
+      type Axis = "re+" | "re-" | "im+" | "im-";
+      const axisOf = (b: Ball): Axis | null => {
+        if (isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg()) return b.re.v.isNeg() ? "re-" : "re+";
+        if (isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg()) return b.im.v.isNeg() ? "im-" : "im+";
+        return null;
+      };
+      const finiteReal = (b: Ball): boolean => b.re.exact && b.re.v.isFinite() && isExactZero(b.im);
+      const axisBall = (k: Axis): Ball =>
+        k === "re+" ? { re: infinite(false), im: signedZero(false) }
+        : k === "re-" ? { re: infinite(true), im: signedZero(false) }
+        : k === "im+" ? { re: signedZero(false), im: infinite(false) }
+        : { re: signedZero(false), im: infinite(true) };
+      const flip = (k: Axis): Axis => (k === "re+" ? "re-" : k === "re-" ? "re+" : k === "im+" ? "im-" : "im+");
+      const hits: Ball[] = [];
+      let decided = true;
+      for (const a of xs) {
+        for (const b of ys) {
+          const ia = axisOf(a);
+          const ib = axisOf(b);
+          const hit =
+            op === "add"
+              ? ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(ib) : null
+              : ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(flip(ib)) : null;
+          if (!hit) {
+            decided = false;
+            break;
+          }
+          hits.push(hit);
+        }
+        if (!decided) break;
+      }
+      if (decided) return hits;
+    }
     if (!carryZero) {
       if (xs.length !== 1 || (ys && ys.length !== 1)) return null;
-      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined);
+      return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined, atRoot);
     }
     if (xs.length === 0 || (ys && ys.length === 0)) return null;
     const out: Ball[] = [];
@@ -1375,17 +1835,204 @@ export function engineEnclose(
       return true;
     };
     if (!ys) {
-      for (const x of xs) if (!take(directOne(op, x, undefined))) return null;
+      for (const x of xs) if (!take(directOne(op, x, undefined, atRoot))) return null;
       return out;
     }
-    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y))) return null;
+    for (const x of xs) for (const y of ys) if (!take(directOne(op, x, y, atRoot))) return null;
     return out;
   };
 
   const memo = new Map<Node, Ball[]>();
+  /**
+   * Sign of an exact real zero, every candidate the same sign, imaginary part +0.
+   * A −0 imaginary part is not a real zero.
+   */
+  const realZeroSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length === 0) return null;
+    let sign: -1 | 1 | null = null;
+    for (const b of balls) {
+      // An imaginary zero (G.5) is not a real zero, whatever its parts read.
+      if (b.kind === "imag") return null;
+      if (!isExactZero(b.re) || !isExactZero(b.im) || b.im.v.isNeg()) return null;
+      const next: -1 | 1 = b.re.v.isNeg() ? -1 : 1;
+      if (sign === null) sign = next;
+      else if (sign !== next) return null;
+    }
+    return sign;
+  };
+  /** Sign of an exact finite pure imaginary, real part an exact zero of either sign. */
+  const imagAxisSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length === 0) return null;
+    let sign: -1 | 1 | null = null;
+    for (const b of balls) {
+      if (!isExactZero(b.re) || !b.im.exact || !b.im.r.isZero() || !b.im.v.isFinite() || b.im.v.isZero()) return null;
+      const next: -1 | 1 = b.im.v.isNeg() ? -1 : 1;
+      if (sign === null) sign = next;
+      else if (sign !== next) return null;
+    }
+    return sign;
+  };
+  const realFiniteSign = (balls: Ball[]): -1 | 1 | null => {
+    if (balls.length !== 1) return null;
+    const b = balls[0] as Ball;
+    if (!b.re.exact || !b.re.r.isZero() || !b.re.v.isFinite() || b.re.v.isZero()) return null;
+    if (!isExactZero(b.im) || b.im.v.isNeg()) return null;
+    return b.re.v.isNeg() ? -1 : 1;
+  };
+  const isExactNegOne = (balls: Ball[] | undefined): boolean => {
+    if (!balls || balls.length !== 1) return false;
+    const b = balls[0] as Ball;
+    return b.re.exact && b.re.r.isZero() && b.re.v.isNeg() && b.re.v.eq(-1) && isExactZero(b.im) && !b.im.v.isNeg();
+  };
+  /**
+   * Imaginary-part sign of a zero that is a real zero times a pure imaginary,
+   * or a real zero over a pure imaginary. Annex G keeps that product imaginary
+   * (G.5.1). The ball of the product does not: mulPart of an exact zero is +0,
+   * so both parts come out +0 and a later reciprocal reads a real +0.
+   */
+  const zeroImagSign = (node: Node): -1 | 1 | null => {
+    const m = matchOp(node);
+    if (!m?.y) return null;
+    const left = memo.get(m.x);
+    const right = memo.get(m.y);
+    if (!left || !right) return null;
+    const product = (real: Ball[], imag: Ball[]): -1 | 1 | null => {
+      const r = realZeroSign(real);
+      const s = imagAxisSign(imag);
+      if (r === null || s === null) return null;
+      return r === s ? 1 : -1;
+    };
+    if (m.op === "mul") return product(left, right) ?? product(right, left);
+    if (m.op === "div") {
+      const r = realZeroSign(left);
+      const s = imagAxisSign(right);
+      if (r === null || s === null) return null;
+      // (R·0) / (S·i) = −(R·S)·0 i.
+      return r === s ? -1 : 1;
+    }
+    return null;
+  };
+  /** Directed imaginary infinity: sign −1 is −∞i, sign +1 is +∞i. Real part +0. */
+  const imagInfinity = (sign: -1 | 1): Ball => ({ re: signedZero(false), im: infinite(sign < 0) });
+  /**
+   * The gates' reading of an imaginary zero: every part exact +0. A −0 or a
+   * second sign is the zero-sign refusal, left alone.
+   */
+  const collapsedPosZero = (bs: Ball[] | undefined): boolean =>
+    !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && !b.re.v.isNeg() && isExactZero(b.im) && !b.im.v.isNeg());
+  /**
+   * Reciprocal of that imaginary zero. 1/(P·0 i) is an infinity on the
+   * imaginary axis with the opposite sign. A div whose denominator collapsed
+   * to real +0 certifies a real ∞; a power x^(−1) does too, and it does not
+   * take the zero-sign refusal, so a multi-sign product is corrected there.
+   * mulBall stays the full complex product; only this read is corrected.
+   */
+  const imaginaryReciprocal = (opName: string, xNode: Node, yNode: Node | undefined, xs: Ball[] | undefined, ys: Ball[] | undefined): Ball | null => {
+    const flip = (p: -1 | 1): -1 | 1 => (p === 1 ? -1 : 1);
+    if (opName === "div" && xs && ys && yNode) {
+      if (!collapsedPosZero(ys)) return null;
+      const nSign = realFiniteSign(xs);
+      const p = zeroImagSign(yNode);
+      if (nSign === null || p === null) return null;
+      return imagInfinity(nSign === p ? -1 : 1);
+    }
+    if (opName === "inv" && xs) {
+      if (!collapsedPosZero(xs)) return null;
+      const p = zeroImagSign(xNode);
+      return p === null ? null : imagInfinity(flip(p));
+    }
+    if (opName === "pow" && ys) {
+      if (!isExactNegOne(ys)) return null;
+      const p = zeroImagSign(xNode);
+      return p === null ? null : imagInfinity(flip(p));
+    }
+    return null;
+  };
   /** Nodes recognized as an operation word, with their operands. */
   const ops = new Map<Node, { op: string; x: Node; y?: Node }>();
   const opFallback = new Set<Node>(), signRead = new Set<Node>();
+  /** Unscaled rotSub nodes. A failed axis rule falls through to the gates. */
+  const rots = new Map<Node, { a: Node; b: Node; viaExp: boolean }>();
+  const rotFallback = new Set<Node>();
+  /** Positive integer by shape: 1, the programs 2/3/4, the K 19 add, or a product of those. */
+  const posIntStruct = (node: Node, depth: number): bigint | null => {
+    if (depth > 16) return null;
+    const known = closedInt(node);
+    if (known !== null && known > B0) return known;
+    const sum = shortAddOf(node);
+    if (sum) {
+      const left = posIntStruct(sum.x, depth + 1);
+      const right = posIntStruct(sum.y, depth + 1);
+      if (left === null || right === null) return null;
+      const total = left + right;
+      return total > B0 && total <= Q_LIMIT ? total : null;
+    }
+    const op = matchOp(node);
+    if (op?.op === "mul" && op.y) {
+      const left = posIntStruct(op.x, depth + 1);
+      const right = posIntStruct(op.y, depth + 1);
+      if (left === null || right === null || left <= B0 || right <= B0) return null;
+      const total = left * right;
+      return total > B0 && total <= Q_LIMIT ? total : null;
+    }
+    if (op?.op === "sq") {
+      const left = posIntStruct(op.x, depth + 1);
+      if (left === null || left <= B0) return null;
+      const total = left * left;
+      return total <= Q_LIMIT ? total : null;
+    }
+    return null;
+  };
+  const posIntOf = (node: Node, balls: Ball[]): bigint | null => {
+    if (balls.length !== 1) return null;
+    const b = balls[0] as Ball;
+    if (b.re.exact && b.re.v.isFinite() && isExactZero(b.im) && b.re.v.gt(0) && b.re.v.isInteger()) {
+      const rat = qOfDecimal(b.re.v);
+      if (rat.d === B1 && rat.n > B0 && rat.n <= Q_LIMIT) return rat.n;
+    }
+    const total = posIntStruct(node, 0);
+    if (total === null) return null;
+    if (!b.re.v.isFinite() || !b.re.r.isFinite() || !b.im.v.isFinite()) return null;
+    if (!isExactZero(b.im) && b.im.v.abs().gt(b.im.r)) return null;
+    const gap = b.re.v.sub(new B(total.toString())).abs();
+    if (gap.gt(b.re.r) || !b.re.r.lt("0.5")) return null;
+    return total;
+  };
+  /**
+   * rotSub's a − b when a is an exact axis infinity and b an exact finite real:
+   * that infinity. The gates assume exp(+∞ + iθ) = +∞ and turn ∞i − (−1) into +∞.
+   */
+  const axisMinusReal = (rot: { viaExp: boolean }, as: Ball[], bs: Ball[]): Ball[] | null => {
+    const axisOf = (ball: Ball): Ball | null => {
+      if (isInf(ball.re) && ball.re.exact && isExactZero(ball.im) && !ball.im.v.isNeg()) return { re: infinite(ball.re.v.isNeg()), im: signedZero(false) };
+      if (isInf(ball.im) && ball.im.exact && isExactZero(ball.re) && !ball.re.v.isNeg()) return { re: signedZero(false), im: infinite(ball.im.v.isNeg()) };
+      return null;
+    };
+    const finiteReal = (ball: Ball) => ball.re.exact && ball.re.v.isFinite() && isExactZero(ball.im);
+    const hits: Ball[] = [];
+    for (const a0 of as) {
+      let mins: Ball[];
+      if (rot.viaExp) {
+        if (!isInf(a0.re) || !a0.re.exact || a0.re.v.isNeg() || a0.im.q === undefined || !a0.im.v.isFinite()) return null;
+        try {
+          mins = expBalls(a0);
+        } catch (err) {
+          if (err instanceof BallFail) return null;
+          throw err;
+        }
+      } else mins = [a0];
+      for (const m of mins) {
+        const ax = axisOf(m);
+        if (!ax) return null;
+        for (const b of bs) {
+          if (!finiteReal(b)) return null;
+          hits.push(ax);
+          if (hits.length > MAX_BRANCHES) return null;
+        }
+      }
+    }
+    return hits.length > 0 ? hits : null;
+  };
   /**
    * Store a node's balls, widened by the remainder of a series shortcut on it. A widened
    * ball is a different value from the circuit's, so it gets a fresh key and no part keys:
@@ -1690,7 +2337,20 @@ export function engineEnclose(
         return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), ...ownKey(`W${n.id}`, candidates) };
       });
     }
-    memo.set(n, applyMeanings(n, balls));
+    // A leaf is its own exact value, zero signs included. A fact names an axis, not the
+    // sign of a zero the gates rebuilt, so a fact-typed zero is not sure.
+    const leafSure = n.type === "one" || n.type === "input" || n.type === "var";
+    const axisOf = (b0: Ball): Ball => {
+      const b = leafSure && !b0.sure ? { ...b0, sure: true } : b0;
+      if (b.kind) return b;
+      const f = factsOf(n);
+      if (f.imaginaryUnit || f.imagRational) return { ...b, kind: "imag" };
+      const realLeaf = f.real || f.integer !== undefined || !!f.rational || !!f.decimal || n.type === "one" || n.type === "input" || n.type === "var";
+      if (realLeaf && isExactZero(b.im) && !b.im.v.isNeg()) return { ...b, kind: "real" };
+      return b;
+    };
+    memo.set(n, applyMeanings(n, balls).map(axisOf));
+    if (process.env.BALL_TRACE) { const fmt = (c: Comp) => (c.exact && c.v.isZero() ? (c.v.isNeg() ? "-0" : "+0") : c.v.toString().slice(0, 8) + (c.exact ? "" : "~")); const o = ops.get(n); console.error("T", n.id, n.type, o ? o.op + (opFallback.has(n) ? "!fb" : "") + `(${o.x.id}${o.y ? "," + o.y.id : ""})` : "", (memo.get(n) ?? []).map((b) => `${fmt(b.re)},${fmt(b.im)}${b.kind ? ":" + b.kind : ""}${annexKept.has(b) ? "!" : ""}`).join(" | ")); }
     if (traceCut) cutOf.set(n, imFromCut(n));
   };
   /** Nodes whose imaginary part comes from the lower-cut convention (filled only under `cut`). */
@@ -1724,10 +2384,28 @@ export function engineEnclose(
     }
     return { v: new B(p.v), r: new DU(p.r).add(zeroU), exact: false };
   };
+  /**
+   * acosh of an exact real x < −1 follows the sign of an imaginary zero. Unary
+   * minus leaves Im −0, whose value is the lower bank. That argument's ball is
+   * Im +0, the same ball as a constructed +0, so neither bank can be certified.
+   * A float Im +0, as in 2−4, keeps the upper bank. An inexact real, such as
+   * −1 − 10^−320, is left to the template.
+   */
+  const acoshImagNegZero = (arg: Node, args: Ball[]): boolean => {
+    const onCut = args.some((a) => a.re.exact && a.re.v.lt(-1) && a.im.exact && a.im.v.isZero());
+    if (!onCut) return false;
+    try {
+      const floated = evaluateReport(arg);
+      return !floated.unverified && Object.is(floated.value.im, -0) && floated.value.re < -1;
+    } catch {
+      return false;
+    }
+  };
   /** The template ball of a marked inverse, or null to walk the lowering instead. */
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
     const args = memo.get(m.arg);
     if (!args) return null;
+    if (m.fn === "acosh" && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
     const out: Ball[] = [];
     for (const a of args) {
       const ans = encloseInv(m.fn, a.re.v, a.im.v, a.re.r, a.im.r, a.re.exact, a.im.exact, P, pi);
@@ -1881,7 +2559,15 @@ export function engineEnclose(
         stack.push({ n, seen: true });
         // A recognized word needs only its operands; its own gates are not walked.
         const op = useWords ? matchOp(n) : null;
-        if (op) {
+        // rotSub is also the div word (divide by iπ). The axis rule has to run
+        // before that div, whose gates turn ∞i − (−1) into a real +∞.
+        const rot = useWords ? plainSubOf(n) : null;
+        if (rot) {
+          rots.set(n, rot);
+          if (op) ops.set(n, op);
+          stack.push({ n: rot.b, seen: false });
+          stack.push({ n: rot.a, seen: false });
+        } else if (op) {
           ops.set(n, op);
           if (op.y) stack.push({ n: op.y, seen: false });
           stack.push({ n: op.x, seen: false });
@@ -1889,15 +2575,41 @@ export function engineEnclose(
           stack.push({ n: n.b, seen: false });
           stack.push({ n: n.a, seen: false });
         }
+      } else if (rots.has(n) && !rotFallback.has(n)) {
+        const rot = rots.get(n) as { a: Node; b: Node; viaExp: boolean };
+        const as = memo.get(rot.a);
+        const bs = memo.get(rot.b);
+        const direct = as && bs ? axisMinusReal(rot, as, bs) : null;
+        if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) put(n, direct);
+        else {
+          rotFallback.add(n);
+          const op = ops.get(n);
+          stack.push({ n, seen: true });
+          if (op) {
+            if (op.y && !memo.has(op.y)) stack.push({ n: op.y, seen: false });
+            if (!memo.has(op.x)) stack.push({ n: op.x, seen: false });
+          } else {
+            stack.push({ n: n.b, seen: false });
+            stack.push({ n: n.a, seen: false });
+          }
+        }
       } else if (ops.has(n) && !opFallback.has(n)) {
         const op = ops.get(n) as { op: string; x: Node; y?: Node };
         const xs = memo.get(op.x);
         const ys = op.y ? memo.get(op.y) : undefined;
-        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys) : null;
+        const ix = xs ? posIntOf(op.x, xs) : null;
+        const iy = op.y && ys ? posIntOf(op.y, ys) : null;
+        const direct = xs && (!op.y || ys) ? directOp(op.op, xs, ys, n === root, ix, iy) : null;
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           const keyed = direct.length === 1 && direct[0] && direct[0].key === undefined ? [{ ...(direct[0] as Ball), key: atom(`D${n.id}`) }] : direct;
           put(n, keyed);
         } else {
+          const imag = imaginaryReciprocal(op.op, op.x, op.y, xs, ys);
+          if (imag) {
+            sawLn0 = true;
+            put(n, [{ ...imag, key: atom(`I${n.id}`) }]);
+            continue;
+          }
           // The signed enclosure's add and sub lemmas need finite operands. An
           // infinite operand must not reach this word's rotation gates: they
           // certify the wrong sign (ln(0) + a tiny prints +∞).
@@ -1911,6 +2623,11 @@ export function engineEnclose(
           const signlessZero = (bs: Ball[] | undefined) =>
             !!bs && bs.length > 0 && bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) && bs.some(negZeroPart);
           if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(xs) || signlessZero(ys))) signRead.add(n);
+          // A G.5-typed zero (one candidate, sign certain) is read promoted by the gates:
+          // 1/(i·0) walks as 1/(0+0i), a real ∞. Any word that walks one reads its type.
+          const typedZero = (bs: Ball[] | undefined) =>
+            !!bs && bs.some((b) => b.sure === true && (b.kind === "real" ? isExactZero(b.re) : b.kind === "imag" ? isExactZero(b.im) : false));
+          if (typedZero(xs) || typedZero(ys)) signRead.add(n);
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
           stack.push({ n, seen: true });
@@ -1925,12 +2642,25 @@ export function engineEnclose(
         const wb = words.get(n.b);
         const word = wa !== undefined && wb !== undefined && wa.length + wb.length + 1 <= WORD_MAX ? wa + wb + "E" : undefined;
         if (word !== undefined) words.set(n, word);
-        const known = word === WORD_I ? leaf(0, 1) : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : word === WORD_HALF ? leaf("0.5", 0) : null;
+        const known = word === WORD_I ? { ...leaf(0, 1), kind: "imag" as const, sure: true } : word === WORD_PI ? { re: fromQ(QONE), im: ZERO, key: atom("Areal:1/1") } : word === WORD_IPI ? { re: ZERO, im: fromQ(QONE), key: atom("Aimag:1/1") } : word === WORD_HALF ? leaf("0.5", 0) : null;
         if (known) {
           put(n, [known]);
           continue;
         }
         const res = gate(a, b);
+        // x^(−1) is not an operation word. Its gates read an imaginary zero as
+        // real +0 and certify a real ∞. The base is already in memo.
+        if (useWords) {
+          const pow = matchPowMinusOne(n);
+          if (pow) {
+            const imag = imaginaryReciprocal("pow", pow.x, pow.y, memo.get(pow.x), memo.get(pow.y));
+            if (imag) {
+              sawLn0 = true;
+              put(n, [{ ...imag, key: atom(`I${n.id}`) }]);
+              continue;
+            }
+          }
+        }
         if (res.length === 1 && res[0] && res[0].key === undefined && res[0].re.v.isFinite() && res[0].im.v.isFinite()) {
           res[0] = { ...res[0], key: atom(`D${n.id}`) };
         }
