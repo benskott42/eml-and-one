@@ -17,8 +17,8 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText } from "./facts";
-import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, type EvalBudget, type Node } from "./node";
+import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, input, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;
@@ -263,6 +263,10 @@ function isPermanentFailure(reason: string): boolean {
  * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
  */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
+  // A refused zero product whose sign is certain (library.ts terminalZero), read as the
+  // root itself: 0·10^400 is +0. Anything built on it stays refused.
+  const zeroSign = terminalZeroSign(root);
+  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
@@ -296,6 +300,8 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // later walk may still show a part is not 0, but its own exact 0 is no better signed:
   // the gate walk keeps whichever sign its last gate made. So after it, an all-zero
   // result refuses.
+  // infinite-product means a product met an infinity no limit rule decides. The gates keep
+  // only its real direction ((x/0)·1 at x = i printed ∞ for ∞i), so they are not one either.
   let signBlocked = false;
   let zeroUnknown = false;
   const unsignedZero = (balls: BallOut[]): boolean =>
@@ -309,7 +315,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = enc.reason;
         // inf-sign: a real ±∞ times a ball the word cannot sign. The gates rebuild that
         // product and may keep the wrong sign, so they are not a second opinion either.
-        if (enc.reason === "zero-sign" || enc.reason === "inf-sign") {
+        if (enc.reason === "zero-sign" || enc.reason === "inf-sign" || enc.reason === "infinite-product") {
           signBlocked = true;
           break;
         }

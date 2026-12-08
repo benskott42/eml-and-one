@@ -58,7 +58,7 @@ import {
 import { certifiedZeroSign, mayBeInfinite, naiveSub, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified } from "./facts";
+import { type Gaussian, gaussianArith, gaussianPow, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, terminalZeroSign } from "./facts";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -574,11 +574,20 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   const args = operandsOf(ast);
   const parts = args.map((arg) => foldedNodes.get(arg)).filter((node): node is Node => node !== undefined);
-  if (parts.length !== args.length || isUnverified(out) || isExactUnsure(out)) return out;
+  if (parts.length !== args.length || isExactUnsure(out)) return out;
   const tainted = args.map((arg) => complexZeros.has(arg));
+  const anyTainted = tainted.some(Boolean);
+  if (isUnverified(out)) {
+    // A terminalZero product built from a complex zero (e.g. (-10^309)*(0*i)) is not
+    // a real ±0: drop the terminalZero mark by returning a fresh unverified node.
+    if (terminalZeroSign(out) !== null && (anyTainted || parts.some((part) => nonRealFactor(part)))) {
+      taintCount += 1;
+      return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
+    }
+    return out;
+  }
   const zero = (node: Node) => certifiedZeroSign(node);
   const outZero = zero(out) !== null;
-  const anyTainted = tainted.some(Boolean);
   // The raw word can hand back a leaf shared by value, or an operand a stack row
   // still holds. The refusal goes on a copy, so it stays with this result.
   const refuse = (node: Node) => {
