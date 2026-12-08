@@ -95,7 +95,8 @@ const checks: CheckModule[] = [
         ["(inf*i)^4", "∞"],
         ["(inf*i)^5", "∞i"],
         ["(inf*i)^-1", "0"],
-        ["(inf*i)^-2", "0"],
+        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0, the same 0 as 1/(∞i).
+        ["(inf*i)^-2", "−0"],
         ["(-inf)^3", "−∞"],
         ["(-inf)^2", "∞"],
         ["(inf*i)^0.5", "unverified"],
@@ -165,7 +166,8 @@ const checks: CheckModule[] = [
         ["(inf*i)^4", "∞"],
         ["(inf*i)^5", "∞i"],
         ["(inf*i)^-1", "0"],
-        ["(inf*i)^-2", "0"],
+        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0, the same 0 as 1/(∞i).
+        ["(inf*i)^-2", "−0"],
         ["(-inf)^3", "−∞"],
         ["(-inf)^2", "∞"],
         ["(inf*i)^0.5", "unverified"],

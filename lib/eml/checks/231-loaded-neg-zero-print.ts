@@ -20,6 +20,7 @@ import type { CheckModule } from "./_types";
  * parts: real −0 is re=−0, im=+0, and y/x at y=±1 is a real infinity.
  * (−2)·x at 0 is the same product with the constant on the left, not one of the filed rows.
  * §7: i·(+0) is +0+(+0)i. i·(−0) may refuse; it must not certify the promoted −0+(+0)i.
+ * The #216 review rows: each route prints the IEEE value of the row or refuses.
  */
 function cert(report: ExactReport): string {
   if (report.unverified) return "refused";
@@ -152,8 +153,185 @@ const checkModule: CheckModule = {
     yesLink("triple (-1)", binary("mul", binary("mul", binary("mul", loadKey("x", "0"), neg1()), neg1()), neg1()), "0", "2");
     yesLink("(x*y)*(-1)*(-1)", binary("mul", binary("mul", binary("mul", loadKey("x", "0"), loadKey("y", "-1")), neg1()), neg1()), "0", "-1");
     yesLink("((-x)*y)*(-1)", binary("mul", binary("mul", unary("minus", loadKey("x", "0")), loadKey("y", "-1")), neg1()), "0", "-1");
+
+    // The #216 review rows (and their x/y mirrors). Each route prints the IEEE value
+    // or refuses. 0+b and 0−b are not b and −b when b may be the other zero, and a
+    // zero no path signs is not printed as +0.
+    let reviewRows = 0;
+    for (const [expr, points] of REVIEW_ROWS) {
+      const tree = parseRow(expr);
+      const source = sourceOf(tree);
+      for (const [x, y] of points) {
+        const want = ieeeText(evalRow(tree, Number(x), Number(y)));
+        const loadedNode = loaded(source, x, y);
+        const keyed = keyEntry(tree, x, y);
+        const keyNode = keyed.target ?? keyed.node;
+        const routes: [string, string][] = [
+          ["typed", plain(ballExactReport(compileSubmission(source, x, y).node, {}, { maxNodes: 80_000 }))],
+          ["loaded", plain(ballExactReport(loadedNode, {}, { maxNodes: 80_000 }))],
+          ["loaded-wire", plainWire(loadedNode)],
+          ["keys", plain(ballExactReport(keyNode, {}, { maxNodes: 80_000 }))],
+          ["keys-wire", plainWire(keyNode)],
+        ];
+        for (const [route, got] of routes) {
+          reviewRows += 1;
+          if (got !== want && got !== "refused") ctx.fail("FAIL check 231 review", route, source, x, y, "got", got, "want", want, "or refused");
+        }
+      }
+    }
+    // 1/(i·Z) for a real zero Z: Annex G keeps i·Z imaginary, so the reciprocal is
+    // −∞i at Z = +0. A real ∞ from a +0 read as real is wrong; refusing is allowed.
+    // Then infinities the sweep turned up once a zero was signed: arithmetic on an
+    // axis infinity prints its direction or refuses (−(−∞i) read −∞).
+    for (const [source, x, y, want] of IMAG_ROWS) {
+      const loadedNode = loaded(source, x, y);
+      const routes: [string, string][] = [
+        ["typed", plain(ballExactReport(compileSubmission(source, x, y).node, {}, { maxNodes: 80_000 }))],
+        ["loaded", plain(ballExactReport(loadedNode, {}, { maxNodes: 80_000 }))],
+        ["loaded-wire", plainWire(loadedNode)],
+      ];
+      for (const [route, got] of routes) {
+        reviewRows += 1;
+        if (got !== want && got !== "refused") ctx.fail("FAIL check 231 review imag", route, source, x, y, "got", got, "want", want, "or refused");
+      }
+    }
+    const expected = REVIEW_ROWS.reduce((sum, [, points]) => sum + points.length * 5, 0) + IMAG_ROWS.length * 3;
+    if (reviewRows !== expected) ctx.fail("FAIL check 231 review rows", reviewRows, "want", expected);
   },
 };
+
+/** Review rows as s-expressions: the same tree is typed, loaded as a word, and pressed on keys. */
+const REVIEW_ROWS: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, string]>]> = [
+  ["(add 0 (mul x -1))", [["0", "2"]]],
+  ["(add (mul x -1) 0)", [["0", "2"]]],
+  ["(add 0 (mul y -1))", [["2", "0"]]],
+  ["(add (mul y -1) 0)", [["2", "0"]]],
+  ["(add 0 (mul x y))", [["-1", "0"], ["0", "-1"]]],
+  ["(add (mul x y) 0)", [["-1", "0"], ["0", "-1"]]],
+  ["(add 0 (mul y x))", [["-1", "0"], ["0", "-1"]]],
+  ["(add 0 (div x y))", [["0", "-1"]]],
+  ["(add 0 (div y x))", [["-1", "0"]]],
+  ["(sub 0 (mul x 2))", [["0", "2"]]],
+  ["(sub 0 (mul y 2))", [["2", "0"]]],
+  ["(sub 0 (mul x y))", [["0", "2"], ["2", "0"]]],
+  ["(sub 0 (mul y x))", [["0", "2"], ["2", "0"]]],
+  ["(sub 0 (add x y))", [["0", "0"]]],
+  ["(sub 0 (sub x y))", [["0", "0"]]],
+  ["(sub 0 (sub y x))", [["0", "0"]]],
+  ["(sub 0 (sub 0 x))", [["0", "2"]]],
+  ["(sub 0 (sub 0 y))", [["2", "0"]]],
+  ["(sub 0 (sqr x))", [["0", "2"]]],
+  ["(sub 0 (sqr y))", [["2", "0"]]],
+  ["(sub 0 (add 1 x))", [["-1", "2"]]],
+  ["(sub 0 (add 1 y))", [["2", "-1"]]],
+  ["(sub (sqrt 0) (add 1 x))", [["-1", "2"]]],
+  ["(sub (sqrt 0) (add 1 y))", [["2", "-1"]]],
+  ["(sub 0 (sub -1 x))", [["-1", "2"]]],
+  ["(sub 0 (sub -1 y))", [["2", "-1"]]],
+  ["(sub (add -1 (sub 2 1)) (sqr x))", [["0", "2"]]],
+  ["(sub (add -1 (sub 2 1)) (sqr y))", [["2", "0"]]],
+  ["(div (mul (add 1 y) 4) (sub x (div 1 2)))", [["0", "-1"], ["0", "2"]]],
+  ["(div (mul (add 1 x) 4) (sub y (div 1 2)))", [["-1", "0"]]],
+  ["(mul 0 (mul (mul (mul y y) (minus x)) x))", [["0", "0"], ["0", "1"], ["0", "-1"], ["1", "0"], ["-1", "0"], ["0", "2"], ["2", "0"], ["-2", "0"]]],
+  ["(mul 0 (mul (mul (mul x x) (minus y)) y))", [["0", "0"], ["1", "0"], ["0", "-1"]]],
+  ["(div (sqr x) (inv (minus x)))", [["0", "2"], ["0", "-1"]]],
+  ["(div (sqr y) (inv (minus y)))", [["2", "0"], ["-1", "0"]]],
+  // A real ±∞ times a ball whose sign the limit cannot read: the gates kept −∞.
+  ["(mul (ln x) (sub x 2))", [["0", "2"]]],
+  ["(mul (ln y) (sub y 2))", [["2", "0"]]],
+  ["(mul (sub y 2) (ln x))", [["0", "0"]]],
+  ["(div (sub y 2) (ln x))", [["0", "0"]]],
+  // Controls: the signed zeros #216 prints, and the sums off zero.
+  ["(minus x)", [["0", "2"], ["2", "0"]]],
+  ["(mul x -1)", [["0", "2"]]],
+  ["(mul x y)", [["0", "-1"], ["-1", "0"], ["0", "2"]]],
+  ["(div x y)", [["0", "-1"]]],
+  ["(minus (mul x -1))", [["0", "2"]]],
+  ["(sub 0 x)", [["0", "2"], ["2", "0"]]],
+  ["(add (minus x) 0)", [["0", "2"]]],
+];
+const IMAG_ROWS: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["1/((x*y)*i)", "2", "0", "−∞i"],
+  ["1/((x*y)*i)", "0", "0", "−∞i"],
+  ["1/((y*x)*i)", "0", "2", "−∞i"],
+  ["1/((x*y)*(i*2))", "0", "2", "−∞i"],
+  ["1/((x*y)*(i*2))", "2", "0", "−∞i"],
+  ["1/((y*x)*(i*2))", "0", "0", "−∞i"],
+  ["-(y/x)", "0", "-i", "∞i"],
+  ["-(y/x)", "0", "i", "−∞i"],
+  ["-((-(i*y))*((0-y)/(x/2)))", "0", "i", "∞i"],
+  ["(y/x)/(i+1)", "0", "-i", "−∞ − ∞i"],
+  ["(y/x)*2", "0", "-i", "−∞i"],
+  ["(((2-i)*(1+1))/x)+y", "0", "1", "∞ − ∞i"],
+  ["(((x+(1/y))/(((-1)-x)/(2+y)))+(((0/x)+(1/i))+(-(-i))))", "-1", "0", "∞"],
+];
+
+type Row = { k: "v"; n: "x" | "y" } | { k: "c"; t: string } | { k: "u"; n: string; a: Row } | { k: "b"; n: string; l: Row; r: Row };
+function parseRow(text: string): Row {
+  const tokens = text.replace(/\(/g, " ( ").replace(/\)/g, " ) ").trim().split(/\s+/);
+  let at = 0;
+  const go = (): Row => {
+    const token = tokens[at++] as string;
+    if (token === "(") {
+      const name = tokens[at++] as string;
+      const args: Row[] = [];
+      while (tokens[at] !== ")") args.push(go());
+      at += 1;
+      return args.length === 1 ? { k: "u", n: name, a: args[0] as Row } : { k: "b", n: name, l: args[0] as Row, r: args[1] as Row };
+    }
+    return token === "x" || token === "y" ? { k: "v", n: token } : { k: "c", t: token };
+  };
+  return go();
+}
+const BIN: Record<string, string> = { add: "+", sub: "-", mul: "*", div: "/" };
+function sourceOf(row: Row): string {
+  if (row.k === "v") return row.n;
+  if (row.k === "c") return row.t.startsWith("-") ? `(${row.t})` : row.t;
+  if (row.k === "u") {
+    const a = sourceOf(row.a);
+    return row.n === "minus" ? `(-${a})` : row.n === "inv" ? `(1/${a})` : row.n === "sqr" ? `(${a})^2` : `${row.n}(${a})`;
+  }
+  return `(${sourceOf(row.l)}${BIN[row.n]}${sourceOf(row.r)})`;
+}
+/** IEEE double arithmetic, which has the signed zeros these rows are about. */
+function evalRow(row: Row, x: number, y: number): number {
+  if (row.k === "v") return row.n === "x" ? x : y;
+  if (row.k === "c") return Number(row.t);
+  if (row.k === "u") {
+    const a = evalRow(row.a, x, y);
+    if (row.n === "minus") return -a;
+    if (row.n === "inv") return 1 / a;
+    if (row.n === "sqr") return a * a;
+    if (row.n === "sqrt") return Math.sqrt(a);
+    if (row.n === "ln") return Math.log(a);
+    throw new Error(`check 231: no rule for ${row.n}`);
+  }
+  const l = evalRow(row.l, x, y);
+  const r = evalRow(row.r, x, y);
+  return row.n === "add" ? l + r : row.n === "sub" ? l - r : row.n === "mul" ? l * r : l / r;
+}
+function ieeeText(v: number): string {
+  if (Object.is(v, 0)) return "0";
+  if (Object.is(v, -0)) return "−0";
+  if (v === Infinity) return "∞";
+  if (v === -Infinity) return "−∞";
+  if (Number.isInteger(v)) return v < 0 ? `−${-v}` : String(v);
+  throw new Error(`check 231: row value ${v} is not one these rows print`);
+}
+/** The printed value, with a proved-small imaginary remainder of a real row dropped. */
+function plain(report: ExactReport): string {
+  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "").replace(/ \+ \(0 to \d+ digits\)i$/, "");
+}
+function plainWire(node: Node): string {
+  const packed = packCircuit(node);
+  return plain(reportUnpacked(packed.tokens, packed.root, 80_000).report);
+}
+function keyEntry(row: Row, x: string, y: string): Entry {
+  if (row.k === "v") return loadKey(row.n, row.n === "x" ? x : y);
+  if (row.k === "c") return entry(readScalar(row.t, "x"), row.t, "exact");
+  if (row.k === "u") return unary(row.n, keyEntry(row.a, x, y));
+  return binary(row.n, keyEntry(row.l, x, y), keyEntry(row.r, x, y));
+}
 
 const engine: ExactEngine = { ballExactReport, exactPayload };
 const readScreen = (node: Node) => {
