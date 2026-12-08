@@ -136,6 +136,13 @@ export function E(a: Node, b: Node): Node {
   return node;
 }
 
+/** Un-consed eml node: same children, distinct identity so per-result marks never poison shared nodes. */
+export function freshE(a: Node, b: Node): Node {
+  const node: Node = Object.freeze({ type: "eml", id: nextId++, a, b });
+  if (dependsOnUnverified(a) || dependsOnUnverified(b)) noteDependsUnverified(node);
+  return node;
+}
+
 export class EmlError extends Error {}
 
 export class EmlLimitError extends EmlError {}

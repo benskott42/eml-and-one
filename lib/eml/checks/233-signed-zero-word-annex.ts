@@ -1,9 +1,10 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
-import { V, nodeFromRpn, type Node } from "../node";
+import { V, isolateCircuit, nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { reportText, type ExactReport } from "../report";
@@ -11,15 +12,23 @@ import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
- * Annex G sections 7 and 8, and the i·0 word that used to refuse every result.
+ * Annex G sections 7 and 8, W14, and the i·0 word that used to refuse every result.
  *
- * A loaded word refuses only where the result reads the sign of a +0 complex
- * zero (i·0 and the same shapes). 2^(i·0) is 1 and (i·0)·1 is 0. A real +0
- * times or divided by a negative, or negated, is −0; the gates print +0, so
- * that word refuses instead of certifying the wrong sign.
- *
- * (0+0i)·i is −0+(+0)i. The typed product used to certify the promoted +0.
- * It refuses. Certifying that +0 is a wrong answer. i·(+0) stays 0.
+ * Whitelist-only sign analysis for loaded words:
+ * - A +0+0i complex zero (i·0, 0·i, (i·0)^1, (i·0)/1) certifies only whitelisted
+ *   sign-insensitive words (2^x, exp(x), cosh(x), cos(x), sigma(x), positive real
+ *   scales of x or of those values, and exp(x*x) / 2^(x*x)).
+ * - Values from exp/2^x/cosh/cos/sigma of a complex zero carry an untracked ±0i
+ *   imaginary sign and must NEVER pass through negation, negative scaling, or any
+ *   branch-cut / sign-reading function (ln(-exp(x)), sqrt(-cosh(x)), atanh(2*exp(x)),
+ *   atanh(-cos(x)), (-2)*exp(x) all refuse).
+ * - x*x at x = i·0 is −0 in Annex G and refuses at top level (while exp(x*x) = 1).
+ * - 0/i is +0−0i in Annex G (not +0+0i), so loaded words at x = 0/i stay refused.
+ * - W14: ln(y/x) and ln(x*y) at (i, 0) refuse on loaded routes instead of certifying
+ *   −∞ ± (π/2)i (Annex G is −∞ ∓ 0i).
+ * - A real +0 negated or multiplied/divided by a negative real is −0; the gates
+ *   print +0, so that word refuses instead of certifying the wrong sign.
+ * - (0+0i)·i is −0+(+0)i and (i·0)·(i·0) is −0; typed and keys routes refuse them.
  */
 function cert(report: ExactReport): string {
   return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "");
@@ -44,6 +53,16 @@ function loaded(source: string, x: string, y = "2"): Node {
   const item: Entry = entry(nodeFromRpn(word.split("")), word, "exact", {}, fields);
   return item.target ?? item.node;
 }
+const pushKey = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+const loadKey = (x: string): Entry => entry(nodeFromRpn(["x"]), "x", "exact", {}, { x: readScalar(x, "x") });
+const unaryKey = (name: string, a: Entry): Entry => {
+  const p = pressUnary(name, a);
+  return entry(p.node, name, "exact", a.bound, a.boundNodes, a.skipAgreement, p.target);
+};
+const binaryKey = (name: string, a: Entry, b: Entry): Entry => {
+  const p = pressBinary(name, a, b);
+  return entry(p.node, name, "exact", p.bound, p.boundNodes, p.skipAgreement, p.target);
+};
 
 const checkModule: CheckModule = {
   id: 233,
@@ -57,21 +76,35 @@ const checkModule: CheckModule = {
       expect(`${label} wire`, wire(node), want);
     };
 
-    // Section 7. i·(+0) is +0. A complex zero times i is not that product.
+    // Section 7. i·(+0) is +0. A complex zero times i or another complex zero is not.
     const typed = (source: string, want: string) => both(`typed ${source}`, compileExpression(source, {}), want);
     typed("i*0", "0");
     typed("0*i", "0");
+    typed("0/i", "0");
     typed("i*(-0)", "refused");
     typed("(-0)*i", "refused");
     typed("(0+0*i)*i", "refused");
     typed("i*(0+0*i)", "refused");
     typed("(i*0)*i", "refused");
+    typed("(i*0)*(i*0)", "refused");
+    typed("(0/i)*(0/i)", "refused");
     typed("(i*0)*1", "0");
     typed("0*(2*i)", "0");
 
-    // The word at a +0 complex zero. Each of these was refused whole.
-    const fields = ["i*0", "0*i", "(i*0)^1", "(i*0)/1", "0/i"] as const;
-    const certify = ["2^x", "e^x", "exp(x)", "1^x", "10^x", "x*1", "1*x", "x*x", "x*2", "2*x", "x*e", "x/1", "x/2", "exp(x*x)"] as const;
+    // Keys route: shared tZero() must not be poisoned across repeated loads in one circuit,
+    // and complex-zero * i or complex-zero * complex-zero must refuse.
+    const keyNode = (build: () => Entry): Node => isolateCircuit(() => {
+      const item = build();
+      return item.target ?? item.node;
+    });
+    both("keys x*i x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), pushKey("i"))), "refused");
+    both("keys x*x x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), loadKey("i*0"))), "refused");
+    both("keys x*x x=0/i", keyNode(() => binaryKey("mul", loadKey("0/i"), loadKey("0/i"))), "refused");
+    both("keys exp(x) x=i*0", keyNode(() => unaryKey("exp", loadKey("i*0"))), "1");
+
+    // The word at a +0+0i complex zero. Each of these was refused whole.
+    const fields = ["i*0", "0*i", "(i*0)^1", "(i*0)/1"] as const;
+    const certify = ["2^x", "e^x", "exp(x)", "1^x", "10^x", "x*1", "1*x", "x*2", "2*x", "x*e", "x/1", "x/2", "exp(x*x)"] as const;
     const wants: Record<(typeof certify)[number], string> = {
       "2^x": "1",
       "e^x": "1",
@@ -80,7 +113,6 @@ const checkModule: CheckModule = {
       "10^x": "1",
       "x*1": "0",
       "1*x": "0",
-      "x*x": "0",
       "x*2": "0",
       "2*x": "0",
       "x*e": "0",
@@ -90,11 +122,41 @@ const checkModule: CheckModule = {
     };
     for (const field of fields) {
       for (const source of certify) both(`word ${source} x=${field}`, loaded(source, field), wants[source]);
-      // Sign readers stay refused. ln(−0) is not −∞.
-      for (const source of ["ln(x)", "1/x", "sqrt(x)", "x^2", "x+1", "-x", "x*i", "x*(-1)"] as const) {
+      // Sign readers, x*x (−0 in Annex G), and negate/scale/branch-cut of value states stay refused.
+      for (const source of [
+        "ln(x)",
+        "1/x",
+        "sqrt(x)",
+        "x*x",
+        "x^2",
+        "x+1",
+        "-x",
+        "x*i",
+        "x*(-1)",
+        "-(exp(x))",
+        "ln(-exp(x))",
+        "sqrt(-exp(x))",
+        "sqrt(-cosh(x))",
+        "atanh(-cos(x))",
+        "(-2)*exp(x)",
+        "ln((-2)*exp(x))",
+        "atanh(2*exp(x))",
+        "ln(-2^x)",
+        "sqrt(-2^x)",
+      ] as const) {
         both(`word ${source} x=${field}`, loaded(source, field), "refused");
       }
     }
+
+    // 0/i is +0−0i in Annex G (not +0+0i), so loaded words at x = 0/i stay refused.
+    for (const source of ["2^x", "exp(x)", "x*1", "x*x", "cos(x)", "ln(-cos(x))", "atanh(2*cos(x))"] as const) {
+      both(`word ${source} x=0/i`, loaded(source, "0/i"), "refused");
+    }
+    // 0*(-i) is also +0−0i in Annex G and stays refused.
+    for (const source of ["2^x", "exp(x)", "x*1", "cos(x)", "ln(-cos(x))"] as const) {
+      both(`word ${source} x=0*(-i)`, loaded(source, "0*(-i)"), "refused");
+    }
+
     // Compositions and a positive sibling that is not a literal 1 or 2.
     both("word y^x x=i*0 y=2", loaded("y^x", "i*0", "2"), "1");
     both("word x*y x=i*0 y=2", loaded("x*y", "i*0", "2"), "0");
@@ -112,6 +174,16 @@ const checkModule: CheckModule = {
     both("word 2^x x=-(i*0)", loaded("2^x", "-(i*0)"), "refused");
     // Unfiled neighbor of 2^x: the same zero exponent on another positive base.
     both("word 3^x x=i*0", loaded("3^x", "i*0"), "1");
+
+    // W14: y/x at (i, 0) is +0−0i, so ln(y/x) is −∞−0i, NOT −∞−(π/2)i.
+    // Loaded ln(y/x) and ln(x*y) at (±i, 0) refuse instead of certifying ±(π/2)i.
+    both("word ln(y/x) x=i y=0", loaded("ln(y/x)", "i", "0"), "refused");
+    both("word ln(y/x) x=-i y=0", loaded("ln(y/x)", "-i", "0"), "refused");
+    both("word ln(x*y) x=i y=0", loaded("ln(x*y)", "i", "0"), "refused");
+    both("word ln(x*y) x=-i y=0", loaded("ln(x*y)", "-i", "0"), "refused");
+    both("word exp(y/x) x=i y=0", loaded("exp(y/x)", "i", "0"), "1");
+    both("word x/y x=i y=0", loaded("x/y", "i", "0"), "∞i");
+    both("word x^y x=i y=0", loaded("x^y", "i", "0"), "1");
 
     // Section 8. Real +0. Typed is IEEE. The word refuses where the gates would say +0 for −0.
     const real = (source: string, x: string, y: string, typedWant: string, wordWant: string) => {

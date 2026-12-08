@@ -5,24 +5,52 @@ import { evaluateReport, input, type Node } from "./node";
 let privateZeroId = 0;
 
 /**
+ * Complex zeros whose imaginary sign is negative in Annex G (such as 0/i = +0−0i,
+ * 0·(−i) = +0−0i, or 0−0·i = +0−0i). They must not be treated as +0+0i in loaded
+ * words.
+ */
+const negImagComplexZeros = new WeakSet<Node>();
+
+export function markNegImagComplexZero(node: Node): Node {
+  negImagComplexZeros.add(node);
+  return node;
+}
+
+export function isNegImagComplexZero(node: Node): boolean {
+  return negImagComplexZeros.has(node);
+}
+
+/**
  * A loaded word is raw gates. Gates drop the sign of a real zero, and they have
  * no note for a complex zero (i·0). Exact mode used to refuse the whole word
  * whenever a field was that complex zero. It now refuses only where the result
  * would read the sign, or where the gates would certify +0 for a real −0.
  *
- * Annex G (n1570 G.5) is the value when a route certifies. A certified +0 where
- * that table says −0 is a wrong answer, so those words are refused. Building the
- * −0 leaf is the typed builders' job.
+ * Whitelist-only state lattice:
+ * - "clean": no zero-sign dependency.
+ * - "plus0": a real +0 field (still +0 after positive real scaling).
+ * - "dropped": a real −0 produced by negating or negatively scaling a real +0;
+ *   raw gates drop the −0 sign to +0, so it must be refused at top level or in
+ *   any sign-reading operation (only ZERO_VALUE / positive-base pow can consume it).
+ * - "z0": a +0+0i complex zero (i·0, 0·i, (i·0)^1, (i·0)/1), still +0 after
+ *   positive real scaling; safe to certify as 0 at top level.
+ * - "z0_dropped": a complex-zero product whose real sign may be −0 (e.g. (i·0)·(i·0));
+ *   must be refused at top level, and only ZERO_VALUE / positive-base pow can consume it.
+ * - "z0_val": a positive real value with untracked ±0i imaginary sign (from exp, 2^x,
+ *   cosh, cos, sigma of a z0/dropped zero, optionally scaled by a positive real);
+ *   safe at top level, but NEVER allowed into negation, negative scaling, or any
+ *   branch-cut / sign-reading operation.
+ * - "read": sign-dependent or unwhitelisted operation; refused.
  */
 
-type St = "clean" | "plus0" | "z0" | "value" | "dropped" | "read";
+type St = "clean" | "plus0" | "imag0" | "z0" | "z0_dropped" | "z0_val" | "dropped" | "read";
 
 type Tok = { k: "1" } | { k: "x" } | { k: "y" } | { k: "E"; a: Tok; b: Tok };
 
 type Template = { name: string; gates: number; tree: Tok };
 
 const SCALE = new Set(["mulTwo", "twoMul", "divTwo"]);
-/** Even at 0, or exp(0) = 1. The sign of the zero is not in the value. */
+/** Even at 0, or exp(0) = 1. The sign of the zero is not in the real part. */
 const ZERO_VALUE = new Set(["exp", "expE", "cos", "cosh", "sigma"]);
 
 function parseWord(word: string): Tok | null {
@@ -95,66 +123,101 @@ function realSign(node: Node): -1 | 1 | null {
 }
 
 function mulSt(a: St, b: St, an: Node, bn: Node): St {
-  if (a === "read" || b === "read" || a === "dropped" || b === "dropped") return "read";
-  const one = (left: St, right: St, other: Node): St | null => {
-    if (left === "z0") {
-      if (right === "z0" || right === "plus0") return "z0";
-      if ((right === "clean" || right === "value") && realSign(other) === 1) return "z0";
-      return "read";
-    }
-    if (left === "plus0") {
-      if (right === "z0") return "z0";
-      if (right === "plus0") return "plus0";
-      const sign = right === "clean" || right === "value" ? realSign(other) : null;
-      if (sign === 1) return "plus0";
-      if (sign === -1) return "dropped";
-      // Not a real sign drop. 0/i is a different certificate (W14); the gates keep it.
-      return "value";
-    }
-    return null;
-  };
-  return one(a, b, bn) ?? one(b, a, an) ?? (a === "value" || b === "value" ? "value" : "clean");
+  if (a === "read" || b === "read" || a === "z0_dropped" || b === "z0_dropped") return "read";
+  if (a === "z0_val" || b === "z0_val") {
+    if (a === "z0_val" && b === "clean" && realSign(bn) === 1) return "z0_val";
+    if (b === "z0_val" && a === "clean" && realSign(an) === 1) return "z0_val";
+    return "read";
+  }
+  if (a === "z0" || b === "z0") {
+    // (i·0)·(i·0) = −0 in Annex G: cannot certify +0 at top level, only feed ZERO_VALUE / pow.
+    if (a === "z0" && b === "z0") return "z0_dropped";
+    if ((a === "z0" && b === "plus0") || (b === "z0" && a === "plus0")) return "z0";
+    if (a === "z0" && b === "clean" && realSign(bn) === 1) return "z0";
+    if (b === "z0" && a === "clean" && realSign(an) === 1) return "z0";
+    return "read";
+  }
+  if (a === "imag0" || b === "imag0") {
+    if (a === "imag0" && b === "clean" && realSign(bn) === 1) return "imag0";
+    if (b === "imag0" && a === "clean" && realSign(an) === 1) return "imag0";
+    return "read";
+  }
+  if (a === "dropped" || b === "dropped") {
+    if (a === "dropped" && b === "clean" && realSign(bn) === 1) return "dropped";
+    if (b === "dropped" && a === "clean" && realSign(an) === 1) return "dropped";
+    return "read";
+  }
+  if (a === "plus0" || b === "plus0") {
+    if (a === "plus0" && b === "plus0") return "plus0";
+    const other = a === "plus0" ? bn : an;
+    const sign = realSign(other);
+    if (sign === 1) return "plus0";
+    if (sign === -1) return "dropped";
+    // Non-real factor beside real +0 (e.g. i·0, 2i·0): imaginary zero (W14 / check 246).
+    return "imag0";
+  }
+  return "clean";
 }
 
 function divSt(num: St, den: St, numN: Node, denN: Node): St {
-  if (num === "read" || den === "read" || num === "dropped" || den === "dropped") return "read";
-  if (den === "z0") return "read";
-  if (num === "z0") return (den === "clean" || den === "value") && realSign(denN) === 1 ? "z0" : "read";
-  if (den === "plus0") {
-    if (num === "plus0") return "read";
-    return (num === "clean" || num === "value") && realSign(numN) !== null ? "value" : "read";
+  if (num === "read" || den === "read") return "read";
+  if (den === "z0" || den === "z0_dropped" || den === "z0_val" || den === "dropped") return "read";
+  if (den === "imag0") {
+    // Real / (pure-imag · 0): leave to ball-engine (check 246: 1/(x*y) at (2i, 0) = −∞i).
+    return num === "clean" && realSign(numN) !== null ? "clean" : "read";
   }
+  if (num === "z0_dropped") return "read";
+  if (num === "z0_val") return den === "clean" && realSign(denN) === 1 ? "z0_val" : "read";
+  if (num === "z0") return den === "clean" && realSign(denN) === 1 ? "z0" : "read";
+  if (num === "imag0") return den === "clean" && realSign(denN) === 1 ? "imag0" : "read";
+  if (num === "dropped") return den === "clean" && realSign(denN) === 1 ? "dropped" : "read";
+  if (den === "plus0") return "clean";
   if (num === "plus0") {
-    const sign = den === "clean" || den === "value" ? realSign(denN) : null;
+    const sign = realSign(denN);
     if (sign === 1) return "plus0";
     if (sign === -1) return "dropped";
-    // A non-real denominator is not the real −0 case. Leave the gates.
-    return "value";
+    // Non-real denominator beside real +0 (e.g. y/x at (i, 0)): imaginary zero (W14 / check 246).
+    return "imag0";
   }
-  if (num === "value" || den === "value") return "value";
   return "clean";
 }
 
 function scaleSt(arg: St): St {
-  if (arg === "read") return "read";
+  if (arg === "read" || arg === "z0_dropped") return "read";
   return arg;
 }
 
-function powSt(base: St, expn: St, baseN: Node): St {
-  if (base === "read" || expn === "read" || base === "z0" || base === "dropped") return "read";
-  if (expn === "z0" || expn === "plus0" || expn === "dropped") {
-    if (base === "plus0") return "read";
-    return (base === "clean" || base === "value") && realSign(baseN) === 1 ? "value" : "read";
+/** True when a clean node evaluates to exact real −1 (including raw EML gate trees for −1). */
+function isMinusOne(node: Node): boolean {
+  if (node.type === "var") return false;
+  if (provenInteger(node) === BigInt(-1)) return true;
+  try {
+    const report = evaluateReport(node);
+    if (report.unverified) return false;
+    const { re, im } = report.value;
+    return re === -1 && (im === 0 || Object.is(im, -0));
+  } catch {
+    return false;
   }
-  // (+0)^y keeps a positive sign. (−0)^y is a −0 field, refused before this.
-  if (base === "plus0") return "value";
-  if (base === "value" || expn === "value") return "value";
+}
+
+function powSt(base: St, expn: St, baseN: Node, expnN: Node): St {
+  if (base === "read" || expn === "read") return "read";
+  if (base === "z0" || base === "z0_dropped" || base === "z0_val" || base === "dropped") return "read";
+  if (base === "imag0") {
+    // (x*y)^(-1) and (y/x)^(-1) at (i, 0): leave to ball-engine (check 246).
+    return expn === "clean" && isMinusOne(expnN) ? "clean" : "read";
+  }
+  if (expn === "z0" || expn === "z0_dropped" || expn === "dropped" || expn === "imag0") {
+    return base === "clean" && realSign(baseN) === 1 ? "z0_val" : "read";
+  }
+  if (expn === "z0_val") return "read";
+  // Real +0 as base or exponent is already handled accurately by the gates / ball engine.
   return "clean";
 }
 
 function holeSt(holes: St[]): St {
-  if (holes.some((s) => s === "read" || s === "z0" || s === "dropped")) return "read";
-  if (holes.some((s) => s === "value" || s === "plus0")) return "value";
+  if (holes.some((s) => s !== "clean" && s !== "plus0")) return "read";
   return "clean";
 }
 
@@ -162,21 +225,20 @@ function apply(name: string, x: St, y: St | null, xn: Node, yn: Node | null): St
   if (name === "mul") return y === null || !yn ? "read" : mulSt(x, y, xn, yn);
   if (name === "div") return y === null || !yn ? "read" : divSt(x, y, xn, yn);
   if (SCALE.has(name)) return scaleSt(x);
-  if (name === "pow") return y === null || !yn ? "read" : powSt(x, y, xn);
+  if (name === "pow") return y === null || !yn ? "read" : powSt(x, y, xn, yn);
   if (name === "neg") {
     if (x === "plus0") return "dropped";
-    if (x === "z0" || x === "dropped" || x === "read") return "read";
-    return x === "value" ? "value" : "clean";
+    if (x === "clean") return "clean";
+    return "read";
   }
   if (name === "inv") {
-    if (x === "plus0") return "value";
-    if (x === "z0" || x === "dropped" || x === "read") return "read";
-    return x === "value" ? "value" : "clean";
+    if (x === "clean" || x === "plus0" || x === "imag0") return "clean";
+    return "read";
   }
   if (ZERO_VALUE.has(name)) {
-    if (x === "read") return "read";
-    if (x === "z0" || x === "plus0" || x === "dropped" || x === "value") return "value";
-    return "clean";
+    if (x === "clean" || x === "plus0") return "clean";
+    if (x === "z0" || x === "z0_dropped" || x === "dropped" || x === "imag0") return "z0_val";
+    return "read";
   }
   return holeSt(y === null ? [x] : [x, y]);
 }
@@ -197,13 +259,14 @@ function contains(root: Node, mark: ReadonlySet<Node>): boolean {
 /**
  * True when this substituted word must not certify: it reads a complex zero's
  * sign, or the gates would print +0 where real arithmetic says −0.
- * A complex zero whose own sign is not +0 is refused whole, same as before.
+ * A complex zero whose own sign is not +0+0i (e.g. 0/i, 0·(−i), −(i·0)) is
+ * refused whole, same as before.
  */
 export function wordReadsZeroSign(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): boolean {
   for (const node of z0) if (!complexZeroIsPlus(node)) return true;
   if (z0.size === 0 && plus0.size === 0) return false;
   const st = classify(root, z0, plus0);
-  return st === "read" || st === "dropped";
+  return st === "read" || st === "dropped" || st === "z0_dropped";
 }
 
 function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): St {
@@ -226,8 +289,14 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
           break;
         }
       }
-      if (!matched) st = contains(node, z0) ? "read" : plus0.size > 0 && contains(node, plus0) ? "plus0" : "clean";
-      else {
+      if (!matched) {
+        if (contains(node, z0)) st = "read";
+        else if (plus0.size > 0 && contains(node, plus0)) {
+          const sa = go(node.a);
+          const sb = go(node.b);
+          st = sa === "read" || sb === "read" || sa === "dropped" || sb === "dropped" ? "read" : "clean";
+        } else st = "clean";
+      } else {
         const xs = go(matched.x);
         const ys = matched.y ? go(matched.y) : null;
         st = apply(matched.name, xs, ys, matched.x, matched.y ?? matched.x);
@@ -239,9 +308,12 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
   return go(root);
 }
 
-/** i·(+0) is the +0 leaf. −(i·0) is not: its float is −0, and products of it disagree by order. */
+/**
+ * True only for a +0+0i complex zero (i·0, 0·i, (i·0)^1, (i·0)/1).
+ * 0/i (+0−0i), 0·(−i) (+0−0i), 0−0·i (+0−0i), and −(i·0) are NOT this.
+ */
 export function complexZeroIsPlus(node: Node): boolean {
-  if (!isComplexZero(node) || isUnverified(node) || dependsOnUnverified(node)) return false;
+  if (!isComplexZero(node) || isNegImagComplexZero(node) || isUnverified(node) || dependsOnUnverified(node)) return false;
   try {
     const report = evaluateReport(node);
     if (report.unverified) return false;
