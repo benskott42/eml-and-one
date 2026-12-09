@@ -213,8 +213,22 @@ function expGates(t: Node): Node {
   return node;
 }
 
+/**
+ * A real stamped Im −0 (x − 0·i, library noteCutImag) that may be negative sits on
+ * the lower bank of the ln / sqrt / power cut: Annex G gives sqrt(−3 − 0i) = −1.732i
+ * and ln(−3 − 0i) = 1.0986 − πi. The gates take the upper bank, so it is refused.
+ */
+function lowerBankCut(t: Node): boolean {
+  if (cutImagOf(t) !== -1) return false;
+  const re = realBounds(t);
+  if (re) return re.lo < 0;
+  const v = approxValue(t);
+  return !v || !(v.re >= 0);
+}
+
 export function tLn(t: Node): Node {
   if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
+  if (lowerBankCut(t)) return markUnverified(noteLn(E(ONE, E(E(ONE, t), ONE)), t));
   const plus = factsOf(t).builtFrom?.onePlus;
   const minus = factsOf(t).builtFrom?.oneMinus;
   // ln(1+x) = x − x²/2 + … . Keep the leading term once the next term is past 478 digits (decade ≤ −479).
@@ -938,6 +952,56 @@ export function noteCutImag(real: Node, sign: -1 | 0 | 1 = -1): Node {
   const rs = realSigns.get(real);
   if (rs !== undefined) noteRealSign(node, rs);
   return node;
+}
+
+/**
+ * The sign of the real zero of a value on the imaginary axis, which the parser
+ * reads from the operands' types (Annex G, no promotion): `−2·i` is imaginary,
+ * promoted with real part +0, and `−0 − 2·i` keeps −0. Past ±i that zero picks
+ * the bank of arsinh, and the circuit cannot tell the two apart. The mark sits
+ * on a fresh 1 times the value, so it never lands on a shared node.
+ */
+const axisRealZero = new WeakMap<Node, -1 | 1>();
+/** Results refused because a zero's sign was unknown: their gates read one sign anyway. */
+const signRefused = new WeakSet<Node>();
+function refusedForSign(node: Node): Node {
+  signRefused.add(node);
+  return node;
+}
+
+/**
+ * True when the circuit holds a zero sign the parser stamped (cutImag −1 or 0, or
+ * asinh's real zero). The stamp lives in facts, not in the gates, so the word
+ * copied from this circuit reads the other bank: sqrt(−3 − 0i) folds to the word
+ * for sqrt(−3). A result refused for an unknown zero sign (asinh on the axis,
+ * x/ln(−0)) is the same: its word, loaded fresh, reads one bank. Such a word is not
+ * offered (presses.ts).
+ */
+export function signStamped(root: Node): boolean {
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    const stamp = cutImagOf(n);
+    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n)) return true;
+    if (n.type === "eml") stack.push(n.a, n.b);
+  }
+  return false;
+}
+
+export function noteAxisReal(t: Node, sign: -1 | 1): Node {
+  const fresh = rawMul(freshOne(), t);
+  const kv = knownValue(t);
+  if (kv) tagExact(fresh, kv);
+  else {
+    const approx = approxValue(t);
+    const range = rangeOf(t);
+    if (approx && range.re && range.im) tagNear(fresh, approx, range);
+  }
+  axisRealZero.set(fresh, sign);
+  return fresh;
 }
 
 /** A known −0 or 0. exactZero leaves −0 out, since −0 is not an identity of a sum. */
@@ -1971,6 +2035,16 @@ function tDivBuild(a: Node, b: Node): Node {
     if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
   }
+  // A finite numerator over a complex infinity with no recorded direction, such
+  // as ln(−0) = −∞ + iπ, is a zero whose parts take their signs from Annex G's
+  // complex quotient: 1/ln(−0) is −0 − 0i and −1/ln(−0) is +0 + 0i. The div word
+  // printed 0 and −0, the other way round. That zero is refused. A real infinity
+  // (∞ − ln 0) keeps the quotient word's reading.
+  if (!dirB && poleB === null && mayBeInfinite(b) && !hasVar(a) && !hasVar(b) && provenFinite(a) && factsOf(b).infinity?.kind !== "overflow") {
+    const vb = evaluateReport(b).value;
+    const offAxis = (x: number) => Number.isNaN(x) || (Number.isFinite(x) && x !== 0);
+    if ((!Number.isFinite(vb.re) && offAxis(vb.im)) || (!Number.isFinite(vb.im) && offAxis(vb.re))) return refusedForSign(markUnverified(rawDiv(a, b)));
+  }
   // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
   // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
   const angB = factsOf(b).angle;
@@ -2111,6 +2185,8 @@ export function tPow(a: Node, b: Node): Node {
     }
     return markMaybeInfinite(refuseUnsignedZero(b), a, b);
   }
+  // A non-integer power of a negative real stamped Im −0 reads the lower bank (lowerBankCut).
+  if (lowerBankCut(a) && integerExponent(b) === null) return noteFn(markUnverified(applyProgram("pow", { x: a, y: b })), "pow", a, b);
   // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
   // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
   // An infinite base (ln(0)^0) keeps the word and stays undefined.
@@ -2376,6 +2452,7 @@ export function tSqrt(t: Node): Node {
   if (v && Object.is(v.re, -0) && imagZero(v) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return negativeZero();
   // sqrt of an imaginary infinity is off the axis. The square-root word prints a real infinity.
   if (oddDirection(t)) return noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
+  if (lowerBankCut(t)) return noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
   const node = noteFn(applyProgram("sqrt", { x: t }), "sqrt", t);
   // Exact rational square root: sqrt(p^2 / q^2) = p / q, and sqrt(-1) = +i.
   const rq = exactRationalOf(t);
@@ -3111,17 +3188,24 @@ export function tArsinh(t: Node): Node {
     const quarter = tMul(tI(), tHalfOf(tPi()));
     return recognized(unit === 1 ? quarter : tNeg(quarter));
   }
-  // On (−i∞, −i), −i·asin(it) sits on arcsin's cut. Annex G's asin is the bank
-  // from above, and that substitution is the other bank of asinh (trap 6).
-  // Principal asinh(−yi) = −arcosh(y) − iπ/2.
+  // On the imaginary axis past ±i, arsinh is on its cut, and Annex G takes the
+  // bank from the sign of the real zero: casinh(±0 − yi) = ±arcosh(y) − iπ/2 and
+  // casinh(±0 + yi) = ±arcosh(y) + iπ/2. arsinh(t) = −i·asin(i·t), and the real
+  // zero of t is the imaginary zero of i·t, so asin's cutImag reading gives the
+  // bank. Only the parser and the keys know that sign (noteAxisReal); without
+  // it the value is refused, since either bank could be the answer.
   const re = realBounds(t);
   const im = rangeOf(t).im;
-  if (re && re.lo === 0 && re.hi === 0 && im && im.hi < -1) {
-    const y = tMul(tI(), t);
-    return noteFn(tSub(tNeg(tArcosh(y)), tMul(tI(), tHalfOf(tPi()))), "asinh", t);
-  }
   const scaled = tMul(tI(), t);
-  const asinArg = re && re.lo === 0 && re.hi === 0 && im && im.hi < 0 ? noteCutImag(scaled, -1) : scaled;
+  let asinArg = scaled;
+  // ±i themselves are branch points, not on the cut: an exact |Im| ≤ 1 is off it.
+  const kv = knownValue(t);
+  const pastUnit = kv ? Math.abs(kv.im) > 1 : !im || im.lo < -1 || im.hi > 1;
+  if (re && re.lo === 0 && re.hi === 0 && pastUnit) {
+    const sign = axisRealZero.get(t);
+    if (sign === undefined) return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
+    asinArg = noteCutImag(scaled, sign);
+  }
   const node = noteRealImage(tMul(tNeg(tI()), tArcsin(asinArg)), t, Math.asinh, 1);
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
   return noteFn(node, "asinh", t);
@@ -3263,6 +3347,7 @@ function exactRationalLog(base: Rational, value: Rational): Rational | null {
 }
 
 export function tLogBase(base: Node, value: Node): Node {
+  if (lowerBankCut(base) || lowerBankCut(value)) return markUnverified(applyProgram("log", { x: base, y: value }));
   const node = applyProgram("log", { x: base, y: value });
   if (!isUnverified(base) && !isUnverified(value) && !isExactUnsure(base) && !isExactUnsure(value)) {
     const rb = exactRationalOf(base);

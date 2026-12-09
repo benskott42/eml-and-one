@@ -143,13 +143,15 @@ const checks: CheckModule[] = [
         }
       }
 
-      // arsinh and arccos follow arcsin's conventions (mpmath).
+      // arsinh and arccos follow Annex G (C7): (0)+(y)*i is a real +0 plus an imaginary,
+      // real part +0, so arsinh past −i is +arcosh(|y|) − iπ/2 (casinh(+0 − yi)), not
+      // mpmath's −arcosh(|y|) − iπ/2.
       const viaArcsin: Array<[string, number, number, number, number]> = [
-        ["arsinh", 0, -1000000, -14.508657738523969, -1.5707963267948966],
+        ["arsinh", 0, -1000000, 14.508657738523969, -1.5707963267948966],
         ["arsinh", 0, 1, 0.0, 1.5707963267948966],
         ["arsinh", 0, -1, 0.0, -1.5707963267948966],
         ["arsinh", 0, 2, 1.3169578969248167, 1.5707963267948966],
-        ["arsinh", 0, -2, -1.3169578969248167, -1.5707963267948966],
+        ["arsinh", 0, -2, 1.3169578969248167, -1.5707963267948966],
         ["arsinh", 3, 4, 2.2999140408792696, 0.91761685335147866],
         ["arsinh", -3, -4, -2.2999140408792696, -0.91761685335147866],
         ["arsinh", -1000000, 0, -14.508657738524469, 0.0],

@@ -394,6 +394,7 @@ async function runWorker(args: {
     pressesMod,
     reportMod,
     wireMod,
+    libraryMod,
   ] = await Promise.all([
     imp<EntryModule>("components/calculator/entry.ts"),
     imp<ExactEngineModule>("components/calculator/exactEngine.ts"),
@@ -409,6 +410,7 @@ async function runWorker(args: {
     imp<PressesModule>("lib/eml/presses.ts"),
     imp<ReportModule>("lib/eml/report.ts"),
     imp<WireModule>("lib/eml/wire.ts"),
+    imp<{ signStamped?: (n: EmlNode) => boolean }>("lib/eml/library.ts"),
   ]);
 
   const { entry } = entryMod;
@@ -425,6 +427,8 @@ async function runWorker(args: {
   const { pressPreviewForNode } = pressesMod;
   const { exactPayload, reportText } = reportMod;
   const { packCircuit } = wireMod;
+  // Older trees have no signStamped: every word is offered there.
+  const signStamped = libraryMod.signStamped ?? ((): boolean => false);
 
   const engine = { ballExactReport, exactPayload };
   const routeSet = new Set<RouteName>(args.routes);
@@ -458,9 +462,11 @@ async function runWorker(args: {
     if (wordCache.has(source)) return wordCache.get(source) ?? null;
     let w: string | null = null;
     try {
-      w = isolateCircuit(() =>
-        variableRpnFromNode(compileExpression(source, { x: V("x"), y: V("y"), z: V("z") }), 100_000),
-      );
+      // The app does not offer a word for a circuit whose zero sign is only a parser stamp.
+      w = isolateCircuit(() => {
+        const n = compileExpression(source, { x: V("x"), y: V("y"), z: V("z") });
+        return signStamped(n) ? null : variableRpnFromNode(n, 100_000);
+      });
     } catch {
       w = null;
     }

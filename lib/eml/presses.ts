@@ -2,6 +2,7 @@
  * The button-press spelling of a program.
  * The 1 key is the bit 1, the EML key is the bit 0, and x or y stay as letters.
  */
+import { signStamped } from "./library";
 import { type Node, circuitStats, rpnTokens } from "./node";
 
 const PRESS_LIMIT = 30;
@@ -123,5 +124,7 @@ export function pressPreviewForNode(node: Node, limit = PRESS_LIMIT): PressPrevi
   if (!tokens) return null;
   const full = encodePresses(tokens);
   if (full === null) return null;
-  return previewPresses(full, length, limit);
+  const shown = previewPresses(full, length, limit);
+  // A zero sign held only in a parser stamp is not in the word (library signStamped).
+  return signStamped(node) ? { ...shown, copyable: false } : shown;
 }

@@ -57,6 +57,7 @@ import {
   userNeg,
   unaryBuilders,
   noteCutImag,
+  noteAxisReal,
 } from "./library";
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
@@ -365,6 +366,8 @@ type Ast =
 const realLeaf = new WeakMap<Ast, number>();
 /** Exact PartSign of a finite numeric literal (before float64 underflow/overflow). */
 const literalSignLeaf = new WeakMap<Ast, PartSign>();
+/** The constant i as the user wrote it: imaginary-typed (Annex G), real part +0 when promoted. */
+const imagUnitLeaf = new WeakSet<Ast>();
 /** Non-finite numeric literals (e.g. inf), which must never be typed as ±0. */
 const nonFiniteLeaf = new WeakSet<Ast>();
 /** Literals written as a whole number. 2.0000000000000000001 rounds to the float 2 and is not one. */
@@ -939,7 +942,10 @@ function nodeTyped(node: Node, depth = 0): Typed {
   if (!imZero) {
     const reZero = known ? known.re === 0 : range.re?.lo === 0 && range.re?.hi === 0;
     const im = valueSign(node, "im");
-    return reZero && im !== "?" ? { t: "I", im } : { t: "C", re: reZero ? "?" : valueSign(node, "re"), im };
+    // A value on the imaginary axis is not typed imaginary: its float or circuit does
+    // not say whether the real zero is +0 or −0 (−0 − 5i and −5i fold together), and
+    // arsinh past ±i reads that sign (asinhArgument).
+    return { t: "C", re: reZero ? "?" : valueSign(node, "re"), im };
   }
   const meaning = invMeaningsOf(node)[0] ?? meaningsOf(node)[0];
   if (meaning && meaning.arg !== node) {
@@ -972,6 +978,7 @@ function leafTyped(ast: Ast, node: Node): Typed {
   if (nonFiniteLeaf.has(ast)) return FREE;
   const sign = literalSignLeaf.get(ast);
   if (sign !== undefined) return { t: "R", re: sign };
+  if (imagUnitLeaf.has(ast)) return { t: "I", im: "pos" };
   const literal = realLeaf.get(ast);
   if (literal !== undefined) {
     if (!Number.isFinite(literal)) return FREE;
@@ -1054,6 +1061,24 @@ function cutArgument(t: Typed, node: Node): Node | null {
 }
 
 /**
+ * The argument arsinh reads. On the imaginary axis past ±i, arsinh takes its bank
+ * from the sign of the real zero (library.ts noteAxisReal): an imaginary type is
+ * promoted with +0, and a complex value keeps the zero its operations left. A
+ * zero whose sign was not followed gets no mark, and the library refuses there.
+ */
+function asinhArgument(t: Typed, node: Node): Node {
+  if (isUnverified(node) || isExactUnsure(node)) return node;
+  const re = realBounds(node);
+  if (!re || re.lo !== 0 || re.hi !== 0) return node;
+  // Between −i and i there is no cut (±i themselves are the branch points).
+  const im = rangeOf(node).im;
+  const known = knownValue(node);
+  if (factsOf(node).imaginaryUnit || (known ? Math.abs(known.im) <= 1 : im && im.lo >= -1 && im.hi <= 1)) return node;
+  const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
+  return sign === null ? node : noteAxisReal(node, sign);
+}
+
+/**
  * The argument arcosh reads. acosh refuses an imaginary −0 on its cut x < 1
  * (C4), and a stamped field such as −2 − 0i reaches it folded to the real −3
  * in x − 1, whose ball and float are +0. Such a zero, or one whose sign was
@@ -1071,6 +1096,20 @@ function acoshArgument(t: Typed, node: Node): Node | null {
   if (re && re.lo >= 1) return node;
   if (t.im === "?" && !imZero) return cutImagOf(node) === 0 ? node : noteCutImag(node, 0);
   return null;
+}
+
+/**
+ * The argument ln, sqrt, log or a power base reads. A real typed with Im −0
+ * (−3 − 0i) is stamped so the library sees the lower bank and refuses it there
+ * (library.ts lowerBankCut); the gates take the upper bank.
+ */
+function lowerBankArgument(t: Typed | undefined, node: Node): Node {
+  if (!t || t.t !== "C" || t.im !== "-0" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node)) return node;
+  if (cutImagOf(node) === -1) return node;
+  const known = knownValue(node);
+  const iv = rangeOf(node).im;
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  return imZero ? noteCutImag(node, -1) : node;
 }
 
 /**
@@ -1106,6 +1145,7 @@ export function compileField(source: string): Node {
 export function keyArgument(name: string, arg: Node): Node | null {
   const fn = UNARY_ALIAS[name] ?? name;
   if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
+  if (fn === "arsinh") return asinhArgument(nodeTyped(arg), arg);
   if (fn !== "arcsin" && fn !== "arccos" && fn !== "artanh") return arg;
   return cutArgument(nodeTyped(arg), arg);
 }
@@ -1145,7 +1185,7 @@ function foldAstBuild(ast: Ast): Node {
   }
   if (ast.k === "pre") {
     const arg = foldAst(ast.arg);
-    return refuseFrom([arg], ast.name === "neg" ? userNeg(arg) : tSqrt(arg));
+    return refuseFrom([arg], ast.name === "neg" ? userNeg(arg) : tSqrt(lowerBankArgument(typedOf.get(ast.arg), arg)));
   }
   if (ast.k === "call") {
     const args = ast.args.map(foldAst);
@@ -1156,6 +1196,13 @@ function foldAstBuild(ast: Ast): Node {
       if (!arg) return refusedLeaf();
       args[0] = arg;
     }
+    if (fn === "arsinh" && args.length === 1 && only && args[0]) args[0] = asinhArgument(typedOf.get(only) ?? FREE, args[0]);
+    if (fn === "ln" || fn === "log" || fn === "sqrt") {
+      ast.args.forEach((a, k) => {
+        const n = args[k];
+        if (n) args[k] = lowerBankArgument(typedOf.get(a), n);
+      });
+    }
     return refuseFrom(args, applyNode(ast.name, args));
   }
   const left = foldAst(ast.args[0]);
@@ -1164,7 +1211,7 @@ function foldAstBuild(ast: Ast): Node {
   if (ast.name === "-") return refuseFrom(pair, userSub(left, right));
   if (ast.name === "/") return refuseFrom(pair, tDiv(left, right));
   // x^0 is 1 even when the exponent's sign was refused. refuseFrom would drop that 1.
-  const powered = tPow(left, right);
+  const powered = tPow(lowerBankArgument(ast.args[0] ? typedOf.get(ast.args[0]) : undefined, left), right);
   if (isZeroExponent(right)) return powered;
   return refuseFrom(pair, powered);
 }
@@ -1220,7 +1267,10 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
     }
     if (item.k === "const") {
       const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
-      if (item.name === "i") leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+      if (item.name === "i") {
+        leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+        imagUnitLeaf.add(leaf);
+      }
       if (item.name !== "i") {
         realLeaf.set(leaf, item.name === "pi" ? Math.PI : Math.E);
         literalSignLeaf.set(leaf, "pos");

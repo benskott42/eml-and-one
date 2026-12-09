@@ -166,6 +166,21 @@ From the repo root, this diff is empty:
 python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json | diff - <(sed -n '/^```gap-rows$/,/^```$/p' docs/known-limitations.md | sed '1d;$d')
 ```
 
+## Branch cuts and signed zeros, 1.3.0
+
+Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part picks the bank. Typed input follows it. Where a route cannot follow that sign it refuses ("couldn't verify"); a refusal is not a wrong answer.
+
+Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
+
+- `asinh` on the imaginary axis past ±i on the keys (a stack row does not carry its real zero's sign), and as a loaded word with a field there.
+- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
+- `sqrt`, `ln`, `log` and non-integer powers of a negative real typed with `−0i` (`sqrt(−3 − 0·i)`).
+- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
+- A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
+- Copying the word of a typed result whose zero sign is only in the typed circuit (`sqrt(−3 − 0·i)`): the press count shows, the word is not offered.
+
+The route sweep of 436 rows × 10 routes (typed, wire, share-typed, loaded, loaded-wire, share-loaded, keys, keys-wire, share-keys, fresh session) found no wrong certified value. 59 readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
+
 ## Circuits and search
 
 - Rebuilding a circuit from its press string preserves low-precision, pole, and large-angle flags across `isolateCircuit` clears and fresh browser sessions via the persisted structural precision-note registry in `lib/eml/node.ts` (`localStorage`). A brand-new device with an empty storage that loads an uncompiled raw press string sees only the gates.

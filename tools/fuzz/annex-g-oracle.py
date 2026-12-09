@@ -438,6 +438,13 @@ def c_log(x: Part, y: Part) -> Val:
 
 
 def v_ln(a: Val) -> Val:
+    # ln of a real-typed +0 or positive real stays real, as sqrt does (C8: a
+    # real-typed result is real; lib/eml/parse.ts callTyped). Its zero imaginary
+    # part is not +0i: i*ln(exp(-3)) is the imaginary -3i, real part +0 when promoted.
+    if a.t == "R" and not p_isnan(a.re) and not p_signbit(a.re):
+        if p_iszero(a.re):
+            return R(INF_NEG)
+        return R(INF_POS if p_isinf(a.re) else Part(mp.log(a.re.v), False))
     p = prom(a)
     return c_log(p.re, p.im)
 

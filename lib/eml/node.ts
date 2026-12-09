@@ -1,6 +1,6 @@
 import { type C, C1, eml } from "./complex";
-import { privateZero, realPlusZero, wordHasSelfSub, wordReadsZeroSign } from "./field-sign";
-import { dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
+import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField } from "./field-sign";
+import { cutImagOf, dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
 let readArcoshExact: ArcoshExact | null = null;
@@ -853,12 +853,14 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     let negativeZero = false;
     let complexZero = false;
     let plusZero = false;
+    let onAxis = false;
     const out = walkPost<Node>(root, (n, a, b) => {
       if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
         const bound = substitute(n, bindings);
         if (isComplexZero(bound)) complexZero = true;
         else if (realPlusZero(bound)) plusZero = true;
         if (fieldMayBeInfinite(bound)) infinite = true;
+        if (axisField(bound)) onAxis = true;
         // Every −0 a field can spell is this leaf. −10^(−400) is not one, though float reads −0.
         if (bound.type === "input" && Object.is(bound.value.re, -0) && bound.value.im === 0) negativeZero = true;
         return bound;
@@ -868,6 +870,8 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     });
     // The word that is only the variable is the field's own circuit.
     if (root.type !== "eml") return out;
+    // A finite number over −∞ or a complex infinity: the word prints +0 for that zero.
+    if (wordDividesByInfinity(out)) return markUnverified(out);
     // The integer 0 program also sits inside constants. The sign check splices a
     // private leaf so those constants are not mistaken for the field, then throws
     // that copy away. The word that is evaluated is `out`, with the real field.
@@ -886,9 +890,26 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
       });
       if (wordReadsZeroSign(analysis, complexZeros, plusZeros)) return markUnverified(out);
     }
+    if (onAxis) {
+      // The real field circuits, so each cut read sees its value. A constant that
+      // shares a node with a field also counts as the field: that only refuses more.
+      const axis = new Set<Node>();
+      const lowerBank = new Set<Node>();
+      for (const name of Object.keys(bindings)) {
+        const bound = substitute(V(name), bindings);
+        if (!axisField(bound)) continue;
+        axis.add(bound);
+        if (cutImagOf(bound) === -1) lowerBank.add(bound);
+      }
+      // Real fields are refused too: atanh(x) at x = 3 reads ln at 1 − x = −2, and
+      // Annex G's −2 − 0i is the bank the gates' +0 does not take.
+      if (wordReadsAxisCut(out, axis, lowerBank)) return markUnverified(out);
+    }
     return infinite || negativeZero ? markExactUnsure(out) : out;
   });
 }
+
+
 
 /** Nested eml(…) text when it is short enough to read. */
 export function describe(node: Node, budget = 96): string | null {
