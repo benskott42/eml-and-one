@@ -3341,6 +3341,10 @@ export function tArsinh(t: Node): Node {
     return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
   }
   const node = noteRealImage(tMul(tNeg(tI()), tArcsin(asinArg)), t, Math.asinh, 1);
+  // Near ±i, on the bank the closed form does not take (the signs differ), a sum
+  // reads the other bank (asinh(−i − i·e^(−50)) + 1), so the value is refused.
+  const farFromUnit = !!av && Math.abs(av.im) > 1.001;
+  if (asinArg !== scaled && !farFromUnit && imagSide(t).sign !== sign) return refusedForSign(markUnverified(node));
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
   return noteFn(node, "asinh", t);
 }

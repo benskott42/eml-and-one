@@ -814,6 +814,8 @@ function refineSign(s: PartSign, node: Node, part: "re" | "im"): PartSign {
   if (s !== "?" && s !== "nz" && s !== "x") return s;
   const known = knownValue(node);
   if (s === "x" && known && known[part] === 0) return "+0";
+  // The same for a part the exact Gaussian record has as 0: 1 − 1 in (1 − i)·(1 − i).
+  if (s === "x" && factsOf(node).gaussian?.[part].n === BigInt(0)) return "+0";
   const v = valueSign(node, part);
   return v === "?" ? s : v;
 }
@@ -1024,6 +1026,12 @@ function typedHere(ast: Ast, node: Node): Typed {
   if (ast.name === "/") return refineTyped(divTyped(a, b), node);
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
+  // A square is followed as z·z where that lands on a real, or on the +0 side, which
+  // the principal power agrees with: i^2·3 is the real −3.
+  if (r && r.k === "n" && foldedNodes.get(r) && provenInteger(foldedNodes.get(r) as Node) === BigInt(2) && a.t !== "R") {
+    const squared = mulTyped(a, a);
+    if (squared.t === "R" || (squared.t === "C" && squared.im === "+0")) return refineTyped(squared, node);
+  }
   const bounds = base ? realBounds(base) : null;
   const exponent = foldedNodes.get(r);
   const whole = integerLiteral(r) || (!!exponent && provenInteger(exponent) !== undefined);
