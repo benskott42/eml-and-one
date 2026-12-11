@@ -3,6 +3,7 @@ import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
+import { knownParts, type NodeBound, type PartBound, type Source } from "./zero-part";
 import { besideSumOf, cutImagOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { tMaxReal, tMinReal } from "./library";
@@ -132,7 +133,10 @@ class BallFail extends Error {
 
 export type BallCompOut = { v: Decimal; r: Decimal; exact: boolean };
 export type BallOut = { re: BallCompOut; im: BallCompOut };
-export type BallEncloseResult = { ok: true; balls: BallOut[]; ln0: boolean; cutIm?: boolean } | { ok: false; reason: string };
+export type BallEncloseResult =
+  /** `zero`: a part the ball only bounds is proved exactly 0 (zero-part.ts). */
+  | { ok: true; balls: BallOut[]; ln0: boolean; cutIm?: boolean; zero?: { re?: true; im?: true } }
+  | { ok: false; reason: string };
 
 export type BallValue = { re: Decimal | number; im: Decimal | number };
 
@@ -259,6 +263,8 @@ const POW_TMPL: Tmpl = tmplOf("1111yEE1EE11xE1EEE1EE1E1E");
 const MINUS_ONE_TMPL: Tmpl = tmplOf("11111E1EEEE11EE");
 /** The short 11-token subtraction word `eml(ln x, exp y)` (lowering's naiveSub), not a rotation. */
 const NAIVE_SUB_TMPL: Tmpl = tmplOf("11xE1EEy1EE");
+/** The 7-token ln word. */
+const LN_TMPL: Tmpl = tmplOf("11xE1EE");
 /**
  * best-known.json `add` (K 19): x + y while Im(x + y) is in (−π, π].
  * Integer literals past 4 are this word on an exact integer (5 = 4 + 1), not the long add.
@@ -3206,26 +3212,13 @@ export function engineEnclose(
   /** The RPN word of each small pure subtree, for the recognized words above. */
   const words = new Map<Node, string>();
   let out: Ball[] | undefined;
-  try {
-    if (budget.keyProbe) {
-      const part = (center: string, radius: string): Comp => ({ v: new B(center), r: new DU(radius), exact: false });
-      const planted = (spec: KeyProbeBall): Ball => ({
-        re: part(spec.re[0], spec.re[1]),
-        im: part(spec.im[0], spec.im[1]),
-        key: atom("Kshared"),
-      });
-      const left = planted(budget.keyProbe.a);
-      const right = planted(budget.keyProbe.b);
-      if (budget.keyProbe.op === "sub") subBall(left, right);
-      else unite(left, right);
-      return { ok: true, balls: [], ln0: false };
-    }
-    if (useWords) subtreeHasAbs(root);
-    // A ball read from the inside of an abs word is ±z. Taint follows it. The
-    // root's own direct reading is the modulus and is not tainted.
-    const absTainted = new WeakSet<Node>();
-    const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: root, seen: false }];
-    let steps = 0;
+  // A ball read from the inside of an abs word is ±z. Taint follows it. The
+  // root's own direct reading is the modulus and is not tainted.
+  const absTainted = new WeakSet<Node>();
+  let steps = 0;
+  /** Walk `start` into memo. A result means the walk gave up. */
+  function walk(start: Node): BallEncloseResult | undefined {
+    const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: start, seen: false }];
     while (stack.length) {
       const frame = stack.pop();
       if (!frame) break;
@@ -3570,6 +3563,25 @@ export function engineEnclose(
         put(n, res);
       }
     }
+    return undefined;
+  }
+  try {
+    if (budget.keyProbe) {
+      const part = (center: string, radius: string): Comp => ({ v: new B(center), r: new DU(radius), exact: false });
+      const planted = (spec: KeyProbeBall): Ball => ({
+        re: part(spec.re[0], spec.re[1]),
+        im: part(spec.im[0], spec.im[1]),
+        key: atom("Kshared"),
+      });
+      const left = planted(budget.keyProbe.a);
+      const right = planted(budget.keyProbe.b);
+      if (budget.keyProbe.op === "sub") subBall(left, right);
+      else unite(left, right);
+      return { ok: true, balls: [], ln0: false };
+    }
+    if (useWords) subtreeHasAbs(root);
+    const gaveUp = walk(root);
+    if (gaveUp) return gaveUp;
     // The root was built from the inside of an abs word, so it is ±z rather than
     // the modulus. A lone abs word is exempt: its own gates are |x| for a real.
     if (useWords && absTainted.has(root) && !isAbsShape(root)) fail("abs");
@@ -3653,5 +3665,135 @@ export function engineEnclose(
   if (!provedZero && zeroOut && (unsettledZero(out) || fromSettled.has(root))) {
     return { ok: false, reason: useWords && subtreeHasAbs(root) ? "abs-gate" : "zero-unknown" };
   }
-  return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}) };
+  // A part whose ball still contains 0 without being that point: ask for a proof. Only the
+  // words walk: the gates of an abs word are ±z, which its meaning does not describe.
+  const bounded = (c: Comp) => !c.exact && c.v.isFinite() && c.r.isFinite() && c.v.abs().lte(c.r);
+  const wantRe = useWords && out.some((b) => bounded(b.re));
+  const wantIm = useWords && out.some((b) => bounded(b.im));
+  let zero: { re?: true; im?: true } | undefined;
+  if (wantRe || wantIm) {
+    const bounds = new Map<Node, NodeBound | null>();
+    const boundOf = (n: Node): NodeBound | null => {
+      let b = bounds.get(n);
+      if (b === undefined) bounds.set(n, (b = nodeBound(n)));
+      return b;
+    };
+    const known = knownParts(root, boundOf, zeroSources);
+    const proved = (part: "re" | "im") => known[part]?.size === 0 && out.every((b) => b[part].v.isFinite() && b[part].v.abs().lte(b[part].r));
+    const re = wantRe && proved("re");
+    const im = wantIm && proved("im");
+    if (re || im) zero = { ...(re ? { re: true as const } : {}), ...(im ? { im: true as const } : {}) };
+  }
+  return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}), ...(zero ? { zero } : {}) };
+
+  /** What the walk's balls prove about a node, or null when it has none or one is not finite. */
+  function nodeBound(n: Node): NodeBound | null {
+    // A sum's operand is not always under its circuit (exp(ln a) is dropped): walk it now.
+    // The root's balls and every sign refusal are already decided.
+    if (!memo.has(n)) {
+      try {
+        walk(n);
+      } catch (err) {
+        if (!(err instanceof BallFail || err instanceof EmlLimitError || (err instanceof Error && /DecimalError/.test(err.message)))) throw err;
+      }
+    }
+    const balls = memo.get(n);
+    if (!balls || balls.length === 0 || !balls.every(finiteBall)) return null;
+    // A shortcut node stands for its gates plus a dropped tail. The tail of each series the
+    // library shortcuts is real where its argument is, so only "the imaginary part is 0"
+    // carries over. The large-argument asin is not such a series.
+    const shortcut = isSeriesShortcut(n) || seriesShortcutText(n) !== undefined || seriesErrorExp(n) !== undefined || seriesMeaningsOf(n).length > 0;
+    if (shortcut && seriesMeaningsOf(n).some((m) => m.fn === "asinAsym")) return null;
+    const part = (cs: Comp[]): PartBound => {
+      const first = cs[0] as Comp;
+      const point = !shortcut && cs.every((c) => c.exact && c.q === undefined && c.v.eq(first.v)) && Math.abs(first.v.e || 0) < 2000;
+      const sign = cs.every((c) => c.v.gt(c.r)) ? 1 : cs.every((c) => c.v.isNeg() && c.v.abs().gt(c.r)) ? -1 : 0;
+      const reach = (c: Comp) => up(c.v).add(c.r);
+      return {
+        exact: point ? (first.v.isZero() ? Q0 : qOfDecimal(first.v)) : null,
+        sign,
+        mayBeZero: cs.every((c) => c.v.abs().lte(c.r)),
+        leOne: cs.every((c) => reach(c).lte(oneU)),
+        ltOne: cs.every((c) => reach(c).lt(oneU)),
+        gtOne: cs.every((c) => new DD(dn(c.v)).sub(new DU(c.r)).gt(oneD)),
+      };
+    };
+    const out: NodeBound = { re: part(balls.map((b) => b.re)), im: part(balls.map((b) => b.im)) };
+    if (shortcut) {
+      // The walk's exact 0 imaginary part stays, as the walk's own rule for a real shortcut says.
+      if (balls.every((b) => isExactZero(b.im))) out.im.exact = Q0;
+      return { ...out, imOnly: true };
+    }
+    // A recorded integer or multiple of π (facts.ts), which a fold leaves with no gates to read.
+    const int = provenInteger(n);
+    const angle = factsOf(n).angle;
+    if (int !== undefined && out.im.mayBeZero && balls.every((b) => b.re.r.lt("0.5") && !b.re.v.sub(int.toString()).abs().gt(b.re.r))) {
+      out.re.exact ??= { n: int, d: B1 };
+      out.im.exact ??= Q0;
+    }
+    if (angle?.unit === "real" && out.im.mayBeZero) out.im.exact ??= Q0;
+    if (angle?.unit === "imag" && out.re.mayBeZero) out.re.exact ??= Q0;
+    return out;
+  }
+
+  /** True statements about a node's value, for knownParts. */
+  function zeroSources(n: Node): { src: Source; args: Node[] }[] {
+    const list: { src: Source; args: Node[] }[] = [];
+    const two = (op: "add" | "sub" | "mul" | "div", a: Node, b: Node) => {
+      if (a !== n && b !== n) list.push({ src: { op, a: 0, b: 1 }, args: [a, b] });
+    };
+    const one = (op: Exclude<Source["op"], "add" | "sub" | "mul" | "div" | "pow">, a: Node) => {
+      if (a !== n) list.push({ src: { op, a: 0 }, args: [a] });
+    };
+    if (n.type !== "eml") return list;
+    // The abs word's gates are ±z, so only that |z| is real is said of it.
+    const abs = matchNamed(n, "abs");
+    if (abs) {
+      one("abs", abs.x);
+      return list;
+    }
+    const beside = besideSumOf(n);
+    // The gates of a beside-sum hold only the huge operand.
+    if (beside) {
+      two(beside.op, beside.huge, beside.other);
+      return list;
+    }
+    const sum = sumOperandsOf(n);
+    if (sum) two("add", sum.left, sum.right);
+    const sub = subOperandsOf(n);
+    if (sub) two("sub", sub.left, sub.right);
+    const rot = plainSubOf(n);
+    if (rot && !rot.viaExp) two("sub", rot.a, rot.b);
+    // The two shapes of lowering's subtraction that carry no note on a loaded word.
+    // k·rot(a/k, b/k), and the short eml(ln a, exp b), which is a − b only while Im b stays inside (−π, π).
+    const scale = matchNamed(n, "mul");
+    const inner = scale?.y ? plainSubOf(scale.y) : null;
+    if (scale && inner && !inner.viaExp) {
+      const a = matchNamed(inner.a, "div");
+      const b = matchNamed(inner.b, "div");
+      if (a && b && a.y === scale.x && b.y === scale.x) two("sub", a.x, b.x);
+    }
+    const short = matchShape(NAIVE_SUB_TMPL, n);
+    if (short?.x && short.y && nodeBound(short.y)?.im.leOne) two("sub", short.x, short.y);
+    // The 7-token ln word is ln x wherever x is a positive real, which is all the ln rule claims.
+    const log = matchShape(LN_TMPL, n);
+    if (log?.x) one("ln", log.x);
+    const word = matchNamed(n, "neg") ?? matchOp(n);
+    if (word) {
+      const { op, x, y } = word;
+      if ((op === "add" || op === "sub" || op === "mul" || op === "div") && y) two(op, x, y);
+      else if (op === "neg" || op === "sq" || op === "inv" || op === "sqrt") one(op, x);
+      else if (op === "mulTwo" || op === "twoMul") one("double", x);
+      else if (op === "divTwo") one("half", x);
+    }
+    for (const m of meaningsOf(n)) {
+      if (m.fn === "pow") {
+        if (m.y && m.arg !== n && m.y !== n) list.push({ src: { op: "pow", a: 0, b: 1 }, args: [m.arg, m.y] });
+      } else one(m.fn, m.arg);
+    }
+    for (const m of invMeaningsOf(n)) one(m.fn, m.arg);
+    // The gate eml(a, 1) is e^a. A word or a note already says what a gate like that is for.
+    if (list.length === 0 && n.b.type === "one") one("exp", n.a);
+    return list;
+  }
 }

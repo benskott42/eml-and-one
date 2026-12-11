@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A part that is exactly 0 prints as 0.** `4i + 0.5i` read `(0 to 475 digits) + 4.5i` and now reads `4.5i`; a loaded `sin(x)` at `x = 1` read `0.841470984808 + (0 to 476 digits)i` and now reads `0.841470984808`. The 0 is proved from the circuit, never read from a small ball, and a part that is only small stays a bound. A value that is 0 in both parts is unchanged. Check 252.
 - **More signs followed on a branch cut** (wrong in 1.2.2 and earlier): `sqrt(−((1−i)·(1+i)))`, `ln(−((2+i)·(2−i)))`, `sqrt(−acos(3)·i)`, `sqrt(x^2)` at `x = −0 + 2i`, `asin(x) + 1` just past 1 with `−0i`, `atan(−x)` at a cancelled imaginary field, and `asinh` of a negated `acosh` now answer on the right bank or say "couldn't verify". `asinh((1−i)·(1−i))` and `asinh((−1+2i)+1)` answer where they were refused.
 - **A loaded `arctan` below −i, and a loaded `artanh` that binds a constant, are refused** (wrong in 1.2.2 and earlier): the word for `atan(x)` at `x = −2i` showed `−1.570796326795 − 0.549306144334i`.
 - **Containment fuzz checks against Annex G** too, so a correct signed-zero reading no longer fails the nightly.

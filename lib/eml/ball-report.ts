@@ -11,7 +11,8 @@
  *   - or, from 240 digits on, the interval contains 0: then the claim is the
  *     absolute bound |part| < 10^(−N), shown as "0 to N digits", never an exact 0.
  * Anything else is refused. There are no snaps, scrubs, gap retries or re-reads,
- * and nothing turns a ball near 0 or near an integer into that point.
+ * and nothing turns a ball near 0 or near an integer into that point. A bound part that the
+ * circuit proves is exactly 0 (zero-part.ts, a proof that reads no digits near 0) prints as 0.
  */
 import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
@@ -348,7 +349,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }));
+      return ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }), enc.zero));
     }
   }
   // The ordinary word walk sends an exact −0 to the gates, and a word whose
@@ -379,11 +380,31 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }));
+      return ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }), enc.zero));
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   return refused(ln0, reason);
+}
+
+/**
+ * A bound part the enclosure proved exactly 0 (zero-part.ts) prints as that 0, so 4i + 0.5i
+ * reads 4.5i. Only beside a part that is not 0 and not a bound: a value that is 0 in both
+ * parts would claim the sign of a zero, which these proofs do not follow.
+ */
+function provedZeros(report: ExactReport, zero: { re?: true; im?: true } | undefined): ExactReport {
+  const parts = report.parts;
+  if (!zero || !parts) return report;
+  const nonzero = (p: ExactPart) => p.kind !== "bound" && p.text !== "0" && p.text !== "−0";
+  const next: ExactParts = { re: parts.re, im: parts.im };
+  if (zero.re && parts.re.kind === "bound" && nonzero(parts.im)) next.re = { kind: "exact", text: "0" };
+  if (zero.im && parts.im.kind === "bound" && nonzero(parts.re)) next.im = { kind: "exact", text: "0" };
+  if (next.re === parts.re && next.im === parts.im) return report;
+  const bounds = zeroBoundOf(next);
+  const out: ExactReport = { ...report, parts: next, text: partsText(next) };
+  if (bounds) out.zeroBound = bounds;
+  else delete out.zeroBound;
+  return out;
 }
 
 /**

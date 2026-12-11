@@ -33,8 +33,8 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
    part as "0 to 298 digits", which is true but untidy.
 3. **Where the ball engine says less.** The 67 accepted downgrades and the refusals of correct
    values are listed in [known-limitations.md](known-limitations.md). A refusal is not a wrong answer.
-   A 2026-12-05 recount, not independently checked, put the downgrades at 60. Its largest remaining
-   cluster is a sum or difference losing an exactly-zero part (`4i + 0.5i`).
+   A 2026-12-05 recount, not independently checked, put the downgrades at 60. Its largest cluster, a
+   sum or difference losing an exactly-zero part (`4i + 0.5i`), is closed (check 252).
 
 ## Product and outreach (needs Ben's approval)
 
