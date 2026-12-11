@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The worker and the page agree on a quotient by `i − i`** (the worker disagreed with the page in 1.3.0 and earlier): the worker printed `∞` for `1/(i − i)` and `−∞ + ∞i` for `(10^(−100)·i·(10^(−236) + 10^(−236)·i))/(10^(−100)·i − 10^(−100)·i)`, where the calculator refuses. `i − i` is the imaginary zero, so the quotient is an infinity on the imaginary axis whose sign is not followed; the worker lost the fact that the zero is imaginary. Both now say "couldn't verify". Check 263.
+- The route fuzzer (`tools/fuzz/fuzz.ts`) no longer fails when one route refuses and the other answers; it prints `REFUSAL DIFF`, and the oracle checks the value that was answered. Two answers that differ still fail it.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.
