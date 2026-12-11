@@ -82,7 +82,7 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
-The block is the 2026-12-01 measurement and is not re-measured. Since then one row has closed: `atanh((10^(-100)*i))` now reads `1×10^−100i` under the ball engine (check 213).
+The block is the 2026-12-01 measurement and is not re-measured. Since then most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213). Of the W1 and W2 sources, four still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow), and `ln((((-i))^(0.5)))` (its real part is 0 only because the argument has modulus 1, which is not proved).
 
 ```gap-rows
 mpmath 1.4.1
@@ -191,7 +191,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 
 On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank (the same as 1.2.2); in a fresh session it is refused.
 
-Some readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
+Some readings still print a real value with an imaginary bound (`1.5574… + (0 to 475 digits)i` for a loaded `tan(x)` at `x = 1`), which is not wrong but says less than it could. The proofs behind check 252 do not use cos² + sin² = 1, |e^(iθ)| = 1, and in a loaded word, which carries no function names, they read only the arithmetic words, the `ln` word and exponentials.
 
 ## Circuits and search
 
