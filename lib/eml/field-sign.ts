@@ -387,6 +387,12 @@ export function axisField(bound: Node): boolean {
   }
 }
 
+/** Fields typed on the imaginary axis with a −0 real part (x = −0 + 2·i). */
+const negRealFields = new WeakSet<Node>();
+export function markNegRealField(node: Node): void {
+  negRealFields.add(node);
+}
+
 /** Words that read a branch cut of their operand: the principal ln inside each. */
 const CUT_TEMPLATES = new Set(["sqrt", "ln", "pow", "artanh", "arcosh", "logBase"]);
 
@@ -428,6 +434,28 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
     }
   };
   const negative = (re: number): boolean => re < 0;
+  /** On the imaginary axis at or past ±i, below the real axis or with a −0 real part: the gates take the other bank. */
+  const imaginaryRead = (arg: Node): void => {
+    if (reads) return;
+    try {
+      const report = evaluateReport(arg);
+      const { re, im } = report.value;
+      if (report.unverified || Number.isNaN(re) || Number.isNaN(im)) reads = true;
+      else if (Math.abs(re) <= Math.abs(im) * 1e-9 && (im <= -0.999999999 || (im >= 0.999999999 && [...axis].some((f) => negRealFields.has(f))))) reads = true;
+    } catch {
+      reads = true;
+    }
+  };
+  // A matched word can bind its x to a constant equal to the field (atanh(x·1) at x = 2
+  // binds 2), so artanh, arcosh and arctan ask whether the field is in the whole word.
+  const held = new Map<number, boolean>();
+  const holdsField = (node: Node): boolean => {
+    const known = held.get(node.id);
+    if (known !== undefined) return known;
+    const found = axis.has(node) || (node.type === "eml" && (holdsField(node.a) || holdsField(node.b)));
+    held.set(node.id, found);
+    return found;
+  };
   const go = (node: Node): boolean => {
     const hit = memo.get(node.id);
     if (hit !== undefined) return hit;
@@ -452,9 +480,12 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
       } else {
         const dx = go(matched.x);
         const dy = matched.y ? go(matched.y) : false;
+        // arctan and arsinh past ±i take their bank from the real zero, which gates drop.
+        if (matched.name === "arctan" && holdsField(node)) imaginaryRead(matched.x);
         if (CUT_TEMPLATES.has(matched.name)) {
           const cut = matched.name === "artanh" ? (re: number) => Math.abs(re) >= 1 : matched.name === "arcosh" ? (re: number) => re < 1 : negative;
-          cutRead(matched.x, dx, cut, matched.name !== "artanh" && matched.name !== "arcosh");
+          const own = matched.name === "artanh" || matched.name === "arcosh";
+          cutRead(matched.x, own ? holdsField(node) : dx, cut, !own);
           if (matched.name === "logBase" && matched.y) cutRead(matched.y, dy, negative);
         }
         dep = dx || dy;

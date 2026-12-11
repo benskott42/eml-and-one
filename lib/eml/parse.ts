@@ -67,7 +67,7 @@ import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
 import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign } from "./facts";
-import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
+import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -1265,7 +1265,9 @@ export function compileField(source: string): Node {
     const unstamped = t.t === "C" && t.im === "-0" && !rangeOf(node).re;
     if (axisType || cancelled || unstamped || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
   }
-  return stampLeaving(t, node);
+  const field = stampLeaving(t, node);
+  if (t.t === "C" && t.re === "-0") markNegRealField(field);
+  return field;
 }
 
 /**
