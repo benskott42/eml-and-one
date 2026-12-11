@@ -180,6 +180,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
+- Copying the word of a typed result that holds a series shortcut (sin, tan, atan, asin, sinh, tanh, atanh, asinh, exp(x)−1, ln(1+x) and cos(x)−1 at a tiny argument): the press count shows, the word is not offered, and a link carries the expression. The dropped tail lives only in the typed circuit, so the word of `tan(10^(−300)) − 10^(−300)` is the 11-gate word for 0 (the true value is 3.3×10^(−901)) and `(sin(10^(−300)) − 10^(−300))·10^900` read 0 loaded (it is about −1/6). A word typed or pasted by hand reads its gates, and those gates are what it computes.
 - Copying the word of a typed result whose zero sign is only in the typed circuit: the press count shows, the word is not offered. This includes `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`).
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):

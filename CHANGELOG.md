@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **No word is offered for a result that holds a series shortcut** (wrong in 1.3.0 and earlier): a tiny `sin`, `tan`, `atan`, `asin`, `sinh` or `tanh` keeps its dropped tail only in the typed circuit, and a cancellation folds that circuit to a short word that reads an exact 0. The copied word for `tan(10^(−300)) − 10^(−300)` and for `(sin(10^(−300)) − 10^(−300))·10^900`, `(atan(…) − …)·10^900` and `(asin(…) − …)·10^900` read `0` when loaded or linked; the true values are 3.3×10^(−901), −1/6, −1/3 and 1/6. The word is not copyable now and a link carries the expression. Check 268.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.

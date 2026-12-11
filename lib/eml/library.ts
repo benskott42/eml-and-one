@@ -51,7 +51,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -1135,6 +1135,28 @@ export function signStamped(root: Node): boolean {
     seen.add(n.id);
     const stamp = cutImagOf(n);
     if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n) || bankBuilt.has(n)) return true;
+    if (n.type === "eml") stack.push(n.a, n.b);
+  }
+  return false;
+}
+
+/**
+ * True when the circuit holds a series shortcut: a node whose gates are a leading term or a
+ * truncated polynomial, with the dropped tail kept only in facts (a mark, an error exponent, or
+ * a recorded f(arg)). The ball reads the typed circuit with that tail. A word copied from it
+ * has only the gates, and a cancellation that exposes the tail reads there as an exact value:
+ * tan(10^(−300)) − 10^(−300) folds to the word that is 0 (the true value is 3.3·10^(−901)),
+ * and sinh(10^(−100)) − 10^(−100), scaled by 10^300, reads 0. Such a word is not offered
+ * (presses.ts).
+ */
+export function seriesShortcutHeld(root: Node): boolean {
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (isSeriesShortcut(n) || seriesErrorExp(n) !== undefined || seriesMeaningsOf(n).length > 0) return true;
     if (n.type === "eml") stack.push(n.a, n.b);
   }
   return false;
