@@ -363,7 +363,9 @@ const checks: CheckModule[] = [
         ["asinh(-3*i)", c(0, -3)],
       ];
       for (const [source, z] of axisAsinh) {
-        const want = casinh(z);
+        // Annex G (C7): ±y·i is imaginary, real part +0, so past ±i the value is
+        // +arcosh(y) ± iπ/2 (casinh(+0 ± yi)); casinh here is mpmath's bank there.
+        const want = z.re === 0 && Math.abs(z.im) > 1 ? c(Math.acosh(Math.abs(z.im)), Math.sign(z.im) * (Math.PI / 2)) : casinh(z);
         const literal = compileExpression(source, {});
         const lit = evaluate(literal);
         const litExact = exactToFloat(exactEvaluate(literal));
@@ -373,8 +375,11 @@ const checks: CheckModule[] = [
         const variable = compileExpression("asinh(x)", { x: V("x") });
         const varFloat = evaluate(variable, { x: z });
         const varExact = exactToFloat(exactEvaluate(variable, { x: z }));
-        if (!relClose(varFloat, want, 1e-9) || !relClose(varExact, want, 1e-9)) {
-          ctx.fail("FAIL imag-axis asinh variable", source, varFloat, varExact, want);
+        // The bare variable circuit is raw gates, which take mpmath's bank on the
+        // axis; the routes that bind a field to it refuse there (check 251).
+        const gates = casinh(z);
+        if (!relClose(varFloat, gates, 1e-9) || !relClose(varExact, gates, 1e-9)) {
+          ctx.fail("FAIL imag-axis asinh variable", source, varFloat, varExact, gates);
         }
       }
       const moderate = evaluateReport(tArsinh(V("x")), { x: c(-2) });
@@ -488,7 +493,9 @@ const checks: CheckModule[] = [
           ctx.fail("FAIL scaled sub at e^e", b, got.value, exact, want, got.touchedLn0);
         }
       }
-      const literals = ["asinh(0.5*i)", "asinh(-2*i)", "asinh(-3+0.5*i)"];
+      // asinh(−2·i) is on the cut, where the reference takes mpmath's bank; the
+      // axisAsinh rows above and check 251 pin its Annex G value.
+      const literals = ["asinh(0.5*i)", "asinh(-3+0.5*i)"];
       for (const source of literals) {
         const node = compileExpression(source, {});
         const got = evaluate(node);
@@ -668,7 +675,8 @@ const checks: CheckModule[] = [
       }
       both("asinh(i)", "asinh(i)", 0, Math.PI / 2, 1e-9);
       both("asinh(-i)", "asinh(-i)", 0, -Math.PI / 2, 1e-9);
-      both("asinh(-1e6 i)", "asinh(-1e6*i)", -Math.acosh(1e6), -Math.PI / 2, 1e-6);
+      // Annex G: −1e6·i is imaginary (real part +0), so casinh(+0 − 10^6 i) = +arcosh(10^6) − iπ/2.
+      both("asinh(-1e6 i)", "asinh(-1e6*i)", Math.acosh(1e6), -Math.PI / 2, 1e-6);
       // Annex G: a real argument beyond the cut has +0 imaginary (catanh(2+0i) = atanh(1/2) + i*pi/2).
       both("artanh(2)", "artanh(2)", Math.log(3) / 2, Math.PI / 2, 1e-6);
       both("sinh tiny imag", "sinh(1e-10*i)", 0, 1e-10, 1e-8);

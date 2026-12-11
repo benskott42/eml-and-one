@@ -168,6 +168,40 @@ def is_mpmath_dust(source: str, got, re_bound, im_bound) -> bool:
         return False
 
 
+_ANNEX_G = None
+
+
+def annex_g_agrees(source: str, exact: str) -> bool:
+    """True if the Annex G oracle (signed zeros, C7/C8) says the reading is right.
+
+    Plain mpmath has no signed zeros, so on a branch cut it takes one bank for
+    every input: acos(acos(1e-240)) is +1.0232i under Annex G (the inner cacos
+    leaves Im -0) and asinh(+0 - 2i) is +1.3170 - 1.5708i, where mpmath gives
+    the other sign. The project's reference is Annex G (C7), so a reading that
+    matches it is not wrong.
+    """
+    global _ANNEX_G
+    try:
+        if _ANNEX_G is None:
+            import importlib.util
+            import os
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "annex-g-oracle.py")
+            spec = importlib.util.spec_from_file_location("annex_g_oracle", path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["annex_g_oracle"] = mod  # dataclasses look the module up here
+            spec.loader.exec_module(mod)
+            mp.mp.dps = 2500  # the Annex G module sets its own precision on import
+            _ANNEX_G = mod
+        mod = _ANNEX_G
+        truth = mod.eval_annex_g(source)
+        if truth is None:
+            return False
+        cls, _why = mod.classify_reading(exact, truth, source)
+        return cls == "right"
+    except Exception:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python3 tools/fuzz/oracle.py <fuzz.json>", file=sys.stderr)
@@ -180,6 +214,7 @@ def main():
     skipped = 0
     cut_skipped = 0
     dust_skipped = 0
+    annex_g_ok = 0
     for row in data["rows"]:
         if row["status"] != "certified" or "re" not in row or "im" not in row:
             continue
@@ -200,6 +235,9 @@ def main():
                 elif is_mpmath_dust(row["source"], got, re_bound, im_bound):
                     # Still checked: it passed, against the more precise reference.
                     dust_skipped += 1
+                elif annex_g_agrees(row["source"], row.get("exact", "")):
+                    # Still checked: it passed, against the signed-zero reference.
+                    annex_g_ok += 1
                 else:
                     wrong.append((row["source"], row["exact"], mp.nstr(want, 12), reason))
         except Exception:
@@ -208,6 +246,8 @@ def main():
     cut_note = f" (cut_flips={cut_skipped})" if cut_skipped else ""
     if dust_skipped:
         cut_note += f" (rechecked_at_dps{DUST_DPS}={dust_skipped})"
+    if annex_g_ok:
+        cut_note += f" (annex_g_agrees={annex_g_ok})"
     print(f"mpmath oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped}{cut_note} wrong={len(wrong)}")
     for source, got_s, want_s, why in wrong[:25]:
         print(f"  WRONG {source}: got={got_s} want={want_s} ({why})")

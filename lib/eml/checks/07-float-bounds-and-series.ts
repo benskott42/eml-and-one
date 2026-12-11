@@ -143,13 +143,15 @@ const checks: CheckModule[] = [
         }
       }
 
-      // arsinh and arccos follow arcsin's conventions (mpmath).
+      // arsinh and arccos follow Annex G (C7): (0)+(y)*i is a real +0 plus an imaginary,
+      // real part +0, so arsinh past −i is +arcosh(|y|) − iπ/2 (casinh(+0 − yi)), not
+      // mpmath's −arcosh(|y|) − iπ/2.
       const viaArcsin: Array<[string, number, number, number, number]> = [
-        ["arsinh", 0, -1000000, -14.508657738523969, -1.5707963267948966],
+        ["arsinh", 0, -1000000, 14.508657738523969, -1.5707963267948966],
         ["arsinh", 0, 1, 0.0, 1.5707963267948966],
         ["arsinh", 0, -1, 0.0, -1.5707963267948966],
         ["arsinh", 0, 2, 1.3169578969248167, 1.5707963267948966],
-        ["arsinh", 0, -2, -1.3169578969248167, -1.5707963267948966],
+        ["arsinh", 0, -2, 1.3169578969248167, -1.5707963267948966],
         ["arsinh", 3, 4, 2.2999140408792696, 0.91761685335147866],
         ["arsinh", -3, -4, -2.2999140408792696, -0.91761685335147866],
         ["arsinh", -1000000, 0, -14.508657738524469, 0.0],
@@ -354,7 +356,8 @@ const checks: CheckModule[] = [
       const atanNeg = compileExpression("arctan(-2*i)", {});
       const atanFloat = evaluate(atanNeg, {}, { maxNodes: 200_000 });
       const atanExact = exactToFloat(exactEvaluate(atanNeg, {}, { maxNodes: 200_000 }));
-      if (Math.abs(atanFloat.re - atanExact.re) > 1e-9 || Math.abs(atanFloat.im - atanExact.im) > 1e-9 || atanFloat.re > 0) {
+      if (Math.abs(atanFloat.re - atanExact.re) > 1e-9 || Math.abs(atanFloat.im - atanExact.im) > 1e-9 || atanFloat.re < 0) {
+        // Annex G: −2i is imaginary (real part +0), so arctan is +π/2 − 0.549i (check 251).
         ctx.fail("FAIL arctan(-2i) cut", atanFloat, atanExact);
       }
       const farText = shown("tan(1e-5000)");
@@ -479,7 +482,8 @@ const checks: CheckModule[] = [
       }
       const atanValue = evaluate(compileExpression("arctan(-2*i)", {}), {}, { maxNodes: 200_000 });
       const atanNote = agreementNote("arctan(-2*i)", atanValue, {}, formatC(atanValue));
-      if (atanNote !== "matches the usual value" || !(atanValue.re < 0)) {
+      // Annex G's bank (+π/2) is not mpmath's usual −π/2, and the note says so.
+      if (!atanNote?.startsWith("usual value") || !(atanValue.re > 0)) {
         ctx.fail("FAIL arctan usual value", atanNote, atanValue);
       }
       if (captionName("1×10^−5000", { re: 0, im: 0 }, "tan(1e-5000)") !== null) {

@@ -29,8 +29,10 @@ Nothing is allowlisted. asin and acos of a real x > 1 are the one
 exception to "the truth is mpmath": Annex G (n1570 G.6.2) takes the bank
 reached from above for Im +0, and mpmath's default bank is the other one.
 The expected value there is the conjugate of the mpmath value. A certificate
-of mpmath's bank on that ray is still a failure. Every other function,
-and asin/acos off the real axis, stays on mpmath.
+of mpmath's bank on that ray is still a failure. The other exception is
+asinh and atan of an argument exactly on the imaginary axis past ±i, where
+the truth is annex-g-oracle.py's signed-zero value. Every other function,
+and these off their cuts, stays on mpmath.
 
 Usage:
   npx tsx tools/fuzz/near-cut.ts --json near-cut.json
@@ -191,12 +193,57 @@ def _balanced(source: str, open_at: int) -> str | None:
     return None
 
 
+_annex_module = None
+
+
+def _imaginary_axis_truth(source: str) -> mp.mpc | None:
+    """Annex G's value when asinh or atan reads an argument exactly on its cut.
+
+    An exactly imaginary argument past ±i is on the cut, and Annex G takes the
+    bank from the sign of the real zero, which mpmath does not have. The
+    signed-zero evaluator in annex-g-oracle.py gives that value. None when the
+    argument is off the cut, where mpmath stays the truth.
+    """
+    match = re.search(r"(?<![A-Za-z])(?:arsinh|arctan|asinh|atan)\(", source)
+    if not match:
+        return None
+    arg = _balanced(source, match.end() - 1)
+    if arg is None:
+        return None
+    try:
+        z = eval_mp(arg)
+    except Exception:
+        return None
+    if z.real != 0 or not (abs(z.imag) > 1):
+        return None
+    global _annex_module
+    if _annex_module is None:
+        spec = importlib.util.spec_from_file_location("annex_g_oracle", Path(__file__).with_name("annex-g-oracle.py"))
+        _annex_module = importlib.util.module_from_spec(spec)
+        sys.modules["annex_g_oracle"] = _annex_module
+        spec.loader.exec_module(_annex_module)
+    dps = mp.mp.dps
+    try:
+        val = _annex_module.eval_annex_g(source)
+    finally:
+        mp.mp.dps = dps
+    if val is None:
+        return None
+    imag = val.im.v if val.im is not None else mp.mpf(0)
+    real = val.re.v if val.re is not None else mp.mpf(0)
+    return mp.mpc(real, imag)
+
+
 def annex_g(source: str, hit: mp.mpc) -> mp.mpc:
     """Record real x > 1 asin/acos/atanh sources so alternate-precision cut flips are not accepted.
 
     oracle.eval_mp already evaluates asin, acos, and atanh on the Annex G Im +0
     bank, so `hit` is already the expected value.
     """
+    axis = _imaginary_axis_truth(source)
+    if axis is not None:
+        _annex_real.add(source)
+        return axis
     match = re.search(r"(?<![A-Za-z])(?:arcsin|arccos|asin|acos|artanh|atanh)\(", source)
     if not match:
         return hit

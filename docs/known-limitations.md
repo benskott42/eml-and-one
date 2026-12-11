@@ -8,7 +8,7 @@ This is the v1 list of what is unfinished. None of it blocks the calculator. 0 a
 
 Scaled variable subtraction is K 565 and scaled variable addition is K 655. Both are the current constructions, shortest known, and both depend on ln 0 = −∞. Neither is proven minimal. +iπ at K 21, and at K 23 without ln 0, is proved minimal (tools/minimality/decide.py --open). −2 at K 25 with ln 0 is proved minimal (decide.py --open --deep: the tower programs that turn on a phase take tools/minimality/deep.py, runs of up to 5.5 million bits, the whole run takes about 80 minutes). CI re-checks that claim as `decide.py --word 111111E1EEEE11E1E1EEE11EE --upto 23 --expect -2`. Without ln 0, −2 at K 27 is shortest known, and that K 25 scan is not a CI step: 2 K 25 programs remain undecided, exp(exp(exp(T4/z))) and exp(exp(T5/z)) (words `11E1E1111E1E1EEEE1E1E1E1E` and `11E1E1E1111E1E1EEEE1E1E1E`). Each is −2 only if the phase of a tower of towers, such as Im exp(T4/z) mod 2π, is within 10^(−1000) of ±π/2, and no enclosure reaches that phase. The other 16 that were undecided are excluded.
 
-Phase-free infinities do not make subtraction or addition work at b = 0. sub(5, 0) and add(5, 0) are NaN in that model. b = 0 needs a directed infinity. artanh of a real greater than 1 is ½ ln|(1+x)/(1−x)| − iπ/2, matching mpmath's atanh. C99 catanh of that real with a +0 imaginary part returns +iπ/2.
+Phase-free infinities do not make subtraction or addition work at b = 0. sub(5, 0) and add(5, 0) are NaN in that model. b = 0 needs a directed infinity. artanh of a real greater than 1 follows C99 catanh with a +0 imaginary part: ½ ln|(1+x)/(1−x)| + iπ/2 (mpmath's atanh takes the other bank).
 
 ## Float
 
@@ -165,6 +165,21 @@ From the repo root, this diff is empty:
 ```sh
 python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json | diff - <(sed -n '/^```gap-rows$/,/^```$/p' docs/known-limitations.md | sed '1d;$d')
 ```
+
+## Branch cuts and signed zeros, 1.3.0
+
+Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part picks the bank. Typed input follows it. Where a route cannot follow that sign it refuses ("couldn't verify"); a refusal is not a wrong answer.
+
+Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
+
+- `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: a stack row built from other rows, or a loaded word with a field there.
+- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
+- `sqrt`, `ln`, `log` and non-integer powers of a negative real typed with `−0i` (`sqrt(−3 − 0·i)`).
+- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
+- A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
+- Copying the word of a typed result whose zero sign is only in the typed circuit (`sqrt(−3 − 0·i)`): the press count shows, the word is not offered.
+
+The route sweep of 436 rows × 10 routes (typed, wire, share-typed, loaded, loaded-wire, share-loaded, keys, keys-wire, share-keys, fresh session) found no wrong certified value. 59 readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
 
 ## Circuits and search
 

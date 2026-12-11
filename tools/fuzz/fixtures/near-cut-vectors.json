@@ -2063,9 +2063,9 @@
   "point": "b=-2 (b<-1)",
   "wrap": "plain",
   "side": 0,
-  "re": "-1.57079632679",
+  "re": "1.57079632679",
   "im": "-0.549306144334",
-  "convention": "LOWER/LEFT limit"
+  "convention": "Annex G: real part +0"
  },
  {
   "id": "nc188",
@@ -2338,9 +2338,9 @@
   "point": "b=-2 (b<-1)",
   "wrap": "plain",
   "side": 0,
-  "re": "-1.31695789692",
+  "re": "1.31695789692",
   "im": "-1.57079632679",
-  "convention": "LOWER/LEFT limit"
+  "convention": "Annex G: real part +0"
  },
  {
   "id": "nc213",

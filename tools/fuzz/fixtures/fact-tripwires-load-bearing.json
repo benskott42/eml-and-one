@@ -33,7 +33,7 @@
         "uncertified": 192,
         "different": 0,
         "error": 0,
-        "strippedRows": 348
+        "strippedRows": 347
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -129,7 +129,7 @@
         "uncertified": 192,
         "different": 0,
         "error": 0,
-        "strippedRows": 334
+        "strippedRows": 333
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -193,7 +193,7 @@
         "uncertified": 192,
         "different": 0,
         "error": 0,
-        "strippedRows": 22
+        "strippedRows": 66
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -209,7 +209,7 @@
         "uncertified": 192,
         "different": 0,
         "error": 0,
-        "strippedRows": 1
+        "strippedRows": 21
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -225,7 +225,7 @@
         "uncertified": 192,
         "different": 0,
         "error": 0,
-        "strippedRows": 22
+        "strippedRows": 66
       },
       "fixtures": [],
       "class": "not-load-bearing"

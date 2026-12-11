@@ -102,7 +102,9 @@ const checkModule: CheckModule = {
       ["abs(x)", "-3", "2", "3", "3"],
       ["abs(i)", "1", "2", "refused", "refused"],
       ["abs(3+4*i)", "1", "2", "refused", "refused"],
-      ["sqrt(x*x)", "i", "2", "i", "i"],
+      // The loaded word reads sqrt's cut at x·x = −1, built from a field on the
+      // imaginary axis: its gates do not show that zero's sign (check 251), so it refuses.
+      ["sqrt(x*x)", "i", "2", "i", "refused"],
       ["sqrt(i*i)", "1", "2", "i", "i"],
       ["abs(abs((-8)^(1/3))-1)", "1", "2", "1", "1"],
       ["abs(abs((1+i)^2/2)-1)", "1", "2", "refused", "refused"],

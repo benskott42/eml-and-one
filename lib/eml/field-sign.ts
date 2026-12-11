@@ -367,6 +367,107 @@ function classify(root: Node, z0: ReadonlySet<Node>, plus0: ReadonlySet<Node>): 
 }
 
 /**
+ * A field on or next to an axis: finite and nonzero, with a part that is 0 (a real,
+ * or a value whose real part is 0). Zero fields have their own analysis above.
+ */
+export function axisField(bound: Node): boolean {
+  if (isUnverified(bound) || dependsOnUnverified(bound) || isComplexZero(bound)) return false;
+  try {
+    const report = evaluateReport(bound);
+    if (report.unverified) return false;
+    const { re, im } = report.value;
+    if (!Number.isFinite(re) || !Number.isFinite(im)) return false;
+    const big = Math.max(Math.abs(re), Math.abs(im));
+    if (big === 0) return false;
+    // A part the float reads as 0, or as noise beside the other part, counts as on
+    // the axis: refusing a value just off it is over-cautious, never wrong.
+    return Math.min(Math.abs(re), Math.abs(im)) <= big * 1e-9;
+  } catch {
+    return false;
+  }
+}
+
+/** Words that read a branch cut of their operand: the principal ln inside each. */
+const CUT_TEMPLATES = new Set(["sqrt", "ln", "pow", "artanh", "arcosh", "logBase"]);
+
+/**
+ * True when a loaded word reads a branch cut at a value it computed from a field
+ * on an axis: a nonzero real, or a value whose real part is exactly 0. Such a
+ * field has an exact zero part, and Annex G takes the bank of a later cut from
+ * that zero's sign as each operation leaves it. Raw gates do not follow those
+ * signs: asin(x) at x = 2 read 1.5708 − 1.3170i, where casin(2 + 0i) is
+ * 1.5708 + 1.3170i, and asinh(x) at x = −5i read −2.2924 − 1.5708i for
+ * 2.2924 − 1.5708i. A cut word reading the field itself is still the field's
+ * own zero (sqrt(x) at x = −4 is 2i), so only a value computed from the field is
+ * refused, and only where that value is on the cut (or too near it to tell). A
+ * field in lowerBank (stamped Im −0) is refused on the cut even read directly. A raw
+ * gate is exp(a) − ln(b), so its b counts as a cut too.
+ */
+export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank: ReadonlySet<Node> = new Set()): boolean {
+  if (axis.size === 0) return false;
+  const memo = new Map<number, boolean>();
+  let reads = false;
+  const cutRead = (arg: Node, dep: boolean, cut: (re: number) => boolean, direct = true): void => {
+    // A field typed with Im −0 (x = −3 − 0i) is on the lower bank, which no gate takes.
+    // artanh and arcosh read their own cut inside the formula (1 − x, x − 1), so
+    // the field itself is not exempt there: atanh(x) at x = 3 took −iπ/2.
+    if (!dep || (direct && axis.has(arg) && !lowerBank.has(arg)) || reads) return;
+    try {
+      const report = evaluateReport(arg);
+      const { re, im } = report.value;
+      // On the cut, or too close to it for the float to say which side: a zero
+      // imaginary part there takes its sign from the gates.
+      // A real ±∞ (an inner ln(0) or exp overflow) is read by its sign: ln(+∞) is off
+      // every cut, ln(−∞) is on it. NaN, or an infinite imaginary part with a zero
+      // real one, cannot say which side it is on.
+      if (report.unverified || Number.isNaN(re) || Number.isNaN(im)) reads = true;
+      else if (!Number.isFinite(im)) reads = !Number.isFinite(re) || re === 0;
+      else if (Math.abs(im) <= Math.abs(re) * 1e-9 && cut(re)) reads = true;
+    } catch {
+      reads = true;
+    }
+  };
+  const negative = (re: number): boolean => re < 0;
+  const go = (node: Node): boolean => {
+    const hit = memo.get(node.id);
+    if (hit !== undefined) return hit;
+    let dep = false;
+    if (axis.has(node)) dep = true;
+    else if (node.type === "eml") {
+      const gates = treeGates(node);
+      let matched: { name: string; x: Node; y?: Node } | null = null;
+      for (const template of getTemplates()) {
+        if (template.gates > gates) continue;
+        const bound = matchTemplate(node, template.tree);
+        if (bound) {
+          matched = { name: template.name, x: bound.x, y: bound.y };
+          break;
+        }
+      }
+      if (!matched) {
+        const da = go(node.a);
+        const db = go(node.b);
+        cutRead(node.b, db, negative);
+        dep = da || db;
+      } else {
+        const dx = go(matched.x);
+        const dy = matched.y ? go(matched.y) : false;
+        if (CUT_TEMPLATES.has(matched.name)) {
+          const cut = matched.name === "artanh" ? (re: number) => Math.abs(re) >= 1 : matched.name === "arcosh" ? (re: number) => re < 1 : negative;
+          cutRead(matched.x, dx, cut, matched.name !== "artanh" && matched.name !== "arcosh");
+          if (matched.name === "logBase" && matched.y) cutRead(matched.y, dy, negative);
+        }
+        dep = dx || dy;
+      }
+    }
+    memo.set(node.id, dep);
+    return dep;
+  };
+  go(root);
+  return reads;
+}
+
+/**
  * True only for a +0+0i complex zero (i·0, 0·i, (i·0)^1, (i·0)/1).
  * 0/i (+0−0i), 0·(−i) (+0−0i), 0−0·i (+0−0i), and −(i·0) are NOT this.
  */
@@ -408,4 +509,51 @@ export function privateZero(bound: Node, cache: Map<Node, Node>): Node {
   }
   if (leaf !== bound) cache.set(bound, leaf);
   return leaf;
+}
+
+/**
+ * A quotient word over an infinity other than +∞, with a finite numerator: the
+ * quotient is a zero whose sign comes from the infinity's angle, and the word
+ * prints +0 (exp(ln a − ln b) at ln(−∞) = ∞ ± iπ). Loaded 1/ln(x) at x = 0 read 0
+ * where the value is −0; library tDivBuild refuses the same quotient when typed.
+ */
+export function wordDividesByInfinity(root: Node): boolean {
+  const free = new Map<number, boolean>();
+  const hasFree = (n: Node): boolean => {
+    const hit = free.get(n.id);
+    if (hit !== undefined) return hit;
+    const v = n.type === "var" ? true : n.type === "eml" ? hasFree(n.a) || hasFree(n.b) : false;
+    free.set(n.id, v);
+    return v;
+  };
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  const finite = (n: Node): boolean | null => {
+    try {
+      const { re, im } = evaluateReport(n).value;
+      if (Number.isNaN(re) || Number.isNaN(im)) return null;
+      return Number.isFinite(re) && Number.isFinite(im);
+    } catch {
+      return null;
+    }
+  };
+  const templates = getTemplates().filter((t) => t.name === "div" || t.name === "inv");
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (n.type !== "eml") continue;
+    for (const template of templates) {
+      const bound = matchTemplate(n, template.tree);
+      if (!bound) continue;
+      const den = template.name === "div" ? bound.y : bound.x;
+      const num = template.name === "div" ? bound.x : null;
+      // A part that still holds a variable has no value to read.
+      if (!den || hasFree(den) || (num && hasFree(num)) || finite(den) !== false || (num && finite(num) !== true)) continue;
+      const { re, im } = evaluateReport(den).value;
+      if (!(re === Number.POSITIVE_INFINITY && im === 0)) return true;
+    }
+    stack.push(n.a, n.b);
+  }
+  return false;
 }
