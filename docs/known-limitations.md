@@ -179,7 +179,17 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
 - Copying the word of a typed result whose zero sign is only in the typed circuit (`sqrt(−3 − 0·i)`): the press count shows, the word is not offered.
 
-The route sweep of 436 rows × 10 routes (typed, wire, share-typed, loaded, loaded-wire, share-loaded, keys, keys-wire, share-keys, fresh session) found no wrong certified value. 59 readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
+- A loaded `arctan` on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
+- `asinh` within 0.001 of ±i, and `asinh` of a quotient such as `−4·i/2`: the value alone was right, but a sum read the other bank.
+
+**Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
+
+- Keys: `1/ln(i·0)` shows `0`; it is `−0`. `acosh((π − 10^(−30))/π − 0·i) + 1` takes the other bank.
+- A loaded word with no field that reads a cut at a computed value: `sqrt(−3 + 0·i·(−1))`, `asin(−((2·i)^2))`, and, just past 1, `atanh(cosh(10^(−20))) + 1` and `asin(ln(e + 10^(−30))) + 1`.
+- A loaded `asin(x·1)` at `x = 2` (loaded `asin(x)` is refused).
+- A loaded `atan(−x)` at a field that cancels, such as `x = i·((e^40 + 3) − (e^40 + ½))`.
+
+Some readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
 
 ## Circuits and search
 

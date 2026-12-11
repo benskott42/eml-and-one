@@ -66,8 +66,8 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign } from "./facts";
-import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
+import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign } from "./facts";
+import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
 const UNARY_ALIAS: Record<string, string> = {
@@ -748,6 +748,8 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const typed = typedHere(ast, kept);
   const pushed = ast.k === "call" ? kept : stampLeaving(typed, kept);
   noteKeyType(pushed, typed);
+  const exact = gaussianOfAst(ast);
+  if (exact) nodeGaussian.set(pushed, exact);
   return pushed;
 }
 
@@ -917,7 +919,7 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   // cacosh's real part is never negative, and a zero one is +0: −acosh(−0.5) is −0 − 2.09i.
   // On [−1, 1] it is +0 + i·acos x, whose float may be NaN (acosh(−0.5)).
-  if (name === "arcosh" && x && x.lo >= -1 && x.hi < 1) return { t: "C", re: "+0", im: "pos" };
+  if (name === "arcosh" && (x ? x.lo >= -1 && x.hi < 1 : wellInsideUnit(argNode))) return { t: "C", re: "+0", im: "pos" };
   if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   if (name === "artanh") {
     if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
@@ -926,6 +928,12 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
     return refineTyped({ t: "C", re: "?", im: im !== "?" ? im : "+0" }, node);
   }
   return refineTyped(UNKNOWN_C, node);
+}
+
+/** With no range (−√2/2 has none), a float comfortably between −1 and 1. */
+function wellInsideUnit(node: Node): boolean {
+  const v = readingOf(node);
+  return !!v && v.im === 0 && Math.abs(v.re) < 0.999;
 }
 
 function realBounds(node: Node): { lo: number; hi: number } | null {
@@ -1006,16 +1014,118 @@ function leafTyped(ast: Ast, node: Node): Typed {
   return nodeTyped(node);
 }
 
+/** Exact values of the leaves the user wrote (a number literal, or i), and of what they build. */
+const leafGaussian = new WeakMap<Ast, Gaussian>();
+const astGaussian = new WeakMap<Ast, Gaussian | null>();
+/** The same for a node a key press built, so the next press can read it. */
+const nodeGaussian = new WeakMap<Node, Gaussian>();
+
+function exactOfNode(node: Node): Gaussian | null {
+  const kept = nodeGaussian.get(node) ?? factsOf(node).gaussian;
+  if (kept) return kept;
+  const zero = { n: BigInt(0), d: BigInt(1) };
+  const re = exactRationalOf(node);
+  if (re) return { re, im: zero };
+  const im = factsOf(node).imagRational;
+  return im ? { re: zero, im } : null;
+}
+
+function gaussianStep(ast: Ast): Gaussian | null {
+  if (ast.k === "n") return leafGaussian.get(ast) ?? exactOfNode(ast.node);
+  if (ast.k === "+" || ast.k === "*") {
+    let acc: Gaussian | null = null;
+    for (const arg of ast.args) {
+      const part = gaussianOfAst(arg);
+      if (!part) return null;
+      acc = acc ? gaussianArith(ast.k === "+" ? "add" : "mul", acc, part) : part;
+      if (!acc) return null;
+    }
+    return acc;
+  }
+  if (ast.k === "pre") {
+    if (ast.name !== "neg") return null;
+    const arg = gaussianOfAst(ast.arg);
+    return arg ? { re: { n: -arg.re.n, d: arg.re.d }, im: { n: -arg.im.n, d: arg.im.d } } : null;
+  }
+  if (ast.k === "call") return null;
+  const left = gaussianOfAst(ast.args[0]);
+  const right = left ? gaussianOfAst(ast.args[1]) : null;
+  if (!left || !right) return null;
+  if (ast.name === "-") return gaussianArith("sub", left, right);
+  if (ast.name === "/") return gaussianArith("div", left, right);
+  // Only an integer power is exact here.
+  if (right.im.n !== BigInt(0) || right.re.d !== BigInt(1)) return null;
+  const p = right.re.n;
+  if (p > BigInt(4000) || p < BigInt(-4000)) return null;
+  return gaussianPow(left, p);
+}
+
+/** The exact value of a subexpression, or null. */
+function gaussianOfAst(ast: Ast): Gaussian | null {
+  const kept = astGaussian.get(ast);
+  if (kept !== undefined) return kept;
+  let value: Gaussian | null;
+  try {
+    value = gaussianStep(ast);
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+    value = null;
+  }
+  astGaussian.set(ast, value);
+  return value;
+}
+
+const cancels = (t: Typed): boolean => t.t !== "free" && ((t.t !== "I" && t.re === "x") || (t.t !== "R" && t.im === "x"));
+
+/**
+ * A sum of nonzeros that cancels exactly is +0: 1 − 1 in (1 − i)·(1 + i), which no
+ * float range shows. Only at the operation that cancels: an operand that already
+ * holds an unsettled zero keeps it, since a later factor can turn that zero to −0.
+ */
+function cancelledZeros(t: Typed, ast: Ast, operands: readonly Typed[]): Typed {
+  if (t.t === "free" || !cancels(t) || operands.some(cancels)) return t;
+  const g = gaussianOfAst(ast);
+  if (!g) return t;
+  const part = (s: PartSign, p: "re" | "im"): PartSign => (s === "x" && g[p].n === BigInt(0) ? "+0" : s);
+  if (t.t === "R") return { t: "R", re: part(t.re, "re") };
+  if (t.t === "I") return { t: "I", im: part(t.im, "im") };
+  return { t: "C", re: part(t.re, "re"), im: part(t.im, "im") };
+}
+
+/**
+ * A chain of + or · typed in the grouping the user wrote, one operation at a time:
+ * (1 + i)·(1 + i)·(−1) settles the +0 real part before the −1 makes it −0.
+ */
+function chainTyped(root: Ast, kind: "+" | "*"): Typed {
+  const done = new Map<Ast, Typed>();
+  const stack: Ast[] = [root];
+  while (stack.length) {
+    const ast = stack[stack.length - 1] as Ast;
+    if (ast.k !== kind) {
+      done.set(ast, typedOf.get(ast) ?? FREE);
+      stack.pop();
+      continue;
+    }
+    const open = ast.args.filter((a) => !done.has(a));
+    if (open.length) {
+      stack.push(...open);
+      continue;
+    }
+    const parts = ast.args.map((a) => done.get(a) ?? FREE);
+    const joined = parts.slice(1).reduce((acc, part) => (kind === "+" ? addTyped(acc, part) : mulTyped(acc, part)), parts[0] ?? FREE);
+    done.set(ast, cancelledZeros(joined, ast, parts));
+    stack.pop();
+  }
+  return done.get(root) ?? FREE;
+}
+
 /** The type of a folded subexpression, from its operands' types (Annex G). */
 function typedHere(ast: Ast, node: Node): Typed {
   const kid = (a: Ast | undefined): Typed => (a ? (typedOf.get(a) ?? FREE) : FREE);
   if (ast.k === "n") return leafTyped(ast, node);
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
   if (ast.k === "+" || ast.k === "*") {
-    const parts = operandsOf(ast).map(kid);
-    const first = parts[0];
-    if (!first) return FREE;
-    return refineTyped(parts.slice(1).reduce((acc, part) => (ast.k === "+" ? addTyped(acc, part) : mulTyped(acc, part)), first), node);
+    return refineTyped(chainTyped(ast, ast.k), node);
   }
   if (ast.k === "pre") {
     if (ast.name === "neg") return refineTyped(negTyped(kid(ast.arg)), node);
@@ -1030,15 +1140,15 @@ function typedHere(ast: Ast, node: Node): Typed {
   const [l, r] = ast.args;
   const a = kid(l);
   const b = kid(r);
-  if (ast.name === "-") return refineTyped(addTyped(a, negTyped(b)), node);
-  if (ast.name === "/") return refineTyped(divTyped(a, b), node);
+  if (ast.name === "-") return refineTyped(cancelledZeros(addTyped(a, negTyped(b)), ast, [a, b]), node);
+  if (ast.name === "/") return refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
-  // A square is followed as z·z where that lands on a real, or on the +0 side, which
-  // the principal power agrees with: i^2·3 is the real −3.
+  // A square is followed as z·z where that lands on a real or on a zero side: i^2·3 is
+  // the real −3, and (−0 + 2i)^2 is −4 − 0i.
   if (r && r.k === "n" && foldedNodes.get(r) && provenInteger(foldedNodes.get(r) as Node) === BigInt(2) && a.t !== "R") {
-    const squared = mulTyped(a, a);
-    if (squared.t === "R" || (squared.t === "C" && squared.im === "+0")) return refineTyped(squared, node);
+    const squared = cancelledZeros(mulTyped(a, a), ast, [a]);
+    if (squared.t === "R" || (squared.t === "C" && (squared.im === "+0" || squared.im === "-0"))) return refineTyped(squared, node);
   }
   const bounds = base ? realBounds(base) : null;
   const exponent = foldedNodes.get(r);
@@ -1103,6 +1213,8 @@ function asinhArgument(t: Typed, node: Node): Node {
   // Between −i and i there is no cut (±i themselves are the branch points).
   if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
+  // A real part that cancelled, with no range or float: its zero's sign is not known.
+  if (sign === null && !float && !re && t.t === "C" && t.re === "x") return refusedLeaf();
   return sign === null ? node : noteAxisReal(node, sign);
 }
 
@@ -1136,10 +1248,12 @@ function lowerBankArgument(t: Typed | undefined, node: Node): Node {
   // −0 is the lower bank; any other zero sign was not followed (x·x at x = −0 + 3i
   // is −9 − 0i), so it is stamped the same way and refused on the cut as well. The
   // stamp is on a fresh node that only this ln, sqrt or power reads.
-  if (cutImagOf(node) === -1) return node;
+  // A positive real part is off the cut of ln, sqrt and a power, whatever the zero.
+  if (cutImagOf(node) === -1 || t.re === "pos") return node;
   const known = knownValue(node);
   const iv = rangeOf(node).im;
-  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
+  // A −0 type already says the part is zero: acos(3)·i has no float range to say so.
+  const imZero = t.im === "-0" || (known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0);
   return imZero ? noteCutImag(node, -1) : node;
 }
 
@@ -1173,9 +1287,16 @@ export function compileField(source: string): Node {
     const v = readingOf(node);
     const noFloat = !v || Number.isNaN(v.re) || Number.isNaN(v.im);
     const axisType = t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0"));
-    if (noFloat ? axisType : v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) noteKeyType(node, t);
+    // An axis type is kept whatever the float says: i·((e^40 + 3) − (e^40 + ½)) reads 0.
+    // So is a real part that cancelled with no float to settle it: (acosh(−½) + 2) − 2.
+    const cancelled = noFloat && t.t === "C" && t.re === "x";
+    // A −0 with no range to hold a stamp: (π + 10^(−30))/π − 0·i, for arcsin and arccos.
+    const unstamped = t.t === "C" && t.im === "-0" && !rangeOf(node).re;
+    if (axisType || cancelled || unstamped || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
   }
-  return stampLeaving(t, node);
+  const field = stampLeaving(t, node);
+  if (t.t === "C" && t.re === "-0") markNegRealField(field);
+  return field;
 }
 
 /**
@@ -1292,13 +1413,11 @@ function compileNested(source: string, variables: Record<string, Node>): Node {
 
 function compileParsed(source: string, variables: Record<string, Node>): Node {
   const stack: Ast[] = [];
-  // Exact values of the leaves the user wrote: a number literal, or i.
-  const leaves = new WeakMap<Ast, Gaussian>();
   for (const item of toRpn(tokenize(source))) {
     if (item.k === "num") {
       const leaf: Ast = { k: "n", node: literalNode(item.text) };
       const g = literalGaussian(item.text);
-      if (g) leaves.set(leaf, g);
+      if (g) leafGaussian.set(leaf, g);
       const trimmed = item.text.trim();
       if (/^(?:inf|infinity|∞)$/i.test(trimmed)) {
         realLeaf.set(leaf, Infinity);
@@ -1316,7 +1435,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
     if (item.k === "const") {
       const leaf: Ast = { k: "n", node: item.name === "pi" ? tPi() : item.name === "e" ? tE() : tI() };
       if (item.name === "i") {
-        leaves.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
+        leafGaussian.set(leaf, { re: { n: BigInt(0), d: BigInt(1) }, im: { n: BigInt(1), d: BigInt(1) } });
         imagUnitLeaf.add(leaf);
       }
       if (item.name !== "i") {
@@ -1354,7 +1473,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
   const node = foldAst(root);
   lastRootTyped = typedOf.get(root) ?? FREE;
-  const exact = complexGaussian(root, leaves);
+  const exact = complexGaussian(root);
   if (exact) learn(node, { gaussian: exact });
   return keepComplexZero(root, node);
 }
@@ -1379,54 +1498,20 @@ function literalGaussian(text: string): Gaussian | null {
  * the value it is compared with (gaussianReport in exact.ts). A real
  * expression has its rational and decimal facts and gets none.
  */
-function complexGaussian(root: Ast, leaves: WeakMap<Ast, Gaussian>): Gaussian | null {
+function complexGaussian(root: Ast): Gaussian | null {
   let complex = false;
   const pending: Ast[] = [root];
   while (pending.length) {
     const ast = pending.pop();
     if (!ast) continue;
     if (ast.k === "n") {
-      const g = leaves.get(ast);
+      const g = leafGaussian.get(ast);
       if (g && g.im.n !== BigInt(0)) complex = true;
     } else if (ast.k === "pre") pending.push(ast.arg);
     else pending.push(...ast.args);
   }
   if (!complex) return null;
-  const walk = (ast: Ast): Gaussian | null => {
-    if (ast.k === "n") return leaves.get(ast) ?? null;
-    if (ast.k === "+" || ast.k === "*") {
-      let acc: Gaussian | null = null;
-      for (const arg of ast.args) {
-        const part = walk(arg);
-        if (!part) return null;
-        acc = acc ? gaussianArith(ast.k === "+" ? "add" : "mul", acc, part) : part;
-        if (!acc) return null;
-      }
-      return acc;
-    }
-    if (ast.k === "pre") {
-      if (ast.name !== "neg") return null;
-      const arg = walk(ast.arg);
-      return arg ? { re: { n: -arg.re.n, d: arg.re.d }, im: { n: -arg.im.n, d: arg.im.d } } : null;
-    }
-    if (ast.k === "call") return null;
-    const left = walk(ast.args[0]);
-    const right = left ? walk(ast.args[1]) : null;
-    if (!left || !right) return null;
-    if (ast.name === "-") return gaussianArith("sub", left, right);
-    if (ast.name === "/") return gaussianArith("div", left, right);
-    // Only an integer power is exact here.
-    if (right.im.n !== BigInt(0) || right.re.d !== BigInt(1)) return null;
-    const p = right.re.n;
-    if (p > BigInt(4000) || p < BigInt(-4000)) return null;
-    return gaussianPow(left, p);
-  };
-  try {
-    return walk(root);
-  } catch (err) {
-    if (err instanceof RangeError) return null;
-    throw err;
-  }
+  return gaussianOfAst(root);
 }
 
 const REF_UNARY: Record<string, (z: C) => C> = {
