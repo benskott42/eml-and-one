@@ -145,7 +145,10 @@ const checkModule: CheckModule = {
         }
         continue;
       }
-      const re = new W(row.re);
+      // mpmath has no signed zeros. π is real, so acos(π) is +0 − i·acosh π (Annex G),
+      // and arctan there is +π/2, not the reference row's −π/2.
+      const flip = row.source === "atan(acos((pi)))" && row.re.startsWith("-");
+      const re = new W(flip ? row.re.slice(1) : row.re);
       const im = new W(row.im);
       const hit = enc.balls.some((b) => finiteBall(b) && contains(b.re.v, b.re.r, re) && contains(b.im.v, b.im.r, im));
       if (!hit) {

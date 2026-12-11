@@ -1295,7 +1295,7 @@ function bareSafeInfinity(node: Node): boolean {
 }
 
 /** A certified real ±∞: a typed or known infinity, ln(0), a directed infinity on the real axis, or a recorded pole. */
-function realInfinitySign(node: Node): -1 | 1 | null {
+export function realInfinitySign(node: Node): -1 | 1 | null {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
   const known = realSignedInfinity(node);
   if (known !== null) return known;
@@ -3360,7 +3360,8 @@ export function tArctan(t: Node): Node {
   // takes Re = sign(y)·π/2 there. With the sign the parser gave (noteAxisReal) and
   // a certified sign of y the bank is known; otherwise the value is refused.
   const re = realBounds(t);
-  if (!(re && (re.lo > 0 || re.hi < 0)) && !factsOf(t).imaginaryUnit) {
+  const realInfinite = realInfinitySign(t) === 1 || realInfinitySign(t) === -1;
+  if (!(re && (re.lo > 0 || re.hi < 0)) && !factsOf(t).imaginaryUnit && !realInfinite) {
     const v = readingOf(t);
     const onAxis = re ? re.lo <= 0 && re.hi >= 0 : !!v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12;
     // A sign from the parser says t is on the axis even where the float is NaN.

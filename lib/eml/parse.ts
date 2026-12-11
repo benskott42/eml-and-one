@@ -66,6 +66,7 @@ import {
   readingOf,
   noteAxisReal,
   ownCopy,
+  realInfinitySign,
   refusedForSign,
   signStamped,
 } from "./library";
@@ -1271,6 +1272,8 @@ function asinhArgument(t: Typed, node: Node): Node {
   if (isUnverified(node) || isExactUnsure(node) || axisRealSign(node) !== undefined) return node;
   const re = realBounds(node);
   if (re && (re.lo > 0 || re.hi < 0)) return node;
+  // A real infinity (0^(−2/3)) is off the imaginary axis.
+  if (realInfinitySign(node) !== null) return node;
   const v = readingOf(node);
   // Not proven on the axis: the type says so (imaginary, or a ±0 real part) only
   // if the float, where there is one, agrees that the real part is 0.
