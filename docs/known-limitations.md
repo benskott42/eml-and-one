@@ -189,6 +189,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - Keys: `1/ln(i·0)` shows `0`; it is `−0`. `acosh((π − 10^(−30))/π − 0·i) + 1` takes the other bank.
 - A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
 
+On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank (the same as 1.2.2); in a fresh session it is refused.
+
 Some readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
 
 ## Circuits and search
