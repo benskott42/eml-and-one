@@ -310,6 +310,10 @@ export function tLn(t: Node): Node {
   // keepComplexZero), and ln of the copy is not the −∞ program: a stack row's
   // ln(i·0) had no pole sign, and 1/ln(i·0) printed 0 for −0.
   if (isComplexZero(t) && certifiedZeroSign(t) === 1) return tLn(tZero());
+  // exp(−∞) is +0 (exp(−∞ + 0i) = +0 + 0i), so its ln is ln(+0) with the pole sign
+  // 1/ln(e^(−∞)) needs: it is −0, and the bare quotient read +0 for the sign it never saw.
+  const expArg = factsOf(t).builtFrom?.expArg;
+  if (expArg && !isUnverified(t) && !isExactUnsure(t) && realInfinitySign(expArg) === -1) return tLn(tZero());
   const hidden = hiddenBank(t, "negative");
   if (hidden) return hidden;
   const node = tLnBuild(t);
@@ -318,6 +322,12 @@ export function tLn(t: Node): Node {
   const zero = (kv && kv.re === 0 && kv.im === 0) || isComplexZero(t) || unsignedZeros.has(t);
   if ((zero && certifiedZeroSign(t) !== 1) || realInfinitySign(t) === -1) angledLn.add(node);
   return node;
+}
+
+/** A computed zero of either sign (−sqrt(0)), which certifiedZeroSign does not name. */
+function isKnownZero(t: Node): boolean {
+  const kv = knownValue(t);
+  return !!kv && kv.re === 0 && kv.im === 0 && !isComplexZero(t) && !unsignedZeros.has(t);
 }
 
 function tLnBuild(t: Node): Node {
@@ -354,7 +364,7 @@ function tLnBuild(t: Node): Node {
   if (provenInteger(t) === BigInt(0)) {
     markInfiniteSource(node);
     bareSafe.add(node);
-  } else if (certifiedZeroSign(t) !== null) {
+  } else if (certifiedZeroSign(t) !== null || isKnownZero(t)) {
     markInfiniteSource(node);
   }
   // ln of an imaginary infinity is not the real infinity the log word prints.
@@ -2398,6 +2408,8 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
+  // e^(−∞) is exp(−∞): the power word has no zero sign for 1/ln(e^(−∞)) to read.
+  if (a === tE() && !isUnverified(b) && !isExactUnsure(b) && realInfinitySign(b) === -1) return tExp(b);
   const hidden = integerExponent(b) === null ? hiddenBank(a, "negative") : null;
   if (hidden) return hidden;
   if (unsignedZeros.has(a)) {

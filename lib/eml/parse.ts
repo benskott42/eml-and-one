@@ -73,7 +73,7 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign, dependsOnUnverified } from "./facts";
+import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -764,6 +764,12 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   for (let k = 0; k < args.length; k += 1) {
     guardComplexZero(leaves[k] as Ast, args[k] as Node);
     typedOf.set(leaves[k] as Ast, nodeTyped(args[k] as Node));
+    // A row that is a real infinity enters the typed sums as ∞ (infiniteTyped).
+    const inf = infiniteLeaf(args[k] as Node);
+    if (inf) {
+      infParts.set(leaves[k] as Ast, inf.parts);
+      typedOf.set(leaves[k] as Ast, inf.typed);
+    }
   }
   // x² and 1/x are arithmetic, followed as the typed x^2 and 1/x are: as calls their
   // rows lost the zero sign, and sqrt of 1/(−4 + 0·i) read 0.5i for −0.5i.
@@ -780,6 +786,8 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
   const typed = typedHere(ast, kept);
+  // An infinite row with a −0 imaginary part (ln(0) − 0·i) has no node of its own to hold that type: refused.
+  if (infParts.has(ast) && typed.t === "C" && typed.im === "-0" && typed.re !== "pos" && mayBeInfinite(kept) && !isUnverified(kept)) return refusedLeaf();
   const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
   noteKeyType(pushed, typed);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
@@ -1184,10 +1192,147 @@ function chainTyped(root: Ast, kind: "+" | "*"): Typed {
 }
 
 /** The type of a folded subexpression, from its operands' types (Annex G). */
+/**
+ * Which parts of a value built on a typed ∞ are infinite (sign in its Typed). ∞ is
+ * the real leaf {re}; i·∞ is {im}; −∞ − 0i is {re} beside an imaginary −0. Only
+ * negation, sums and a finite real over such a value are followed (infiniteTyped);
+ * anything else built on one stays untyped, as before.
+ */
+/** Set while a field compiles when a quotient by ∞ made a zero whose sign a loaded word cannot read. */
+let zeroOverInfinity = false;
+const infParts = new WeakMap<Ast, { re: boolean; im: boolean }>();
+
+/** A row or field that is a real infinity (±∞) or an imaginary one (±i∞), as typed leaf and parts. */
+function infiniteLeaf(node: Node): { typed: Typed; parts: { re: boolean; im: boolean } } | null {
+  if (isUnverified(node) || isExactUnsure(node)) return null;
+  // An ln row is left alone: ln(−i·0) is not ln(+0), and a row cannot say which zero it was made from.
+  const pole = factsOf(node).builtFrom?.lnArg ? null : realInfinitySign(node);
+  if (pole !== null) return { typed: { t: "R", re: pole === 1 ? "pos" : "neg" }, parts: { re: true, im: false } };
+  const dir = recordedDirection(node);
+  if (dir) {
+    const quarter = ((dir.quarter % 4) + 4) % 4;
+    if (quarter === 1 || quarter === 3) return { typed: { t: "I", im: quarter === 1 ? "pos" : "neg" }, parts: { re: false, im: true } };
+  }
+  return null;
+}
+
+/** ln of a certified real +0 (ln(e^(−∞))): the real infinity −∞, not a complex one. */
+function plusZeroLog(node: Node): boolean {
+  const arg = factsOf(node).builtFrom?.lnArg;
+  return !!arg && certifiedZeroSign(arg) === 1 && !isComplexZero(arg);
+}
+
+/** A non-zero finite part typed with a known sign. */
+const finiteSigned = (s: PartSign): boolean => s === "pos" || s === "neg";
+
+/**
+ * The type of a value that has a typed ∞ in it (Annex G): a sum takes the infinite
+ * part's sign, a nonzero real times ∞ or i·∞ is that infinity, and a nonzero finite
+ * real over one is a zero whose sign is the quotient's (1/(i·∞) = +0 − 0i). Null
+ * is untyped.
+ */
+function infiniteTyped(ast: Ast, node: Node): Typed | null {
+  const kidType = (a: Ast): Typed => typedOf.get(a) ?? FREE;
+  const parts = (a: Ast) => infParts.get(a) ?? { re: false, im: false };
+  const finiteKid = (a: Ast): boolean => {
+    const n = foldedNodes.get(a);
+    return !infParts.has(a) && !!n && !mayBeInfinite(n) && !isUnverified(n) && !isExactUnsure(n);
+  };
+  if (ast.k === "pre" && ast.name === "neg") {
+    const p = parts(ast.arg);
+    infParts.set(ast, p);
+    return refineTyped(negTyped(kidType(ast.arg)), node);
+  }
+  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) {
+    const signs = ast.k === "+" ? ast.args.map((a) => kidType(a)) : [kidType((ast as { args: [Ast, Ast] }).args[0]), negTyped(kidType((ast as { args: [Ast, Ast] }).args[1]))];
+    const operands = astChildren(ast);
+    if (signs.some((t) => t.t === "free")) return null;
+    const joined = ast.k === "+" ? chainTyped(ast, "+") : addTyped(signs[0] as Typed, signs[1] as Typed);
+    let out: Typed = joined;
+    const flags = { re: false, im: false };
+    for (const part of ["re", "im"] as const) {
+      const holders = operands.map((a, k) => ({ k, a })).filter(({ a }) => parts(a)[part]);
+      if (!holders.length) continue;
+      flags[part] = true;
+      if (holders.length === 1) {
+        const sign = (part === "re" ? reOf : imOf)(signs[(holders[0] as { k: number }).k] as Typed);
+        if (!finiteSigned(sign)) return null;
+        out = part === "re" ? { t: "C", re: sign, im: imOf(out) } : { t: "C", re: reOf(out), im: sign };
+      } else {
+        out = part === "re" ? { t: "C", re: "x", im: imOf(out) } : { t: "C", re: reOf(out), im: "x" };
+      }
+    }
+    // A pure real or pure imaginary infinity keeps its single-part type.
+    if (flags.re && !flags.im && out.t === "C" && joined.t === "R") out = { t: "R", re: reOf(out) };
+    if (flags.im && !flags.re && out.t === "C" && joined.t === "I") out = { t: "I", im: imOf(out) };
+    infParts.set(ast, flags);
+    return refineTyped(out, node);
+  }
+  if (ast.k === "*") {
+    const infinite = ast.args.filter((a) => infParts.has(a));
+    const rest = ast.args.filter((a) => !infParts.has(a));
+    const only = infinite.length === 1 ? parts(infinite[0] as Ast) : null;
+    const it = infinite.length === 1 ? kidType(infinite[0] as Ast) : FREE;
+    if (!only || (only.re === only.im) || (it.t !== "R" && it.t !== "I")) return null;
+    for (const a of rest) {
+      const t = kidType(a);
+      const nz = (t.t === "R" && finiteSigned(t.re)) || (t.t === "I" && finiteSigned(t.im));
+      if (!nz || !finiteKid(a)) return null;
+    }
+    const product = ast.args.map(kidType).slice(1).reduce((acc, t) => mulTyped(acc, t), kidType(ast.args[0] as Ast));
+    if (product.t === "R" && finiteSigned(product.re)) infParts.set(ast, { re: true, im: false });
+    else if (product.t === "I" && finiteSigned(product.im)) infParts.set(ast, { re: false, im: true });
+    else return null;
+    return refineTyped(product, node);
+  }
+  if (ast.k === "bin" && ast.name === "/") {
+    const [l, r] = ast.args;
+    if (!infParts.has(r) || infParts.has(l) || !finiteKid(l)) return null;
+    const p = parts(r);
+    const num = kidType(l);
+    const den = kidType(r);
+    if (p.re === p.im) return null;
+    const negativeDen = den.t === "R" ? den.re === "neg" : den.t === "I" ? den.im === "neg" : null;
+    if (negativeDen === null || (den.t === "R" ? !finiteSigned(den.re) : den.t === "I" ? !finiteSigned(den.im) : true)) return null;
+    // Both parts non-real (a complex numerator): the zero's parts take signs from Annex G's quotient, which are not followed.
+    if (num.t === "C" && (finiteSigned(num.re) || finiteSigned(num.im))) {
+      zeroOverInfinity = true;
+      return { t: "C", re: "?", im: "?" };
+    }
+    zeroOverInfinity = true;
+    if (num.t === "R" && finiteSigned(num.re)) {
+      const flip = (num.re === "neg") !== negativeDen;
+      // a/(s·∞) is a real zero; a/(s·i∞) = −i·a/(s∞) is an imaginary one of the opposite sign.
+      return refineTyped(p.re ? { t: "R", re: flip ? "-0" : "+0" } : { t: "I", im: flip ? "+0" : "-0" }, node);
+    }
+    if (num.t === "I" && finiteSigned(num.im)) {
+      const flip = (num.im === "neg") !== negativeDen;
+      // i·m/(s·∞) is an imaginary zero; i·m/(s·i∞) = m/(s∞) is a real one.
+      return refineTyped(p.re ? { t: "I", im: flip ? "-0" : "+0" } : { t: "R", re: flip ? "-0" : "+0" }, node);
+    }
+    return null;
+  }
+  return null;
+}
+
 function typedHere(ast: Ast, node: Node): Typed {
   const kid = (a: Ast | undefined): Typed => (a ? (typedOf.get(a) ?? FREE) : FREE);
-  if (ast.k === "n") return leafTyped(ast, node);
+  if (ast.k === "n") {
+    if (nonFiniteLeaf.has(ast) && !isUnverified(node) && !isExactUnsure(node)) {
+      infParts.set(ast, { re: true, im: false });
+      return { t: "R", re: "pos" };
+    }
+    // A field or stack row that is a real infinity enters sums as the same typed ∞.
+    const inf = ast.node.type === "var" || realLeaf.has(ast) || imagUnitLeaf.has(ast) ? null : infiniteLeaf(node);
+    if (inf) {
+      infParts.set(ast, inf.parts);
+      return inf.typed;
+    }
+    return leafTyped(ast, node);
+  }
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
+  // A value with a typed ∞ in it is followed only where infiniteTyped says; everything else is untyped.
+  if (astChildren(ast).some((a) => infParts.has(a))) return infiniteTyped(ast, node) ?? FREE;
   if (ast.k === "+" || ast.k === "*") {
     return refineTyped(chainTyped(ast, ast.k), node);
   }
@@ -1205,7 +1350,20 @@ function typedHere(ast: Ast, node: Node): Typed {
   const a = kid(l);
   const b = kid(r);
   if (ast.name === "-") return refineTyped(cancelledZeros(addTyped(a, negTyped(b)), ast, [a, b]), node);
-  if (ast.name === "/") return refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
+  if (ast.name === "/") {
+    // A finite nonzero number over a real infinity (ln 0, −∞, a recorded pole) is a zero: a real
+    // one takes the sign of the quotient, and a non-real one has parts whose signs are not followed.
+    const num = l ? foldedNodes.get(l) : undefined;
+    const den = r ? foldedNodes.get(r) : undefined;
+    const pole = den && num && !isUnverified(den) && !isExactUnsure(den) && !mayBeInfinite(num) && !isUnverified(num) && !isExactUnsure(num) ? realInfinitySign(den) : null;
+    if (pole !== null && a.t !== "free" && (b.t === "R" || (b.t === "free" && den && plusZeroLog(den)))) {
+      zeroOverInfinity = true;
+      if (a.t === "R" && finiteSigned(a.re)) return refineTyped({ t: "R", re: (a.re === "neg") !== (pole === -1) ? "-0" : "+0" }, node);
+      if (a.t === "I" && finiteSigned(a.im)) return refineTyped({ t: "I", im: (a.im === "neg") !== (pole === -1) ? "-0" : "+0" }, node);
+      if (a.t === "C" && (finiteSigned(a.re) || finiteSigned(a.im))) return { t: "C", re: "?", im: "?" };
+    }
+    return refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
+  }
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
   const power = r ? foldedNodes.get(r) : undefined;
@@ -1354,6 +1512,7 @@ function stampLeaving(t: Typed, node: Node): Node {
 /** A field's value. A complex field keeps the sign of its imaginary zero (stampLeaving). */
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
+  zeroOverInfinity = false;
   const node = compileExpression(source, {});
   const t = lastRootTyped;
   // A field on the imaginary axis keeps its type beside the node, so its exact facts
@@ -1377,6 +1536,8 @@ export function compileField(source: string): Node {
   if (isComplexZero(node) && t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0")) noteKeyType(node, t);
   // A bank-built value is not followed into a loaded word, which reads cuts in gates (sqrt(−4−0i) + 1, then (x−1)²).
   if (readsBankBuilt(node)) return refusedLeaf();
+  // A zero from a quotient by ∞ with a −0 part (1/(i·∞)): the word's gates read +0 there.
+  if (t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0") && (zeroOverInfinity || mayBeInfinite(node)) && !isComplexZero(node)) return refusedLeaf();
   const field = stampLeaving(t, node);
   if (t.t === "C" && t.re === "-0") markNegRealField(field);
   return field;
