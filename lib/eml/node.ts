@@ -1,5 +1,5 @@
 import { type C, C1, eml } from "./complex";
-import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField } from "./field-sign";
+import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField, cancels, markNegRealField, isNegRealField } from "./field-sign";
 import { cutImagOf, dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
 type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
@@ -891,19 +891,37 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
       if (wordReadsZeroSign(analysis, complexZeros, plusZeros)) return markUnverified(out);
     }
     if (onAxis) {
-      // The real field circuits, so each cut read sees its value. A constant that
-      // shares a node with a field also counts as the field: that only refuses more.
-      const axis = new Set<Node>();
-      const lowerBank = new Set<Node>();
-      for (const name of Object.keys(bindings)) {
-        const bound = substitute(V(name), bindings);
-        if (!axisField(bound)) continue;
-        axis.add(bound);
-        if (cutImagOf(bound) === -1) lowerBank.add(bound);
-      }
       // Real fields are refused too: atanh(x) at x = 3 reads ln at 1 − x = −2, and
       // Annex G's −2 − 0i is the bank the gates' +0 does not take.
-      if (wordReadsAxisCut(out, axis, lowerBank)) return markUnverified(out);
+      // Two readings, and either refuses. The first has the real field circuits,
+      // where a constant that shares a node with a field also counts as the field.
+      // That sharing also hides the field: a word template can bind a constant equal
+      // to it (asin(x·1) at x = 2). The second puts a private leaf at each field.
+      for (const isPrivate of [false, true]) {
+        const axis = new Set<Node>();
+        const lowerBank = new Set<Node>();
+        const blind = new Set<Node>();
+        const leaves = new Map<string, Node>();
+        for (const name of Object.keys(bindings)) {
+          const bound = substitute(V(name), bindings);
+          if (!axisField(bound)) continue;
+          const leaf = isPrivate ? input(evaluateReport(bound).value, `axis#${name}`) : bound;
+          if (isPrivate && isNegRealField(bound)) markNegRealField(leaf);
+          leaves.set(name, leaf);
+          axis.add(leaf);
+          if (cutImagOf(bound) === -1) lowerBank.add(leaf);
+          if (cancels(bound)) blind.add(leaf);
+        }
+        const read = isPrivate
+          ? walkPost<Node>(root, (n, a, b) => {
+              if (n.type === "var" && Object.prototype.hasOwnProperty.call(bindings, n.name)) {
+                return leaves.get(n.name) ?? substitute(n, bindings);
+              }
+              return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
+            })
+          : out;
+        if (wordReadsAxisCut(read, axis, lowerBank, blind)) return markUnverified(out);
+      }
     }
     return infinite || negativeZero ? markExactUnsure(out) : out;
   });

@@ -178,6 +178,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
 - Copying the word of a typed result whose zero sign is only in the typed circuit (`sqrt(−3 − 0·i)`): the press count shows, the word is not offered.
+- Copying the word of an `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`), or of a result refused for the sign of a zero (`sqrt(−3 + 0·i·(−1))`).
+- A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
 
 - A loaded `arctan` on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
 - `asinh` within 0.001 of ±i, and `asinh` of a quotient such as `−4·i/2`: the value alone was right, but a sum read the other bank.
@@ -185,9 +187,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
 - Keys: `1/ln(i·0)` shows `0`; it is `−0`. `acosh((π − 10^(−30))/π − 0·i) + 1` takes the other bank.
-- A loaded word with no field that reads a cut at a computed value: `sqrt(−3 + 0·i·(−1))`, `asin(−((2·i)^2))`, and, just past 1, `atanh(cosh(10^(−20))) + 1` and `asin(ln(e + 10^(−30))) + 1`.
-- A loaded `asin(x·1)` at `x = 2` (loaded `asin(x)` is refused).
-- A loaded `atan(−x)` at a field that cancels, such as `x = i·((e^40 + 3) − (e^40 + ½))`.
+- A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
 
 Some readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
 
