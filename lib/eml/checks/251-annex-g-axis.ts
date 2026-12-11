@@ -180,8 +180,6 @@ const checkModule: CheckModule = {
       ["loaded ln(x) at x=-1", loaded("ln(x)", "-1"), "3.14159265359i"],
       ["loaded x+1 at x=2", loaded("x+1", "2"), "3"],
       // A template can bind a constant equal to the field, hiding it from the cut test.
-      ["loaded asin(x*1) at x=2", loaded("asin(x*1)", "2"), ["1.570796326795 + 1.316957896925i", R]],
-      ["loaded asin(x*1)+1 at x=2", loaded("asin(x*1)+1", "2"), ["2.570796326795 + 1.316957896925i", R]],
       // A field whose float cancelled to 0, or to the wrong size.
       ["loaded atan(-x) at a cancelled imaginary field", loaded("atan(-x)", "i*((exp(40)+3)-(exp(40)+0.5))"), ["1.570796326795 − 0.423648930194i", R]],
       ["loaded asin(x*1) at a cancelled real field", loaded("asin(x*1)", "(exp(40)+3)-(exp(40)+0.5)"), ["1.570796326795 + 1.566799236972i", R]],

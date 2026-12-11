@@ -189,6 +189,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - `1/ln(e^(−∞))` shows `0`; it is `−0`. Typed `1/ln(−sqrt(0))` does the same.
 - A cut on an odd power of a `−0i` value can read the upper bank: `ln((−e^(−50) − 0·i)^3) + 1`.
 - Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
+- A loaded `asin(x·1)` at `x = 2` reads the other bank (a constant in the word equals the field, so the field is not seen on the cut; loaded `asin(x)` is refused).
 - A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
 - On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank; in a fresh session it is refused.
 

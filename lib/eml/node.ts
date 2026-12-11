@@ -897,7 +897,9 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
       // where a constant that shares a node with a field also counts as the field.
       // That sharing also hides the field: a word template can bind a constant equal
       // to it (asin(x·1) at x = 2). The second puts a private leaf at each field.
-      for (const isPrivate of [false, true]) {
+      // A second reading with a private leaf at each field would also catch a constant that
+      // shares a field's node (asin(x·1) at x = 2), but it refuses -x + 1 at x = 10 too.
+      for (const isPrivate of [false]) {
         const axis = new Set<Node>();
         const lowerBank = new Set<Node>();
         const blind = new Set<Node>();

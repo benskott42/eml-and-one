@@ -1351,13 +1351,6 @@ function stampLeaving(t: Typed, node: Node): Node {
   return cutImagOf(node) === sign ? node : noteCutImag(node, sign);
 }
 
-/** Certified to have a nonzero real part and a nonzero imaginary part. */
-function offBothAxes(node: Node): boolean {
-  const range = rangeOf(node);
-  const off = (iv: { lo: number; hi: number } | null | undefined) => !!iv && (iv.lo > 0 || iv.hi < 0);
-  return off(range.re) && off(range.im);
-}
-
 /** A field's value. A complex field keeps the sign of its imaginary zero (stampLeaving). */
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
@@ -1382,8 +1375,8 @@ export function compileField(source: string): Node {
   // A complex-zero field that is −0 in a part keeps that type: its leaf reads
   // +0, and the keys took sqrt(x − 4) at x = 0 − 0·i as 2i and ln(x) at x = −0 + 0·i as −∞.
   if (isComplexZero(node) && t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0")) noteKeyType(node, t);
-  // A bank-built value on an axis is not followed into a loaded word, which reads cuts in gates.
-  if (readsBankBuilt(node) && !offBothAxes(node)) return refusedLeaf();
+  // A bank-built value is not followed into a loaded word, which reads cuts in gates (sqrt(−4−0i) + 1, then (x−1)²).
+  if (readsBankBuilt(node)) return refusedLeaf();
   const field = stampLeaving(t, node);
   if (t.t === "C" && t.re === "-0") markNegRealField(field);
   return field;
