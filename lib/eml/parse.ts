@@ -57,6 +57,8 @@ import {
   userNeg,
   unaryBuilders,
   noteCutImag,
+  noteLowerBank,
+  readsBankBuilt,
   axisRealSign,
   mayBePastImaginaryUnit,
   isComplexAxis,
@@ -1179,13 +1181,17 @@ function asinhArgument(t: Typed, node: Node): Node {
   const v = readingOf(node);
   // Not proven on the axis: the type says so (imaginary, or a ±0 real part) only
   // if the float, where there is one, agrees that the real part is 0.
-  const float = v && !Number.isNaN(v.re) && !Number.isNaN(v.im) ? v : null;
+  // An overflowed float says nothing about the parts: −i·e^800 reads (−∞, 0).
+  const float = v && Number.isFinite(v.re) && Number.isFinite(v.im) ? v : null;
   if (!(re && re.lo === 0 && re.hi === 0) && float && !(Math.abs(float.re) <= Math.abs(float.im) * 1e-12)) return node;
   // Between −i and i there is no cut (±i themselves are the branch points).
   if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
   // A real part that cancelled, with no range or float: its zero's sign is not known.
-  if (sign === null && !float && !re && t.t === "C" && t.re === "x") return refusedLeaf();
+  // Nor is it for an unfollowed real part whose float overflowed (i^3·e^800): the
+  // closed form picked a bank there by rounding, and a sum read it.
+  const overflowed = !!v && !float && !Number.isNaN(v.re) && !Number.isNaN(v.im);
+  if (sign === null && !float && !re && t.t === "C" && (t.re === "x" || (overflowed && t.re === "?"))) return refusedLeaf();
   return sign === null ? node : noteAxisReal(node, sign);
 }
 
@@ -1211,8 +1217,9 @@ function acoshArgument(t: Typed, node: Node): Node | null {
 
 /**
  * The argument ln, sqrt, log or a power base reads. A real typed with Im −0
- * (−3 − 0i) is stamped so the library sees the lower bank and refuses it there
- * (library.ts lowerBankCut); the gates take the upper bank.
+ * (−3 − 0i) is stamped so the library sees the lower bank (library.ts lowerBankCut).
+ * A followed −0 is read from below (noteLowerBank). An unknown zero sign is refused,
+ * since the gates take the upper bank.
  */
 function lowerBankArgument(t: Typed | undefined, node: Node): Node {
   if (!t || t.t !== "C" || t.im === "+0" || t.im === "pos" || t.im === "neg" || t.im === "nz" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node)) return node;
@@ -1220,11 +1227,13 @@ function lowerBankArgument(t: Typed | undefined, node: Node): Node {
   // is −9 − 0i), so it is stamped the same way and refused on the cut as well. The
   // stamp is on a fresh node that only this ln, sqrt or power reads.
   // A positive real part is off the cut of ln, sqrt and a power, whatever the zero.
-  if (cutImagOf(node) === -1 || t.re === "pos") return node;
+  if (t.re === "pos") return node;
+  // A followed −0 is read from below the cut, and the library answers there.
+  if (t.im === "-0") return noteLowerBank(node);
+  if (cutImagOf(node) === -1) return node;
   const known = knownValue(node);
   const iv = rangeOf(node).im;
-  // A −0 type already says the part is zero: acos(3)·i has no float range to say so.
-  const imZero = t.im === "-0" || (known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0);
+  const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
   return imZero ? noteCutImag(node, -1) : node;
 }
 
@@ -1246,6 +1255,13 @@ function stampLeaving(t: Typed, node: Node): Node {
   return cutImagOf(node) === sign ? node : noteCutImag(node, sign);
 }
 
+/** Certified to have a nonzero real part and a nonzero imaginary part. */
+function offBothAxes(node: Node): boolean {
+  const range = rangeOf(node);
+  const off = (iv: { lo: number; hi: number } | null | undefined) => !!iv && (iv.lo > 0 || iv.hi < 0);
+  return off(range.re) && off(range.im);
+}
+
 /** A field's value. A complex field keeps the sign of its imaginary zero (stampLeaving). */
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
@@ -1263,8 +1279,12 @@ export function compileField(source: string): Node {
     const cancelled = noFloat && t.t === "C" && t.re === "x";
     // A −0 with no range to hold a stamp: (π + 10^(−30))/π − 0·i, for arcsin and arccos.
     const unstamped = t.t === "C" && t.im === "-0" && !rangeOf(node).re;
-    if (axisType || cancelled || unstamped || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
+    // A real past float range has no range either: x·i at −e^800 is imaginary.
+    const overflowed = !noFloat && !(Number.isFinite(v.re) && Number.isFinite(v.im));
+    if (axisType || cancelled || unstamped || (overflowed && t.t === "R") || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
   }
+  // A bank-built value on an axis is not followed into a loaded word, which reads cuts in gates.
+  if (readsBankBuilt(node) && !offBothAxes(node)) return refusedLeaf();
   const field = stampLeaving(t, node);
   if (t.t === "C" && t.re === "-0") markNegRealField(field);
   return field;
