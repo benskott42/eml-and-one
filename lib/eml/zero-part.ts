@@ -92,18 +92,42 @@ function add(a: Poly | null, b: Poly | null): Poly | null {
 }
 const neg = (a: Poly | null): Poly | null => (a ? new Map([...a].map(([m, c]) => [m, { n: -c.n, d: c.d }])) : null);
 
+/**
+ * sin b and cos b of one real b: atom id of sin → atom id of cos. sin² = 1 − cos² holds for
+ * every real b, so a monomial with two sines of one angle is rewritten, and a polynomial
+ * that reduces to no terms is 0. Set up afresh by each knownParts call.
+ */
+let pythagoras = new Map<string, string>();
+
+/** coefficient × the atoms (sorted ids) added into `out`, with sin² reduced. False when too large. */
+function addMonomial(out: Map<string, Rat>, atoms: string[], c: Rat, depth = 0): boolean {
+  if (atoms.length > DEGREE || depth > DEGREE) return false;
+  atoms.sort();
+  for (let k = 1; k < atoms.length; k += 1) {
+    const cos = pythagoras.get(atoms[k] as string);
+    if (cos !== undefined && atoms[k - 1] === atoms[k]) {
+      const rest = [...atoms.slice(0, k - 1), ...atoms.slice(k + 1)];
+      return addMonomial(out, rest, c, depth + 1) && addMonomial(out, [...rest, cos, cos], { n: -c.n, d: c.d }, depth + 1);
+    }
+  }
+  const m = atoms.join(".");
+  const had = out.get(m);
+  const sum = had ? rat(had.n * c.d + c.n * had.d, had.d * c.d) : c;
+  if (!sum) return false;
+  if (sum.n === B0) out.delete(m);
+  else out.set(m, sum);
+  return out.size <= TERMS;
+}
+
 /** 0 times a finite part is 0, whatever the other part is. */
 function mul(a: Poly | null, b: Poly | null): Poly | null {
   if (isZero(a) || isZero(b)) return ZERO;
   if (!a || !b || a.size * b.size > 4 * TERMS) return null;
-  let out: Poly | null = ZERO;
+  const out = new Map<string, Rat>();
   for (const [ma, ca] of a) {
     for (const [mb, cb] of b) {
-      const atoms = [...(ma ? ma.split(".") : []), ...(mb ? mb.split(".") : [])];
-      if (atoms.length > DEGREE) return null;
       const c = rat(ca.n * cb.n, ca.d * cb.d);
-      if (!c) return null;
-      out = add(out, new Map([[atoms.sort().join("."), c]]));
+      if (!c || !addMonomial(out, [...(ma ? ma.split(".") : []), ...(mb ? mb.split(".") : [])], c)) return null;
     }
   }
   return out;
@@ -151,7 +175,9 @@ class Atoms {
     if (x.im.size === 0) return real(e);
     const b = this.canon(x.im);
     const sin = this.atom(`sin ${b.text}`);
-    return { re: mul(e, this.atom(`cos ${b.text}`)), im: mul(e, b.negated ? neg(sin) : sin) };
+    const cos = this.atom(`cos ${b.text}`);
+    pythagoras.set([...sin.keys()][0] as string, [...cos.keys()][0] as string);
+    return { re: mul(e, cos), im: mul(e, b.negated ? neg(sin) : sin) };
   }
 
   power(x: Known, bx: NodeBound, y: Known): Known {
@@ -179,6 +205,12 @@ class Atoms {
     if (isZero(x.im) && bx.re.sign === 1) return real(null);
     // A negative real to a half-integer: |x|^y·e^(±iπy), on either bank, is imaginary.
     if (e && e.d === B2 && isZero(x.im) && bx.re.sign === -1) return imag(null);
+    // ±i to a real y is exp(±iy·A) with A = arg i, a point on the unit circle.
+    const side = value(x.im);
+    if (y.re && isZero(x.re) && side && side.d === B1 && (side.n === B1 || side.n === -B1)) {
+      const turn = mul(y.re, side.n === B1 ? this.atom("arg i") : neg(this.atom("arg i")));
+      return this.exp({ re: ZERO, im: turn });
+    }
     return NOTHING;
   }
 }
@@ -197,8 +229,12 @@ function fn(op: Source["op"], x: Known, b: NodeBound): Known {
     case "cos":
     case "cosh":
       return onReal || onImag ? real(null) : NOTHING;
-    case "ln":
-      return onReal && b.re.sign === 1 ? real(null) : NOTHING;
+    case "ln": {
+      if (onReal && b.re.sign === 1) return real(null);
+      // |x| = 1 (re² + im² reduces to 1): ln x has real part ln 1 = 0.
+      const modulus = value(add(mul(x.re, x.re), mul(x.im, x.im)));
+      return modulus && modulus.n === B1 && modulus.d === B1 ? { re: ZERO, im: null } : NOTHING;
+    }
     case "sqrt":
       return onReal && b.re.sign === 1 ? real(null) : onReal && b.re.sign === -1 ? imag(null) : NOTHING;
     case "asin":
@@ -233,6 +269,7 @@ const MAX_VISITS = 4000;
  */
 export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, sources: (n: N) => { src: Source; args: N[] }[]): Known {
   const memo = new Map<N, Known>();
+  pythagoras = new Map();
   const atoms = new Atoms();
   const ids = new Map<N, number>();
   let visits = 0;

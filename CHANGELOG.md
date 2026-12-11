@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A logarithm of a point on the unit circle has real part 0.** `ln((−i)^0.5)` read `(0 to 476 digits) − 0.785398163397i` and now reads `−0.785398163397i`; so do `ln(i^(1/3))`, `ln((3+4i)/5)` and the sums and functions built on them (`cosh(ln(i^0.5))` no longer carries a bound on its imaginary part). The 0 is proved, not read: the modulus reduces to cos² + sin² = 1 (`lib/eml/zero-part.ts`, check 264). A modulus that is 1 only to 600 digits, and a value that is 0 in both parts, keep their bound. Re-measured the ball-says-less rows of `docs/known-limitations.md` (W2 56 on 2026-12-01, 2 now).
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.
