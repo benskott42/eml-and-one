@@ -22,18 +22,18 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | beside-sum | beside sum | 195 | 0 | 0 | 2 | 192 | 2 |
-| built-real-sum | built real sum | 197 | 0 | 0 | 0 | 192 | 348 |
+| built-real-sum | built real sum | 197 | 0 | 0 | 0 | 192 | 347 |
 | built-real-sub | built real sub | 197 | 0 | 0 | 0 | 192 | 268 |
 | built-cos-arg | built cos arg | 197 | 0 | 0 | 0 | 192 | 2 |
 | built-exp-arg | built exp arg | 197 | 0 | 0 | 0 | 192 | 286 |
 | built-ln-arg | built ln arg | 197 | 0 | 0 | 0 | 192 | 204 |
-| built-one-plus | built one plus | 197 | 0 | 0 | 0 | 192 | 334 |
+| built-one-plus | built one plus | 197 | 0 | 0 | 0 | 192 | 333 |
 | built-one-minus | built one minus | 197 | 0 | 0 | 0 | 192 | 54 |
 | built-negation-of | built negation | 197 | 0 | 0 | 0 | 192 | 146 |
 | built-neg-of | built neg | 197 | 0 | 0 | 0 | 192 | 346 |
-| unverified | unverified mark | 197 | 0 | 0 | 0 | 192 | 22 |
-| exact-unsure | exact-unsure mark | 197 | 0 | 0 | 0 | 192 | 1 |
-| depends-unverified | depends-unverified mark | 197 | 0 | 0 | 0 | 192 | 22 |
+| unverified | unverified mark | 197 | 0 | 0 | 0 | 192 | 66 |
+| exact-unsure | exact-unsure mark | 197 | 0 | 0 | 0 | 192 | 21 |
+| depends-unverified | depends-unverified mark | 197 | 0 | 0 | 0 | 192 | 66 |
 | proven-real | proven real | 197 | 0 | 0 | 0 | 192 | 2 |
 | series-shortcut | series shortcut | 197 | 0 | 0 | 0 | 192 | 61 |
 | series-error | series error | 197 | 0 | 0 | 0 | 192 | 57 |

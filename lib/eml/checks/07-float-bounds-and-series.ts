@@ -356,7 +356,8 @@ const checks: CheckModule[] = [
       const atanNeg = compileExpression("arctan(-2*i)", {});
       const atanFloat = evaluate(atanNeg, {}, { maxNodes: 200_000 });
       const atanExact = exactToFloat(exactEvaluate(atanNeg, {}, { maxNodes: 200_000 }));
-      if (Math.abs(atanFloat.re - atanExact.re) > 1e-9 || Math.abs(atanFloat.im - atanExact.im) > 1e-9 || atanFloat.re > 0) {
+      if (Math.abs(atanFloat.re - atanExact.re) > 1e-9 || Math.abs(atanFloat.im - atanExact.im) > 1e-9 || atanFloat.re < 0) {
+        // Annex G: −2i is imaginary (real part +0), so arctan is +π/2 − 0.549i (check 251).
         ctx.fail("FAIL arctan(-2i) cut", atanFloat, atanExact);
       }
       const farText = shown("tan(1e-5000)");
@@ -481,7 +482,8 @@ const checks: CheckModule[] = [
       }
       const atanValue = evaluate(compileExpression("arctan(-2*i)", {}), {}, { maxNodes: 200_000 });
       const atanNote = agreementNote("arctan(-2*i)", atanValue, {}, formatC(atanValue));
-      if (atanNote !== "matches the usual value" || !(atanValue.re < 0)) {
+      // Annex G's bank (+π/2) is not mpmath's usual −π/2, and the note says so.
+      if (!atanNote?.startsWith("usual value") || !(atanValue.re > 0)) {
         ctx.fail("FAIL arctan usual value", atanNote, atanValue);
       }
       if (captionName("1×10^−5000", { re: 0, im: 0 }, "tan(1e-5000)") !== null) {

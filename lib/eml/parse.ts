@@ -57,6 +57,9 @@ import {
   userNeg,
   unaryBuilders,
   noteCutImag,
+  axisRealSign,
+  mayBePastImaginaryUnit,
+  readingOf,
   noteAxisReal,
 } from "./library";
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
@@ -937,6 +940,8 @@ function nodeTyped(node: Node, depth = 0): Typed {
   if (!known && (!range.re || !range.im)) return FREE;
   const stamp = cutImagOf(node);
   if (stamp !== null) return { t: "C", re: valueSign(node, "re"), im: stamp === 1 ? "+0" : stamp === -1 ? "-0" : "?" };
+  const axisSign = axisRealSign(node);
+  if (axisSign !== undefined) return axisSign === 1 ? { t: "I", im: valueSign(node, "im") } : { t: "C", re: "-0", im: valueSign(node, "im") };
   if (isComplexZero(node)) return UNKNOWN_C;
   const imZero = known ? known.im === 0 : range.im?.lo === 0 && range.im?.hi === 0;
   if (!imZero) {
@@ -1067,13 +1072,15 @@ function cutArgument(t: Typed, node: Node): Node | null {
  * zero whose sign was not followed gets no mark, and the library refuses there.
  */
 function asinhArgument(t: Typed, node: Node): Node {
-  if (isUnverified(node) || isExactUnsure(node)) return node;
+  if (isUnverified(node) || isExactUnsure(node) || axisRealSign(node) !== undefined) return node;
   const re = realBounds(node);
-  if (!re || re.lo !== 0 || re.hi !== 0) return node;
+  if (re && (re.lo > 0 || re.hi < 0)) return node;
+  const v = readingOf(node);
+  // Not proven on the axis: the type says so (imaginary, or a ±0 real part) only
+  // if the float agrees that the real part is 0.
+  if (!(re && re.lo === 0 && re.hi === 0) && !(v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) return node;
   // Between −i and i there is no cut (±i themselves are the branch points).
-  const im = rangeOf(node).im;
-  const known = knownValue(node);
-  if (factsOf(node).imaginaryUnit || (known ? Math.abs(known.im) <= 1 : im && im.lo >= -1 && im.hi <= 1)) return node;
+  if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
   return sign === null ? node : noteAxisReal(node, sign);
 }
@@ -1104,7 +1111,10 @@ function acoshArgument(t: Typed, node: Node): Node | null {
  * (library.ts lowerBankCut); the gates take the upper bank.
  */
 function lowerBankArgument(t: Typed | undefined, node: Node): Node {
-  if (!t || t.t !== "C" || t.im !== "-0" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node)) return node;
+  if (!t || t.t !== "C" || t.im === "+0" || t.im === "pos" || t.im === "neg" || t.im === "nz" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node)) return node;
+  // −0 is the lower bank; any other zero sign was not followed (x·x at x = −0 + 3i
+  // is −9 − 0i), so it is stamped the same way and refused on the cut as well. The
+  // stamp is on a fresh node that only this ln, sqrt or power reads.
   if (cutImagOf(node) === -1) return node;
   const known = knownValue(node);
   const iv = rangeOf(node).im;
@@ -1134,7 +1144,15 @@ function stampLeaving(t: Typed, node: Node): Node {
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
   const node = compileExpression(source, {});
-  return stampLeaving(lastRootTyped, node);
+  const t = lastRootTyped;
+  // A field on the imaginary axis keeps its type beside the node, so its exact facts
+  // stay: x·x at the field i is −1 with imaginary +0, and asinh(2·x) knows the real
+  // zero's sign. A shared node two fields type differently is not read (noteKeyType).
+  if (!isUnverified(node) && !isExactUnsure(node) && !isComplexZero(node)) {
+    const v = readingOf(node);
+    if (v && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) noteKeyType(node, t);
+  }
+  return stampLeaving(t, node);
 }
 
 /**
@@ -1145,7 +1163,13 @@ export function compileField(source: string): Node {
 export function keyArgument(name: string, arg: Node): Node | null {
   const fn = UNARY_ALIAS[name] ?? name;
   if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
-  if (fn === "arsinh") return asinhArgument(nodeTyped(arg), arg);
+  if (fn === "arsinh" || fn === "arctan") return asinhArgument(nodeTyped(arg), arg);
+  // Keys stamp only a known −0: a stack row's unknown zero sign (x·i at (0, 2)) is
+  // often the +0 Annex G gives, and check 237 certifies it.
+  if (fn === "sqrt" || fn === "ln" || fn === "log") {
+    const t = nodeTyped(arg);
+    return t.t === "C" && t.im === "-0" ? lowerBankArgument(t, arg) : arg;
+  }
   if (fn !== "arcsin" && fn !== "arccos" && fn !== "artanh") return arg;
   return cutArgument(nodeTyped(arg), arg);
 }
@@ -1196,9 +1220,10 @@ function foldAstBuild(ast: Ast): Node {
       if (!arg) return refusedLeaf();
       args[0] = arg;
     }
-    if (fn === "arsinh" && args.length === 1 && only && args[0]) args[0] = asinhArgument(typedOf.get(only) ?? FREE, args[0]);
-    if (fn === "ln" || fn === "log" || fn === "sqrt") {
+    if ((fn === "arsinh" || fn === "arctan") && args.length === 1 && only && args[0]) args[0] = asinhArgument(typedOf.get(only) ?? FREE, args[0]);
+    if (fn === "ln" || fn === "log" || fn === "sqrt" || fn === "pow") {
       ast.args.forEach((a, k) => {
+        if (fn === "pow" && k > 0) return;
         const n = args[k];
         if (n) args[k] = lowerBankArgument(typedOf.get(a), n);
       });

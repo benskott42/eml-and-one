@@ -518,6 +518,14 @@ export function privateZero(bound: Node, cache: Map<Node, Node>): Node {
  * where the value is −0; library tDivBuild refuses the same quotient when typed.
  */
 export function wordDividesByInfinity(root: Node): boolean {
+  const free = new Map<number, boolean>();
+  const hasFree = (n: Node): boolean => {
+    const hit = free.get(n.id);
+    if (hit !== undefined) return hit;
+    const v = n.type === "var" ? true : n.type === "eml" ? hasFree(n.a) || hasFree(n.b) : false;
+    free.set(n.id, v);
+    return v;
+  };
   const seen = new Set<number>();
   const stack: Node[] = [root];
   const finite = (n: Node): boolean | null => {
@@ -534,14 +542,14 @@ export function wordDividesByInfinity(root: Node): boolean {
     const n = stack.pop() as Node;
     if (seen.has(n.id)) continue;
     seen.add(n.id);
-    if (n.type === "var") return false;
     if (n.type !== "eml") continue;
     for (const template of templates) {
       const bound = matchTemplate(n, template.tree);
       if (!bound) continue;
       const den = template.name === "div" ? bound.y : bound.x;
       const num = template.name === "div" ? bound.x : null;
-      if (!den || finite(den) !== false || (num && finite(num) !== true)) continue;
+      // A part that still holds a variable has no value to read.
+      if (!den || hasFree(den) || (num && hasFree(num)) || finite(den) !== false || (num && finite(num) !== true)) continue;
       const { re, im } = evaluateReport(den).value;
       if (!(re === Number.POSITIVE_INFINITY && im === 0)) return true;
     }

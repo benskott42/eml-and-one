@@ -227,6 +227,15 @@ function lowerBankCut(t: Node): boolean {
 }
 
 export function tLn(t: Node): Node {
+  const node = tLnBuild(t);
+  // A zero whose sign is not a proven +0, or −∞: the logarithm is ∞ with an angle.
+  const kv = knownValue(t);
+  const zero = (kv && kv.re === 0 && kv.im === 0) || isComplexZero(t) || unsignedZeros.has(t);
+  if ((zero && certifiedZeroSign(t) !== 1) || realInfinitySign(t) === -1) angledLn.add(node);
+  return node;
+}
+
+function tLnBuild(t: Node): Node {
   if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
   if (lowerBankCut(t)) return markUnverified(noteLn(E(ONE, E(E(ONE, t), ONE)), t));
   const plus = factsOf(t).builtFrom?.onePlus;
@@ -962,6 +971,38 @@ export function noteCutImag(real: Node, sign: -1 | 0 | 1 = -1): Node {
  * on a fresh 1 times the value, so it never lands on a shared node.
  */
 const axisRealZero = new WeakMap<Node, -1 | 1>();
+/** A float reading of t: the recorded approximation, else a float evaluation. */
+export function readingOf(t: Node): { re: number; im: number } | null {
+  const v = approxValue(t) ?? knownValue(t);
+  if (v) return v;
+  try {
+    return evaluateReport(t).value;
+  } catch {
+    return null;
+  }
+}
+
+/** ln results that are a complex infinity: ln(−0) = −∞ + iπ, ln(−∞) = ∞ + iπ. */
+const angledLn = new WeakSet<Node>();
+
+/**
+ * True when the circuit holds one of those ln results. A product or quotient word
+ * can drop its angle (2·ln(−0) reads −∞), so the circuit's own reading does not show it.
+ */
+function holdsAngledLn(root: Node, cap = 200_000): boolean {
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    if (seen.size > cap) return true;
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (angledLn.has(n)) return true;
+    if (n.type === "eml") stack.push(n.a, n.b);
+  }
+  return false;
+}
+
 /** Results refused because a zero's sign was unknown: their gates read one sign anyway. */
 const signRefused = new WeakSet<Node>();
 function refusedForSign(node: Node): Node {
@@ -991,6 +1032,42 @@ export function signStamped(root: Node): boolean {
   return false;
 }
 
+const pastUnitAxis = new WeakSet<Node>();
+
+/**
+ * True when an imaginary-axis value is past ±i, where asinh and atan are on their
+ * cuts. An exact rational or known value says so exactly ((1 + 10^(−40))·i is past
+ * it though its float is i); a value the float cannot tell from ±i is left to the
+ * closed form, which gives the pole there.
+ */
+export function pastImaginaryUnit(t: Node): boolean {
+  if (pastUnitAxis.has(t)) return true;
+  const q = factsOf(t).imagRational;
+  if (q) return (q.n < BigInt(0) ? -q.n : q.n) > q.d;
+  const kv = knownValue(t);
+  if (kv) return Math.abs(kv.im) > 1;
+  const ir = rangeOf(t).im;
+  if (ir && (ir.lo > 1 || ir.hi < -1)) return true;
+  if (ir && ir.lo >= -1 && ir.hi <= 1) return false;
+  const v = readingOf(t);
+  return !!v && Number.isFinite(v.im) && Math.abs(v.im) > 1 + 1e-12;
+}
+
+/** True unless an imaginary-axis value is known to lie between −i and i (±i included). */
+export function mayBePastImaginaryUnit(t: Node): boolean {
+  if (pastImaginaryUnit(t)) return true;
+  if (factsOf(t).imagRational || knownValue(t)) return false;
+  const ir = rangeOf(t).im;
+  if (ir && ir.lo >= -1 && ir.hi <= 1) return false;
+  const v = readingOf(t);
+  return !!v && Number.isFinite(v.im) && Math.abs(v.im) > 1 - 1e-9;
+}
+
+/** The real zero's sign the parser gave a value on the imaginary axis, or undefined. */
+export function axisRealSign(t: Node): -1 | 1 | undefined {
+  return axisRealZero.get(t);
+}
+
 export function noteAxisReal(t: Node, sign: -1 | 1): Node {
   const fresh = rawMul(freshOne(), t);
   const kv = knownValue(t);
@@ -1001,6 +1078,8 @@ export function noteAxisReal(t: Node, sign: -1 | 1): Node {
     if (approx && range.re && range.im) tagNear(fresh, approx, range);
   }
   axisRealZero.set(fresh, sign);
+  // The wrapper has none of t's exact facts: keep that t is past ±i.
+  if (pastImaginaryUnit(t)) pastUnitAxis.add(fresh);
   return fresh;
 }
 
@@ -2015,6 +2094,26 @@ function tDivBuild(a: Node, b: Node): Node {
   // gives the IEEE sign: 1/ln(0) is −0. A real numerator whose sign is not
   // certified is refused; a non-real one keeps the 0. A recorded real pole such as
   // 1/(−0) is the same real infinity: x²/(1/(−x)) at x = 0 is +0/(−∞) = −0.
+  // A finite numerator over a complex infinity (one infinite part beside a nonzero
+  // finite one), such as ln(−0) = −∞ + iπ or 2·ln(−0), is a zero whose parts take
+  // their signs from Annex G's complex quotient: 1/ln(−0) is −0 − 0i and
+  // −1/ln(−0) is +0 + 0i. The div word printed 0 and −0, the other way round, and
+  // a recorded direction on 2·ln(−0) says only "−∞". That zero is refused. A real
+  // infinity (∞ − ln 0) keeps the reading below.
+  if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && provenFinite(a) && factsOf(b).infinity?.kind !== "overflow") {
+    let vb: { re: number; im: number } | null = null;
+    try {
+      vb = evaluateReport(b).value;
+    } catch {
+      vb = null;
+    }
+    const offAxis = (x: number) => Number.isNaN(x) || (Number.isFinite(x) && x !== 0);
+    if (!vb || (!Number.isFinite(vb.re) && offAxis(vb.im)) || (!Number.isFinite(vb.im) && offAxis(vb.re))) return refusedForSign(markUnverified(rawDiv(a, b)));
+    // 2·ln(−0) and ln(−0)/2 read −∞: the angle is inside, and the quotient's sign with it.
+    if (!Number.isFinite(vb.re) || !Number.isFinite(vb.im)) {
+      if (holdsAngledLn(b)) return refusedForSign(markUnverified(rawDiv(a, b)));
+    }
+  }
   const dirB = directionOf(b);
   const poleB = dirB ? null : realInfinitySign(b);
   if (
@@ -2034,16 +2133,6 @@ function tDivBuild(a: Node, b: Node): Node {
     }
     if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
-  }
-  // A finite numerator over a complex infinity with no recorded direction, such
-  // as ln(−0) = −∞ + iπ, is a zero whose parts take their signs from Annex G's
-  // complex quotient: 1/ln(−0) is −0 − 0i and −1/ln(−0) is +0 + 0i. The div word
-  // printed 0 and −0, the other way round. That zero is refused. A real infinity
-  // (∞ − ln 0) keeps the quotient word's reading.
-  if (!dirB && poleB === null && mayBeInfinite(b) && !hasVar(a) && !hasVar(b) && provenFinite(a) && factsOf(b).infinity?.kind !== "overflow") {
-    const vb = evaluateReport(b).value;
-    const offAxis = (x: number) => Number.isNaN(x) || (Number.isFinite(x) && x !== 0);
-    if ((!Number.isFinite(vb.re) && offAxis(vb.im)) || (!Number.isFinite(vb.im) && offAxis(vb.re))) return refusedForSign(markUnverified(rawDiv(a, b)));
   }
   // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
   // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
@@ -3094,6 +3183,30 @@ export function tArccos(t: Node): Node {
 }
 
 export function tArctan(t: Node): Node {
+  // On the imaginary axis past ±i arctan is on its cut, and Annex G takes the bank
+  // from the sign of the real zero (catan(±0 − 2i) = ±π/2 − 0.549i). That sign is
+  // not followed here, and atan(x) at x = −2i read −π/2 on every route: refused.
+  // With the sign the parser gave (noteAxisReal) the bank is known: the closed form
+  // takes Re = sign(y)·π/2, and Annex G's is (real zero's sign)·π/2.
+  const re = realBounds(t);
+  if (!(re && (re.lo > 0 || re.hi < 0)) && !factsOf(t).imaginaryUnit) {
+    const v = readingOf(t);
+    const onAxis = re ? re.lo <= 0 && re.hi >= 0 : !!v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12;
+    if (onAxis && v && Number.isFinite(v.im) && mayBePastImaginaryUnit(t)) {
+      const sign = axisRealZero.get(t);
+      const built = tArctanBuild(t);
+      const ySign = v.im > 0 ? 1 : -1;
+      // The closed form's bank is Annex G's where the signs agree, past ±i or not.
+      if (sign === ySign) return built;
+      // Moving π is right only where t is past ±i for certain.
+      if (sign === undefined || !pastImaginaryUnit(t)) return refusedForSign(markUnverified(built));
+      return noteFn(ySign > 0 ? tSub(built, tPi()) : tAdd(built, tPi()), "atan", t);
+    }
+  }
+  return tArctanBuild(t);
+}
+
+function tArctanBuild(t: Node): Node {
   // arctan(±∞) = ±π/2. The closed form evaluates ∞ − ∞ and printed undefined:
   // atan(1/0) and atan(ln(0)) are ±π/2.
   const infinite = realInfinitySign(t);
@@ -3201,10 +3314,17 @@ export function tArsinh(t: Node): Node {
   // ±i themselves are branch points, not on the cut: an exact |Im| ≤ 1 is off it.
   const kv = knownValue(t);
   const pastUnit = kv ? Math.abs(kv.im) > 1 : !im || im.lo < -1 || im.hi > 1;
-  if (re && re.lo === 0 && re.hi === 0 && pastUnit) {
-    const sign = axisRealZero.get(t);
-    if (sign === undefined) return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
-    asinArg = noteCutImag(scaled, sign);
+  // A real part that may be 0 but is not proven so ((−0 − 3i)/1, acos(2)·(−3)) is
+  // on the cut too. The parser's type can still give its sign (2i/(−1) is
+  // imaginary, real part +0); without one the value is refused.
+  const av = readingOf(t);
+  const avPast = !!av && Number.isFinite(av.im) && Math.abs(av.im) > 1;
+  const exactAxis = !!re && re.lo === 0 && re.hi === 0;
+  const mayBeAxis = !exactAxis && (re ? re.lo <= 0 && re.hi >= 0 : !!av && Math.abs(av.re) <= Math.abs(av.im) * 1e-12);
+  const sign = axisRealZero.get(t);
+  if (sign !== undefined && (exactAxis || mayBeAxis) && (pastUnit || avPast)) asinArg = noteCutImag(scaled, sign);
+  else if ((exactAxis && pastUnit) || (mayBeAxis && avPast)) {
+    return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
   }
   const node = noteRealImage(tMul(tNeg(tI()), tArcsin(asinArg)), t, Math.asinh, 1);
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
@@ -3243,6 +3363,12 @@ export function tArcosh(t: Node): Node {
   const re = realBounds(t);
   if (re && re.lo > 1 && provenImagSign(t) === 0) {
     noteRealImage(node, t, Math.acosh, 1 / Math.sqrt(Math.max(1e-12, re.lo * re.lo - 1)));
+  }
+  // Annex G's cacosh has a real part ≥ +0, so one on the imaginary axis (acosh(−0) =
+  // +0 + iπ/2) has the real zero +0, which asinh and atan read past ±i.
+  if (!isUnverified(node) && !isExactUnsure(node)) {
+    const v = readingOf(node);
+    if (v && Number.isFinite(v.im) && Math.abs(v.im) > 1 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) return noteAxisReal(node, 1);
   }
   return node;
 }

@@ -13,7 +13,9 @@ const D1000 = Decimal.clone({ precision: 1000, rounding: Decimal.ROUND_HALF_UP, 
 function refAtanImagCut(y: Decimal): { re: Decimal; im: Decimal } {
   const yy = new D1000(y);
   const halfPi = D1000.acos(-1).div(2);
-  const re = yy.gt(1) ? halfPi : halfPi.neg();
+  // Annex G: y·i is imaginary (real part +0), so the bank is +π/2 on both sides
+  // (catan(+0 + yi)); mpmath's −π/2 for y < −1 is the other bank (check 251).
+  const re = halfPi;
   const im = yy.add(1).div(yy.sub(1)).ln().div(2);
   return { re, im };
 }

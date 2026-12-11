@@ -127,6 +127,22 @@ const checkModule: CheckModule = {
       ["literal 1/ln(0)", literal("1/ln(0)"), "−0"],
       ["literal 2/(1/0)", literal("2/(1/0)"), "0"],
       ["literal 1/exp(1000)", literal("1/exp(1000)"), "5.075958897549×10^−435"],
+      // Review rows: scaled ln(−0), pow call form, atan on the imaginary axis, a real
+      // part not proven 0, and x·x with an unfollowed zero sign.
+      ["literal 1/(2*ln(-0))", literal("1/(2*ln(-0))"), ["−0", R]],
+      ["literal 1/(ln(-0)/2)", literal("1/(ln(-0)/2)"), ["−0", R]],
+      ["literal 1/(2*ln(0))", literal("1/(2*ln(0))"), "−0"],
+      ["literal 1/(-inf)", literal("1/(-inf)"), "−0"],
+      ["literal pow(-4-0*i,0.5)", literal("pow(-4-0*i,0.5)"), ["−2i", R]],
+      ["literal atan(2*i)", literal("atan(2*i)"), ["1.570796326795 + 0.549306144334i", R]],
+      ["literal atan(-2*i)", literal("atan(-2*i)"), ["1.570796326795 − 0.549306144334i", R]],
+      ["literal atan(-0-2*i)", literal("atan(-0-2*i)"), ["−1.570796326795 − 0.549306144334i", R]],
+      ["typed atan(x) at x=-2*i", typed("atan(x)", "-2*i"), ["1.570796326795 − 0.549306144334i", R]],
+      ["literal atan(i/2)", literal("atan(i/2)"), "0.549306144334i"],
+      ["literal asinh((-0-3*i)/1)", literal("asinh((-0-3*i)/1)"), ["−1.762747174039 − 1.570796326795i", R]],
+      ["literal asinh(acos(2)*(-3))", literal("asinh(acos(2)*(-3))"), ["−2.050668869444 + 1.570796326795i", R]],
+      ["literal asinh(2*i/(-1))", literal("asinh(2*i/(-1))"), ["1.316957896925 − 1.570796326795i", R]],
+      ["typed ln(x*x) at x=-0+3*i", typed("ln(x*x)", "-0+3*i"), ["2.197224577336 − 3.14159265359i", R]],
       // A loaded quotient over ln(0) = −∞: the word printed 0 for −0.
       ["loaded 1/ln(x) at x=0", loaded("1/ln(x)", "0"), ["−0", R]],
       ["loaded ln(x) at x=0", loaded("ln(x)", "0"), "−∞"],
@@ -137,7 +153,8 @@ const checkModule: CheckModule = {
     // A keys result refused for an unknown zero sign is not offered either: loaded
     // fresh, asinh(−(0 + 2i)) read +1.3170 − iπ/2.
     const keyed = keysUnary("arsinh", "-(0+2*i)");
-    if (keyed.app !== "refused") ctx.fail("FAIL check 251 keys asinh(-(0+2*i))", keyed.app, "want refused");
+    // −(0 + 2i) is −0 − 2i, and the key press follows that sign.
+    if (keyed.app !== "−1.316957896925 − 1.570796326795i") ctx.fail("FAIL check 251 keys asinh(-(0+2*i))", keyed.app);
     const keyItem = unary("arsinh", load("-(0+2*i)"));
     if (pressPreviewForNode(keyItem.node)?.copyable) ctx.fail("FAIL check 251 copyable keys asinh(-(0+2*i))");
     for (const [source, copyable] of [["sqrt(-3-0*i)", false], ["ln(-3-0*i)", false], ["asinh(-2*i)", false], ["asinh(-(0+2*i))", false], ["1/ln(-0)", false], ["sqrt(-3)", true], ["asinh(2)", true]] as const) {

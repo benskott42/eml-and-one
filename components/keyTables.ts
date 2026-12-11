@@ -38,6 +38,8 @@ export function readScalar(text: string, field: "x" | "y" | "z"): Node {
   const trimmed = text.trim();
   if (!trimmed) throw new EmlError(`Give ${field} a value.`);
   try {
+    // The field i keeps its type (imaginary, real part +0): x·x is then −1 + 0i.
+    if (trimmed.toLowerCase() === "i") return compileField(trimmed);
     return scalarNode(trimmed);
   } catch {
     try {
