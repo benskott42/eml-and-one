@@ -1112,6 +1112,8 @@ function finiteBeside(node: Node): boolean {
 export function provenFinite(node: Node): boolean {
   if (isNonfiniteNode(node) || realInfinitySign(node) !== null) return false;
   if (isLostTiny(node)) return true;
+  // A recorded decade is the size of a finite nonzero value: 10^(−k) at any depth, or the literal 1e-k.
+  if (decadeOf(node) !== undefined) return true;
   if (provenInteger(node) !== undefined) return true;
   const range = rangeOf(node);
   if (!range.re || !range.im) return false;

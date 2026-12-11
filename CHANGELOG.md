@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Power spellings of tiny numbers read as the literals do.** `10^(−k)` records its decade at any depth, as `1e-k` does, so `tan(10^(−5000))` reads `1×10^−5000` (it read "0 to 476 digits"), and `exp(10^(−1000)) − 1`, `exp(3.5·10^(−479)) − 1`, `sin(10^(−478))`, `ln(1 − 10^(−500))` (it read "0 to 477 digits"), `cos(10^(−433)) − 1`, `sqrt(1 + 10^(−1000)) − 1` and `asinh(1e-479)` answer instead of "couldn't verify". Measured on 3,243 expressions against 2,500-digit mpmath (11,000 past k = 2000): 606 refusals on 1.3.0, 222 now; no certified value is wrong, and a fuzz of 400 expressions reads the same on both. Three rows that read a true but empty bound (`tan(10^(−479)) − 10^(−479)`, and the same at 10^(−500) and 10^(−1000)) are refused instead. Check 266.
+- **A read the 480-digit walk cannot decide gets one walk at 960 digits.** `(exp(1200)+1) − exp(1200)` reads `1` (it was refused), as do `(exp(2000)+1) − exp(2000)` and `sqrt(1 + 10^(−250)) − 1 − 10^(−250)/2`. A walk that fails, runs out of its 3 s, or does not decide leaves the row refused; `(exp(5000)+1) − exp(5000)` still is.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.
