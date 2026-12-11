@@ -889,6 +889,11 @@ const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus
  */
 function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (arg.t === "free") return FREE;
+  // cacosh(x ± 0i) on [−1, 1) is +0 ± i·acos x.
+  if (name === "arcosh" && arg.t === "C" && (arg.im === "+0" || arg.im === "-0")) {
+    const x = realBounds(argNode);
+    if (x && x.lo >= -1 && x.hi < 1) return { t: "C", re: "+0", im: arg.im === "-0" ? "neg" : "pos" };
+  }
   if (arg.t !== "R") return refineTyped(UNKNOWN_C, node);
   if (KEEP_REAL.has(name)) {
     if (name === "abs") return refineTyped({ t: "R", re: "?" }, node);
@@ -906,6 +911,8 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (name === "sqrt" && (arg.re === "neg" || (x && x.hi < 0))) {
     return refineTyped({ t: "C", re: "+0", im: "pos" }, node);
   }
+  // cacos(x + 0i) past 1 is +0 − i·acosh x.
+  if (x && name === "arccos" && x.lo > 1) return { t: "C", re: "+0", im: "neg" };
   if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   // cacosh's real part is never negative, and a zero one is +0: −acosh(−0.5) is −0 − 2.09i.
@@ -943,11 +950,12 @@ function nodeTyped(node: Node, depth = 0): Typed {
   if (pressed && pressed !== "conflict") return refineTyped(pressed, node);
   const range = rangeOf(node);
   const known = knownValue(node);
-  if (!known && (!range.re || !range.im)) return FREE;
+  // The parser's marks need no range (acosh(−0.5) has neither range nor float).
   const stamp = cutImagOf(node);
-  if (stamp !== null) return { t: "C", re: valueSign(node, "re"), im: stamp === 1 ? "+0" : stamp === -1 ? "-0" : "?" };
-  const axisSign = axisRealSign(node);
+  const axisSign = stamp === null ? axisRealSign(node) : undefined;
   if (axisSign !== undefined) return axisSign === 1 && !isComplexAxis(node) ? { t: "I", im: valueSign(node, "im") } : { t: "C", re: axisSign === 1 ? "+0" : "-0", im: valueSign(node, "im") };
+  if (!known && (!range.re || !range.im)) return FREE;
+  if (stamp !== null) return { t: "C", re: valueSign(node, "re"), im: stamp === 1 ? "+0" : stamp === -1 ? "-0" : "?" };
   if (isComplexZero(node)) return UNKNOWN_C;
   const imZero = known ? known.im === 0 : range.im?.lo === 0 && range.im?.hi === 0;
   if (!imZero) {
@@ -1163,7 +1171,9 @@ export function compileField(source: string): Node {
   // zero's sign. A shared node two fields type differently is not read (noteKeyType).
   if (!isUnverified(node) && !isExactUnsure(node) && !isComplexZero(node)) {
     const v = readingOf(node);
-    if (v && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) noteKeyType(node, t);
+    const noFloat = !v || Number.isNaN(v.re) || Number.isNaN(v.im);
+    const axisType = t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0"));
+    if (noFloat ? axisType : v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) noteKeyType(node, t);
   }
   return stampLeaving(t, node);
 }
