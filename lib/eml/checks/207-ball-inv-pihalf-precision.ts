@@ -65,7 +65,7 @@ const checkModule: CheckModule = {
     }> = [
       { source: "cos(asin(cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
       { source: "cos(asin(1 + 1e-200))", wantRe: zero1000, wantIm: sqrt1p200.neg(), wantShown: "−1.414213562373×10^−100i", require120: false },
-      { source: "sin(acos(1 - 1e-200))", wantRe: sqrt1m200, wantIm: zero1000, wantShown: "1.414213562373×10^−100 + (0 to 377 digits)i", require120: false },
+      { source: "sin(acos(1 - 1e-200))", wantRe: sqrt1m200, wantIm: zero1000, wantShown: "1.414213562373×10^−100", require120: false },
       { source: "cos(asin(-cosh(1e-320)))", wantRe: zero1000, wantIm: sinh1e320, require120: true },
     ];
 

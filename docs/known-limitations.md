@@ -82,7 +82,7 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
-The block is the 2026-12-01 measurement and is not re-measured. Since then one row has closed: `atanh((10^(-100)*i))` now reads `1×10^−100i` under the ball engine (check 213).
+The block is the 2026-12-01 measurement and is not re-measured. Since then most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213). Of the W1 and W2 sources, four still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow), and `ln((((-i))^(0.5)))` (its real part is 0 only because the argument has modulus 1, which is not proved).
 
 ```gap-rows
 mpmath 1.4.1
@@ -172,24 +172,28 @@ Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part pick
 
 Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
 
-- `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: a stack row built from other rows, or a loaded word with a field there.
-- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
-- `sqrt`, `ln`, `log` and non-integer powers of a negative real typed with `−0i` (`sqrt(−3 − 0·i)`).
+- `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: for example a stack row built from other rows, or `asinh(i^3·e^800)`.
+- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
+- A loaded `arctan` of a computed value on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
+- A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
+- `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
+- A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
-- Copying the word of a typed result whose zero sign is only in the typed circuit (`sqrt(−3 − 0·i)`): the press count shows, the word is not offered.
-
-- A loaded `arctan` on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
-- `asinh` within 0.001 of ±i, and `asinh` of a quotient such as `−4·i/2`: the value alone was right, but a sum read the other bank.
+- Copying the word of a typed result whose zero sign is only in the typed circuit: the press count shows, the word is not offered. This includes `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`).
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- Keys: `1/ln(i·0)` shows `0`; it is `−0`. `acosh((π − 10^(−30))/π − 0·i) + 1` takes the other bank.
-- A loaded word with no field that reads a cut at a computed value: `sqrt(−3 + 0·i·(−1))`, `asin(−((2·i)^2))`, and, just past 1, `atanh(cosh(10^(−20))) + 1` and `asin(ln(e + 10^(−30))) + 1`.
-- A loaded `asin(x·1)` at `x = 2` (loaded `asin(x)` is refused).
-- A loaded `atan(−x)` at a field that cancels, such as `x = i·((e^40 + 3) − (e^40 + ½))`.
+- A negative infinity with `−0i` reads the upper bank: `ln(−∞ − 0·i)` shows `∞ + πi`, `sqrt(−∞ − 0·i)` shows `∞i`.
+- A quotient by an imaginary infinity loses the sign of its zero: `sqrt(1/(i·∞) − 4)` shows `2i`.
+- `1/ln(e^(−∞))` shows `0`; it is `−0`. Typed `1/ln(−sqrt(0))` does the same.
+- A cut on an odd power of a `−0i` value can read the upper bank: `ln((−e^(−50) − 0·i)^3) + 1`.
+- Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
+- A loaded `asin(x·1)` at `x = 2` reads the other bank (a constant in the word equals the field, so the field is not seen on the cut; loaded `asin(x)` is refused).
+- A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
+- On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank; in a fresh session it is refused.
 
-Some readings print a real value with an imaginary bound (`0.909… + (0 to 476 digits)i`), which is not wrong but says less than it could.
+Some readings still print a real value with an imaginary bound (`1.5574… + (0 to 475 digits)i` for a loaded `tan(x)` at `x = 1`), which is not wrong but says less than it could. The proofs behind check 252 do not use cos² + sin² = 1, |e^(iθ)| = 1, and in a loaded word, which carries no function names, they read only the arithmetic words, the `ln` word and exponentials.
 
 ## Circuits and search
 

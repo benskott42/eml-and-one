@@ -26,8 +26,8 @@
       "id": "built-real-sum",
       "fact": "built real sum",
       "counts": {
-        "same": 197,
-        "weaker": 0,
+        "same": 196,
+        "weaker": 1,
         "refined": 0,
         "refused": 0,
         "uncertified": 192,

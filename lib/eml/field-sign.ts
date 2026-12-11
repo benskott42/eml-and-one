@@ -1,5 +1,5 @@
 import { APP_SUB_WORD, APP_WORDS } from "./export";
-import { dependsOnUnverified, isComplexZero, isUnverified, markComplexZero, provenInteger } from "./facts";
+import { dependsOnUnverified, exactRationalOf, isComplexZero, isUnverified, markComplexZero, provenInteger, subOperandsOf, sumOperandsOf } from "./facts";
 import { evaluateReport, input, type Node } from "./node";
 
 let privateZeroId = 0;
@@ -378,7 +378,8 @@ export function axisField(bound: Node): boolean {
     const { re, im } = report.value;
     if (!Number.isFinite(re) || !Number.isFinite(im)) return false;
     const big = Math.max(Math.abs(re), Math.abs(im));
-    if (big === 0) return false;
+    // A float 0 that a cancellation left says nothing: i·((e^40 + 3) − (e^40 + ½)) is 2.5i.
+    if (big === 0) return cancels(bound);
     // A part the float reads as 0, or as noise beside the other part, counts as on
     // the axis: refusing a value just off it is over-cautious, never wrong.
     return Math.min(Math.abs(re), Math.abs(im)) <= big * 1e-9;
@@ -387,10 +388,56 @@ export function axisField(bound: Node): boolean {
   }
 }
 
+/**
+ * True when a sum or difference inside the field cancelled past what its float
+ * holds, so neither the size nor the sign of that float can be read.
+ */
+export function cancels(field: Node): boolean {
+  const sums = getTemplates().filter((t) => t.name === "add" || t.name === "sub");
+  const size = (n: Node): number => {
+    const { re, im } = evaluateReport(n).value;
+    return Math.max(Math.abs(re), Math.abs(im));
+  };
+  const seen = new Set<number>();
+  const stack: Node[] = [field];
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    // An exact rational has no cancellation to lose: 3 − 3 is the integer 0.
+    if (n.type !== "eml" || exactRationalOf(n) !== null || provenInteger(n) !== undefined) continue;
+    stack.push(n.a, n.b);
+    let parts: [Node, Node] | null = null;
+    const noted = subOperandsOf(n) ?? sumOperandsOf(n);
+    if (noted) parts = [noted.left, noted.right];
+    else {
+      for (const template of sums) {
+        const bound = matchTemplate(n, template.tree);
+        if (!bound?.y) continue;
+        parts = [bound.x, bound.y];
+        break;
+      }
+    }
+    if (!parts) continue;
+    // The parts are not among the gates of every spelling.
+    stack.push(parts[0], parts[1]);
+    try {
+      const big = Math.max(size(parts[0]), size(parts[1]));
+      if (big > 0 && size(n) <= big * 1e-9) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Fields typed on the imaginary axis with a −0 real part (x = −0 + 2·i). */
 const negRealFields = new WeakSet<Node>();
 export function markNegRealField(node: Node): void {
   negRealFields.add(node);
+}
+export function isNegRealField(node: Node): boolean {
+  return negRealFields.has(node);
 }
 
 /** Words that read a branch cut of their operand: the principal ln inside each. */
@@ -409,7 +456,12 @@ const CUT_TEMPLATES = new Set(["sqrt", "ln", "pow", "artanh", "arcosh", "logBase
  * field in lowerBank (stamped Im −0) is refused on the cut even read directly. A raw
  * gate is exp(a) − ln(b), so its b counts as a cut too.
  */
-export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank: ReadonlySet<Node> = new Set()): boolean {
+export function wordReadsAxisCut(
+  root: Node,
+  axis: ReadonlySet<Node>,
+  lowerBank: ReadonlySet<Node> = new Set(),
+  blind: ReadonlySet<Node> = new Set(),
+): boolean {
   if (axis.size === 0) return false;
   const memo = new Map<number, boolean>();
   let reads = false;
@@ -418,6 +470,11 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
     // artanh and arcosh read their own cut inside the formula (1 − x, x − 1), so
     // the field itself is not exempt there: atanh(x) at x = 3 took −iπ/2.
     if (!dep || (direct && axis.has(arg) && !lowerBank.has(arg)) || reads) return;
+    // A value computed from a field whose float cancelled has no float to read.
+    if (holds(arg, blind)) {
+      reads = true;
+      return;
+    }
     try {
       const report = evaluateReport(arg);
       const { re, im } = report.value;
@@ -436,7 +493,10 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
   const negative = (re: number): boolean => re < 0;
   /** On the imaginary axis at or past ±i, below the real axis or with a −0 real part: the gates take the other bank. */
   const imaginaryRead = (arg: Node): void => {
-    if (reads) return;
+    if (reads || holds(arg, blind)) {
+      reads = true;
+      return;
+    }
     try {
       const report = evaluateReport(arg);
       const { re, im } = report.value;
@@ -452,14 +512,18 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
   };
   // A matched word can bind its x to a constant equal to the field (atanh(x·1) at x = 2
   // binds 2), so artanh, arcosh and arctan ask whether the field is in the whole word.
-  const held = new Map<number, boolean>();
-  const holdsField = (node: Node): boolean => {
-    const known = held.get(node.id);
+  const held = new Map<ReadonlySet<Node>, Map<number, boolean>>();
+  const holds = (node: Node, set: ReadonlySet<Node>): boolean => {
+    if (set.size === 0) return false;
+    let memoOf = held.get(set);
+    if (!memoOf) held.set(set, (memoOf = new Map()));
+    const known = memoOf.get(node.id);
     if (known !== undefined) return known;
-    const found = axis.has(node) || (node.type === "eml" && (holdsField(node.a) || holdsField(node.b)));
-    held.set(node.id, found);
+    const found = set.has(node) || (node.type === "eml" && (holds(node.a, set) || holds(node.b, set)));
+    memoOf.set(node.id, found);
     return found;
   };
+  const holdsField = (node: Node): boolean => holds(node, axis);
   const go = (node: Node): boolean => {
     const hit = memo.get(node.id);
     if (hit !== undefined) return hit;

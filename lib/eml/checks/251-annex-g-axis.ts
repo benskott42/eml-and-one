@@ -1,10 +1,11 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
-import { pressUnary } from "../../../components/calculator/operands";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
-import { nodeFromRpn, type Node, V } from "../node";
+import { signStamped } from "../library";
+import { isolateCircuit, nodeFromRpn, type Node, V } from "../node";
 import { compileExpression } from "../parse";
 import { pressPreviewForNode } from "../presses";
 import { reportText, type ExactReport } from "../report";
@@ -58,10 +59,26 @@ const unary = (name: string, a: Entry): Entry => {
   return entry(p.node, name, "exact", a.bound, a.boundNodes, a.skipAgreement, p.target);
 };
 
+const push = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+const binary = (name: string, a: Entry, b: Entry): Entry => {
+  const p = pressBinary(name, a, b);
+  return entry(p.node, name, "exact", p.bound, p.boundNodes, p.skipAgreement, p.target);
+};
+
 function keysUnary(op: string, x: string): { app: string; wire: string } {
   const item = unary(op, load(x));
   return routes(item.target ?? item.node);
 }
+
+/** Rows pushed and pressed inside one circuit, as the route sweep does. */
+const keyed = (build: () => Entry): { app: string; wire: string } => {
+  const item = isolateCircuit(build);
+  return routes(item.target ?? item.node);
+};
+const imagZeroKey = (): Entry => binary("mul", push("i"), push("0"));
+/** (π ± 10^(−30))/π, pressed on the keys: it has no float range to hold a stamp. */
+const nearOne = (sign: "add" | "sub"): Entry => binary("div", binary(sign, push("pi"), binary("pow", push("10"), push("-30"))), push("pi"));
+const overLn = (num: string, arg: () => Entry): { app: string; wire: string } => keyed(() => binary("div", push(num), unary("ln", arg())));
 
 function loaded(source: string, x: string): { app: string; wire: string } {
   const rpn = variableRpnFromNode(compileExpression(source, { x: V("x") }), 100_000);
@@ -108,7 +125,7 @@ const checkModule: CheckModule = {
       ["literal i*acos(real just past 1)+1", literal("i*acos((1+exp(-50))*(1+0*i))+1"), ["1.00000000002"]],
       ["literal asinh(-4*i/2)+1", literal("asinh(-4*i/2)+1"), ["2.316957896925 − 1.570796326795i", R]],
       // Wrong bank until the sign was followed through an exact cancellation, a −0 type with no float, or a square.
-      ["literal sqrt(-((1-i)*(1+i)))", literal("sqrt(-((1-i)*(1+i)))"), ["−1.414213562373i", R]],
+      ["literal sqrt(-((1-i)*(1+i)))", literal("sqrt(-((1-i)*(1+i)))"), ["−1.414213562373i", "(0 to 477 digits) − 1.414213562373i", R]],
       ["literal ln(-((2+i)*(2-i)))", literal("ln(-((2+i)*(2-i)))"), ["1.609437912434 − 3.14159265359i", R]],
       ["literal sqrt(-acos(3)*i)", literal("sqrt(-acos(3)*i)"), ["−1.3276848926i", R]],
       ["typed sqrt(x^2) at -0+2*i", typed("sqrt(x^2)", "-0+2*i"), ["−2i", R]],
@@ -127,7 +144,7 @@ const checkModule: CheckModule = {
       ["literal asinh((-1)*((1+i)*(1+i)))", literal("asinh((-1)*((1+i)*(1+i)))"), ["−1.316957896925 − 1.570796326795i", R]],
       ["loaded atan(x) at -0-2*i", loaded("atan(x)", "-0-2*i"), "−1.570796326795 − 0.549306144334i"],
       ["loaded atanh(x*1) at 2", loaded("atanh(x*1)", "2"), ["0.549306144334 + 1.570796326795i", R]],
-      ["literal asinh(cancelled 1.0005)+1", literal("asinh(-i*((pi*10^17+1.0005)-10^17*pi))+1"), ["1.0316247060 − 1.570796326795i", R]],
+      ["literal asinh(cancelled 1.0005)+1", literal("asinh(-i*((pi*10^17+1.0005)-10^17*pi))+1"), ["1.031621459134 − 1.570796326795i", R]],
       ["literal asinh(cancelled -i)+1", literal("asinh(-i+i*((pi-exp(-50))-pi))+1"), ["1.00000000002 − 1.570796326795i", R]],
       ["literal asinh(-i-i*exp(-50))+1", literal("asinh(-i-i*exp(-50))+1"), ["1.00000000002 − 1.570796326795i", R]],
       ["literal asinh(-i-i*exp(-50))-1", literal("asinh(-i-i*exp(-50))-1"), ["−0.99999999998 − 1.570796326795i", R]],
@@ -162,6 +179,11 @@ const checkModule: CheckModule = {
       ["loaded sqrt(x) at x=-4", loaded("sqrt(x)", "-4"), "2i"],
       ["loaded ln(x) at x=-1", loaded("ln(x)", "-1"), "3.14159265359i"],
       ["loaded x+1 at x=2", loaded("x+1", "2"), "3"],
+      // A template can bind a constant equal to the field, hiding it from the cut test.
+      // A field whose float cancelled to 0, or to the wrong size.
+      ["loaded atan(-x) at a cancelled imaginary field", loaded("atan(-x)", "i*((exp(40)+3)-(exp(40)+0.5))"), ["1.570796326795 − 0.423648930194i", R]],
+      ["loaded asin(x*1) at a cancelled real field", loaded("asin(x*1)", "(exp(40)+3)-(exp(40)+0.5)"), ["1.570796326795 + 1.566799236972i", R]],
+      ["loaded atan(x) at x=i/2", loaded("atan(x)", "i/2"), "0.549306144334i"],
       // x/ln(−0) = x/(−∞ + iπ).
       ["literal 1/ln(-0)", literal("1/ln(-0)"), ["−0", R]],
       ["literal -1/ln(-0)", literal("-1/ln(-0)"), ["0", R]],
@@ -191,15 +213,98 @@ const checkModule: CheckModule = {
       ["loaded ln(x) at x=0", loaded("ln(x)", "0"), "−∞"],
       ["loaded -x at x=0", loaded("-x", "0"), "−0"],
       ["loaded x*0 at x=-2", loaded("x*0", "-2"), "−0"],
+      // On the bank of the followed zero with no cut to read, so these answer, sums included.
+      ["literal asinh(-4*i/2)", literal("asinh(-4*i/2)"), "1.316957896925 − 1.570796326795i"],
+      ["literal i*asinh(-4*i/2)+1", literal("i*asinh(-4*i/2)+1"), "2.570796326795 + 1.316957896925i"],
+      ["literal asinh(-3*i/2)+1", literal("asinh(-3*i/2)+1"), "1.962423650119 − 1.570796326795i"],
+      ["literal asinh(1/(0.5*i))-1", literal("asinh(1/(0.5*i))-1"), "0.316957896925 − 1.570796326795i"],
+      ["literal asinh(-(0+4*i)/2)+1", literal("asinh(-(0+4*i)/2)+1"), "−0.316957896925 − 1.570796326795i"],
+      ["literal asinh(-i*pi)+1", literal("asinh(-i*pi)+1"), "2.811526272461 − 1.570796326795i"],
+      ["literal asinh(acos(3))+1", literal("asinh(acos(3))+1"), "2.167638751208 − 1.570796326795i"],
+      ["literal asinh(-i*1.0005)+1", literal("asinh(-i*1.0005)+1"), "1.031621459134 − 1.570796326795i"],
+      ["literal asinh(-i*(1-exp(-50)))+1", literal("asinh(-i*(1-exp(-50)))+1"), "1 − 1.570796326775i"],
+      ["literal asinh(-0-i*(1+exp(-50)))+1", literal("asinh(-0-i*(1+exp(-50)))+1"), "0.99999999998 − 1.570796326795i"],
+      ["literal atan(-4*i/2)+1", literal("atan(-4*i/2)+1"), "2.570796326795 − 0.549306144334i"],
+      ["literal atan(-(0+i)/2)+1", literal("atan(-(0+i)/2)+1"), "1 − 0.549306144334i"],
+      ["typed atan(-x) at acosh(-0.5)", typed("atan(-x)", "acosh(-0.5)"), "−1.570796326795 − 0.51969532541i"],
+      ["typed sqrt(-3-0*i)+1", typed("sqrt(-3-0*i)+1", "1"), "1 − 1.732050807569i"],
+      ["typed i*ln(-3-0*i)+1", typed("i*ln(-3-0*i)+1", "1"), "4.14159265359 + 1.098612288668i"],
+      ["typed (-4-0*i)^0.5+1", typed("(-4-0*i)^0.5+1", "1"), "1 − 2i"],
+      // A later cut on a bank-built result is read only certified off it.
+      ["literal sqrt(sqrt(-2-0*i)^2)+1", literal("sqrt(sqrt(-2-0*i)^2)+1"), ["1 − 1.414213562373i", R]],
+      ["literal ln(sqrt(-4-0*i)^2)", literal("ln(sqrt(-4-0*i)^2)"), ["1.38629436112 − 3.14159265359i", R]],
+      ["literal (sqrt(-1-0*i)^2)^0.5", literal("(sqrt(-1-0*i)^2)^0.5"), ["−i", R]],
+      ["literal sqrt(exp(ln(-3-0*i)))", literal("sqrt(exp(ln(-3-0*i)))"), ["−1.732050807569i", R]],
+      ["typed sqrt(x^2) at sqrt(-3-0*i)", typed("sqrt(x^2)", "sqrt(-3-0*i)"), ["−1.732050807569i", R]],
+      ["literal ln(-1-0*i)", literal("ln(-1-0*i)"), "−3.14159265359i"],
+      ["typed ln(x) at x=-3-0*i", typed("ln(x)", "-3-0*i"), "1.098612288668 − 3.14159265359i"],
+      ["literal asinh(-2*i)+asinh(2*i)", literal("asinh(-2*i)+asinh(2*i)"), "2.63391579385"],
+      // A float past its range says nothing about the parts: these were the other bank.
+      ["literal asinh(-i*exp(800))+1", literal("asinh(-i*exp(800))+1"), "801.69314718056 − 1.570796326795i"],
+      ["literal atan(-i*exp(800))+1", literal("atan(-i*exp(800))+1"), "2.570796326795 − 3.667874584178×10^−348i"],
+      ["typed asinh(x*i)+1 at -exp(800)", typed("asinh(x*i)+1", "-exp(800)"), "801.69314718056 − 1.570796326795i"],
+      ["literal asinh(i^3*exp(800))+1", literal("asinh(i^3*exp(800))+1"), R],
     ];
+    // The stack keys: ln of a row i·0 had no pole sign, and x − 0·i folded to x's node.
+    const zeroI = () => binary("mul", push("0"), push("i"));
+    rows.push(
+      // First: after i·0 is pressed, the shared zero node leaves this row unread (known limitation).
+      ["keys ln((-0+2*i)^2) by x²", keyed(() => unary("ln", unary("sqr", binary("add", push("-0"), binary("mul", push("2"), push("i")))))), ["1.38629436112 − 3.14159265359i", R]],
+      ["keys 1/ln(i*0)", overLn("1", imagZeroKey), "−0"],
+      ["keys -1/ln(i*0)", overLn("-1", imagZeroKey), "0"],
+      ["keys 1/(2*ln(i*0))", keyed(() => binary("div", push("1"), binary("mul", push("2"), unary("ln", imagZeroKey())))), ["−0", R]],
+      ["keys 1/(ln(i*0)/2)", keyed(() => binary("div", push("1"), binary("div", unary("ln", imagZeroKey()), push("2")))), ["−0", R]],
+      ["literal 1/(ln(0)/2)", literal("1/(ln(0)/2)"), ["−0", R]],
+      ["literal ln(-0+0*i)", literal("ln(-0+0*i)"), R],
+      ["literal ln(i*0-0)", literal("ln(i*0-0)"), R],
+      ["keys ln(i*0-0)", keyed(() => unary("ln", binary("sub", imagZeroKey(), push("0")))), R],
+      ["keys acosh((pi-10^(-30))/pi-0*i)+1", keyed(() => binary("add", unary("arcosh", binary("sub", nearOne("sub"), zeroI())), push("1"))), ["1 − 7.978845608029×10^−16i", R]],
+      ["keys asin((pi+10^(-30))/pi-0*i)", keyed(() => unary("arcsin", binary("sub", nearOne("add"), zeroI()))), ["1.570796326795 − 7.978845608029×10^−16i", R]],
+      ["keys acos((pi+10^(-30))/pi-0*i)", keyed(() => unary("arccos", binary("sub", nearOne("add"), zeroI()))), ["7.978845608029×10^−16i", R]],
+      ["keys sqrt(-(exp(-800)+0*i))", keyed(() => unary("sqrt", unary("minus", binary("add", unary("exp", push("-800")), zeroI())))), ["−1.915169596714×10^−174i", R]],
+    );
+    // Presses one at a time, as the app makes them, on a field that is −0 in one part.
+    const field = (x: string): Entry => entry(readScalar(x, "x"), x, "exact");
+    const target = (item: Entry): { app: string; wire: string } => routes(item.target ?? item.node);
+    rows.push(
+      ["pressed sqrt(x-4) at 0-0*i", target(unary("sqrt", binary("sub", field("0-0*i"), push("4")))), ["−2i", R]],
+      ["pressed ln(x) at -0+0*i", target(unary("ln", field("-0+0*i"))), R],
+      // The quotient over a complex divisor with a zero imaginary part keeps its sign.
+      ["literal sqrt(1/(-0.25+0*i))", literal("sqrt(1/(-0.25+0*i))"), ["−2i", R]],
+      ["literal (i-i)*(-1)", literal("(i-i)*(-1)"), ["0", R]],
+      ["literal ln(-(i-i))", literal("ln(-(i-i))"), ["−∞", R]],
+      ["literal asin((0*i)-0)", literal("asin((0*i)-0)"), ["−0", R]],
+      // The x² and 1/x keys follow the zero sign as the typed x^2 and 1/x do.
+      ["keys sqrt(1/(-4+0*i))", keyed(() => unary("sqrt", unary("inv", binary("add", push("-4"), zeroI())))), ["−0.5i", R]],
+      // The power key reads its base's −0 as the √ key does.
+      ["keys (1/(-0.25+0*i))^0.5", keyed(() => binary("pow", binary("div", push("1"), binary("add", push("-0.25"), zeroI())), push("0.5"))), ["−2i", R]],
+      ["keys 1/ln((-0)^2) by x²", overLn("1", () => unary("sqr", push("-0"))), ["−0", R]],
+      ["keys ln((-4-0*i)^1)", keyed(() => unary("ln", binary("pow", binary("sub", push("-4"), zeroI()), push("1")))), ["1.38629436112 − 3.14159265359i", R]],
+    );
     // A zero sign held only in a parser stamp is not in the word, so no word is offered.
     // A keys result refused for an unknown zero sign is not offered either: loaded
     // fresh, asinh(−(0 + 2i)) read +1.3170 − iπ/2.
-    const keyed = keysUnary("arsinh", "-(0+2*i)");
+    const asinhKeyed = keysUnary("arsinh", "-(0+2*i)");
     // −(0 + 2i) is −0 − 2i, and the key press follows that sign.
-    if (keyed.app !== "−1.316957896925 − 1.570796326795i") ctx.fail("FAIL check 251 keys asinh(-(0+2*i))", keyed.app);
+    if (asinhKeyed.app !== "−1.316957896925 − 1.570796326795i") ctx.fail("FAIL check 251 keys asinh(-(0+2*i))", asinhKeyed.app);
     const keyItem = unary("arsinh", load("-(0+2*i)"));
     if (pressPreviewForNode(keyItem.node)?.copyable) ctx.fail("FAIL check 251 copyable keys asinh(-(0+2*i))");
+    // A word whose gates take the other bank, or drop a refused zero sign, is not offered.
+    for (const source of [
+      "sqrt(-3+0*i*(-1))",
+      "ln(-3+0*i*(-1))",
+      "asin(-((2*i)^2))",
+      "atanh(cosh(10^(-20)))+1",
+      "asin(ln(e+10^(-30)))+1",
+      "atanh((pi+10^(-30))/pi)+1",
+    ]) {
+      if (!signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 251 word offered", source);
+    }
+    const zeroKeys = unary("sqrt", binary("add", push("-3"), binary("mul", push("-1"), binary("mul", push("0"), push("i")))));
+    if (pressPreviewForNode(zeroKeys.node)?.copyable) ctx.fail("FAIL check 251 copyable keys sqrt(-3+(-1)*(0*i))");
+    for (const source of ["asin(2)", "atanh(3)", "asin(0.5)", "atanh(0.5)", "sqrt(-1)", "ln(-1)", "acos(2)"]) {
+      if (signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 251 word withheld", source);
+    }
     for (const [source, copyable] of [["sqrt(-3-0*i)", false], ["ln(-3-0*i)", false], ["asinh(-2*i)", false], ["asinh(-(0+2*i))", false], ["1/ln(-0)", false], ["sqrt(-3)", true], ["asinh(2)", true]] as const) {
       const preview = pressPreviewForNode(compileExpression(source, {}));
       if ((preview?.copyable ?? false) !== copyable) ctx.fail("FAIL check 251 copyable", source, preview?.copyable, "want", copyable);

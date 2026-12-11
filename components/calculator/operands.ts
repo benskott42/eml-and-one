@@ -119,7 +119,12 @@ function press(name: string, args: Node[]): Node {
     // arcsin and arccos read the row's imaginary zero, or refuse the press (parse.ts keyArgument).
     const read = args.length === 1 ? keyArgument(name, a) : a;
     if (!read) return refusedKey();
-    const built = name === "eml" ? E(a, b) : args.length === 1 ? applyUnaryNode(name, read) : applyBinaryNode(name, a, b);
+    // A power base and both of log's operands read a −0 as the ln and √ keys do.
+    const lower = (node: Node) => keyArgument("sqrt", node) ?? node;
+    const built =
+      name === "eml" ? E(a, b)
+      : args.length === 1 ? applyUnaryNode(name, read)
+      : applyBinaryNode(name, name === "pow" || name === "log" ? lower(a) : a, name === "log" ? lower(b) : b);
     return guardKey(name, args, built);
   });
 }

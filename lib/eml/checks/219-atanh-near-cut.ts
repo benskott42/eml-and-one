@@ -44,14 +44,14 @@ const ROWS: [string, string][] = [
   [`0^(ln(${NEAR}))`, "0"],
   // A float square or root that lands on a whole number is not that integer.
   // sqr(3.3166247903553998) is 11 in float64 and −3.26×10^(−16) off it.
-  // sqrt(4.0000000000000001) is 2 in float64; the imaginary bound is the untagged root.
+  // sqrt(4.0000000000000001) is 2 in float64; the digits show it is not 2.
   ["sqr(3.3166247903553998e0)-11", "−3.257916069822×10^−16"],
   // i to that square is not i^11. tagExact on tSqr makes the exponent the integer 11 and this −i.
   ["i^(sqr(3.3166247903553998e0))", "−5.117522595482×10^−16 − 0.9999999999999999999999999999999i"],
-  ["sqrt(4.0000000000000001e0)-2", "2.5×10^−17 + (0 to 476 digits)i"],
+  ["sqrt(4.0000000000000001e0)-2", "2.5×10^−17"],
   // tagReal on tSqrt stores the float root. These two are not 0.
   ["sqrt(1.0000000000000002e0)-1", "1×10^−16"],
-  ["sqrt(4.000000000000001e0)-2", "2.5×10^−16 + (0 to 476 digits)i"],
+  ["sqrt(4.000000000000001e0)-2", "2.5×10^−16"],
   // The same bank as the e^(−2000) rows, with a cancelled offset that is not that one.
   ["atanh(2+i*((pi+exp(-300))-pi))+1", "1.549306144334 + 1.570796326795i"],
   // Neighbor: the other bank, and an offset that is neither e^(−2000) nor e^(−300).

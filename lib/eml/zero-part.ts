@@ -1,0 +1,319 @@
+/**
+ * Proofs that one part of a circuit's value is exactly 0, for a printed part the ball
+ * could only bound (4i + 0.5i printed "(0 to 475 digits) + 4.5i").
+ *
+ * This reads no digits near 0. Each node's real and imaginary part is written as a
+ * polynomial with rational coefficients over atoms, each atom one definite real number:
+ * a part nothing more is known about, e^a, cos b, sin b, or 1/m. A part is proved 0
+ * only when its polynomial has no terms, so e·(−1) + 1·e cancels and e − 2.718… does not.
+ * The statements used are about what the circuit stands for: an exact point the walk
+ * already holds, a Lean-proved operation word (ball-engine.ts OP_WORDS), a built sum or
+ * difference, exp of a node, and a library meaning f(arg) with the identity of f on the
+ * real or imaginary axis. A rule that needs a sign or a size reads it from a ball that
+ * keeps away from the boundary.
+ *
+ * The answer never changes a ball, so no gate reads a zero from here.
+ */
+
+/** n/d with d > 0. */
+export type Rat = { n: bigint; d: bigint };
+/** Monomial (atom numbers, sorted, joined by ".") to its nonzero coefficient. Empty is 0. */
+export type Poly = ReadonlyMap<string, Rat>;
+/** null: nothing is said about the part. */
+export type Known = { re: Poly | null; im: Poly | null };
+
+/** What a ball proves about one part of a node, over every candidate. */
+export type PartBound = {
+  /** The exact point every candidate holds, or null. */
+  exact: Rat | null;
+  /** 1 above 0, −1 below 0, 0 when the ball does not decide. */
+  sign: -1 | 0 | 1;
+  /** False when the ball keeps away from 0, so no fact may say this part is 0. */
+  mayBeZero: boolean;
+  /** |part| ≤ 1, |part| < 1, and |part| > 1, each on the whole ball. All false when it straddles 1. */
+  leOne: boolean;
+  ltOne: boolean;
+  gtOne: boolean;
+};
+/** `imOnly`: a series shortcut, where only a 0 imaginary part may be claimed. */
+export type NodeBound = { re: PartBound; im: PartBound; imOnly?: boolean };
+
+export type Source =
+  | { op: "add" | "sub" | "mul" | "div"; a: number; b: number }
+  | { op: "neg" | "sq" | "double" | "half" | "inv" | "sqrt" | "abs"; a: number }
+  | { op: "pow"; a: number; b: number }
+  | { op: "exp" | "ln" | "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" | "asin" | "acos" | "atan" | "asinh" | "acosh" | "atanh"; a: number };
+
+const B0 = BigInt(0);
+const B1 = BigInt(1);
+const B2 = BigInt(2);
+/** A coefficient past this many bits, or a polynomial past this many terms, is not carried. */
+const BITS = 8000;
+const TERMS = 48;
+const DEGREE = 16;
+
+function gcd(a: bigint, b: bigint): bigint {
+  let x = a < B0 ? -a : a;
+  let y = b < B0 ? -b : b;
+  while (y !== B0) [x, y] = [y, x % y];
+  return x;
+}
+function rat(n: bigint, d: bigint): Rat | null {
+  if (d === B0) return null;
+  if (d < B0) [n, d] = [-n, -d];
+  const g = gcd(n, d) || B1;
+  n /= g;
+  d /= g;
+  return n.toString(2).length > BITS || d.toString(2).length > BITS ? null : { n, d };
+}
+
+const ZERO: Poly = new Map();
+const constant = (r: Rat): Poly => (r.n === B0 ? ZERO : new Map([["", r]]));
+const ONE = constant({ n: B1, d: B1 });
+const isZero = (p: Poly | null): boolean => p !== null && p.size === 0;
+/** The rational a polynomial is, or null when it has an atom. */
+function value(p: Poly | null): Rat | null {
+  if (!p || p.size > 1) return null;
+  if (p.size === 0) return { n: B0, d: B1 };
+  return p.get("") ?? null;
+}
+
+function add(a: Poly | null, b: Poly | null): Poly | null {
+  if (!a || !b) return null;
+  const out = new Map(a);
+  for (const [m, c] of b) {
+    const had = out.get(m);
+    const sum = had ? rat(had.n * c.d + c.n * had.d, had.d * c.d) : c;
+    if (!sum) return null;
+    if (sum.n === B0) out.delete(m);
+    else out.set(m, sum);
+  }
+  return out.size > TERMS ? null : out;
+}
+const neg = (a: Poly | null): Poly | null => (a ? new Map([...a].map(([m, c]) => [m, { n: -c.n, d: c.d }])) : null);
+
+/** 0 times a finite part is 0, whatever the other part is. */
+function mul(a: Poly | null, b: Poly | null): Poly | null {
+  if (isZero(a) || isZero(b)) return ZERO;
+  if (!a || !b || a.size * b.size > 4 * TERMS) return null;
+  let out: Poly | null = ZERO;
+  for (const [ma, ca] of a) {
+    for (const [mb, cb] of b) {
+      const atoms = [...(ma ? ma.split(".") : []), ...(mb ? mb.split(".") : [])];
+      if (atoms.length > DEGREE) return null;
+      const c = rat(ca.n * cb.n, ca.d * cb.d);
+      if (!c) return null;
+      out = add(out, new Map([[atoms.sort().join("."), c]]));
+    }
+  }
+  return out;
+}
+
+const real = (re: Poly | null): Known => ({ re, im: ZERO });
+const imag = (im: Poly | null): Known => ({ re: ZERO, im });
+const NOTHING: Known = { re: null, im: null };
+
+const product = (x: Known, y: Known): Known => ({
+  re: add(mul(x.re, y.re), neg(mul(x.im, y.im))),
+  im: add(mul(x.re, y.im), mul(x.im, y.re)),
+});
+
+/** The atoms of one proof, by what each one is. */
+class Atoms {
+  private readonly ids = new Map<string, number>();
+  atom(name: string): Poly {
+    let id = this.ids.get(name);
+    if (id === undefined) {
+      id = this.ids.size;
+      this.ids.set(name, id);
+    }
+    return new Map([[String(id), { n: B1, d: B1 }]]);
+  }
+  /** A polynomial as text, and whether it was negated to put a positive coefficient first. */
+  private canon(p: Poly): { text: string; negated: boolean } {
+    const keys = [...p.keys()].sort();
+    const negated = (p.get(keys[0] as string) as Rat).n < B0;
+    return { text: keys.map((m) => `${m}:${negated ? -(p.get(m) as Rat).n : (p.get(m) as Rat).n}/${(p.get(m) as Rat).d}`).join(";"), negated };
+  }
+  /** x / y for a finite quotient: a part of x·conj(y) that is 0 stays 0 over |y|². */
+  quotient(x: Known, y: Known): Known {
+    const num = product(x, { re: y.re, im: neg(y.im) });
+    const m = add(mul(y.re, y.re), mul(y.im, y.im));
+    const r = value(m);
+    const inverse = !m || m.size === 0 ? null : r ? constant({ n: r.d, d: r.n }) : this.atom(`inv ${this.canon(m).text}`);
+    const over = (p: Poly | null): Poly | null => (isZero(p) ? ZERO : mul(p, inverse));
+    return { re: over(num.re), im: over(num.im) };
+  }
+  /** e^(a + bi) = e^a·cos b + i·e^a·sin b, with cos even and sin odd. */
+  exp(x: Known): Known {
+    const e = !x.re ? null : x.re.size === 0 ? ONE : this.atom(`exp ${[this.canon(x.re)].map((c) => (c.negated ? "-" : "") + c.text).join("")}`);
+    if (!x.im) return NOTHING;
+    if (x.im.size === 0) return real(e);
+    const b = this.canon(x.im);
+    const sin = this.atom(`sin ${b.text}`);
+    return { re: mul(e, this.atom(`cos ${b.text}`)), im: mul(e, b.negated ? neg(sin) : sin) };
+  }
+
+  power(x: Known, bx: NodeBound, y: Known): Known {
+    if (!isZero(y.im)) return NOTHING;
+    const nonzero = bx.re.sign !== 0 || bx.im.sign !== 0;
+    const e = value(y.re);
+    if (e && e.d === B1 && nonzero) {
+      const size = e.n < B0 ? -e.n : e.n;
+      // A small integer power is the product, which keeps 10^(−20) the rational it is.
+      if (size <= BigInt(1000)) {
+        let out: Known = real(ONE);
+        let base = x;
+        for (let k = size; k > B0; k >>= B1) {
+          if (k & B1) out = product(out, base);
+          if (k > B1) base = product(base, base);
+        }
+        const got = e.n < B0 ? this.quotient(real(ONE), out) : out;
+        if (got.re || got.im) return got;
+      }
+      if (isZero(x.im)) return real(null);
+      if (isZero(x.re)) return size % B2 === B0 ? real(null) : imag(null);
+      return NOTHING;
+    }
+    // x^y of a positive real x and a real y is real, whatever y's value.
+    if (isZero(x.im) && bx.re.sign === 1) return real(null);
+    // A negative real to a half-integer: |x|^y·e^(±iπy), on either bank, is imaginary.
+    if (e && e.d === B2 && isZero(x.im) && bx.re.sign === -1) return imag(null);
+    return NOTHING;
+  }
+}
+
+function fn(op: Source["op"], x: Known, b: NodeBound): Known {
+  const onReal = isZero(x.im);
+  const onImag = isZero(x.re);
+  switch (op) {
+    case "abs":
+      return real(null);
+    case "sin":
+    case "sinh":
+    case "tan":
+    case "tanh":
+      return { re: onImag ? ZERO : null, im: onReal ? ZERO : null };
+    case "cos":
+    case "cosh":
+      return onReal || onImag ? real(null) : NOTHING;
+    case "ln":
+      return onReal && b.re.sign === 1 ? real(null) : NOTHING;
+    case "sqrt":
+      return onReal && b.re.sign === 1 ? real(null) : onReal && b.re.sign === -1 ? imag(null) : NOTHING;
+    case "asin":
+      // asin(iy) = i·asinh y.
+      return onReal && b.re.leOne ? real(null) : onImag ? imag(null) : NOTHING;
+    case "acos":
+      // acos x for x > 1 is ∓i·acosh x on the two banks. Below −1 its real part is π.
+      return onReal && b.re.leOne ? real(null) : onReal && b.re.sign === 1 && b.re.gtOne ? imag(null) : NOTHING;
+    case "atan":
+      // atan(iy) = i·artanh y inside (−1, 1). Past ±i its real part is ±π/2.
+      return onReal ? real(null) : onImag && b.im.ltOne ? imag(null) : NOTHING;
+    case "asinh":
+      return onReal ? real(null) : onImag && b.im.leOne ? imag(null) : NOTHING;
+    case "acosh":
+      // acosh x = ±i·acos x on [−1, 1], and real above 1. Below −1 its imaginary part is ±π.
+      if (!onReal) return NOTHING;
+      if (b.re.ltOne) return imag(null);
+      return b.re.sign === 1 && b.re.gtOne ? real(null) : NOTHING;
+    case "atanh":
+      return onReal && b.re.ltOne ? real(null) : onImag ? imag(null) : NOTHING;
+    default:
+      return NOTHING;
+  }
+}
+
+const MAX_VISITS = 4000;
+
+/**
+ * What is known about node `root`'s parts. `bound` is null for a node whose balls are
+ * missing or not finite (nothing is claimed through it), and `sources` lists the true
+ * statements about a node's value.
+ */
+export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, sources: (n: N) => { src: Source; args: N[] }[]): Known {
+  const memo = new Map<N, Known>();
+  const atoms = new Atoms();
+  const ids = new Map<N, number>();
+  let visits = 0;
+  const walk = (n: N, depth: number): Known => {
+    const hit = memo.get(n);
+    if (hit) return hit;
+    const b = bound(n);
+    if (!b || depth > 300 || (visits += 1) > MAX_VISITS) return NOTHING;
+    const exact = (r: Rat | null) => (r ? constant(r) : null);
+    const out: Known = { re: exact(b.re.exact), im: exact(b.im.exact) };
+    // A cycle through two facts proves nothing: while a node is open it is unknown.
+    memo.set(n, NOTHING);
+    for (const { src, args } of sources(n)) {
+      if (value(out.re) && value(out.im)) break;
+      const first = args[0] as N;
+      const x = walk(first, depth + 1);
+      const bx = bound(first);
+      if (!bx) continue;
+      const second = args[1];
+      const y = second !== undefined ? walk(second, depth + 1) : NOTHING;
+      if (second !== undefined && !bound(second)) continue;
+      let got: Known;
+      switch (src.op) {
+        case "add":
+          got = { re: add(x.re, y.re), im: add(x.im, y.im) };
+          break;
+        case "sub":
+          got = { re: add(x.re, neg(y.re)), im: add(x.im, neg(y.im)) };
+          break;
+        case "mul":
+          got = product(x, y);
+          break;
+        case "div":
+          got = atoms.quotient(x, y);
+          break;
+        case "neg":
+          got = { re: neg(x.re), im: neg(x.im) };
+          break;
+        case "sq":
+          got = product(x, x);
+          break;
+        case "double":
+          got = { re: add(x.re, x.re), im: add(x.im, x.im) };
+          break;
+        case "half":
+          got = product(x, real(constant({ n: B1, d: B2 })));
+          break;
+        case "inv":
+          got = atoms.quotient(real(ONE), x);
+          break;
+        case "pow":
+          got = atoms.power(x, bx, y);
+          break;
+        case "exp":
+          got = atoms.exp(x);
+          break;
+        default:
+          got = fn(src.op, x, bx);
+      }
+      // A 0 from any statement wins. A fact the ball contradicts is dropped, not believed.
+      const take = (had: Poly | null, next: Poly | null, mayBeZero: boolean): Poly | null => {
+        if (isZero(next)) return mayBeZero ? ZERO : had;
+        return had ?? next;
+      };
+      if (b.imOnly) got = { re: null, im: isZero(got.im) ? ZERO : null };
+      out.re = take(out.re, got.re, b.re.mayBeZero);
+      out.im = take(out.im, got.im, b.im.mayBeZero);
+    }
+    // A part nothing was said about is still one definite number. Not at a series shortcut:
+    // that node stands both for its gates and for its gates plus a tail.
+    if (!b.imOnly) {
+      let id = ids.get(n);
+      if (id === undefined) {
+        id = ids.size;
+        ids.set(n, id);
+      }
+      out.re ??= atoms.atom(`re ${id}`);
+      out.im ??= atoms.atom(`im ${id}`);
+    }
+    memo.set(n, out);
+    return out;
+  };
+  return walk(root, 0);
+}

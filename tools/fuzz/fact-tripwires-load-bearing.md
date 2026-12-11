@@ -22,7 +22,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | beside-sum | beside sum | 195 | 0 | 0 | 2 | 192 | 2 |
-| built-real-sum | built real sum | 197 | 0 | 0 | 0 | 192 | 347 |
+| built-real-sum | built real sum | 196 | 1 | 0 | 0 | 192 | 347 |
 | built-real-sub | built real sub | 197 | 0 | 0 | 0 | 192 | 268 |
 | built-cos-arg | built cos arg | 197 | 0 | 0 | 0 | 192 | 2 |
 | built-exp-arg | built exp arg | 197 | 0 | 0 | 0 | 192 | 286 |
