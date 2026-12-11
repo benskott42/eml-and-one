@@ -1668,6 +1668,12 @@ const zeroExponents = new WeakSet<Node>();
 /** An even power of a nonzero real, an odd power of a positive real, or tanh of a positive real. +0 times it is the product word's 0. */
 const positiveReals = new WeakSet<Node>();
 
+/** A zero the parser followed (finite factors only): x^0 is 1 whatever the refused sign. */
+export function markZeroExponent(node: Node): Node {
+  zeroExponents.add(node);
+  return node;
+}
+
 export function isZeroExponent(node: Node): boolean {
   return zeroExponents.has(node);
 }

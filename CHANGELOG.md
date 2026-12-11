@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A real times an imaginary zero answers** (was "couldn't verify"): `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`, `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, `(-1)*(i*0)` and `i*(-0)` read `0`. By Annex G a real times an imaginary is imaginary with no promotion, so the product is a zero whatever the grouping (`cos(2)·(i·0)` is `−0i`, `(0·cos(2))/i` is `+0i`). It answers as the final result only: a sum, call or power built on it (`cos(2)*(i*0)+1`, `ln(cos(2)*(i*0))`, `1/(cos(2)*(i*0))`) still says "couldn't verify". Check 265.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.

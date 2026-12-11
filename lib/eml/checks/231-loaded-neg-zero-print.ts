@@ -95,7 +95,7 @@ const checkModule: CheckModule = {
     const promotion = "−0 re=-0 im=+0";
     for (const [route, got] of [["typed", neg.typed], ["loaded", neg.loaded], ["loaded-wire", neg.wire]] as const) {
       if (got === promotion) ctx.fail("FAIL check 231 i*(-0) promoted", route, got);
-      if (got !== "refused" && got !== "−0 re=+0 im=-0") ctx.fail("FAIL check 231 i*(-0)", route, got);
+      if (got !== "refused" && got !== "−0 re=+0 im=-0" && got !== "0 re=+0 im=-0") ctx.fail("FAIL check 231 i*(-0)", route, got);
     }
 
     // 0−x and (−x)+0 are not the negation word. At +0 they are +0, and off zero
