@@ -176,6 +176,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
 - A loaded `arctan` of a computed value on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
 - A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
+- A loaded word whose own constant is the field's circuit that reads a cut at a value computed from the field (loaded `asin(x·1)` and `asin(x·2)` at `x = 2`). The walk cannot tell the constant from the field, so the word is read again with the field set apart; that second reading also refuses a few correct values that were not refused before (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`, `sqrt(x·1)` at `x = −1`), as it already did for the same words at `x = 2`.
+- A cut on an integer power of a value with a `±0i` part: `ln((−e^(−50) − 0·i)^3)` followed the upper bank before. The power is followed one factor at a time and the cut reads the sign that gives (a cube of `−0i` is `−0i`, a square is `+0i`); where that does not settle it, the press is refused.
 - `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
@@ -187,11 +189,9 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A negative infinity with `−0i` reads the upper bank: `ln(−∞ − 0·i)` shows `∞ + πi`, `sqrt(−∞ − 0·i)` shows `∞i`.
 - A quotient by an imaginary infinity loses the sign of its zero: `sqrt(1/(i·∞) − 4)` shows `2i`.
 - `1/ln(e^(−∞))` shows `0`; it is `−0`. Typed `1/ln(−sqrt(0))` does the same.
-- A cut on an odd power of a `−0i` value can read the upper bank: `ln((−e^(−50) − 0·i)^3) + 1`.
 - Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
-- A loaded `asin(x·1)` at `x = 2` reads the other bank (a constant in the word equals the field, so the field is not seen on the cut; loaded `asin(x)` is refused).
-- A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
-- On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank; in a fresh session it is refused.
+
+A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 
 Some readings still print a real value with an imaginary bound (`1.5574… + (0 to 475 digits)i` for a loaded `tan(x)` at `x = 1`), which is not wrong but says less than it could. The proofs behind check 252 do not use cos² + sin² = 1, |e^(iθ)| = 1, and in a loaded word, which carries no function names, they read only the arithmetic words, the `ln` word and exponentials.
 

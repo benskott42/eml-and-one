@@ -461,6 +461,7 @@ export function wordReadsAxisCut(
   axis: ReadonlySet<Node>,
   lowerBank: ReadonlySet<Node> = new Set(),
   blind: ReadonlySet<Node> = new Set(),
+  hidden: { value: boolean } = { value: false },
 ): boolean {
   if (axis.size === 0) return false;
   const memo = new Map<number, boolean>();
@@ -524,11 +525,15 @@ export function wordReadsAxisCut(
     return found;
   };
   const holdsField = (node: Node): boolean => holds(node, axis);
+  const reached = new Set<Node>();
   const go = (node: Node): boolean => {
     const hit = memo.get(node.id);
     if (hit !== undefined) return hit;
     let dep = false;
-    if (axis.has(node)) dep = true;
+    if (axis.has(node)) {
+      dep = true;
+      reached.add(node);
+    }
     else if (node.type === "eml") {
       const gates = treeGates(node);
       let matched: { name: string; x: Node; y?: Node } | null = null;
@@ -563,6 +568,10 @@ export function wordReadsAxisCut(
     return dep;
   };
   go(root);
+  // A field the word holds but the walk never met is a node inside a matched shape: the word
+  // has a constant equal to the field (the 2 in asin(x·1) at x = 2), and which one a template
+  // took as its operand is a matter of how the shape was split.
+  for (const f of axis) if (!reached.has(f) && holds(root, new Set([f]))) hidden.value = true;
   return reads;
 }
 

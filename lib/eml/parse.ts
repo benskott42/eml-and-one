@@ -1061,6 +1061,10 @@ function sameTyped(a: Typed, b: Typed): boolean {
 
 function noteKeyType(node: Node, t: Typed): void {
   if (t.t === "free") return;
+  // A leaf that is not a complex zero is one shared node (the −0 that 1/ln(i·0) pushes is the −0 a later
+  // key reads): the type of the press that made it is not the node's, and a later press of the same
+  // value read it. The result then depended on what was pressed before.
+  if (node.type === "input" && !isComplexZero(node)) return;
   const prev = keyTypes.get(node);
   keyTypes.set(node, prev === undefined || (prev !== "conflict" && sameTyped(prev, t)) ? t : "conflict");
 }
@@ -1213,9 +1217,13 @@ function typedHere(ast: Ast, node: Node): Typed {
   if (power && provenInteger(power) === BigInt(1)) return refineTyped(a, node);
   // A square is followed as z·z where that lands on a real or on a zero side: i^2·3 is
   // the real −3, and (−0 + 2i)^2 is −4 − 0i.
-  if (r && r.k === "n" && foldedNodes.get(r) && provenInteger(foldedNodes.get(r) as Node) === BigInt(2) && a.t !== "R") {
-    const squared = cancelledZeros(mulTyped(a, a), ast, [a]);
-    if (squared.t === "R" || (squared.t === "C" && (squared.im === "+0" || squared.im === "-0"))) return refineTyped(squared, node);
+  // A cube and the higher powers go one factor at a time (z^3 = z·z^2): (−a − 0i)^3 is −0
+  // below the axis, where the power word's float has noise and no zero to read.
+  const wholePower = r && r.k === "n" && foldedNodes.get(r) ? provenInteger(foldedNodes.get(r) as Node) : undefined;
+  if (wholePower !== undefined && wholePower >= BigInt(2) && wholePower <= BigInt(64) && a.t !== "R") {
+    let powered = cancelledZeros(mulTyped(a, a), ast, [a]);
+    for (let k = 2; k < Number(wholePower); k += 1) powered = cancelledZeros(mulTyped(powered, a), ast, [a]);
+    if (powered.t === "R" || (powered.t === "C" && (powered.im === "+0" || powered.im === "-0"))) return refineTyped(powered, node);
   }
   const bounds = base ? realBounds(base) : null;
   const exponent = foldedNodes.get(r);

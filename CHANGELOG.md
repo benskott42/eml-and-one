@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A cut on a cube or other integer power of a `−0i` value** (wrong in 1.3.0): `ln((−e^(−50) − 0·i)^3) + 1` showed `−149 + πi`; the cube is `−e^(−150) − 0i`, so it is refused. Powers up to 64 are followed one factor at a time.
+- **A loaded word whose constant is the field's own node** (wrong in 1.3.0): loaded `asin(x·1)` at `x = 2` showed `1.5708 − 1.3170i` (`casin(2 + 0i)` is `1.5708 + 1.3170i`), as did `asin(x·2)` at `x = 2`; they are refused. The field is read again as a leaf of its own. A few correct values are refused as a result (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`).
+- **The keys no longer depend on what was pressed before** (wrong in 1.3.0): after `1/ln(i·0)`, `ln((−0 + 2·i)²)` read `ln 4 + πi`; it is refused, as in a fresh session. A shared leaf such as the −0 a quotient pushes no longer keeps the type of the press that made it.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.
