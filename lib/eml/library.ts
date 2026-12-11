@@ -3004,6 +3004,16 @@ function provenAboveOne(t: Node): boolean {
   return false;
 }
 
+/** A real t that is certainly not past 1. */
+function provenAtMostOne(t: Node): boolean {
+  const rational = exactRationalOf(t);
+  if (rational) return rational.n <= rational.d;
+  const f = factsOf(t).builtFrom;
+  if (f?.onePlus && realAxisSign(f.onePlus) === -1) return true;
+  if (f?.oneMinus && realAxisSign(f.oneMinus) === 1) return true;
+  return !!f?.expArg && realAxisSign(f.expArg) === -1;
+}
+
 function provenBelowNegOne(t: Node): boolean {
   const base = cutUnwrapped.get(t) ?? t;
   if (provenImagSign(base) !== 0) return false;
@@ -3037,7 +3047,7 @@ function sqrtOneMinus(t: Node): Node {
   if (re && re.hi < 1 && rawSubtrahendOk(base)) return tSqrt(naiveSub(ONE, base));
   // Real, and too close to 1 to prove a side: −i·√(t − 1) is √(1 − t) on both sides
   // of 1 for Im +0. √(−1·(t − 1)) took the other bank just past 1, and a sum read it.
-  if (side === 0 && re && re.lo > 0.999 && re.hi >= 1) return tMul(tNeg(tI()), tSqrt(naiveSub(base, ONE)));
+  if (side === 0 && re && re.lo > 0.999 && re.hi >= 1 && !provenAtMostOne(base)) return tMul(tNeg(tI()), tSqrt(naiveSub(base, ONE)));
   return tSqrt(rawMul(tMinusOne(), naiveSub(base, ONE)));
 }
 
