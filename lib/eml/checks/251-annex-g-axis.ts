@@ -1,9 +1,10 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
-import { pressUnary } from "../../../components/calculator/operands";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
+import { signStamped } from "../library";
 import { nodeFromRpn, type Node, V } from "../node";
 import { compileExpression } from "../parse";
 import { pressPreviewForNode } from "../presses";
@@ -56,6 +57,12 @@ const load = (x: string): Entry => entry(nodeFromRpn(["x"]), "x", "exact", {}, {
 const unary = (name: string, a: Entry): Entry => {
   const p = pressUnary(name, a);
   return entry(p.node, name, "exact", a.bound, a.boundNodes, a.skipAgreement, p.target);
+};
+
+const push = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+const binary = (name: string, a: Entry, b: Entry): Entry => {
+  const p = pressBinary(name, a, b);
+  return entry(p.node, name, "exact", p.bound, p.boundNodes, p.skipAgreement, p.target);
 };
 
 function keysUnary(op: string, x: string): { app: string; wire: string } {
@@ -162,6 +169,13 @@ const checkModule: CheckModule = {
       ["loaded sqrt(x) at x=-4", loaded("sqrt(x)", "-4"), "2i"],
       ["loaded ln(x) at x=-1", loaded("ln(x)", "-1"), "3.14159265359i"],
       ["loaded x+1 at x=2", loaded("x+1", "2"), "3"],
+      // A template can bind a constant equal to the field, hiding it from the cut test.
+      ["loaded asin(x*1) at x=2", loaded("asin(x*1)", "2"), ["1.570796326795 + 1.316957896925i", R]],
+      ["loaded asin(x*1)+1 at x=2", loaded("asin(x*1)+1", "2"), ["2.570796326795 + 1.316957896925i", R]],
+      // A field whose float cancelled to 0, or to the wrong size.
+      ["loaded atan(-x) at a cancelled imaginary field", loaded("atan(-x)", "i*((exp(40)+3)-(exp(40)+0.5))"), ["1.570796326795 − 0.423648930194i", R]],
+      ["loaded asin(x*1) at a cancelled real field", loaded("asin(x*1)", "(exp(40)+3)-(exp(40)+0.5)"), ["1.570796326795 + 1.566799236972i", R]],
+      ["loaded atan(x) at x=i/2", loaded("atan(x)", "i/2"), "0.549306144334i"],
       // x/ln(−0) = x/(−∞ + iπ).
       ["literal 1/ln(-0)", literal("1/ln(-0)"), ["−0", R]],
       ["literal -1/ln(-0)", literal("-1/ln(-0)"), ["0", R]],
@@ -200,6 +214,22 @@ const checkModule: CheckModule = {
     if (keyed.app !== "−1.316957896925 − 1.570796326795i") ctx.fail("FAIL check 251 keys asinh(-(0+2*i))", keyed.app);
     const keyItem = unary("arsinh", load("-(0+2*i)"));
     if (pressPreviewForNode(keyItem.node)?.copyable) ctx.fail("FAIL check 251 copyable keys asinh(-(0+2*i))");
+    // A word whose gates take the other bank, or drop a refused zero sign, is not offered.
+    for (const source of [
+      "sqrt(-3+0*i*(-1))",
+      "ln(-3+0*i*(-1))",
+      "asin(-((2*i)^2))",
+      "atanh(cosh(10^(-20)))+1",
+      "asin(ln(e+10^(-30)))+1",
+      "atanh((pi+10^(-30))/pi)+1",
+    ]) {
+      if (!signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 251 word offered", source);
+    }
+    const zeroKeys = unary("sqrt", binary("add", push("-3"), binary("mul", push("-1"), binary("mul", push("0"), push("i")))));
+    if (pressPreviewForNode(zeroKeys.node)?.copyable) ctx.fail("FAIL check 251 copyable keys sqrt(-3+(-1)*(0*i))");
+    for (const source of ["asin(2)", "atanh(3)", "asin(0.5)", "atanh(0.5)", "sqrt(-1)", "ln(-1)", "acos(2)"]) {
+      if (signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 251 word withheld", source);
+    }
     for (const [source, copyable] of [["sqrt(-3-0*i)", false], ["ln(-3-0*i)", false], ["asinh(-2*i)", false], ["asinh(-(0+2*i))", false], ["1/ln(-0)", false], ["sqrt(-3)", true], ["asinh(2)", true]] as const) {
       const preview = pressPreviewForNode(compileExpression(source, {}));
       if ((preview?.copyable ?? false) !== copyable) ctx.fail("FAIL check 251 copyable", source, preview?.copyable, "want", copyable);

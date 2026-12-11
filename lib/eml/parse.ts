@@ -62,11 +62,13 @@ import {
   isComplexAxis,
   readingOf,
   noteAxisReal,
+  refusedForSign,
+  signStamped,
 } from "./library";
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign } from "./facts";
+import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, terminalZeroSign, dependsOnUnverified } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -748,6 +750,9 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const typed = typedHere(ast, kept);
   const pushed = ast.k === "call" ? kept : stampLeaving(typed, kept);
   noteKeyType(pushed, typed);
+  // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
+  // square root loads as the certified upper bank. Its word is not offered either.
+  if ((isUnverified(pushed) || dependsOnUnverified(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
   const exact = gaussianOfAst(ast);
   if (exact) nodeGaussian.set(pushed, exact);
   return pushed;

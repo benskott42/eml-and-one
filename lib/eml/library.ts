@@ -1005,7 +1005,22 @@ function holdsAngledLn(root: Node, cap = 200_000): boolean {
 
 /** Results refused because a zero's sign was unknown: their gates read one sign anyway. */
 const signRefused = new WeakSet<Node>();
-function refusedForSign(node: Node): Node {
+/** An arcsin or artanh formula picked with no proof of which side of the cut at ±1 its argument is on. */
+const bankUnproved = new WeakMap<Node, { arg: Node; negativeAgrees: boolean }>();
+/**
+ * Such a formula is right in the typed circuit, whose note the ball reads, but its
+ * gates alone take one bank: asin(ln(e + 10^(−30))) copied as a word read the other.
+ * A float well inside (−1, 1), or well off the real axis, is not on the cut.
+ */
+function mayReadOtherBank(node: Node): boolean {
+  const open = bankUnproved.get(node);
+  if (!open || hasVar(open.arg)) return false;
+  const v = readingOf(open.arg);
+  if (!v || Number.isNaN(v.re) || Number.isNaN(v.im)) return true;
+  if (Math.abs(v.im) > Math.abs(v.re) * 1e-9) return false;
+  return (open.negativeAgrees ? v.re : Math.abs(v.re)) >= 1 - 1e-9;
+}
+export function refusedForSign(node: Node): Node {
   signRefused.add(node);
   return node;
 }
@@ -1017,6 +1032,9 @@ function refusedForSign(node: Node): Node {
  * for sqrt(−3). A result refused for an unknown zero sign (asinh on the axis,
  * x/ln(−0)) is the same: its word, loaded fresh, reads one bank. Such a word is not
  * offered (presses.ts).
+ *
+ * So is the word of a circuit holding a formula whose bank only the typed circuit
+ * knows (mayReadOtherBank).
  */
 export function signStamped(root: Node): boolean {
   const seen = new Set<number>();
@@ -1026,7 +1044,7 @@ export function signStamped(root: Node): boolean {
     if (seen.has(n.id)) continue;
     seen.add(n.id);
     const stamp = cutImagOf(n);
-    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n)) return true;
+    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n)) return true;
     if (n.type === "eml") stack.push(n.a, n.b);
   }
   return false;
@@ -1643,7 +1661,7 @@ export function productOf(parts: Node[]): Node {
   const nonReal = parts.some((part) => definitelyNonReal(part));
   if (parts.length >= 3 && zero && nonReal) {
     if (positiveZeroProduct(parts)) return tZero();
-    const node = markUnverified(rawProduct(parts));
+    const node = refusedForSign(markUnverified(rawProduct(parts)));
     if (parts.every((part) => certifiedZeroSign(part) !== null || provenFinite(part))) zeroExponents.add(node);
     return node;
   }
@@ -1729,11 +1747,11 @@ function tMulBuild(a: Node, b: Node): Node {
     if (recorded !== undefined) return zSign === recorded ? tZero() : negativeZero();
     if (positiveReals.has(other)) {
       // Literal +0 uses the product word. A computed zero, or −0, stays unverified.
-      if (zSign === -1 || !literalPositiveZero(zeroNode)) return refuseZeroProduct(a, b, other);
+      if (zSign === -1 || !literalPositiveZero(zeroNode)) return refusedForSign(refuseZeroProduct(a, b, other));
     } else if (other.type !== "var") {
       // A computed +0 times a pure imaginary factor is not the integer 0·i that
       // cos(0) needs. (0.1+0.2−0.3)·7 is a real factor and keeps its sign.
-      if (zSign === 1 && !literalPositiveZero(zeroNode) && pureImagFactor(other)) return refuseZeroProduct(a, b, other);
+      if (zSign === 1 && !literalPositiveZero(zeroNode) && pureImagFactor(other)) return refusedForSign(refuseZeroProduct(a, b, other));
       // +0 times a certified positive real, a cap-erased tiny, or a pure
       // imaginary factor. cos(0) multiplies 0 by i and needs that +0.
       if (sign === 1 && zSign === 1 && (factorIsReal(other) || pureImagFactor(other))) return tZero();
@@ -1747,13 +1765,13 @@ function tMulBuild(a: Node, b: Node): Node {
         // float reading. The enclosure is still a positive real, so 0 times it is +0.
         const q = quotientFactorSign(other);
         if (q !== null) return terminalZero(a, b, other, zSign === q ? 1 : -1);
-        return refuseZeroProduct(a, b, other);
+        return refusedForSign(refuseZeroProduct(a, b, other));
       }
       // sign(0·a) = sign(a) for a certified real.
       if (sign !== null) return zSign === sign ? tZero() : negativeZero();
       // realFactorSign is null. The enclosure does not decide the sign, whether
       // or not the factor is proven finite. The product word would print a zero.
-      return refuseZeroProduct(a, b, other);
+      return refusedForSign(refuseZeroProduct(a, b, other));
     }
   }
   // Carry the angle. Two infinities add their quarter turns. A factor off an
@@ -3162,12 +3180,19 @@ export function tArcsin(t: Node): Node {
   const rad = tMul(sqrtOneMinus(t), sqrtOnePlus(t));
   const it = tMul(tI(), base);
   const upper = side === -1 || (side === 0 && !!re && re.lo >= 0 && !above);
+  // Off the real axis the sign of the imaginary part picks the bank, and x past 1 or a
+  // negative x was proved above. Anything else may be a real past 1 in either formula.
+  const proved = side === 1 || side === -1 || above || (side === 0 && !!re && re.hi < 0) || provenAtMostOne(t);
+  const open = (out: Node): Node => {
+    if (!proved) bankUnproved.set(out, { arg: base, negativeAgrees: side === 0 });
+    return out;
+  };
   if (lower) return noteFn(noteInvMeaning(noteRealImage(tMul(tI(), tLn(tSub(rad, it))), t, Math.asin, 2), "asin", t), "asin", t);
-  if (upper) return noteFn(noteInvMeaning(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t), "asin", t);
+  if (upper) return open(noteFn(noteInvMeaning(noteRealImage(tMul(tNeg(tI()), tLn(tAdd(it, rad))), t, Math.asin, 2), "asin", t), "asin", t));
   const lnP = tLn(tAdd(it, rad));
   const z = tAdd(lnP, tMul(integerNode(10), tI()));
   const sigma = tDiv(tSqrt(tSqr(z)), z);
-  return noteFn(noteInvMeaning(noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2), "asin", t), "asin", t);
+  return open(noteFn(noteInvMeaning(noteRealImage(tMul(tMul(tNeg(tI()), sigma), tLn(tAdd(tMul(sigma, it), rad))), t, Math.asin, 2), "asin", t), "asin", t));
 }
 
 /** −i·Log(z + i·√(1 − z)·√(1 + z)), for z next to 1, where it does not cancel. */
@@ -3464,8 +3489,11 @@ function tArtanhClosed(t: Node, bank: "annexG" | "mpmath" = "annexG"): Node {
     if (provenAboveOne(t)) return noteFn(artanhAboveOne(base, imagSign, t), "atanh", t);
     if (provenBelowNegOne(t)) return noteFn(artanhBelowNegOne(base, imagSign, t), "atanh", t);
   }
-  // Log(√(1+z) / √(1−z)) with the principal √ and Log.
-  return noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, base)), tSqrt(tSub(ONE, base)))), "atanh", t), "atanh", t);
+  // Log(√(1+z) / √(1−z)) with the principal √ and Log. A real past 1 reads −iπ/2
+  // there, and a real below −1 reads Annex G's +iπ/2.
+  const out = noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, base)), tSqrt(tSub(ONE, base)))), "atanh", t), "atanh", t);
+  if (side !== 1 && side !== -1 && !provenAtMostOne(t)) bankUnproved.set(out, { arg: base, negativeAgrees: side === 0 });
+  return out;
 }
 
 export function tArtanh(t: Node): Node {
