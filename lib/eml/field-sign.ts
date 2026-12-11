@@ -441,7 +441,11 @@ export function wordReadsAxisCut(root: Node, axis: ReadonlySet<Node>, lowerBank:
       const report = evaluateReport(arg);
       const { re, im } = report.value;
       if (report.unverified || Number.isNaN(re) || Number.isNaN(im)) reads = true;
-      else if (Math.abs(re) <= Math.abs(im) * 1e-9 && (im <= -0.999999999 || (im >= 0.999999999 && [...axis].some((f) => negRealFields.has(f))))) reads = true;
+      else if (Math.abs(re) <= Math.abs(im) * 1e-9) {
+        // A −0 real part read on the field itself is the side the gates take.
+        if (im <= -0.999999999) reads = !negRealFields.has(arg);
+        else if (im >= 0.999999999) reads = [...axis].some((f) => negRealFields.has(f));
+      }
     } catch {
       reads = true;
     }

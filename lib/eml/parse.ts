@@ -1075,10 +1075,15 @@ function gaussianOfAst(ast: Ast): Gaussian | null {
   return value;
 }
 
-/** A sum of nonzeros that cancels exactly is +0: 1 − 1 in (1 − i)·(1 + i), which no float range shows. */
-function cancelledZeros(t: Typed, ast: Ast): Typed {
-  const x = (s: PartSign): boolean => s === "x";
-  if (t.t === "free" || !((t.t !== "I" && x(t.re)) || (t.t !== "R" && x(t.im)))) return t;
+const cancels = (t: Typed): boolean => t.t !== "free" && ((t.t !== "I" && t.re === "x") || (t.t !== "R" && t.im === "x"));
+
+/**
+ * A sum of nonzeros that cancels exactly is +0: 1 − 1 in (1 − i)·(1 + i), which no
+ * float range shows. Only at the operation that cancels: an operand that already
+ * holds an unsettled zero keeps it, since a later factor can turn that zero to −0.
+ */
+function cancelledZeros(t: Typed, ast: Ast, operands: readonly Typed[]): Typed {
+  if (t.t === "free" || !cancels(t) || operands.some(cancels)) return t;
   const g = gaussianOfAst(ast);
   if (!g) return t;
   const part = (s: PartSign, p: "re" | "im"): PartSign => (s === "x" && g[p].n === BigInt(0) ? "+0" : s);
@@ -1087,16 +1092,40 @@ function cancelledZeros(t: Typed, ast: Ast): Typed {
   return { t: "C", re: part(t.re, "re"), im: part(t.im, "im") };
 }
 
+/**
+ * A chain of + or · typed in the grouping the user wrote, one operation at a time:
+ * (1 + i)·(1 + i)·(−1) settles the +0 real part before the −1 makes it −0.
+ */
+function chainTyped(root: Ast, kind: "+" | "*"): Typed {
+  const done = new Map<Ast, Typed>();
+  const stack: Ast[] = [root];
+  while (stack.length) {
+    const ast = stack[stack.length - 1] as Ast;
+    if (ast.k !== kind) {
+      done.set(ast, typedOf.get(ast) ?? FREE);
+      stack.pop();
+      continue;
+    }
+    const open = ast.args.filter((a) => !done.has(a));
+    if (open.length) {
+      stack.push(...open);
+      continue;
+    }
+    const parts = ast.args.map((a) => done.get(a) ?? FREE);
+    const joined = parts.slice(1).reduce((acc, part) => (kind === "+" ? addTyped(acc, part) : mulTyped(acc, part)), parts[0] ?? FREE);
+    done.set(ast, cancelledZeros(joined, ast, parts));
+    stack.pop();
+  }
+  return done.get(root) ?? FREE;
+}
+
 /** The type of a folded subexpression, from its operands' types (Annex G). */
 function typedHere(ast: Ast, node: Node): Typed {
   const kid = (a: Ast | undefined): Typed => (a ? (typedOf.get(a) ?? FREE) : FREE);
   if (ast.k === "n") return leafTyped(ast, node);
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
   if (ast.k === "+" || ast.k === "*") {
-    const parts = operandsOf(ast).map(kid);
-    const first = parts[0];
-    if (!first) return FREE;
-    return refineTyped(cancelledZeros(parts.slice(1).reduce((acc, part) => (ast.k === "+" ? addTyped(acc, part) : mulTyped(acc, part)), first), ast), node);
+    return refineTyped(chainTyped(ast, ast.k), node);
   }
   if (ast.k === "pre") {
     if (ast.name === "neg") return refineTyped(negTyped(kid(ast.arg)), node);
@@ -1111,14 +1140,14 @@ function typedHere(ast: Ast, node: Node): Typed {
   const [l, r] = ast.args;
   const a = kid(l);
   const b = kid(r);
-  if (ast.name === "-") return refineTyped(cancelledZeros(addTyped(a, negTyped(b)), ast), node);
-  if (ast.name === "/") return refineTyped(cancelledZeros(divTyped(a, b), ast), node);
+  if (ast.name === "-") return refineTyped(cancelledZeros(addTyped(a, negTyped(b)), ast, [a, b]), node);
+  if (ast.name === "/") return refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
   // A square is followed as z·z where that lands on a real or on a zero side: i^2·3 is
   // the real −3, and (−0 + 2i)^2 is −4 − 0i.
   if (r && r.k === "n" && foldedNodes.get(r) && provenInteger(foldedNodes.get(r) as Node) === BigInt(2) && a.t !== "R") {
-    const squared = cancelledZeros(mulTyped(a, a), ast);
+    const squared = cancelledZeros(mulTyped(a, a), ast, [a]);
     if (squared.t === "R" || (squared.t === "C" && (squared.im === "+0" || squared.im === "-0"))) return refineTyped(squared, node);
   }
   const bounds = base ? realBounds(base) : null;
