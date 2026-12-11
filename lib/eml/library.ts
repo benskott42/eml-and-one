@@ -3328,7 +3328,8 @@ export function tArsinh(t: Node): Node {
   // A real part that may be 0 but is not proven so ((−0 − 3i)/1, acos(2)·(−3)) is
   // on the cut too. The parser's type can still give its sign (2i/(−1) is
   // imaginary, real part +0); without one the value is refused.
-  const av = readingOf(t);
+  // A certified nonzero real part is off the axis, and then t is not read.
+  const av = re && (re.lo > 0 || re.hi < 0) ? null : readingOf(t);
   const avPast = !!av && Number.isFinite(av.im) && Math.abs(av.im) > 1;
   const exactAxis = !!re && re.lo === 0 && re.hi === 0;
   const mayBeAxis = !exactAxis && (re ? re.lo <= 0 && re.hi >= 0 : !!av && Math.abs(av.re) <= Math.abs(av.im) * 1e-12);
@@ -3384,7 +3385,10 @@ export function tArcosh(t: Node): Node {
     // cos 1 = 0.5403…; the float may be NaN there (acosh(−0.5)).
     const x = provenImagSign(t) === 0 ? re : null;
     const onUnit = !!x && x.lo >= -1 && x.hi < 0.54;
-    const v = readingOf(node);
+    // The result is on the axis only for an argument that may be a real in [−1, 1],
+    // and only then is it read: a float reading can cost seconds (check 208).
+    const mayBeUnit = !(re && (re.lo > 1 || re.hi < -1)) && !provenImagSign(t);
+    const v = !onUnit && mayBeUnit ? readingOf(node) : null;
     if (onUnit || (v && Number.isFinite(v.im) && Math.abs(v.im) > 1 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) {
       const wrapped = noteAxisReal(node, 1);
       if (onUnit) imagSideOf.set(wrapped, { side: "past", sign: 1 });
