@@ -227,6 +227,10 @@ function lowerBankCut(t: Node): boolean {
 }
 
 export function tLn(t: Node): Node {
+  // A +0 carrying the complex-zero mark is a copy of the 0 circuit (parse.ts
+  // keepComplexZero), and ln of the copy is not the −∞ program: a stack row's
+  // ln(i·0) had no pole sign, and 1/ln(i·0) printed 0 for −0.
+  if (isComplexZero(t) && certifiedZeroSign(t) === 1) return tLn(tZero());
   const node = tLnBuild(t);
   // A zero whose sign is not a proven +0, or −∞: the logarithm is ∞ with an angle.
   const kv = knownValue(t);
@@ -1076,6 +1080,17 @@ export function isComplexAxis(t: Node): boolean {
 }
 
 export function noteAxisReal(t: Node, sign: -1 | 1): Node {
+  const fresh = ownCopy(t);
+  axisRealZero.set(fresh, sign);
+  return fresh;
+}
+
+/**
+ * t on a node of its own (a fresh 1 times it), with no mark. A stack row whose
+ * zero sign differs from the one on t's node keeps its type beside this one
+ * (parse.ts ownRow). A reader of that sign stamps it then.
+ */
+export function ownCopy(t: Node): Node {
   const fresh = rawMul(freshOne(), t);
   const kv = knownValue(t);
   if (kv) tagExact(fresh, kv);
@@ -1084,7 +1099,6 @@ export function noteAxisReal(t: Node, sign: -1 | 1): Node {
     const range = rangeOf(t);
     if (approx && range.re && range.im) tagNear(fresh, approx, range);
   }
-  axisRealZero.set(fresh, sign);
   // The wrapper has none of t's exact facts: keep where its imaginary part lies.
   imagSideOf.set(fresh, imagSide(t));
   return fresh;
@@ -2119,6 +2133,12 @@ function tDivBuild(a: Node, b: Node): Node {
     // 2·ln(−0) and ln(−0)/2 read −∞: the angle is inside, and the quotient's sign with it.
     if (!Number.isFinite(vb.re) || !Number.isFinite(vb.im)) {
       if (holdsAngledLn(b)) return refusedForSign(markUnverified(rawDiv(a, b)));
+      // ln(0)/2 is −∞ with no recorded sign, and the quotient word printed 0 for
+      // 1/(ln(0)/2). A zero that should be negative, or of unknown sign, is refused.
+      if (!directionOf(b) && realInfinitySign(b) === null && !Number.isFinite(vb.re) && factorIsReal(a)) {
+        const sa = certifiedZeroSign(a) ?? (a.type === "one" ? 1 : realFactorSign(a));
+        if (sa === null || sa * Math.sign(vb.re) < 0) return refusedForSign(markUnverified(rawDiv(a, b)));
+      }
     }
   }
   const dirB = directionOf(b);
@@ -2476,6 +2496,8 @@ function sqrtRange(range: Range): Range | null {
 }
 
 export function tSqr(t: Node): Node {
+  // (±0)² is +0, as the typed x^2. The mul word of −0 certified no sign, and 1/ln of it printed 0.
+  if (certifiedZeroSign(t) === -1) return tZero();
   const dir = directionOf(t);
   if (dir) return rememberDirection(dir.magnitude, dir.quarter * 2);
   const node = derive("mul", applyProgram("sqr", { x: t }), t, t);

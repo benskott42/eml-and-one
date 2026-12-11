@@ -50,6 +50,7 @@ import {
   tSqrt,
   tZero,
   literalNode,
+  integerNode,
   userAdd,
   userSub,
   isUnsignedZero,
@@ -62,6 +63,7 @@ import {
   isComplexAxis,
   readingOf,
   noteAxisReal,
+  ownCopy,
 } from "./library";
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
@@ -616,8 +618,10 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     taintCount += 1;
     return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
   };
+  // i − i is the imaginary 0i on a leaf that reads as a real 0.
+  const imagZeroAt = (k: number): boolean => zero(parts[k] as Node) !== null && typedOf.get(args[k] as Ast)?.t === "I";
   if (ast.k === "*") {
-    const touched = anyTainted || parts.some((part) => nonRealFactor(part));
+    const touched = anyTainted || parts.some((part, k) => nonRealFactor(part) || imagZeroAt(k));
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
     const hasZero = outZero || parts.some((part) => zero(part) !== null);
     if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
@@ -649,7 +653,11 @@ function guardComplexZero(ast: Ast, out: Node): Node {
       }
       return positiveRealFactor(part);
     });
-    if (!plain) return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    if (!plain) {
+      // Only i − i brought us here: the product can be a shared node, so a fresh leaf is refused.
+      if (!anyTainted && !parts.some((part) => nonRealFactor(part))) return refusedLeaf();
+      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    }
     complexZeros.add(ast);
     if (parts.some((part) => unitImagFactor(part) === -1 || lowerImagFactor(part)) || args.some((arg) => negImagZeros.has(arg))) {
       negImagZeros.add(ast);
@@ -671,6 +679,18 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     complexZeros.add(ast);
     if (overI || negImagZeros.has(args[0] as Ast)) negImagZeros.add(ast);
     return overI ? tZero() : out;
+  }
+  const negReal = (a: Ast | undefined): boolean => {
+    const t = a ? typedOf.get(a) : undefined;
+    return !!t && t.t !== "free" && reOf(t) === "-0";
+  };
+  // A call on a zero whose leaf reads the wrong real sign: −(i·0) is the imaginary
+  // −0i on a −0 leaf, and i·0 − 0 is −0 + 0i on a +0 leaf. ln of the first gave
+  // +πi, and asin of the second printed 0 for −0.
+  if (ast.k === "call" && parts.length === 1 && (outZero || ast.name === "ln" || ast.name === "log")) {
+    const z = zero(parts[0] as Node);
+    // A fresh leaf: the result is often a shared program node, such as the 0 itself.
+    if ((z === -1 && imagZeroAt(0)) || (z === 1 && negReal(args[0]))) return refusedLeaf();
   }
   if (!anyTainted) return out;
   if (ast.k === "bin" && ast.name === "^") {
@@ -728,7 +748,7 @@ function keepComplexZero(ast: Ast, node: Node): Node {
 export function guardKey(name: string, args: Node[], out: Node): Node {
   const leaves: Ast[] = args.map((node) => ({ k: "n", node }));
   const [first, second] = leaves as [Ast, Ast];
-  const ast: Ast =
+  let ast: Ast =
     name === "add" ? { k: "+", args: leaves }
     : name === "mul" ? { k: "*", args: leaves }
     : name === "sub" ? { k: "bin", name: "-", args: [first, second] }
@@ -740,17 +760,46 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     guardComplexZero(leaves[k] as Ast, args[k] as Node);
     typedOf.set(leaves[k] as Ast, nodeTyped(args[k] as Node));
   }
+  // x² and 1/x are arithmetic, followed as the typed x^2 and 1/x are: as calls their
+  // rows lost the zero sign, and sqrt of 1/(−4 + 0·i) read 0.5i for −0.5i.
+  if (name === "sqr" || name === "inv") {
+    const node = name === "sqr" ? integerNode(2) : ONE;
+    const constant: Ast = { k: "n", node };
+    guardComplexZero(constant, node);
+    typedOf.set(constant, { t: "R", re: "pos" });
+    ast = name === "sqr" ? { k: "bin", name: "^", args: [first, constant] } : { k: "bin", name: "/", args: [constant, first] };
+  }
   // x^0 is 1 even when the exponent's sign was refused (foldAstBuild).
   const taken = name === "pow" && isZeroExponent(args[1] as Node) ? out : refuseFrom(args, out);
   const kept = keepComplexZero(ast, guardComplexZero(ast, taken));
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
   const typed = typedHere(ast, kept);
-  const pushed = ast.k === "call" ? kept : stampLeaving(typed, kept);
+  const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
   noteKeyType(pushed, typed);
   const exact = gaussianOfAst(ast);
   if (exact) nodeGaussian.set(pushed, exact);
   return pushed;
+}
+
+/**
+ * A row whose zero sign differs from what its node already says needs its own
+ * node. x − 0·i folds to x's node, and where no range holds a stamp (stampLeaving)
+ * the two types met on it, were not read, and asin((π + 10^(−30))/π − 0·i) took
+ * the real x's bank. The same fold hid −(x + 0·i) = −x − 0i.
+ */
+function ownRow(t: Typed, node: Node, args: Node[]): Node {
+  if (t.t !== "C" || isUnverified(node) || isExactUnsure(node) || isComplexZero(node) || mayBeInfinite(node)) return node;
+  const prev = keyTypes.get(node);
+  const shared = prev !== undefined ? prev === "conflict" || !sameTyped(prev, t) : args.includes(node);
+  if (!shared) return node;
+  const known = knownValue(node);
+  if (known && (!Number.isFinite(known.re) || !Number.isFinite(known.im))) return node;
+  // −0 + 2·i is the node of 2·i: the same for a real zero beside a nonzero imaginary part.
+  const nonzeroIm = t.im === "pos" || t.im === "neg" || t.im === "nz";
+  if (nonzeroIm && (t.re === "+0" || t.re === "-0")) return axisRealSign(node) === undefined ? ownCopy(node) : node;
+  if ((t.im !== "+0" && t.im !== "-0") || cutImagOf(node) !== null || known?.re === 0) return node;
+  return noteCutImag(node, t.im === "+0" ? 1 : -1);
 }
 
 /**
@@ -876,6 +925,13 @@ function divTyped(a: Typed, b: Typed): Typed {
     if (a.t === "R") return { t: "I", im: negSign(divSign(a.re, b.im)) };
     if (a.t === "I") return { t: "R", re: divSign(a.im, b.im) };
     return { t: "C", re: divSign(a.im, b.im), im: negSign(divSign(a.re, b.im)) };
+  }
+  // Over c ± 0i with c nonzero, the quotient is z·conj(w) over the positive c²:
+  // 1/(−¼ + 0i) is −4 − 0i, and its square root is −2i.
+  if (zeroSign(b.im) && (b.re === "pos" || b.re === "neg")) {
+    const re = addSign(mulSign(reOf(a), b.re), mulSign(imOf(a), b.im));
+    const im = addSign(mulSign(imOf(a), b.re), negSign(mulSign(reOf(a), b.im)));
+    return { t: "C", re, im };
   }
   return UNKNOWN_C;
 }
@@ -1115,6 +1171,9 @@ function typedHere(ast: Ast, node: Node): Typed {
   if (ast.name === "/") return refineTyped(cancelledZeros(divTyped(a, b), ast), node);
   if (a.t === "free" || b.t === "free") return FREE;
   const base = foldedNodes.get(l);
+  const power = r ? foldedNodes.get(r) : undefined;
+  // z^1 is z, with its zeros.
+  if (power && provenInteger(power) === BigInt(1)) return refineTyped(a, node);
   // A square is followed as z·z where that lands on a real or on a zero side: i^2·3 is
   // the real −3, and (−0 + 2i)^2 is −4 − 0i.
   if (r && r.k === "n" && foldedNodes.get(r) && provenInteger(foldedNodes.get(r) as Node) === BigInt(2) && a.t !== "R") {
@@ -1265,6 +1324,9 @@ export function compileField(source: string): Node {
     const unstamped = t.t === "C" && t.im === "-0" && !rangeOf(node).re;
     if (axisType || cancelled || unstamped || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
   }
+  // A complex-zero field that is −0 in a part keeps that type: its leaf reads
+  // +0, and the keys took sqrt(x − 4) at x = 0 − 0·i as 2i and ln(x) at x = −0 + 0·i as −∞.
+  if (isComplexZero(node) && t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0")) noteKeyType(node, t);
   const field = stampLeaving(t, node);
   if (t.t === "C" && t.re === "-0") markNegRealField(field);
   return field;
