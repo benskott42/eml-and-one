@@ -83,6 +83,14 @@ const checkModule: CheckModule = {
       ["literal asinh((1-1)-2*i)", literal("asinh((1-1)-2*i)"), ["1.316957896925 − 1.570796326795i", R]],
       ["literal asinh(-i*sqrt(5))", literal("asinh(-i*sqrt(5))"), ["1.443635475179 − 1.570796326795i", R]],
       ["literal asinh(2*i)", literal("asinh(2*i)"), ["1.316957896925 + 1.570796326795i", R]],
+      // A cancellation's float read 0.25·i as past i, and atan was moved by π.
+      ["literal atan(noise 0.25i)", literal("atan(i*((pi*10^17+0.25)-10^17*pi))"), ["0.255412811883i", R]],
+      ["literal atan(noise 2.5i)", literal("atan(i*((pi*10^17+2.5)-10^17*pi))"), ["1.570796326795 + 0.423648930194i", R]],
+      ["literal atan(-noise 2.5i)", literal("atan(-i*((pi*10^17+2.5)-10^17*pi))"), ["1.570796326795 − 0.423648930194i", R]],
+      ["literal atan(-0 - noise)", literal("atan(-0+i*(10^17*pi-(pi*10^17+0.25)))"), ["−0.255412811883i", R]],
+      // −acosh of a real in [−1, 1) is −0 − yi, whose float may be NaN.
+      ["literal asinh(-acosh(-0.5))", literal("asinh(-acosh(-0.5))"), ["−1.369818670222 − 1.570796326795i", R]],
+      ["literal asinh(-acosh(cos(2)))", literal("asinh(-acosh(cos(2)))"), ["−1.316957896925 − 1.570796326795i", R]],
       ["literal asinh(-0-2*i)", literal("asinh(-0-2*i)"), ["−1.316957896925 − 1.570796326795i", R]],
       ["literal asinh(-(0+2*i))", literal("asinh(-(0+2*i))"), ["−1.316957896925 − 1.570796326795i", R]],
       ["literal asinh(-0+2*i)", literal("asinh(-0+2*i)"), ["−1.316957896925 + 1.570796326795i", R]],

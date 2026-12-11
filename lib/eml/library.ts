@@ -1032,40 +1032,47 @@ export function signStamped(root: Node): boolean {
   return false;
 }
 
-const pastUnitAxis = new WeakSet<Node>();
+/** Where the imaginary part of an axis value lies, from exact facts and certified ranges only. */
+type ImagSide = { side: "inside" | "past" | "unknown"; sign: -1 | 0 | 1 };
+const imagSideOf = new WeakMap<Node, ImagSide>();
 
 /**
- * True when an imaginary-axis value is past ±i, where asinh and atan are on their
- * cuts. An exact rational or known value says so exactly ((1 + 10^(−40))·i is past
- * it though its float is i); a value the float cannot tell from ±i is left to the
- * closed form, which gives the pole there.
+ * Whether t is between −i and i (±i included) or past them, and the sign of its
+ * imaginary part. A float reading is never used: cancellation noise read 0.25·i
+ * as past i, and arctan was moved by π. An exact rational says so exactly
+ * ((1 + 10^(−40))·i is past it though its float is i).
  */
-export function pastImaginaryUnit(t: Node): boolean {
-  if (pastUnitAxis.has(t)) return true;
+function imagSide(t: Node): ImagSide {
+  const kept = imagSideOf.get(t);
+  if (kept) return kept;
   const q = factsOf(t).imagRational;
-  if (q) return (q.n < BigInt(0) ? -q.n : q.n) > q.d;
+  if (q) {
+    const past = (q.n < BigInt(0) ? -q.n : q.n) > q.d;
+    return { side: past ? "past" : "inside", sign: q.n > BigInt(0) ? 1 : q.n < BigInt(0) ? -1 : 0 };
+  }
   const kv = knownValue(t);
-  if (kv) return Math.abs(kv.im) > 1;
-  const ir = rangeOf(t).im;
-  if (ir && (ir.lo > 1 || ir.hi < -1)) return true;
-  if (ir && ir.lo >= -1 && ir.hi <= 1) return false;
-  const v = readingOf(t);
-  return !!v && Number.isFinite(v.im) && Math.abs(v.im) > 1 + 1e-12;
+  const lo = kv ? kv.im : rangeOf(t).im?.lo;
+  const hi = kv ? kv.im : rangeOf(t).im?.hi;
+  if (lo === undefined || hi === undefined) return { side: "unknown", sign: 0 };
+  const side = lo > 1 || hi < -1 ? "past" : lo >= -1 && hi <= 1 ? "inside" : "unknown";
+  return { side, sign: lo > 0 ? 1 : hi < 0 ? -1 : 0 };
 }
 
 /** True unless an imaginary-axis value is known to lie between −i and i (±i included). */
 export function mayBePastImaginaryUnit(t: Node): boolean {
-  if (pastImaginaryUnit(t)) return true;
-  if (factsOf(t).imagRational || knownValue(t)) return false;
-  const ir = rangeOf(t).im;
-  if (ir && ir.lo >= -1 && ir.hi <= 1) return false;
-  const v = readingOf(t);
-  return !!v && Number.isFinite(v.im) && Math.abs(v.im) > 1 - 1e-9;
+  return imagSide(t).side !== "inside";
 }
 
 /** The real zero's sign the parser gave a value on the imaginary axis, or undefined. */
 export function axisRealSign(t: Node): -1 | 1 | undefined {
   return axisRealZero.get(t);
+}
+
+const complexAxis = new WeakSet<Node>();
+
+/** True for an axis value that is a complex number with a +0 real part (acosh's). */
+export function isComplexAxis(t: Node): boolean {
+  return complexAxis.has(t);
 }
 
 export function noteAxisReal(t: Node, sign: -1 | 1): Node {
@@ -1078,8 +1085,8 @@ export function noteAxisReal(t: Node, sign: -1 | 1): Node {
     if (approx && range.re && range.im) tagNear(fresh, approx, range);
   }
   axisRealZero.set(fresh, sign);
-  // The wrapper has none of t's exact facts: keep that t is past ±i.
-  if (pastImaginaryUnit(t)) pastUnitAxis.add(fresh);
+  // The wrapper has none of t's exact facts: keep where its imaginary part lies.
+  imagSideOf.set(fresh, imagSide(t));
   return fresh;
 }
 
@@ -3184,23 +3191,27 @@ export function tArccos(t: Node): Node {
 
 export function tArctan(t: Node): Node {
   // On the imaginary axis past ±i arctan is on its cut, and Annex G takes the bank
-  // from the sign of the real zero (catan(±0 − 2i) = ±π/2 − 0.549i). That sign is
-  // not followed here, and atan(x) at x = −2i read −π/2 on every route: refused.
-  // With the sign the parser gave (noteAxisReal) the bank is known: the closed form
-  // takes Re = sign(y)·π/2, and Annex G's is (real zero's sign)·π/2.
+  // from the sign of the real zero (catan(±0 − 2i) = ±π/2 − 0.549i). The closed form
+  // takes Re = sign(y)·π/2 there. With the sign the parser gave (noteAxisReal) and
+  // a certified sign of y the bank is known; otherwise the value is refused.
   const re = realBounds(t);
   if (!(re && (re.lo > 0 || re.hi < 0)) && !factsOf(t).imaginaryUnit) {
     const v = readingOf(t);
     const onAxis = re ? re.lo <= 0 && re.hi >= 0 : !!v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12;
-    if (onAxis && v && Number.isFinite(v.im) && mayBePastImaginaryUnit(t)) {
+    // A sign from the parser says t is on the axis even where the float is NaN.
+    if ((onAxis && v && Number.isFinite(v.im)) || (axisRealZero.has(t) && (!v || Number.isNaN(v.im)))) {
+      const at = imagSide(t);
       const sign = axisRealZero.get(t);
-      const built = tArctanBuild(t);
-      const ySign = v.im > 0 ? 1 : -1;
-      // The closed form's bank is Annex G's where the signs agree, past ±i or not.
-      if (sign === ySign) return built;
-      // Moving π is right only where t is past ±i for certain.
-      if (sign === undefined || !pastImaginaryUnit(t)) return refusedForSign(markUnverified(built));
-      return noteFn(ySign > 0 ? tSub(built, tPi()) : tAdd(built, tPi()), "atan", t);
+      // With no typed sign and a float well between −i and i, the closed form stands
+      // (atan(tan(πi/2 + 10^(−200))) is off the axis). The float never moves a bank.
+      const floatInside = sign === undefined && !!v && Math.abs(v.im) < 0.99;
+      if (at.side !== "inside" && !floatInside) {
+        const built = tArctanBuild(t);
+        // The closed form's bank is Annex G's where the signs agree, past ±i or not.
+        if (sign !== undefined && at.sign === sign) return built;
+        if (sign === undefined || at.sign === 0 || at.side !== "past") return refusedForSign(markUnverified(built));
+        return noteFn(at.sign > 0 ? tSub(built, tPi()) : tAdd(built, tPi()), "atan", t);
+      }
     }
   }
   return tArctanBuild(t);
@@ -3322,7 +3333,9 @@ export function tArsinh(t: Node): Node {
   const exactAxis = !!re && re.lo === 0 && re.hi === 0;
   const mayBeAxis = !exactAxis && (re ? re.lo <= 0 && re.hi >= 0 : !!av && Math.abs(av.re) <= Math.abs(av.im) * 1e-12);
   const sign = axisRealZero.get(t);
-  if (sign !== undefined && (exactAxis || mayBeAxis) && (pastUnit || avPast)) asinArg = noteCutImag(scaled, sign);
+  // The sign came with a type that puts t on the axis, so no float is needed for it
+  // (acosh(−0.5) has none). The stamp is read only on the cut.
+  if (sign !== undefined && !(re && (re.lo > 0 || re.hi < 0)) && (pastUnit || avPast)) asinArg = noteCutImag(scaled, sign);
   else if ((exactAxis && pastUnit) || (mayBeAxis && avPast)) {
     return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
   }
@@ -3367,8 +3380,18 @@ export function tArcosh(t: Node): Node {
   // Annex G's cacosh has a real part ≥ +0, so one on the imaginary axis (acosh(−0) =
   // +0 + iπ/2) has the real zero +0, which asinh and atan read past ±i.
   if (!isUnverified(node) && !isExactUnsure(node)) {
+    // A certified real in [−1, 1] gives +0 + i·acos x, and acos x is past 1 below
+    // cos 1 = 0.5403…; the float may be NaN there (acosh(−0.5)).
+    const x = provenImagSign(t) === 0 ? re : null;
+    const onUnit = !!x && x.lo >= -1 && x.hi < 0.54;
     const v = readingOf(node);
-    if (v && Number.isFinite(v.im) && Math.abs(v.im) > 1 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) return noteAxisReal(node, 1);
+    if (onUnit || (v && Number.isFinite(v.im) && Math.abs(v.im) > 1 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) {
+      const wrapped = noteAxisReal(node, 1);
+      if (onUnit) imagSideOf.set(wrapped, { side: "past", sign: 1 });
+      // A complex +0 + yi, not an imaginary: its negation has the real part −0.
+      complexAxis.add(wrapped);
+      return wrapped;
+    }
   }
   return node;
 }

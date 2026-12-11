@@ -59,6 +59,7 @@ import {
   noteCutImag,
   axisRealSign,
   mayBePastImaginaryUnit,
+  isComplexAxis,
   readingOf,
   noteAxisReal,
 } from "./library";
@@ -905,6 +906,9 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   }
   if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  // cacosh's real part is never negative, and a zero one is +0: −acosh(−0.5) is −0 − 2.09i.
+  // On [−1, 1] it is +0 + i·acos x, whose float may be NaN (acosh(−0.5)).
+  if (name === "arcosh" && x && x.lo >= -1 && x.hi < 1) return { t: "C", re: "+0", im: "pos" };
   if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   if (name === "artanh") {
     if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
@@ -941,7 +945,7 @@ function nodeTyped(node: Node, depth = 0): Typed {
   const stamp = cutImagOf(node);
   if (stamp !== null) return { t: "C", re: valueSign(node, "re"), im: stamp === 1 ? "+0" : stamp === -1 ? "-0" : "?" };
   const axisSign = axisRealSign(node);
-  if (axisSign !== undefined) return axisSign === 1 ? { t: "I", im: valueSign(node, "im") } : { t: "C", re: "-0", im: valueSign(node, "im") };
+  if (axisSign !== undefined) return axisSign === 1 && !isComplexAxis(node) ? { t: "I", im: valueSign(node, "im") } : { t: "C", re: axisSign === 1 ? "+0" : "-0", im: valueSign(node, "im") };
   if (isComplexZero(node)) return UNKNOWN_C;
   const imZero = known ? known.im === 0 : range.im?.lo === 0 && range.im?.hi === 0;
   if (!imZero) {
@@ -1077,8 +1081,9 @@ function asinhArgument(t: Typed, node: Node): Node {
   if (re && (re.lo > 0 || re.hi < 0)) return node;
   const v = readingOf(node);
   // Not proven on the axis: the type says so (imaginary, or a ±0 real part) only
-  // if the float agrees that the real part is 0.
-  if (!(re && re.lo === 0 && re.hi === 0) && !(v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) return node;
+  // if the float, where there is one, agrees that the real part is 0.
+  const float = v && !Number.isNaN(v.re) && !Number.isNaN(v.im) ? v : null;
+  if (!(re && re.lo === 0 && re.hi === 0) && float && !(Math.abs(float.re) <= Math.abs(float.im) * 1e-12)) return node;
   // Between −i and i there is no cut (±i themselves are the branch points).
   if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
