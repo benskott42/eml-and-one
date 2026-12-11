@@ -226,11 +226,92 @@ function lowerBankCut(t: Node): boolean {
   return !v || !(v.re >= 0);
 }
 
+/**
+ * Results built on a bank in gates (arsinhRight, arctanRight, below the cut of ln,
+ * sqrt and powers). Their zero signs are in the construction, not in the type the next
+ * function reads: sqrt(sqrt(−2 − 0i)^2) read the upper bank. So a later cut on one is
+ * read only where the value is certified off that cut.
+ */
+const bankBuilt = new WeakSet<Node>();
+const holdsBank = new WeakMap<Node, boolean>();
+let anyBankBuilt = false;
+
+/** `node` on a fresh 1, marked as built on a bank. */
+function onBank(node: Node): Node {
+  const fresh = rawMul(freshOne(), node);
+  const kv = knownValue(node);
+  if (kv) tagExact(fresh, kv);
+  else {
+    const approx = approxValue(node);
+    const range = rangeOf(node);
+    if (approx && range.re && range.im) tagNear(fresh, approx, range);
+  }
+  bankBuilt.add(fresh);
+  anyBankBuilt = true;
+  return fresh;
+}
+
+/** True when the circuit holds a result built on a bank. */
+export function readsBankBuilt(root: Node): boolean {
+  if (!anyBankBuilt) return false;
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack[stack.length - 1] as Node;
+    if (holdsBank.has(n)) stack.pop();
+    else if (bankBuilt.has(n) || n.type !== "eml") holdsBank.set(stack.pop() as Node, bankBuilt.has(n));
+    else {
+      const a = holdsBank.get(n.a);
+      const b = holdsBank.get(n.b);
+      if (a === undefined) stack.push(n.a);
+      if (b === undefined) stack.push(n.b);
+      if (a !== undefined && b !== undefined) holdsBank.set(stack.pop() as Node, a || b);
+    }
+  }
+  return holdsBank.get(root) === true;
+}
+
+/**
+ * A refusal where `t` holds a bank-built result and is not certified off the cut:
+ * "negative" is ln's and sqrt's, "real" arcsin's, "imag" arsinh's and arctan's.
+ */
+function hiddenBank(t: Node, cut: "negative" | "real" | "imag"): Node | null {
+  if (!readsBankBuilt(t)) return null;
+  const range = rangeOf(t);
+  const off = (iv: { lo: number; hi: number } | null | undefined) => !!iv && (iv.lo > 0 || iv.hi < 0);
+  const safe = cut === "imag" ? off(range.re) : off(range.im) || (cut === "negative" && !!range.re && range.re.lo > 0);
+  return safe ? null : refusedForSign(markUnverified(rawMul(freshOne(), t)));
+}
+
+/** Arguments the parser typed with an imaginary part that is the zero −0, not merely unknown. */
+const knownLower = new WeakSet<Node>();
+
+/** `real` read from below the cut: its imaginary part is a followed −0. */
+export function noteLowerBank(real: Node): Node {
+  const node = noteCutImag(real, -1);
+  knownLower.add(node);
+  return node;
+}
+
+/**
+ * −t for a certified negative real t with a followed −0 imaginary part, else null.
+ * Then ln t = ln(−t) − iπ, √t = −i·√(−t) and t^b = (−t)^b·e^(−iπb). The right sides
+ * read −t, which is positive, so no gate is near a cut and a sum reads the same bank.
+ */
+function belowCutMagnitude(t: Node): Node | null {
+  if (!knownLower.has(t) || isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t) || mayBeInfinite(t)) return null;
+  const base = cutUnwrapped.get(t) ?? t;
+  const re = realBounds(base);
+  if (!re || !(re.hi < 0) || !Number.isFinite(re.lo)) return null;
+  return tNeg(base);
+}
+
 export function tLn(t: Node): Node {
   // A +0 carrying the complex-zero mark is a copy of the 0 circuit (parse.ts
   // keepComplexZero), and ln of the copy is not the −∞ program: a stack row's
   // ln(i·0) had no pole sign, and 1/ln(i·0) printed 0 for −0.
   if (isComplexZero(t) && certifiedZeroSign(t) === 1) return tLn(tZero());
+  const hidden = hiddenBank(t, "negative");
+  if (hidden) return hidden;
   const node = tLnBuild(t);
   // A zero whose sign is not a proven +0, or −∞: the logarithm is ∞ with an angle.
   const kv = knownValue(t);
@@ -241,7 +322,12 @@ export function tLn(t: Node): Node {
 
 function tLnBuild(t: Node): Node {
   if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
-  if (lowerBankCut(t)) return markUnverified(noteLn(E(ONE, E(E(ONE, t), ONE)), t));
+  if (lowerBankCut(t)) {
+    const m = belowCutMagnitude(t);
+    // ln(−1 − 0i) is −iπ, with no ln 1 left to bound.
+    if (m && provenInteger(m) === BigInt(1)) return onBank(tNeg(tLn(tMinusOne())));
+    return m ? onBank(tSub(tLn(m), tMul(tI(), tPi()))) : markUnverified(noteLn(E(ONE, E(E(ONE, t), ONE)), t));
+  }
   const plus = factsOf(t).builtFrom?.onePlus;
   const minus = factsOf(t).builtFrom?.oneMinus;
   // ln(1+x) = x − x²/2 + … . Keep the leading term once the next term is past 478 digits (decade ≤ −479).
@@ -1048,7 +1134,7 @@ export function signStamped(root: Node): boolean {
     if (seen.has(n.id)) continue;
     seen.add(n.id);
     const stamp = cutImagOf(n);
-    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n)) return true;
+    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n) || bankBuilt.has(n)) return true;
     if (n.type === "eml") stack.push(n.a, n.b);
   }
   return false;
@@ -1091,6 +1177,8 @@ export function axisRealSign(t: Node): -1 | 1 | undefined {
 }
 
 const complexAxis = new WeakSet<Node>();
+/** Axis values that are a multiple of π; the wrapper does not carry that fact. */
+const axisAngle = new WeakSet<Node>();
 
 /** True for an axis value that is a complex number with a +0 real part (acosh's). */
 export function isComplexAxis(t: Node): boolean {
@@ -1100,6 +1188,7 @@ export function isComplexAxis(t: Node): boolean {
 export function noteAxisReal(t: Node, sign: -1 | 1): Node {
   const fresh = ownCopy(t);
   axisRealZero.set(fresh, sign);
+  if (factsOf(t).angle !== undefined) axisAngle.add(fresh);
   return fresh;
 }
 
@@ -2309,6 +2398,8 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
+  const hidden = integerExponent(b) === null ? hiddenBank(a, "negative") : null;
+  if (hidden) return hidden;
   if (unsignedZeros.has(a)) {
     if (!isComplexZero(b) && (exactZero(b) || signedZero(b))) return recognized(ONE);
     if (!hasVar(b) && !isUnverified(b) && !isExactUnsure(b) && !dependsOnUnverified(b)) {
@@ -2320,7 +2411,10 @@ export function tPow(a: Node, b: Node): Node {
     return markMaybeInfinite(refuseUnsignedZero(b), a, b);
   }
   // A non-integer power of a negative real stamped Im −0 reads the lower bank (lowerBankCut).
-  if (lowerBankCut(a) && integerExponent(b) === null) return noteFn(markUnverified(applyProgram("pow", { x: a, y: b })), "pow", a, b);
+  if (lowerBankCut(a) && integerExponent(b) === null) {
+    const m = belowCutMagnitude(a);
+    return m ? onBank(tMul(tPow(m, b), tExp(tNeg(tMul(tI(), tMul(tPi(), b)))))) : noteFn(markUnverified(applyProgram("pow", { x: a, y: b })), "pow", a, b);
+  }
   // x^0 = 1 for every finite x, 0^0 included: the IEEE pow convention, and v1.1's.
   // The power word evaluates ln(0) for a zero base and printed 0^0 as undefined.
   // An infinite base (ln(0)^0) keeps the word and stays undefined.
@@ -2563,6 +2657,8 @@ function sameFloat(x: number, q: Rational): boolean {
 }
 
 export function tSqrt(t: Node): Node {
+  const hidden = hiddenBank(t, "negative");
+  if (hidden) return hidden;
   if (unsignedZeros.has(t)) return t;
   const v = t.type === "input" ? t.value : approxValue(t);
   // sqrt(−∞) is +∞i. The principal value has a non-negative real part, as sqrt(−1) = +i.
@@ -2588,7 +2684,10 @@ export function tSqrt(t: Node): Node {
   if (v && Object.is(v.re, -0) && imagZero(v) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return negativeZero();
   // sqrt of an imaginary infinity is off the axis. The square-root word prints a real infinity.
   if (oddDirection(t)) return noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
-  if (lowerBankCut(t)) return noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
+  if (lowerBankCut(t)) {
+    const m = belowCutMagnitude(t);
+    return m ? onBank(tMul(tNeg(tI()), tSqrt(m))) : noteFn(markUnverified(applyProgram("sqrt", { x: t })), "sqrt", t);
+  }
   const node = noteFn(applyProgram("sqrt", { x: t }), "sqrt", t);
   // Exact rational square root: sqrt(p^2 / q^2) = p / q, and sqrt(-1) = +i.
   const rq = exactRationalOf(t);
@@ -3133,6 +3232,8 @@ function arcsinSeries(t: Node, box: number): Node {
  * given another formula.
  */
 export function tArcsin(t: Node): Node {
+  const hidden = hiddenBank(t, "real");
+  if (hidden) return hidden;
   const zero = oddAtZero(t);
   if (zero) return zero;
   const near = approxValue(t);
@@ -3225,6 +3326,8 @@ function arccosNearOne(t: Node): Node {
 }
 
 export function tArccos(t: Node): Node {
+  const hidden = hiddenBank(t, "real");
+  if (hidden) return hidden;
   const base = cutUnwrapped.get(t) ?? t;
   const exact = knownValue(base);
   const negZeroIm = (exact && Object.is(exact.im, -0)) || cutImagOf(t) === -1;
@@ -3250,6 +3353,8 @@ export function tArccos(t: Node): Node {
 }
 
 export function tArctan(t: Node): Node {
+  const hidden = hiddenBank(t, "imag");
+  if (hidden) return hidden;
   // On the imaginary axis past ±i arctan is on its cut, and Annex G takes the bank
   // from the sign of the real zero (catan(±0 − 2i) = ±π/2 − 0.549i). The closed form
   // takes Re = sign(y)·π/2 there. With the sign the parser gave (noteAxisReal) and
@@ -3259,7 +3364,7 @@ export function tArctan(t: Node): Node {
     const v = readingOf(t);
     const onAxis = re ? re.lo <= 0 && re.hi >= 0 : !!v && Math.abs(v.re) <= Math.abs(v.im) * 1e-12;
     // A sign from the parser says t is on the axis even where the float is NaN.
-    if ((onAxis && v && Number.isFinite(v.im)) || (axisRealZero.has(t) && (!v || Number.isNaN(v.im)))) {
+    if ((onAxis && v && Number.isFinite(v.im)) || (axisRealZero.has(t) && (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)))) {
       const at = imagSide(t);
       const sign = axisRealZero.get(t);
       // With no typed sign and a float well between −i and i, the closed form stands
@@ -3269,12 +3374,27 @@ export function tArctan(t: Node): Node {
         const built = tArctanBuild(t);
         // The closed form's bank is Annex G's where the signs agree, past ±i or not.
         if (sign !== undefined && at.sign === sign) return built;
-        if (sign === undefined || at.sign === 0 || at.side !== "past") return refusedForSign(markUnverified(built));
+        if (sign === undefined) return refusedForSign(markUnverified(built));
+        if (at.sign === 0 || at.side !== "past") {
+          if (mayBeInfinite(t) || directionOf(t)) return refusedForSign(markUnverified(built));
+          return onBank(noteFn(sign > 0 ? arctanRight(t) : tNeg(arctanRight(tNeg(t))), "atan", t));
+        }
         return noteFn(at.sign > 0 ? tSub(built, tPi()) : tAdd(built, tPi()), "atan", t);
       }
     }
   }
   return tArctanBuild(t);
+}
+
+/**
+ * arctan on the closed right half-plane: π/4 + arctan((t − 1)/(t + 1)). That
+ * quotient is in the unit disk, off arctan's cuts, so on the imaginary axis this is
+ * Annex G's catan(+0 + iy) on both sides of ±i, with no cut read and no sign of y
+ * needed. With a −0 real part the value is −arctanRight(−t), catan being odd.
+ */
+function arctanRight(t: Node): Node {
+  const w = tDiv(tSub(t, ONE), tAdd(t, ONE));
+  return tAdd(tHalfOf(tHalfOf(tPi())), tMul(tNeg(tI()), tArtanhClosed(tMul(tI(), w), "mpmath")));
 }
 
 function tArctanBuild(t: Node): Node {
@@ -3352,11 +3472,23 @@ function asinhOutside(t: Node, limit: number): boolean {
 }
 
 /**
+ * ln(t + √(t − i)·√(t + i)): arsinh on the closed right half-plane. On the imaginary
+ * axis it is Annex G's casinh(+0 + iy) for every y, and neither root nor the logarithm
+ * is near its cut there, so a sum reads the same bank and rounding cannot move it.
+ * With a −0 real part the value is −arsinhRight(−t), casinh being odd.
+ */
+function arsinhRight(t: Node): Node {
+  return tLn(tAdd(t, tMul(tSqrt(tSub(t, tI())), tSqrt(tAdd(t, tI())))));
+}
+
+/**
  * arsinh(t) = −i·arcsin(i·t). With arcsin's counter-clockwise cut, this is
  * arcosh(y) + iπ/2 for iy with y > 1, and the odd value for −iy.
  * ±i are matched only as the i program itself: a float near ±i is not that node.
  */
 export function tArsinh(t: Node): Node {
+  const hidden = hiddenBank(t, "imag");
+  if (hidden) return hidden;
   const zero = oddAtZero(t);
   if (zero) return zero;
   const known = knownValue(t);
@@ -3401,12 +3533,23 @@ export function tArsinh(t: Node): Node {
     return refusedForSign(markUnverified(noteFn(noteRealImage(tMul(tNeg(tI()), tArcsin(scaled)), t, Math.asinh, 1), "asinh", t)));
   }
   const node = noteRealImage(tMul(tNeg(tI()), tArcsin(asinArg)), t, Math.asinh, 1);
-  // Near ±i, on the bank the closed form does not take (the signs differ), a sum
-  // reads the other bank (asinh(−i − i·e^(−50)) + 1), so the value is refused.
-  // The certified range, not the float: cancellation noise can look far from ±i.
-  const imRange = rangeOf(t).im;
-  const farFromUnit = !!imRange && (imRange.lo > 1.001 || imRange.hi < -1.001);
-  if (asinArg !== scaled && !farFromUnit && imagSide(t).sign !== sign) return refusedForSign(markUnverified(node));
+  // Where the signs differ, the sum of arcsin's circuit is on a cut: near ±i it reads
+  // the other bank (asinh(−i − i·e^(−50)) + 1), a value with no range cannot be placed
+  // (asinh(−4i/2)), and a multiple of π was refused (asinh(−πi)). arsinhRight is on the
+  // bank of the sign with no cut to read. Elsewhere arcsin's circuit is kept: it
+  // cancels exactly (asinh(−2i) + asinh(2i) has no imaginary bound).
+  if (sign !== undefined && asinArg !== scaled && imagSide(t).sign !== sign) {
+    // The certified range, not the float: cancellation noise can look far from ±i.
+    const imRange = rangeOf(t).im;
+    const farFromUnit = !!imRange && (imRange.lo > 1.001 || imRange.hi < -1.001);
+    if (!farFromUnit || axisAngle.has(t)) {
+      if (mayBeInfinite(t) || directionOf(t)) return refusedForSign(markUnverified(node));
+      const right = sign > 0 ? arsinhRight(t) : tNeg(arsinhRight(tNeg(t)));
+      if (!asinhOutside(t, 1e-4)) notePrecision(right, { kind: "asinh", arg: t });
+      // Far from ±i this is the same kind of value as asinh(−2i), off both axes.
+      return farFromUnit ? noteFn(right, "asinh", t) : onBank(noteFn(right, "asinh", t));
+    }
+  }
   if (!asinhOutside(t, 1e-4)) notePrecision(node, { kind: "asinh", arg: t });
   return noteFn(node, "asinh", t);
 }
@@ -3421,6 +3564,8 @@ function directedRealInfinity(t: Node, quarter: 0 | 2): boolean {
 
 /** Principal arcosh: ln(z + sqrt(z−1)·sqrt(z+1)). sqrt(z²−1) flips the real part for Re(z) < −1. */
 export function tArcosh(t: Node): Node {
+  const hidden = hiddenBank(t, "real");
+  if (hidden) return hidden;
   // At t = 1, arcosh(1) = 0; without an early return, tLn(tAdd(t, tZero()))
   // folds onto the shared tZero() node and stamps arcosh(t) onto it, which
   // creates a cycle whenever t itself contains tZero() (e.g. sqrt(1)).
@@ -3519,6 +3664,8 @@ function tArtanhClosed(t: Node, bank: "annexG" | "mpmath" = "annexG"): Node {
 }
 
 export function tArtanh(t: Node): Node {
+  const hidden = hiddenBank(t, "real");
+  if (hidden) return hidden;
   const zero = oddAtZero(t);
   if (zero) return zero;
   const known = tightValue(t);
@@ -3569,6 +3716,8 @@ function exactRationalLog(base: Rational, value: Rational): Rational | null {
 }
 
 export function tLogBase(base: Node, value: Node): Node {
+  const hidden = hiddenBank(base, "negative") ?? hiddenBank(value, "negative");
+  if (hidden) return hidden;
   if (lowerBankCut(base) || lowerBankCut(value)) return markUnverified(applyProgram("log", { x: base, y: value }));
   const node = applyProgram("log", { x: base, y: value });
   if (!isUnverified(base) && !isUnverified(value) && !isExactUnsure(base) && !isExactUnsure(value)) {
