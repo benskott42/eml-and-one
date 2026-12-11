@@ -1,14 +1,13 @@
-# What's next — after v1.2.1 (2026-12-05)
+# What's next — after v1.3.0 (2026-12-11)
 
 History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open.
 
 ## Where things stand
 
 - The ball engine is the only exact engine in the app (#162). The point engine is a test oracle.
-- 1.2.1 fixes wrong answers near branch cuts (#195, #200) and answers that depended on how an
-  expression was entered (#199).
-- Fixed on main since 1.2.1 and not yet released: program words at infinite fields (#203) and
-  "Copy link" opening to another value (#204). Both are wrong answers in 1.2.1.
+- 1.3.0 follows Annex G signed zeros on branch cuts for typed input and the keypad, and refuses (or does
+  not offer a word for) a loaded word that would read the other bank. What is still wrong or refused is
+  listed in [known-limitations.md](known-limitations.md).
 
 ## Watch
 
