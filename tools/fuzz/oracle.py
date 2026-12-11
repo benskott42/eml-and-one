@@ -171,6 +171,22 @@ def is_mpmath_dust(source: str, got, re_bound, im_bound) -> bool:
 _ANNEX_G = None
 
 
+def annex_g_oracle():
+    """The Annex G oracle module, loaded once."""
+    global _ANNEX_G
+    if _ANNEX_G is None:
+        import importlib.util
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "annex-g-oracle.py")
+        spec = importlib.util.spec_from_file_location("annex_g_oracle", path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["annex_g_oracle"] = mod  # dataclasses look the module up here
+        spec.loader.exec_module(mod)
+        mp.mp.dps = 2500  # the Annex G module sets its own precision on import
+        _ANNEX_G = mod
+    return _ANNEX_G
+
+
 def annex_g_agrees(source: str, exact: str) -> bool:
     """True if the Annex G oracle (signed zeros, C7/C8) says the reading is right.
 
@@ -180,19 +196,8 @@ def annex_g_agrees(source: str, exact: str) -> bool:
     the other sign. The project's reference is Annex G (C7), so a reading that
     matches it is not wrong.
     """
-    global _ANNEX_G
     try:
-        if _ANNEX_G is None:
-            import importlib.util
-            import os
-            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "annex-g-oracle.py")
-            spec = importlib.util.spec_from_file_location("annex_g_oracle", path)
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["annex_g_oracle"] = mod  # dataclasses look the module up here
-            spec.loader.exec_module(mod)
-            mp.mp.dps = 2500  # the Annex G module sets its own precision on import
-            _ANNEX_G = mod
-        mod = _ANNEX_G
+        mod = annex_g_oracle()
         truth = mod.eval_annex_g(source)
         if truth is None:
             return False

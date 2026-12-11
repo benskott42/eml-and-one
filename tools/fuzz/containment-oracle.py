@@ -18,7 +18,7 @@ import mpmath as mp
 
 # Shared with the point oracle beside this file: the expression evaluator and the
 # recheck precisions. Importing it also sets mp.mp.dps = 2500.
-from oracle import ALT_DPS, DUST_DPS, eval_mp
+from oracle import ALT_DPS, DUST_DPS, annex_g_oracle, eval_mp
 
 
 def comp_contains(comp: dict, w: mp.mpf) -> bool:
@@ -108,6 +108,18 @@ def is_mpmath_dust(source: str, balls: list, want: mp.mpc) -> bool:
         return False
 
 
+def annex_g_contains(source: str, balls: list) -> bool:
+    """True if a ball holds the Annex G value (signed zeros), where mpmath takes the other bank."""
+    try:
+        truth = annex_g_oracle().eval_annex_g(source)
+        if truth is None:
+            return False
+        re, im = (part.v if part is not None else mp.mpf(0) for part in (truth.re, truth.im))
+        return balls_contain(balls, mp.mpc(re, im))
+    except Exception:
+        return False
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: python3 tools/fuzz/containment-oracle.py <containment.json>", file=sys.stderr)
@@ -119,6 +131,7 @@ def main():
     skipped = 0
     cut_skipped = 0
     dust_skipped = 0
+    annex_g_ok = 0
     violations = []
 
     for row in data["rows"]:
@@ -143,6 +156,9 @@ def main():
             # Still checked: it passed, against the more precise references.
             checked += 1
             dust_skipped += 1
+        elif annex_g_contains(row["source"], balls):
+            checked += 1
+            annex_g_ok += 1
         else:
             checked += 1
             violations.append((row, want))
@@ -150,6 +166,8 @@ def main():
     cut_note = f" (cut_flips={cut_skipped})" if cut_skipped else ""
     if dust_skipped:
         cut_note += f" (rechecked_at_dps{DUST_DPS}={dust_skipped})"
+    if annex_g_ok:
+        cut_note += f" (annex_g_contains={annex_g_ok})"
     print(
         f"mpmath containment oracle (dps={mp.mp.dps}): checked={checked} skipped={skipped}{cut_note} violations={len(violations)}"
     )
