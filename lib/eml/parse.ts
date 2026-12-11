@@ -919,7 +919,7 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   // cacosh's real part is never negative, and a zero one is +0: −acosh(−0.5) is −0 − 2.09i.
   // On [−1, 1] it is +0 + i·acos x, whose float may be NaN (acosh(−0.5)).
-  if (name === "arcosh" && x && x.lo >= -1 && x.hi < 1) return { t: "C", re: "+0", im: "pos" };
+  if (name === "arcosh" && (x ? x.lo >= -1 && x.hi < 1 : wellInsideUnit(argNode))) return { t: "C", re: "+0", im: "pos" };
   if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
   if (name === "artanh") {
     if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
@@ -928,6 +928,12 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
     return refineTyped({ t: "C", re: "?", im: im !== "?" ? im : "+0" }, node);
   }
   return refineTyped(UNKNOWN_C, node);
+}
+
+/** With no range (−√2/2 has none), a float comfortably between −1 and 1. */
+function wellInsideUnit(node: Node): boolean {
+  const v = readingOf(node);
+  return !!v && v.im === 0 && Math.abs(v.re) < 0.999;
 }
 
 function realBounds(node: Node): { lo: number; hi: number } | null {
@@ -1178,6 +1184,8 @@ function asinhArgument(t: Typed, node: Node): Node {
   // Between −i and i there is no cut (±i themselves are the branch points).
   if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
+  // A real part that cancelled, with no range or float: its zero's sign is not known.
+  if (sign === null && !float && !re && t.t === "C" && t.re === "x") return refusedLeaf();
   return sign === null ? node : noteAxisReal(node, sign);
 }
 
@@ -1211,7 +1219,8 @@ function lowerBankArgument(t: Typed | undefined, node: Node): Node {
   // −0 is the lower bank; any other zero sign was not followed (x·x at x = −0 + 3i
   // is −9 − 0i), so it is stamped the same way and refused on the cut as well. The
   // stamp is on a fresh node that only this ln, sqrt or power reads.
-  if (cutImagOf(node) === -1) return node;
+  // A positive real part is off the cut of ln, sqrt and a power, whatever the zero.
+  if (cutImagOf(node) === -1 || t.re === "pos") return node;
   const known = knownValue(node);
   const iv = rangeOf(node).im;
   // A −0 type already says the part is zero: acos(3)·i has no float range to say so.
@@ -1249,7 +1258,12 @@ export function compileField(source: string): Node {
     const v = readingOf(node);
     const noFloat = !v || Number.isNaN(v.re) || Number.isNaN(v.im);
     const axisType = t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0"));
-    if (noFloat ? axisType : v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12) noteKeyType(node, t);
+    // An axis type is kept whatever the float says: i·((e^40 + 3) − (e^40 + ½)) reads 0.
+    // So is a real part that cancelled with no float to settle it: (acosh(−½) + 2) − 2.
+    const cancelled = noFloat && t.t === "C" && t.re === "x";
+    // A −0 with no range to hold a stamp: (π + 10^(−30))/π − 0·i, for arcsin and arccos.
+    const unstamped = t.t === "C" && t.im === "-0" && !rangeOf(node).re;
+    if (axisType || cancelled || unstamped || (!noFloat && v.im !== 0 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) noteKeyType(node, t);
   }
   return stampLeaving(t, node);
 }
