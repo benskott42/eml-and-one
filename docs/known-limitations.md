@@ -141,7 +141,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- A cube or fourth power built on a negated imaginary zero prints the sign of a `−0` leaf where Annex G has `+0` (`(−(i*0))^3`, `(i*0 − 0)^4`). `−(i*0)`, `(i−i)/(−1)` and the squares of imaginary zeros (`(0*i)^2` is `−0`) print the Annex G sign now, and a row built on a negated imaginary zero is refused on the stack keys (`−(i*0) + 1` pressed as rows) where the typed input answers. Only the sign of a zero differs.
+- A cube or fourth power built on a negated imaginary zero prints the sign of a `−0` leaf where Annex G has `+0` (`(−(i*0))^3`, `(i*0 − 0)^4`). `−(i*0)`, typed `(i−i)/(−1)` (the key press keeps `−0`) and the squares of imaginary zeros (`(0*i)^2` is `−0`) print the Annex G sign now, and a row built on a negated imaginary zero is refused on the stack keys (`−(i*0) + 1` pressed as rows) where the typed input answers. Only the sign of a zero differs.
 - A loaded word of `(0*i)^(−2)` reads `∞` where Annex G has `−∞` (typed refuses). Only the sign of an infinity differs.
 
 A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.

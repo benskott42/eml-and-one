@@ -905,8 +905,11 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const noted = complexZeros.has(ast) && lnOfComplexZeroRows.has(args[args.length - 1] as Node) && (name === "div" || name === "inv") && certifiedZeroSign(kept) !== null ? UNKNOWN_C : typed;
   // A sum or difference with that zero keeps an imaginary part whose sign nothing follows: the row would read as a real.
   if ((name === "add" || name === "sub") && args.some((arg) => lnOfZeroQuotients.has(arg) && !isUnverified(arg)) && !isUnverified(kept)) return refusedForSign(refusedLeaf());
-  // A negated or divided imaginary zero is an imaginary −0i: its real part is +0, not the −0 leaf's. The press is the row's answer only.
-  if (typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
+  // A negated imaginary zero is an imaginary −0i: its real part is +0, not the −0 leaf's. The press is the row's answer only.
+  // Only a negation: a quotient by a row can be complex (x − 0·i folds to x's node), a complex zero whose parts the type does not follow.
+  if (name === "minus" && !quotientRows.has(args[0] as Node) && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
+  // The type says the real part is +0 where the node prints −0 ((−0) − (−0 + 0i)): not followed, refused.
+  if (printsNegativeForPositiveZero(typed, kept)) return refusedForSign(refusedLeaf());
   if (infiniteTimesZeroPart) return refusedLeaf();
   const carriesZero = zeroPartInfinity.has(ast);
   const refusedZero = refusedUnfollowedZero(typed, kept);
@@ -927,6 +930,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if (carriesZero) zeroPartInfinityRows.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x)))) sqrtOfInfinity.add(pushed);
   if (noted !== typed) lnOfZeroQuotients.add(pushed);
+  if (name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) quotientRows.add(pushed);
   noteKeyType(pushed, noted);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
   // square root loads as the certified upper bank. Its word is not offered either.
@@ -1368,6 +1372,9 @@ function infiniteLeaf(node: Node): { typed: Typed; parts: { re: boolean; im: boo
 
 /** Rows that are the ln of a complex zero (i·0, i − i): −∞ with an imaginary part whose sign and bank a row does not hold. */
 const lnOfComplexZeroRows = new WeakSet<Node>();
+
+/** Rows that are a quotient, or a negated one: the divisor can be complex, so the row's type is not followed into a stamp. */
+const quotientRows = new WeakSet<Node>();
 
 /** Rows that are a finite number over such an ln: a zero whose imaginary sign is not carried. */
 const lnOfZeroQuotients = new WeakSet<Node>();
@@ -1956,8 +1963,14 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   const refused = refusedUnfollowedZero(rootType, node);
   if (refused) return refused;
   // An imaginary zero has the real part +0 (no promotion before a sum): −(i·0) is −0i, and prints 0 where its −0 leaf printed −0.
+  if (printsNegativeForPositiveZero(rootType, node)) return refusedLeaf();
   if (rootType.t === "I" && (rootType.im === "+0" || rootType.im === "-0") && imaginaryZeroOnNegativeLeaf(node)) return markFollowedImagZero(rootType.im);
   return withNegRealZero(rootType, keepComplexZero(root, node));
+}
+
+/** A real or complex zero typed with real part +0 whose node is the −0 leaf. */
+function printsNegativeForPositiveZero(t: Typed, node: Node): boolean {
+  return (t.t === "R" || t.t === "C") && t.re === "+0" && imaginaryZeroOnNegativeLeaf(node);
 }
 
 /** A certified zero that prints −0 (a −0 leaf), for a value whose type says it is imaginary with real part +0. */
