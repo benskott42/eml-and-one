@@ -1,6 +1,6 @@
 # Machine-Checked Lean 4 + Mathlib Formalization (`formal/lean/`)
 
-This directory contains a concrete Lean 4 (`v4.28.0`) + Mathlib (`v4.28.0`) formalization of **EML and One** over `ℂ`, with zero `sorry` (`warningAsError := true` on `lean_lib Eml`) and zero custom axioms. Every declaration across all 40 modules (the root `Eml` module and the 39 files under `Eml/`) is automatically audited by [`AxiomCheck.lean`](AxiomCheck.lean) — currently 2,462 declarations — to depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), and [`scripts/lean-bridge-check.ts`](../../scripts/lean-bridge-check.ts) verifies in CI that every UI theorem link, every `Eml.Cert.certify` mirror check, and sample `Copy Lean 4` snippets typecheck in Lean 4.
+This directory contains a concrete Lean 4 (`v4.28.0`) + Mathlib (`v4.28.0`) formalization of **EML and One** over `ℂ`, with zero `sorry` (`warningAsError := true` on `lean_lib Eml`) and zero custom axioms. Every declaration across all 42 modules (the root `Eml` module and the 41 files under `Eml/`) is automatically audited by [`AxiomCheck.lean`](AxiomCheck.lean) — currently 2,656 declarations — to depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`), and [`scripts/lean-bridge-check.ts`](../../scripts/lean-bridge-check.ts) verifies in CI that every UI theorem link, every `Eml.Cert.certify` mirror check, and sample `Copy Lean 4` snippets typecheck in Lean 4.
 
 > **Note on the earlier Lean 4.14 axiomatic version:** An earlier formalization in this directory used abstract uninstantiated typeclasses without Mathlib. Its `EmlExtendedModel` was inconsistent and collapsed to `1 = 0` (`sub_self(negInf)` vs. `sub_negInf` gave `posInf = zero`, `ln_posInf` and `ln_zero` then gave `negInf = zero`, and `exp_negInf` with `exp_zero` gave `one = zero`), its `Transcendental` proofs were tautologies over `cos_def` axioms rather than `eml` words, and `RotSub` assumed `raw(b, b) = unwind(b)` without modeling the rotation into the strip. That entire axiomatic layer has been replaced with concrete Mathlib definitions over `ℂ`, an honest inductive phase-free extended domain `EmlExt`, and a concrete directed-infinity + signed-zero domain `EmlDir`.
 
@@ -197,6 +197,24 @@ Soundness of trigonometric range reduction, `atan2` argument reduction, rational
 - `fastAtan2` (`ball-elem.ts:348-406`, `ball-engine.ts:470-473`): `arg_scale_pos`, quadrant formulas (`arg_of_re_pos`, `arg_of_re_neg_im_pos`, `arg_of_re_neg_im_neg`, `arg_of_re_zero_im_pos`, `arg_of_re_zero_im_neg`), octant symmetry (`arctan_add_arctan_inv_pos`, `arctan_add_arctan_inv_neg`), `arg_sign_of_im_ne_zero`, `fastAtan2_tiny_ratio_err`, float-seeded rotation (`fastAtan2_rot_tan_eq`), branch-cut sign safety (`fastAtan2_seed_eq_arg` ruling out `±2π` wraparound), `abs_arctan_sub_arctan_le`, `div_err_le`, `fastAtan2_err_le`, and `CBall.atan2_offCut_sound`.
 - `applyMeanings` Rule R & Rule I (`ball-engine.ts:1525-1619`): `CBall.snapImZero_sound`, `CBall.snapReZero_sound`, `ContainsAny_snapImZero`, `ContainsAny_snapReZero`, exact real-axis (`exp`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `atan`, `asinh`, `ln`, `sqrt`, `asin`, `acos`, `atanh`, `pow`, plus pure-imaginary `cos`/`cosh`) and imaginary-axis (`sin`, `sinh`, `tan`, `tanh`, `asin`, `atanh`, `asinh`, `atan`, plus negative-real `sqrt`) preservation lemmas, and end-to-end `MeaningFn.ruleR_im_zero`, `MeaningFn.ruleI_re_zero`, `ContainsAny_applyMeanings_ruleR`, and `ContainsAny_applyMeanings_ruleI`.
 
+### Gaussian-rational lane ([`Eml/GaussianLane.lean`](Eml/GaussianLane.lean))
+
+Exact `ℚ[i]` semantics of the arithmetic lane in `lib/eml/gaussian-lane.ts` (`gaussianArith` in `lib/eml/facts.ts`). A circuit has rational leaves, an `i` leaf, and `add`, `sub`, `mul`, `div`, `neg` (`0 − x`), `inv` (`1 / x`), `sq`, and `dbl` (multiplication by `2`, the `mulTwo` / `twoMul` case). `evalG` returns `none` on division or inversion by zero.
+
+- Field embedding: `embed_add`, `embed_sub`, `embed_neg`, `embed_mul`, `embed_inv`, `embed_div`, `embed_eq_zero`, and `normSq_eq_zero` (a sum of rational squares vanishes only at the origin).
+- `evalC_eq_embed`: if `evalG c = some g`, the same circuit evaluated in `ℂ` equals `embed g`. `evalC` is the complex field circuit the EML arithmetic words denote.
+- Half-even rounding to `k` decimal places: `roundHalfEven_half` (a tie `n + 1/2` rounds to the even integer; `even_roundHalfEven_half`), `roundHalfEven_intCast`, `roundHalfEvenDecimal_eq_of_int` (a multiple of `10^(−k)` is fixed), and `abs_sub_roundHalfEvenDecimal_le` (`|q − round(q)| ≤ (1/2) · 10^(−k)`, also after casting to `ℝ`).
+
+### Unit-circle zero part ([`Eml/ZeroPart.lean`](Eml/ZeroPart.lean))
+
+Conjugate symmetry for the identities `lib/eml/zero-part.ts` uses when a part is exactly zero. For real `x`, `conj (exp(i x)) = exp(−i x)`, so the Euler formulas are fixed by conjugation and therefore real:
+
+- `eulerCos_im`: `((exp(i x) + exp(−i x)) / 2).im = 0`, and `eulerCos_eq_cos`.
+- `eulerSin_im`: `((exp(i x) − exp(−i x)) / (2 i)).im = 0`, and `eulerSin_eq_sin`.
+- `tan_ofReal_im` for `cos x ≠ 0`, `sinh_ofReal_real`, `cosh_ofReal_real`, `cosh_ofReal_ne_zero` (no real pole), and `tanh_ofReal_im`.
+- The EML words agree: `extEmlCos_ofReal_im`, `extEmlSin_ofReal_im`, `extEmlTan_ofReal_im`, `extEmlSinh_ofReal_im`, `extEmlCosh_ofReal_im`, `extEmlTanh_ofReal_im`, `extEmlCos_ofReal_eq_euler`, and `extEmlSin_ofReal_eq_euler`.
+- Unit circle: `norm_exp_mul_I` (`|exp(i x)| = 1`), `log_re_of_norm_one`, and `lowerLog_re_of_norm_one` (real part `0` on and off the cut), so `lowerLog_exp_mul_I_re`. `eulerCos_sq_add_eulerSin_sq` is the Pythagorean reduction `cos² + sin² = 1`.
+
 ### Binary encoding, Raney's Cycle Lemma, Catalan counting & minimality bounds
 
 - [`Eml/Binary.lean`](Eml/Binary.lean) — Pure inductive proofs of Dyck-prefix validity (`valid_one`, `valid_e`, `valid_zero`, `valid_append_0xc`, `valid_eml_combine`, `valid_program_starts_true`, `valid_program_odd_length`, `evalRpn_append_0xc`).
@@ -210,7 +228,7 @@ Soundness of trigonometric range reduction, `atan2` argument reduction, rational
 
 - **The four Annex G complex zeros.** `EmlDir.negZero` is real `−0` and `.finite 0` is `+0` (`RealZeroSign`). Annex G's `+0−0i`, `−0+0i`, and `−0−0i` are not constructors: a finite value is a mathlib `ℂ`, which has one zero, so `.finite (y · i)` cannot carry a signed real part. Adding those zeros would rewrite `dirExp`, `dirLowerLog`, `dirSub`, and every circuit match. The imaginary-axis banks that depend on that sign are the separate functions `annexGCatan` and `annexGCasinh`.
 - **Minimality lower bounds beyond `K = 15` (`-1`) / `K > 13`** (excluding `K = 15..23` for `2`, `+iπ`, `-2`, and higher constants): these remain computer-assisted interval/tower certificates in `tools/minimality/`.
-- **Floating-point error bounds / exact-mode precision thresholds**: numerical properties in `docs/rotsub.md` and `docs/known-limitations.md` are not formalized.
+- **Floating-point error bounds / exact-mode precision thresholds**: numerical properties in `docs/rotsub.md` and `docs/known-limitations.md` are not formalized. Half-even rounding of a rational to `k` decimal places is proved in `Eml.GaussianLane` (`|q − round(q)| ≤ ½·10^(−k)`). IEEE floating-point and the ball engine's `decimal.js` rounding are not.
 - *(All 45 constant/RPN records in `lib/eml/best-known.json` — including `-ipi` K 45 and `-ipi-strict` K 47 — are machine-checked in `RpnSoundness.lean`, `Records.lean`, `Extended.lean`, and `MoreRecords.lean`, and cross-checked against the UI in CI. `lib/eml/checks/112-lean-record-coverage.ts` fails if a stored word has no theorem link or if a link's stored `lean` value disagrees with the exact engine, `scripts/lean-bridge-check.ts` proves each link's word evaluates to exactly that stored value, and `lean.yml` runs when `best-known.json` changes.)*
 
 ## Related work

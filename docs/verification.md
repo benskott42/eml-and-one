@@ -110,8 +110,16 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
     (`lib/eml/ball-series.ts`).
   - `Eml.BallTrigSoundness`: trigonometric range reduction, `atan2` argument reduction, rational
     `π`-multiple wrapping, and the closed-image rules R and I.
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,462 declarations** across `Eml.*`
-  modules; `lean.yml` run `48920928884` at `7d18d26`, merged as `4981069`)
+- **Gaussian-rational lane and unit-circle zero part.** `Eml.GaussianLane` proves that a
+  well-defined `ℚ[i]` circuit (`add`, `sub`, `mul`, `div`, `neg`, `inv`, `sq`, `dbl`, rational
+  and `i` leaves) embeds into the same circuit over `ℂ` (`evalC_eq_embed`), and that half-even
+  rounding to `k` decimal places stays within half a unit in the last place
+  (`abs_sub_roundHalfEvenDecimal_le`). `Eml.ZeroPart` proves the Euler formulas for `cos` and
+  `sin`, and `tan`, `sinh`, `cosh`, and `tanh` of a real, are real (away from poles), including
+  as the EML words `extEmlCos`, `extEmlSin`, `extEmlTan`, `extEmlSinh`, `extEmlCosh`, and
+  `extEmlTanh`, and that `log` and `lowerLog` of a unit-modulus number have real part `0`.
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,656 declarations** across `Eml.*`
+  modules)
   for `sorry` and custom axioms: only Lean's standard three are used.
 
 The link to the site is checked by script: `scripts/lean-bridge-check.ts` compiles each key in
