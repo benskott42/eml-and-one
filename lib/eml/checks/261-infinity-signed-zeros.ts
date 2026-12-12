@@ -101,16 +101,16 @@ const checkModule: CheckModule = {
     }
     // A row pressed as 1/(i·∞) keeps the zero's sign too.
     want("keys sqrt(1/(i*inf)-4) pressed", keyed(() => unary("sqrt", binary("sub", binary("div", push("1"), binary("mul", push("i"), push("inf"))), push("4")))), [`${LOW}2i`, R]);
-    want("keys sqrt(1/(-i*inf)-4) pressed", keyed(() => unary("sqrt", binary("sub", binary("div", push("1"), binary("mul", unary("minus", push("i")), push("inf"))), push("4")))), "2i");
+    want("keys sqrt(1/(-i*inf)-4) pressed", keyed(() => unary("sqrt", binary("sub", binary("div", push("1"), binary("mul", unary("minus", push("i")), push("inf"))), push("4")))), ["2i", R]);
     want("literal ln(inf-0*i)", literal("ln(inf-0*i)"), "∞");
     want("literal sqrt(inf-0*i)", literal("sqrt(inf-0*i)"), "∞");
     // A quotient by an imaginary infinity: 1/(i∞) is +0 − 0i, so −4 + it is −4 − 0i.
     want("literal sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), [`${LOW}2i`, R]);
-    want("literal sqrt(1/(-i*inf)-4)", literal("sqrt(1/(-i*inf)-4)"), "2i");
+    want("literal sqrt(1/(-i*inf)-4)", literal("sqrt(1/(-i*inf)-4)"), ["2i", R]);
     want("literal sqrt(1/inf-4)", literal("sqrt(1/inf-4)"), "2i");
     want("literal sqrt(-1/inf-4)", literal("sqrt(-1/inf-4)"), "2i");
     want("typed sqrt(x-4) at 1/(i*inf)", typed("sqrt(x-4)", "1/(i*inf)"), [`${LOW}2i`, R]);
-    want("typed sqrt(x-4) at 1/(-i*inf)", typed("sqrt(x-4)", "1/(-i*inf)"), "2i");
+    want("typed sqrt(x-4) at 1/(-i*inf)", typed("sqrt(x-4)", "1/(-i*inf)"), ["2i", R]);
     want("loaded sqrt(x-4) at 1/(i*inf)", loaded("sqrt(x-4)", "1/(i*inf)"), [`${LOW}2i`, R]);
     want("keys sqrt(x-4) at 1/(i*inf)", keyed(() => unary("sqrt", binary("sub", push("1/(i*inf)"), push("4")))), [`${LOW}2i`, R]);
     // exp(−∞) is +0, so 1/ln(e^(−∞)) is 1/(−∞) = −0.
