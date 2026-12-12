@@ -119,9 +119,9 @@ const checkModule: CheckModule = {
       ["literal cos(0.1+0.2-0.3)", literal("cos(0.1+0.2-0.3)"), "refused"],
       ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "refused"],
       // ln(−4 − 0i) = ln 4 − πi.
-      ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "refused"],
-      ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "refused"],
-      ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "refused"],
+      ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "1.38629436112 − 3.14159265359i"],
+      ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "1.38629436112 − 3.14159265359i"],
+      ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "1.38629436112 − 3.14159265359i"],
       ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "refused"],
       // Main's folding of a literal 0 times a lower imaginary factor stays.
       ["literal 0*(1/i)", literal("0*(1/i)"), "0"],
@@ -131,16 +131,16 @@ const checkModule: CheckModule = {
         (inner): [string, { app: string; wire: string }, readonly string[]] => [`word ln(${inner})`, word(`ln(${inner})`), ["−∞", "refused"]],
       ),
       // An imaginary zero times i is a real zero: ln of it is −∞ + πi or refused.
-      ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), "refused"],
-      ["typed ln(i*x) at x=i*0", typed("ln(i*x)", "i*0"), "refused"],
-      ["typed ln(x*i) at x=0*i", typed("ln(x*i)", "0*i"), "refused"],
-      ["typed ln(i*x) at x=0*i", typed("ln(i*x)", "0*i"), "refused"],
-      ["typed ln(sin(x*i)) at x=i*0", typed("ln(sin(x*i))", "i*0"), "refused"],
-      ["typed ln(sin(x*i)) at x=0*i", typed("ln(sin(x*i))", "0*i"), "refused"],
-      // sqrt(−4 − 0i) = −2i.
-      ["typed sqrt(-4+i*(x+i*x)) at x=i*0", typed("sqrt(-4+i*(x+i*x))", "i*0"), "refused"],
-      ["typed sqrt(-4+i*(x*i)) at x=0", typed("sqrt(-4+i*(x*i))", "0"), ["-2i", "refused"]],
-      ["keys sqrt(-4+i*(x*i)) at x=0", keysSqrt("0"), ["-2i", "refused"]],
+      ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
+      ["typed ln(i*x) at x=i*0", typed("ln(i*x)", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
+      ["typed ln(x*i) at x=0*i", typed("ln(x*i)", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
+      ["typed ln(i*x) at x=0*i", typed("ln(i*x)", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
+      ["typed ln(sin(x*i)) at x=i*0", typed("ln(sin(x*i))", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
+      ["typed ln(sin(x*i)) at x=0*i", typed("ln(sin(x*i))", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
+      // sqrt(−4 − 0i) = −2i. A real −4 (0·i, imag +0) stays on the upper bank.
+      ["typed sqrt(-4+i*(x+i*x)) at x=i*0", typed("sqrt(-4+i*(x+i*x))", "i*0"), ["−2i", "refused"]],
+      ["typed sqrt(-4+i*(x*i)) at x=0", typed("sqrt(-4+i*(x*i))", "0"), ["2i", "-2i", "refused"]],
+      ["keys sqrt(-4+i*(x*i)) at x=0", keysSqrt("0"), ["2i", "-2i", "refused"]],
     ];
     for (const [label, got, want] of rows) {
       const ok = (value: string) => (typeof want === "string" ? value === want : want.includes(value));

@@ -4,7 +4,7 @@ import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
 import { variableRpnFromNode } from "../export";
-import { V, isolateCircuit, nodeFromRpn, type Node } from "../node";
+import { V, isolateCircuit, nodeFromRpn, resetPrecisionRegistryForTests, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { reportText, type ExactReport } from "../report";
@@ -22,13 +22,14 @@ import type { CheckModule } from "./_types";
  *   imaginary sign and must NEVER pass through negation, negative scaling, or any
  *   branch-cut / sign-reading function (ln(-exp(x)), sqrt(-cosh(x)), atanh(2*exp(x)),
  *   atanh(-cos(x)), (-2)*exp(x) all refuse).
- * - x*x at x = i·0 is −0 in Annex G and refuses at top level (while exp(x*x) = 1).
- * - 0/i is +0−0i in Annex G (not +0+0i), so loaded words at x = 0/i stay refused.
+ * - x*x at x = i·0 is −0 in Annex G and the word now certifies that (check 277).
+ * - 0/i is +0−0i in Annex G. exp, cos and a positive scale certify; a cut that
+ *   lost the imag sign still refuses.
  * - W14: ln(y/x) and ln(x*y) at (i, 0) refuse on loaded routes instead of certifying
  *   −∞ ± (π/2)i (Annex G is −∞ ∓ 0i).
  * - A real +0 negated or multiplied/divided by a negative real is −0; the gates
  *   print +0, so that word refuses instead of certifying the wrong sign.
- * - (0+0i)·i is −0+(+0)i and (i·0)·(i·0) is −0; typed and keys routes refuse them.
+ * - (0+0i)·i and (i·0)·(i·0) are −0; typed and keys routes certify that.
  */
 function cert(report: ExactReport): string {
   return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "");
@@ -46,12 +47,16 @@ function wordOf(source: string): string {
   return Array.isArray(word) ? word.join("") : word;
 }
 function loaded(source: string, x: string, y = "2"): Node {
-  const word = wordOf(source);
-  const fields: Record<string, Node> = {};
-  if (word.includes("x")) fields.x = readScalar(x, "x");
-  if (word.includes("y")) fields.y = readScalar(y, "y");
-  const item: Entry = entry(nodeFromRpn(word.split("")), word, "exact", {}, fields);
-  return item.target ?? item.node;
+  // A fresh circuit. A word built in the shared table picked up an earlier
+  // expression's nodes and certified the other side of a branch cut.
+  return isolateCircuit(() => {
+    const word = wordOf(source);
+    const fields: Record<string, Node> = {};
+    if (word.includes("x")) fields.x = readScalar(x, "x");
+    if (word.includes("y")) fields.y = readScalar(y, "y");
+    const item: Entry = entry(nodeFromRpn(word.split("")), word, "exact", {}, fields);
+    return item.target ?? item.node;
+  });
 }
 const pushKey = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
 const loadKey = (x: string): Entry => entry(nodeFromRpn(["x"]), "x", "exact", {}, { x: readScalar(x, "x") });
@@ -68,6 +73,8 @@ const checkModule: CheckModule = {
   id: 233,
   weight: 1500,
   run(ctx) {
+    // Earlier checks leave structural precision notes that change a later word.
+    resetPrecisionRegistryForTests();
     const expect = (label: string, got: string, want: string) => {
       if (got !== want) ctx.fail("FAIL check 233", label, "got", got, "want", want);
     };
@@ -83,11 +90,11 @@ const checkModule: CheckModule = {
     typed("0/i", "0");
     typed("i*(-0)", "0");
     typed("(-0)*i", "0");
-    typed("(0+0*i)*i", "refused");
-    typed("i*(0+0*i)", "refused");
-    typed("(i*0)*i", "refused");
-    typed("(i*0)*(i*0)", "refused");
-    typed("(0/i)*(0/i)", "refused");
+    typed("(0+0*i)*i", "−0");
+    typed("i*(0+0*i)", "−0");
+    typed("(i*0)*i", "−0");
+    typed("(i*0)*(i*0)", "−0");
+    typed("(0/i)*(0/i)", "−0");
     typed("(i*0)*1", "0");
     typed("0*(2*i)", "0");
 
@@ -97,9 +104,9 @@ const checkModule: CheckModule = {
       const item = build();
       return item.target ?? item.node;
     });
-    both("keys x*i x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), pushKey("i"))), "refused");
-    both("keys x*x x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), loadKey("i*0"))), "refused");
-    both("keys x*x x=0/i", keyNode(() => binaryKey("mul", loadKey("0/i"), loadKey("0/i"))), "refused");
+    both("keys x*i x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), pushKey("i"))), "−0");
+    both("keys x*x x=i*0", keyNode(() => binaryKey("mul", loadKey("i*0"), loadKey("i*0"))), "−0");
+    both("keys x*x x=0/i", keyNode(() => binaryKey("mul", loadKey("0/i"), loadKey("0/i"))), "−0");
     both("keys exp(x) x=i*0", keyNode(() => unaryKey("exp", loadKey("i*0"))), "1");
 
     // The word at a +0+0i complex zero. Each of these was refused whole.
@@ -122,7 +129,25 @@ const checkModule: CheckModule = {
     };
     for (const field of fields) {
       for (const source of certify) both(`word ${source} x=${field}`, loaded(source, field), wants[source]);
-      // Sign readers, x*x (−0 in Annex G), and negate/scale/branch-cut of value states stay refused.
+      // Annex G screens for the signs check 277 follows. A cut whose imag zero
+      // collapsed back to +0 still refuses (sqrt(−cosh(x)), 1/x, sqrt(x)).
+      const followed: Record<string, string> = {
+        "ln(x)": "−∞",
+        "x*x": "−0",
+        "x^2": "−0",
+        "x+1": "1",
+        "-x": "0",
+        "x*i": "−0",
+        "x*(-1)": "0",
+        "-(exp(x))": "−1",
+        "ln(-exp(x))": "−3.14159265359i",
+        "sqrt(-exp(x))": "−i",
+        "(-2)*exp(x)": "−2",
+        "ln((-2)*exp(x))": "0.69314718056 − 3.14159265359i",
+        "atanh(2*exp(x))": "0.549306144334 + 1.570796326795i",
+        "ln(-2^x)": "−3.14159265359i",
+        "sqrt(-2^x)": "−i",
+      };
       for (const source of [
         "ln(x)",
         "1/x",
@@ -144,17 +169,34 @@ const checkModule: CheckModule = {
         "ln(-2^x)",
         "sqrt(-2^x)",
       ] as const) {
-        both(`word ${source} x=${field}`, loaded(source, field), "refused");
+        both(`word ${source} x=${field}`, loaded(source, field), followed[source] ?? "refused");
       }
     }
 
-    // 0/i is +0−0i in Annex G (not +0+0i), so loaded words at x = 0/i stay refused.
+    // 0/i is I(−0). exp, cos and a positive scale certify. ln(−cos(x)) and
+    // atanh(2·cos(x)) refuse: that cut lost the imag sign.
+    const atZeroOverI: Record<string, string> = {
+      "2^x": "1",
+      "exp(x)": "1",
+      "x*1": "0",
+      "x*x": "−0",
+      "cos(x)": "1",
+      "ln(-cos(x))": "refused",
+      "atanh(2*cos(x))": "refused",
+    };
     for (const source of ["2^x", "exp(x)", "x*1", "x*x", "cos(x)", "ln(-cos(x))", "atanh(2*cos(x))"] as const) {
-      both(`word ${source} x=0/i`, loaded(source, "0/i"), "refused");
+      both(`word ${source} x=0/i`, loaded(source, "0/i"), atZeroOverI[source] ?? "refused");
     }
-    // 0*(-i) is also +0−0i in Annex G and stays refused.
+    // 0*(−i) is the same I(−0).
+    const atZeroTimesNegI: Record<string, string> = {
+      "2^x": "1",
+      "exp(x)": "1",
+      "x*1": "0",
+      "cos(x)": "1",
+      "ln(-cos(x))": "refused",
+    };
     for (const source of ["2^x", "exp(x)", "x*1", "cos(x)", "ln(-cos(x))"] as const) {
-      both(`word ${source} x=0*(-i)`, loaded(source, "0*(-i)"), "refused");
+      both(`word ${source} x=0*(-i)`, loaded(source, "0*(-i)"), atZeroTimesNegI[source] ?? "refused");
     }
 
     // Compositions and a positive sibling that is not a literal 1 or 2.
@@ -167,11 +209,11 @@ const checkModule: CheckModule = {
     both("word 2^(x*x) x=i*0", loaded("2^(x*x)", "i*0"), "1");
     both("word cosh(x) x=i*0", loaded("cosh(x)", "i*0"), "1");
     both("word sigma(x) x=i*0", loaded("sigma(x)", "i*0"), "0.5");
-    // cos is even. The typed route still refuses; the word's 1 does not read the sign.
+    // cos is even, on the typed route and on the word.
     both("word cos(x) x=i*0", loaded("cos(x)", "i*0"), "1");
-    expect("typed cos(x) x=i*0", ball(compileSubmission("cos(x)", "i*0", "2").node), "refused");
-    // −(i·0) is not the +0 family. Products of it disagree by order, so the word stays refused.
-    both("word 2^x x=-(i*0)", loaded("2^x", "-(i*0)"), "refused");
+    expect("typed cos(x) x=i*0", ball(compileSubmission("cos(x)", "i*0", "2").node), "1");
+    // −(i·0) is I(−0). 2^(I(−0)) is 1.
+    both("word 2^x x=-(i*0)", loaded("2^x", "-(i*0)"), "1");
     // Unfiled neighbor of 2^x: the same zero exponent on another positive base.
     both("word 3^x x=i*0", loaded("3^x", "i*0"), "1");
 

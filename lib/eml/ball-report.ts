@@ -18,8 +18,8 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
-import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, input, type EvalBudget, type Node } from "./node";
+import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, imagZeroSignOf, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, freshInput, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;
@@ -268,7 +268,14 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // A refused zero product whose sign is certain (library.ts terminalZero), read as the
   // root itself: 0·10^400 is +0. Anything built on it stays refused.
   const zeroSign = terminalZeroSign(root);
-  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: cutImagOf(root) === -1 ? -0 : 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
+  if (zeroSign !== null) {
+    // A fresh leaf: the interned 0 can itself carry terminalZero after a wire unpack,
+    // and rewriting onto that leaf recurses.
+    const imag = imagZeroSignOf(root);
+    const imNeg = imag === -1 || (imag === null && cutImagOf(root) === -1);
+    const reNeg = imag === null && zeroSign === -1;
+    return ballExactReport(freshInput({ re: reNeg ? -0 : 0, im: imNeg ? -0 : 0 }, reNeg ? "-0" : "0"), env, budget);
+  }
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
@@ -360,7 +367,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }), enc.zero));
+      return applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }), enc.zero)));
     }
   }
   // The ordinary word walk sends an exact −0 to the gates, and a word whose
@@ -391,7 +398,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }), enc.zero));
+      return applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }), enc.zero)));
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
@@ -432,7 +439,7 @@ function wideRead(root: Node, env: Record<string, BallValue>, envText: string, f
     const decided = decide(enc.balls, WIDE_PRECISION, true);
     if (typeof decided === "string") continue;
     if (enc.balls.length > 0 && enc.balls.every((b) => b.re.exact && b.re.v.isZero() && b.im.exact && b.im.v.isZero())) return null;
-    return ballSingular(provedZeros({ ...decided, touchedLn0: ln0 || enc.ln0 }, enc.zero));
+    return applyImagStamp(root, ballSingular(provedZeros({ ...decided, touchedLn0: ln0 || enc.ln0 }, enc.zero)));
   }
   return null;
 }
@@ -527,6 +534,23 @@ export function keeps(held: ExactParts, next: ExactParts): boolean {
 /** The digits a printed part carries before its power of ten. */
 function mantissa(text: string): number {
   return (text.split("×")[0] as string).replace(/\D/g, "").length;
+}
+
+/**
+ * A parser stamp of Im ±0 on a value the ball promoted to +0. The screen of a
+ * nonzero real is unchanged (the zero imag is not printed); the part sign is.
+ * A nonzero imag (π) is left as it is.
+ */
+function applyImagStamp(root: Node, report: ExactReport): ExactReport {
+  if (report.unverified || !report.parts) return report;
+  const sign = cutImagOf(root);
+  if (sign !== -1 && sign !== 1) return report;
+  const im = report.parts.im;
+  if (im.kind !== "exact" || (im.text !== "0" && im.text !== "−0")) return report;
+  const want = sign === -1 ? "−0" : "0";
+  if (im.text === want) return report;
+  const parts: ExactParts = { ...report.parts, im: { kind: "exact", text: want } };
+  return { ...report, parts, text: partsText(parts), value: { re: report.value.re, im: new Decimal(sign === -1 ? -0 : 0) } };
 }
 
 function decide(balls: BallOut[], P: number, atCap: boolean): Omit<ExactReport, "touchedLn0"> | "more" | "refuse" {

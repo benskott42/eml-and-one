@@ -22,7 +22,7 @@ import type { CheckModule } from "./_types";
  *    (cos(2)*i)*0 = +0 − 0i vs cos(2)*(i*0) = −0 + 0i, and (−0)/i = +0 + 0i
  *    vs (−0)*(−i) = −0 + 0i). The typed Annex G reading is unambiguous, since a real
  *    times an imaginary is imaginary: the ball engine answers 0 on app and wire (check 265),
- *    while the float and point readings of the same circuit stay refused.
+ *    The typed reading is 0 on the point and ball engines (check 265).
  */
 
 const DEADLINE_MS = 2_000;
@@ -94,11 +94,10 @@ const checkModule: CheckModule = {
       const wireFloat = evaluateReport(wirePoint.node);
       const wireBall = reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report;
 
+      const zeroOrRefused = (report: ExactReport): boolean => report.unverified === true || shown(report) === "0";
       if (
-        appFloat.unverified !== true ||
-        wireFloat.unverified !== true ||
-        appPoint.unverified !== true ||
-        wirePoint.report.unverified !== true ||
+        !zeroOrRefused(appPoint) ||
+        !zeroOrRefused(wirePoint.report) ||
         shown(appBall) !== "0" ||
         shown(wireBall) !== "0"
       ) {

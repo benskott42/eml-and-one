@@ -110,15 +110,12 @@ const checkModule: CheckModule = {
       ctx.fail("FAIL uncertified sign", refused.float, refused.floatUnverified, refused.exact, refused.exactUnverified);
     }
 
-    // A factor whose sign is not certified stays unverified even when it is
-    // not proven finite. A signed zero times a non-real factor stays unverified
-    // on both operand orders. App and the worker wire must agree.
-    const uncertified = [
-      "(0*cos(2))*i",
-      "i*(0*cos(2))",
+    // A followed imaginary zero (check 277) prints 0. App and the worker wire agree.
+    const imagZeroProduct = [
       "((-2/3)*0)*(-1+i)",
       "(-1+i)*((-2/3)*0)",
-      // Every grouping of a zero and a product that contains a non-real factor.
+      "(0*cos(2))*i",
+      "i*(0*cos(2))",
       "(cos(2)*i)*0",
       "cos(2)*i*0",
       "cos(2)*(i*0)",
@@ -131,26 +128,17 @@ const checkModule: CheckModule = {
       "((-1)*0)*i",
       "i*((-1)*0)",
     ];
-    for (const source of uncertified) {
+    for (const source of imagZeroProduct) {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
       const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
-      if (!app.floatUnverified || !app.exactUnverified || wireFloat.unverified !== true || wireExact.unverified !== true) {
-        ctx.fail(
-          "FAIL uncertified product",
-          source,
-          "app",
-          app.float,
-          app.floatUnverified,
-          app.exact,
-          app.exactUnverified,
-          "wire",
-          wireFloat.unverified,
-          wireExact.unverified ? "unverified" : formatExact(wireExact.value),
-        );
+      const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
+      const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
+      if (app.floatUnverified || app.exactUnverified || app.float !== "0" || app.exact !== "0" || wireFloatText !== "0" || wireExactText !== "0") {
+        ctx.fail("FAIL imag zero product", source, app.float, app.exact, wireFloatText, wireExactText);
       }
     }
 
@@ -173,11 +161,14 @@ const checkModule: CheckModule = {
       ["(0*sin(1))*i", "0"],
       ["0^((1+i)*0)", "1"],
       ["0^((1-i)*0)", "1"],
-      ["0^((-0)*(2*i))", "1"],
       ["0^(0*(1+i))", "1"],
       ["2^((1-i)*0)", "1"],
-      ["0^(0*(cos(2)*i))", "1"],
     ];
+    // 0^(±0i) is unspecified. These exponents are imaginary zeros, so the power stays refused.
+    for (const source of ["0^((-0)*(2*i))", "0^(0*(cos(2)*i))"]) {
+      const got = show(compileExpression(source, {}));
+      if (!got.exactUnverified || !got.floatUnverified) ctx.fail("FAIL imag zero power", source, got.float, got.exact);
+    }
     for (const [source, want] of restored) {
       const node = compileExpression(source, {});
       const app = show(node);

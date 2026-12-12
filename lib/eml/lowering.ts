@@ -879,6 +879,8 @@ export function negativeZero(): Node {
  */
 export function certifiedZeroSign(node: Node): -1 | 1 | null {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  // A pure imaginary zero is not a real ±0. Treating it as +0 made (i·0)^2 print +0.
+  if (factsOf(node).imagZeroSign === 1 || factsOf(node).imagZeroSign === -1) return null;
   if (node === negZero) return -1;
   if (provenInteger(node) === BigInt(0)) return 1;
   if (node.type === "input") {

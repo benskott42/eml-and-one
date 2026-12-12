@@ -7,7 +7,7 @@ export type Wire =
   /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
   | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
-  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; nzr?: 1; nzi?: 1; inf?: 1; cz?: 1 }
+  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; nzr?: 1; nzi?: 1; inf?: 1; cz?: 1; tz?: -1 | 1; iz?: -1 | 0 | 1; zs?: -1 | 1 }
   | {
       i: number;
       k: "E";
@@ -275,9 +275,9 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
     else if (tok.k === "in") {
       const re = tok.nzr === 1 ? -0 : tok.nfr === 1 ? Infinity : tok.nfr === -1 ? -Infinity : tok.re;
       const im = tok.nzi === 1 ? -0 : tok.nfi === 1 ? Infinity : tok.nfi === -1 ? -Infinity : tok.im;
-      // A finite input leaf is shared by its value. A signless or refused mark must not
-      // reach every other −0.
-      const node = tok.cz || tok.unver || tok.xu ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
+      // A finite input leaf is shared by its value. A signless or refused mark, or a
+      // signed terminal zero, must not reach every other 0.
+      const node = tok.cz || tok.unver || tok.xu || tok.tz || tok.iz !== undefined || tok.zs !== undefined ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
       unpackFacts(node, tok);
       nodes[tok.i] = node;
     }

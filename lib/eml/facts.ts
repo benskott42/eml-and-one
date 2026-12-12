@@ -150,6 +150,13 @@ export type Facts = {
    * Crosses the wire as `iz`.
    */
   cutImag?: -1 | 0 | 1;
+  /**
+   * A pure imaginary zero the Annex G types followed (parse.ts markFollowedImagZero).
+   * 1 is +0i and −1 is −0i. The node stays a real 0 for the circuit; the report
+   * prints 0 and reads this sign. Distinct from cutImag, which types as complex
+   * and would promote (+0)+(−0) to +0.
+   */
+  imagZeroSign?: -1 | 1;
 };
 
 export type WireFacts = {
@@ -176,6 +183,8 @@ export type WireFacts = {
   cz?: 1;
   tz?: -1 | 1;
   iz?: -1 | 0 | 1;
+  /** Pure imaginary zero followed by the Annex G types (Facts.imagZeroSign). */
+  zs?: -1 | 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -308,6 +317,7 @@ export function learn(node: Node, facts: Facts): Node {
   if (facts.complexZero) next.complexZero = true;
   if (facts.terminalZero) next.terminalZero = facts.terminalZero;
   if (facts.cutImag === -1 || facts.cutImag === 0 || facts.cutImag === 1) next.cutImag = facts.cutImag;
+  if (facts.imagZeroSign === -1 || facts.imagZeroSign === 1) next.imagZeroSign = facts.imagZeroSign;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -324,7 +334,8 @@ export function learn(node: Node, facts: Facts): Node {
     next.real ||
     next.complexZero ||
     next.terminalZero ||
-    next.cutImag !== undefined
+    next.cutImag !== undefined ||
+    next.imagZeroSign !== undefined
   ) {
     table.set(node, next);
   }
@@ -627,6 +638,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.complexZero) target.cz = 1;
   if (f.terminalZero) target.tz = f.terminalZero;
   if (f.cutImag === -1 || f.cutImag === 0 || f.cutImag === 1) target.iz = f.cutImag;
+  if (f.imagZeroSign === -1 || f.imagZeroSign === 1) target.zs = f.imagZeroSign;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -675,6 +687,7 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.cz) markComplexZero(node);
   if (source.tz) markTerminalZero(node, source.tz);
   if (source.iz === -1 || source.iz === 0 || source.iz === 1) learn(node, { cutImag: source.iz });
+  if (source.zs === -1 || source.zs === 1) learn(node, { imagZeroSign: source.zs });
 }
 
 /** Record that the node is a zero whose signed parts are not tracked (see Facts.complexZero). */
@@ -696,7 +709,12 @@ export function terminalZeroSign(node: Node): -1 | 1 | null {
   return factsOf(node).terminalZero ?? null;
 }
 
-/** Imaginary-zero sign the parser stamped (Facts.cutImag), or null for no stamp. */
+/** Pure imaginary zero followed by the Annex G types, or null. */
+export function imagZeroSignOf(node: Node): -1 | 1 | null {
+  const sign = factsOf(node).imagZeroSign;
+  return sign === -1 || sign === 1 ? sign : null;
+}
+
 export function cutImagOf(node: Node): -1 | 0 | 1 | null {
   const sign = factsOf(node).cutImag;
   return sign === -1 || sign === 0 || sign === 1 ? sign : null;

@@ -172,9 +172,9 @@ const PIN_ATANH = "0.549306144334 − 1.570796326795i";
 const rows: readonly Row[] = [
   // (a) Annex G at x = +0. Real IEEE pow, not cpow. Cuts are the lower bank.
   { source: "(x*(-1))^(-1)", x: "0", y: "2", typed: "−∞", cert: "−∞", wrong: "∞" },
-  { source: "sqrt(-4+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: "−2i", wrong: "2i" },
-  { source: "ln(-4+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: PIN_LN, wrong: "1.38629436112 + 3.14159265359i" },
-  { source: "atanh(2+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: PIN_ATANH, wrong: "0.549306144334 + 1.570796326795i" },
+  { source: "sqrt(-4+i*(x*(-1)))", x: "0", y: "2", typed: "−2i", cert: "−2i", wrong: "2i" },
+  { source: "ln(-4+i*(x*(-1)))", x: "0", y: "2", typed: PIN_LN, cert: PIN_LN, wrong: "1.38629436112 + 3.14159265359i" },
+  { source: "atanh(2+i*(x*(-1)))", x: "0", y: "2", typed: PIN_ATANH, cert: PIN_ATANH, wrong: "0.549306144334 + 1.570796326795i" },
   // The three rows check 211 already refuses.
   { source: "1/(x*(-1))", x: "0", y: "2", typed: "−∞", cert: "−∞", wrong: "∞" },
   { source: "exp(1/(x*(-1)))", x: "0", y: "2", typed: "0", cert: "0", wrong: "∞" },
@@ -191,14 +191,14 @@ const rows: readonly Row[] = [
   // The imag sign is the cut. Certifying 0, −4, or 2 drops it.
   // Typed, it is the imaginary −0i: a real times an imaginary is imaginary (check 265), so the root reads 0 with Im −0.
   { source: "i*(x*(-1))", x: "0", y: "2", typed: "0", cert: "refused", wrong: "0" },
-  { source: "-4+i*(x*(-1))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "−4" },
-  { source: "2+i*(x*(-1))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "2" },
-  { source: "atan(-4+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "2i" },
-  { source: "sqrt(2+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "2i" },
-  { source: "ln(2+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: PIN_LN },
+  { source: "-4+i*(x*(-1))", x: "0", y: "2", typed: "−4", cert: "refused", wrong: "−4" },
+  { source: "2+i*(x*(-1))", x: "0", y: "2", typed: "2", cert: "refused", wrong: "2" },
+  { source: "atan(-4+i*(x*(-1)))", x: "0", y: "2", typed: "−1.325817663668", cert: "refused", wrong: "2i" },
+  { source: "sqrt(2+i*(x*(-1)))", x: "0", y: "2", typed: "1.414213562373", cert: "refused", wrong: "2i" },
+  { source: "ln(2+i*(x*(-1)))", x: "0", y: "2", typed: "0.69314718056", cert: "refused", wrong: PIN_LN },
   // (b) A product of two proven non-negative reals, one of them an exact 0, is +0.
   // i is not one of those reals. 1/(i·0) is −∞i; the collapse used to print ∞.
-  { source: "1/(x*y)", x: "i", y: "0", typed: "refused", cert: "−∞i", wrong: "∞" },
+  { source: "1/(x*y)", x: "i", y: "0", typed: "−∞i", cert: "−∞i", wrong: "∞" },
   { source: "1/(x*y)", x: "0", y: "2", typed: "∞", cert: "∞", wrong: "−∞", must: true },
   { source: "sqrt(x*y)", x: "0", y: "2", typed: "0", cert: "0", wrong: "−0", must: true },
   { source: "1/(x*y)", x: "0", y: "0", typed: "∞", cert: "∞", wrong: "−∞", must: true },

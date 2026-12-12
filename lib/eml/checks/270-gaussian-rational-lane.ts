@@ -77,7 +77,7 @@ const checkModule: CheckModule = {
     // AC-4. An exact 0 is not certified by the lane, and a refusal stays a refusal.
     eq("(1+i)*(1-i)-2", "REFUSED:fail");
     eq("i*0", "0");
-    eq("(0+0*i)*i", "REFUSED:structural:unverified");
+    eq("(0+0*i)*i", "−0");
     eq("6*i+(-6*i)", "0 to 474 digits");
     // The cancelled real part is the exact decimal. The lane prints it; a bound would hide it.
     eq("((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i");
