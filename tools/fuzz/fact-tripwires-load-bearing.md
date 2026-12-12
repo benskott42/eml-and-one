@@ -21,31 +21,31 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| beside-sum | beside sum | 291 | 0 | 0 | 2 | 96 | 2 |
-| built-real-sum | built real sum | 292 | 1 | 0 | 0 | 96 | 347 |
-| built-real-sub | built real sub | 293 | 0 | 0 | 0 | 96 | 264 |
-| built-cos-arg | built cos arg | 293 | 0 | 0 | 0 | 96 | 2 |
-| built-exp-arg | built exp arg | 293 | 0 | 0 | 0 | 96 | 286 |
-| built-ln-arg | built ln arg | 293 | 0 | 0 | 0 | 96 | 204 |
-| built-one-plus | built one plus | 293 | 0 | 0 | 0 | 96 | 333 |
-| built-one-minus | built one minus | 293 | 0 | 0 | 0 | 96 | 54 |
-| built-negation-of | built negation | 293 | 0 | 0 | 0 | 96 | 146 |
-| built-neg-of | built neg | 293 | 0 | 0 | 0 | 96 | 346 |
-| unverified | unverified mark | 293 | 0 | 0 | 0 | 96 | 59 |
-| exact-unsure | exact-unsure mark | 293 | 0 | 0 | 0 | 96 | 21 |
-| depends-unverified | depends-unverified mark | 293 | 0 | 0 | 0 | 96 | 59 |
-| proven-real | proven real | 293 | 0 | 0 | 0 | 96 | 2 |
-| series-shortcut | series shortcut | 293 | 0 | 0 | 0 | 96 | 61 |
-| series-error | series error | 293 | 0 | 0 | 0 | 96 | 57 |
-| lost-tiny | lost tiny | 293 | 0 | 0 | 0 | 96 | 276 |
-| two-scaled | two scaled | 293 | 0 | 0 | 0 | 96 | 15 |
-| scaled-shell | scaled shell | 293 | 0 | 0 | 0 | 96 | 16 |
-| lifted-combine | lifted combine | 293 | 0 | 0 | 0 | 96 | 15 |
-| infinity | infinity | 293 | 0 | 0 | 0 | 96 | 21 |
-| imag-rational | imaginary rational | 293 | 0 | 0 | 0 | 96 | 116 |
-| real-sign | real sign | 293 | 0 | 0 | 0 | 96 | 299 |
-| pole-sign | pole sign | 293 | 0 | 0 | 0 | 96 | 5 |
-| div-operands | quotient operands | 293 | 0 | 0 | 0 | 96 | 183 |
+| beside-sum | beside sum | 292 | 0 | 0 | 2 | 95 | 2 |
+| built-real-sum | built real sum | 293 | 1 | 0 | 0 | 95 | 347 |
+| built-real-sub | built real sub | 294 | 0 | 0 | 0 | 95 | 264 |
+| built-cos-arg | built cos arg | 294 | 0 | 0 | 0 | 95 | 2 |
+| built-exp-arg | built exp arg | 294 | 0 | 0 | 0 | 95 | 286 |
+| built-ln-arg | built ln arg | 294 | 0 | 0 | 0 | 95 | 204 |
+| built-one-plus | built one plus | 294 | 0 | 0 | 0 | 95 | 333 |
+| built-one-minus | built one minus | 294 | 0 | 0 | 0 | 95 | 54 |
+| built-negation-of | built negation | 294 | 0 | 0 | 0 | 95 | 146 |
+| built-neg-of | built neg | 294 | 0 | 0 | 0 | 95 | 346 |
+| unverified | unverified mark | 294 | 0 | 0 | 0 | 95 | 59 |
+| exact-unsure | exact-unsure mark | 294 | 0 | 0 | 0 | 95 | 21 |
+| depends-unverified | depends-unverified mark | 294 | 0 | 0 | 0 | 95 | 59 |
+| proven-real | proven real | 294 | 0 | 0 | 0 | 95 | 2 |
+| series-shortcut | series shortcut | 294 | 0 | 0 | 0 | 95 | 61 |
+| series-error | series error | 294 | 0 | 0 | 0 | 95 | 57 |
+| lost-tiny | lost tiny | 294 | 0 | 0 | 0 | 95 | 276 |
+| two-scaled | two scaled | 294 | 0 | 0 | 0 | 95 | 15 |
+| scaled-shell | scaled shell | 294 | 0 | 0 | 0 | 95 | 16 |
+| lifted-combine | lifted combine | 294 | 0 | 0 | 0 | 95 | 15 |
+| infinity | infinity | 294 | 0 | 0 | 0 | 95 | 21 |
+| imag-rational | imaginary rational | 294 | 0 | 0 | 0 | 95 | 116 |
+| real-sign | real sign | 294 | 0 | 0 | 0 | 95 | 299 |
+| pole-sign | pole sign | 294 | 0 | 0 | 0 | 95 | 5 |
+| div-operands | quotient operands | 294 | 0 | 0 | 0 | 95 | 183 |
 
 ## Not exercised
 
@@ -53,8 +53,8 @@ The named set never carried these facts. Stripping them is not a measurement.
 
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| built-sqrt-arg | built sqrt arg | 293 | 0 | 0 | 0 | 96 | 0 |
-| complex-zero | complex-zero mark | 293 | 0 | 0 | 0 | 96 | 0 |
+| built-sqrt-arg | built sqrt arg | 294 | 0 | 0 | 0 | 95 | 0 |
+| complex-zero | complex-zero mark | 294 | 0 | 0 | 0 | 95 | 0 |
 
 ## Unclassified
 
