@@ -116,6 +116,28 @@ const checkModule: CheckModule = {
       "(-sqrt(ln(0)))*(-i*inf)*(3)",
       "(-sqrt(ln(0)))*(-i*inf)*(-3)",
       "((-sqrt(ln(0)))*(-i*inf))+(2)",
+      // sin i has a zero real part: over a real zero it is 0/0 there. The imaginary zero i − i has no direction to invert.
+      "(sin(i))/(0)",
+      "(sin(i))/(-0)",
+      "(sinh(2*i))/(0)",
+      "(i-i)^(-3)",
+      "(i-i)^(-1)",
+      // atan(i) is 0 + ∞i, a root of ∞ in shape; a number over such a root is a zero with both parts signed.
+      "(atan(i))^2",
+      "(atan(i))^3",
+      "(sqrt(ln(-(1/0))))^(-3)",
+      "(2)/(sqrt(-inf))",
+      "((exp(-800))*(-10^400))/(sqrt(ln(0)))",
+      // An infinity over a complex number that reads real (its imaginary part a zero of unknown sign) is NaN in its imaginary part.
+      "(ln(ln(0)))/(sqrt((acos(1-0*i))-(-1)))",
+      "((-3)*(-inf))/((acos(1-0*i))+(-3*pi/2))",
+      // A complex infinity times itself.
+      "(1-(ln(0*i)))^3",
+      "(-ln(0*i))^2",
+      "((-0)-(ln(0*i)))^3",
+      "(ln(-inf))^(-3)",
+      "(ln(-inf))^3",
+      "(exp((pi)-(ln(0*i))))^(-2)",
       // Keys-only rows that the typed compile already refuses.
       "(sqrt(-inf))^2",
       "((-(1/0))^(-1))*((exp(800))/(sqrt(ln(0))))",
@@ -158,6 +180,11 @@ const checkModule: CheckModule = {
       ["(-sqrt(ln(0)))*(3)", ["−∞i", R]],
       ["(sqrt(ln(0)))*(3)", ["∞i", R]],
       ["tan(-i*inf)", ["−i", R]],
+      // ln 1 is +0, so 0·i − atan(ln 1) is −0 + 0i.
+      ["(0*i)-(atan(ln(1)))", ["−0", R]],
+      ["(0*i)-(ln(1))", ["−0", R]],
+      ["(-pi)*((i-i)^3)", ["0", R]],
+      ["(sin(2))/(0)", ["∞", R]],
     ];
     for (const [source, want] of keep) {
       rows.push([`literal ${source}`, literal(source), want]);
@@ -178,6 +205,12 @@ const checkModule: CheckModule = {
       ["(ln(atan(0*i)^3))^8", press2("pow", press1("ln", press2("pow", press1("arctan", zeroTimesI()), push("3"))), push("8"))],
       ["(ln(atan(i-i)))^3", press2("pow", press1("ln", press1("arctan", press2("sub", push("i"), push("i")))), push("3"))],
       ["(ln(i-i))^2", press2("pow", press1("ln", press2("sub", push("i"), push("i"))), push("2"))],
+      ["(sin(i))/(0)", press2("div", press1("sin", push("i")), push("0"))],
+      ["(-ln(0*i))^2", press2("pow", press1("minus", press1("ln", zeroTimesI())), push("2"))],
+      ["(1-ln(0*i))^3", press2("pow", press2("sub", push("1"), press1("ln", zeroTimesI())), push("3"))],
+      ["(ln(-inf))^(-3)", press2("pow", press1("ln", push("-inf")), push("-3"))],
+      ["(2)/(sqrt(-inf))", press2("div", push("2"), press1("sqrt", push("-inf")))],
+      ["(atan(i))^2", press2("pow", press1("arctan", push("i")), push("2"))],
       [
         "ln(acos(1-0*i)*(0*i)^2)",
         press1("ln", press2("mul", press1("arccos", press2("sub", push("1"), zeroTimesI())), press1("sqr", zeroTimesI()))),

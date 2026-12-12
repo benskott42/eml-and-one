@@ -902,7 +902,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if ((name === "add" || name === "sub") && !isUnverified(guarded) && !isExactUnsure(guarded) && certifiedZeroSign(guarded) !== null) {
     const l = typedOf.get(first);
     const r = typedOf.get(second);
-    if (l && r && l.t !== "free" && r.t !== "free") {
+    if (l && r && l.t === "I" && r.t === "I") {
       const sum = cancelledZeros(addTyped(l, name === "sub" ? negTyped(r) : r), ast, [l, r]);
       if (sum.t === "I" && (sum.im === "+0" || sum.im === "-0")) complexZeros.add(ast);
     }
@@ -921,7 +921,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // Only a negation: a quotient by a row can be complex (x − 0·i folds to x's node), a complex zero whose parts the type does not follow.
   // A quotient's divisor can be complex, so its imaginary zero is not followed: the −0 leaf would print the wrong real part, and the row is refused.
   if ((name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
-  if ((name === "minus" || name === "mul") && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
+  if (name === "minus" && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
   // The type says the real part is +0 where the node prints −0 ((−0) − (−0 + 0i)): not followed, refused.
   if (printsNegativeForPositiveZero(typed, kept)) return refusedForSign(refusedLeaf());
   if (infiniteTimesZeroPart) return refusedForSign(refusedLeaf());
@@ -934,7 +934,8 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const infinite = (n: Node): boolean => mayBeInfinite(n) || sqrtOfInfinity.has(n) || infiniteLeaf(n) !== null;
     if ((zeroPartRows.has(x) && infinite(y)) || (zeroPartRows.has(y) && infinite(x))) return refusedLeaf();
     // A root of an infinity is a zero part beside an infinite one: times another infinity it is NaN in Annex G.
-    if ((sqrtOfInfinity.has(x) && infinite(y)) || (sqrtOfInfinity.has(y) && infinite(x))) return refusedLeaf();
+    // (Two roots of infinities are two imaginary types: their product is the real −∞, as the check on sqrt(−inf)·sqrt(−inf) has it.)
+    if ((sqrtOfInfinity.has(x) && !sqrtOfInfinity.has(y) && infinite(y)) || (sqrtOfInfinity.has(y) && !sqrtOfInfinity.has(x) && infinite(x))) return refusedLeaf();
   }
   // A zero over a root of an infinity (2/(0 + ∞i) is +0 − 0i): both parts are signed, and no row follows them.
   if ((name === "div" || name === "inv") && sqrtOfInfinity.has(args[args.length - 1] as Node) && !isUnverified(kept) && !isExactUnsure(kept)) return refusedForSign(refusedLeaf());
@@ -969,7 +970,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     // A zero typed imaginary or complex (i − i, atan(0·i)): its ln is −∞ with an imaginary part, not the real −∞ of ln(0).
     if (!isUnverified(zeroArg) && !isExactUnsure(zeroArg) && certifiedZeroSign(zeroArg) !== null && nodeTyped(zeroArg).t !== "R") lnOfComplexZeroRows.add(pushed);
   }
-  if (lnOfComplexZeroRows.has(pushed) || (["add", "sub", "mul", "minus", "div"].includes(name) && args.some((x) => complexInfiniteRows.has(x)))) complexInfiniteRows.add(pushed);
+  if (((name === "ln" || name === "log") && lnOfComplexZeroRows.has(pushed) && !isUnverified(pushed) && certifiedZeroSign(pushed) === null && (mayBeInfinite(pushed) || infiniteRows.has(pushed))) || (["add", "sub", "mul", "minus", "div"].includes(name) && args.some((x) => complexInfiniteRows.has(x)) && !isUnverified(pushed) && certifiedZeroSign(pushed) === null && (mayBeInfinite(pushed) || infiniteRows.has(pushed)))) complexInfiniteRows.add(pushed);
   if (carriesZero) zeroPartInfinityRows.add(pushed);
   if (marked || (alias === "arctan" && !args.some((x) => mayBeInfinite(x))) || (["sin", "tan", "sinh", "tanh"].includes(alias) && args.some((x) => { const t = nodeTyped(x); return t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0")); }))) zeroPartRows.add(pushed);
   if (["add", "sub", "mul", "minus", "div", "ln", "log", "exp"].includes(name) && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x) || infiniteLeaf(x) !== null)) infiniteRows.add(pushed);
@@ -1803,7 +1804,7 @@ function typedHere(ast: Ast, node: Node): Typed {
   if (wholePower !== undefined && wholePower >= BigInt(2) && wholePower <= BigInt(64) && a.t !== "R") {
     let powered = cancelledZeros(mulTyped(a, a), ast, [a]);
     for (let k = 2; k < Number(wholePower); k += 1) powered = cancelledZeros(mulTyped(powered, a), ast, [a]);
-    if (powered.t === "R" || powered.t === "I" || (powered.t === "C" && (powered.im === "+0" || powered.im === "-0"))) return refineTyped(powered, node);
+    if (powered.t === "R" || (powered.t === "I" && (powered.im === "+0" || powered.im === "-0")) || (powered.t === "C" && (powered.im === "+0" || powered.im === "-0"))) return refineTyped(powered, node);
   }
   const bounds = base ? realBounds(base) : null;
   const exponent = foldedNodes.get(r);
