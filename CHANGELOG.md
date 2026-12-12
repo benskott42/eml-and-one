@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A negative infinity with `−0i` no longer reads the upper bank** (wrong in 1.3.0 and 1.2.2): `ln(−∞ − 0·i)` showed `∞ + πi` and `sqrt(−∞ − 0·i)` showed `∞i`; they now say "couldn't verify" (Annex G has `∞ − πi` and `−∞i`). `−∞ + 0·i` and `−∞` are unchanged.
+- **A quotient by `i·∞` keeps the sign of its zero** (wrong in 1.3.0 and 1.2.2): `sqrt(1/(i·∞) − 4)` showed `2i`; it is `−2i` and now says "couldn't verify", as does a loaded word that reads such a zero from a field.
+- **`1/ln(e^(−∞))` is `−0`** (wrong in 1.3.0 and 1.2.2: it showed `0`), and `1/ln(−sqrt(0))` is refused like `1/ln(−0)`. Check 261.
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.

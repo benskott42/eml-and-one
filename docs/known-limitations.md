@@ -178,15 +178,13 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
 - `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
-- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
+- A negative infinity with `−0i` (`ln(−∞ − 0·i)`, whose value is `∞ − πi`, and `sqrt(−∞ − 0·i)`), and a cut on a value built on a quotient by `i·∞` (`sqrt(1/(i·∞) − 4)`, whose value is `−2i`): the lower bank is not built for an infinity, so they say "couldn't verify".
+- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`, `1/ln(−sqrt(0))`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
 - Copying the word of a typed result whose zero sign is only in the typed circuit: the press count shows, the word is not offered. This includes `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`).
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- A negative infinity with `−0i` reads the upper bank: `ln(−∞ − 0·i)` shows `∞ + πi`, `sqrt(−∞ − 0·i)` shows `∞i`.
-- A quotient by an imaginary infinity loses the sign of its zero: `sqrt(1/(i·∞) − 4)` shows `2i`.
-- `1/ln(e^(−∞))` shows `0`; it is `−0`. Typed `1/ln(−sqrt(0))` does the same.
 - A cut on an odd power of a `−0i` value can read the upper bank: `ln((−e^(−50) − 0·i)^3) + 1`.
 - Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
 - A loaded `asin(x·1)` at `x = 2` reads the other bank (a constant in the word equals the field, so the field is not seen on the cut; loaded `asin(x)` is refused).
