@@ -175,7 +175,12 @@ export function tExp(t: Node): Node {
   // exp(i·kπ/2) is i^k.
   const turn = imagPiOf(t);
   if (turn && (BigInt(2) * turn.n) % turn.d === BigInt(0)) return unitPower(Number(((BigInt(2) * turn.n) / turn.d) % BigInt(4)));
-  return expGates(t);
+  const out = expGates(t);
+  // exp of the ln of an infinity other than +∞ is ∞ times cis of its angle: exp(ln(−∞)) = exp(∞ + πi) is −∞ + ∞i in Annex G
+  // (π is a float there), not the −∞ the gates read off an exact π. The value is not certified.
+  const lnOf = factsOf(t).builtFrom?.lnArg;
+  if (lnOf && !isUnverified(t) && !isExactUnsure(t) && !hasVar(lnOf) && (mayBeInfinite(lnOf) || directionOf(lnOf) !== null || realInfinitySign(lnOf) !== null || factsOf(lnOf).infinity?.kind === "pole") && realInfinitySign(lnOf) !== 1) return refusedForSign(markUnverified(out));
+  return out;
 }
 
 /** exp as its gate, with no value recognized. The tan pole is built from these gates. */
@@ -316,6 +321,23 @@ export function tLn(t: Node): Node {
   if (expArg && !isUnverified(t) && !isExactUnsure(t) && realInfinitySign(expArg) === -1) return tLn(tZero());
   const hidden = hiddenBank(t, "negative");
   if (hidden) return hidden;
+  // An infinity off the real axis: both parts infinite with no recorded direction ((1−i)/0 is ∞ − ∞i), or an imaginary one
+  // ((−i)/0). Its ln is ∞ plus an angle the gates drop (ln((1−i)/0) read ∞ for ∞ − 0.785i, ln(−i/0) read ∞ for ∞ − 1.57i),
+  // so the ln is refused. A real infinity keeps its ln (ln(−∞) = ∞ + πi).
+  if (!hasVar(t) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t) && (mayBeInfinite(t) || directionOf(t) !== null) && realInfinitySign(t) === null) {
+    const dirT = directionOf(t);
+    let offAxis = dirT !== null && ((dirT.quarter % 2) + 2) % 2 === 1;
+    if (!offAxis && !dirT) {
+      let vt: { re: number; im: number } | null = null;
+      try {
+        vt = evaluateReport(t).value;
+      } catch {
+        vt = null;
+      }
+      offAxis = !!vt && ((!Number.isFinite(vt.re) && !Number.isFinite(vt.im)) || (Number.isFinite(vt.re) && vt.re === 0 && !Number.isFinite(vt.im)));
+    }
+    if (offAxis) return refusedForSign(markUnverified(noteLn(E(ONE, E(E(ONE, t), ONE)), t)));
+  }
   const node = tLnBuild(t);
   // A zero whose sign is not a proven +0, or −∞: the logarithm is ∞ with an angle.
   const kv = knownValue(t);
@@ -1145,7 +1167,9 @@ export function signStamped(root: Node): boolean {
     if (seen.has(n.id)) continue;
     seen.add(n.id);
     const stamp = cutImagOf(n);
-    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n) || bankBuilt.has(n)) return true;
+    // A refused infinity inside (an infinity beside a finite non-real part, or its sum): a word reads only gates, with no note
+    // of the refusal, and ln((ln 0 + i) + (−1 − i)) loaded as ∞ for ∞ + πi.
+    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n) || bankBuilt.has(n) || (isUnverified(n) && mayBeInfinite(n))) return true;
     if (n.type === "eml") stack.push(n.a, n.b);
   }
   return false;
@@ -2324,9 +2348,27 @@ function tDivBuild(a: Node, b: Node): Node {
       // 1/(ln(0)/2). A zero that should be negative, or of unknown sign, is refused.
       if (!directionOf(b) && realInfinitySign(b) === null && !Number.isFinite(vb.re) && factorIsReal(a)) {
         const sa = certifiedZeroSign(a) ?? (a.type === "one" ? 1 : realFactorSign(a));
-        if (sa === null || sa * Math.sign(vb.re) < 0) return refusedForSign(markUnverified(rawDiv(a, b)));
+        // The float reading of an infinity not certified real ((i/0)/(−2) reads −∞) cannot say which axis it is on.
+        if (sa === null || !(sa * Math.sign(vb.re) >= 0) || !factorIsReal(b)) return refusedForSign(markUnverified(rawDiv(a, b)));
+      }
+      // A real over an imaginary infinity with no recorded direction (i/0) is an imaginary zero whose real part is +0
+      // (G.5.1): the quotient word's gates give −0 for a negative or unsigned numerator ((−3)/(i/0)), so refused unless +.
+      if (!directionOf(b) && realInfinitySign(b) === null && Number.isFinite(vb.re) && !Number.isFinite(vb.im) && factorIsReal(a)) {
+        const sa = certifiedZeroSign(a) ?? (a.type === "one" ? 1 : realFactorSign(a));
+        if (sa !== 1) return refusedForSign(markUnverified(rawDiv(a, b)));
       }
     }
+  }
+  // A finite numerator over an infinity not certified real, with no direction or pole recorded ((i/0)/(−3π/2)): the zero's
+  // parts take signs the gates read their own way, so it is refused.
+  if (mayBeInfinite(b) && !directionOf(b) && realInfinitySign(b) === null && !factorIsReal(b) && !hasVar(a) && !hasVar(b) && !mayBeInfinite(a) && !isNonfiniteNode(a) && certifiedZeroSign(a) === null && !isUnverified(a) && !isExactUnsure(a) && !dependsOnUnverified(a) && !isUnverified(b) && !isExactUnsure(b) && !dependsOnUnverified(b)) {
+    let vq: { re: number; im: number } | null = null;
+    try {
+      vq = evaluateReport(b).value;
+    } catch {
+      vq = null;
+    }
+    if (vq && (!Number.isFinite(vq.re) || !Number.isFinite(vq.im)) && !(vq.re === 0 && !Number.isNaN(vq.im))) return refusedForSign(markUnverified(rawDiv(a, b)));
   }
   const dirB = directionOf(b);
   const poleB = dirB ? null : realInfinitySign(b);
@@ -2365,7 +2407,8 @@ function tDivBuild(a: Node, b: Node): Node {
     !hasVar(a) &&
     !directionOf(a) &&
     realInfinitySign(a) === null &&
-    !isNonfiniteNode(a) &&
+    // An overflowed finite real (exp(800)) has no certified sign here: its quotient's zero is refused too.
+    !(isNonfiniteNode(a) && factsOf(a).infinity?.kind !== "overflow") &&
     !mayBeInfinite(a) &&
     certifiedZeroSign(a) === null &&
     !isUnverified(a) &&
@@ -2397,6 +2440,11 @@ function tDivBuild(a: Node, b: Node): Node {
     const plainInf = rememberDirection(tDiv(ONE, tZero()), sa === 1 ? 3 : 1);
     if (sa === 1) plainImagInfinity.add(plainInf);
     return plainInf;
+  }
+  // Any other quotient by an imaginary zero ((3π/2·2)/(10^400i − 10^400i) is −i∞) is an infinity on the imaginary axis whose
+  // sign is not followed: the gates print ∞.
+  if (angB?.unit === "imag" && angB.q.n === BigInt(0) && !hasVar(a) && !hasVar(b) && !isUnverified(a) && !isExactUnsure(a) && !dependsOnUnverified(a)) {
+    return refusedForSign(markUnverified(rawDiv(a, b)));
   }
   // ±0 over a finite nonzero real: the sign is the product of the signs.
   // The quotient word prints an unsigned 0, so 0/(−(e^0.5)^2) was 0 and not −0.
