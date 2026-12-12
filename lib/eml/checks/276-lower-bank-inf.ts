@@ -108,16 +108,44 @@ const checkModule: CheckModule = {
     text("ln(-0-0*i)", literal("ln(-0-0*i)"), lowNeg);
     text("typed ln(x) at -0-0*i", typed("ln(x)", "-0-0*i"), lowNeg);
     text("keys ln(-0-0*i)", keyed(() => unary("ln", binary("sub", push("-0"), binary("mul", push("0"), push("i"))))), lowNeg);
-    // C(−0, −0) has a real part. (−0) − C(−0, −0) is +0, so the log is −∞.
-    // (−0) + C(+0, −0) is +0 − 0i, so the log is −∞ − 0i.
-    const negMinusNeg = "ln((-0)-((-0)-(0*i)))";
-    const negPlusPos = "ln((-0)+((0)-(0*i)))";
-    text(negMinusNeg, literal(negMinusNeg), `${LOW}∞`);
-    text(negPlusPos, literal(negPlusPos), `${LOW}∞ ${LOW} 0i`);
-    const keyNegMinus = () => unary("ln", binary("sub", push("-0"), binary("sub", push("-0"), binary("mul", push("0"), push("i")))));
-    const keyNegPlus = () => unary("ln", binary("add", push("-0"), binary("sub", push("0"), binary("mul", push("0"), push("i")))));
-    text("keys ln((-0)-((-0)-(0*i)))", keyed(keyNegMinus), `${LOW}∞`);
-    text("keys ln((-0)+((0)-(0*i)))", keyed(keyNegPlus), `${LOW}∞ ${LOW} 0i`);
+    // Each C(±0, ±0) added to and subtracted from −0, both orders. IEEE addition
+    // is −0 only when both real zeros are −0, and subtraction negates the right
+    // real sign. The imaginary sign flips only when that complex zero is on the right.
+    const zi = () => binary("mul", push("0"), push("i"));
+    const neg0 = () => push("-0");
+    const groups: Array<[string, () => Entry]> = [
+      ["(0)+(0*i)", () => binary("add", push("0"), zi())],
+      ["(0)-(0*i)", () => binary("sub", push("0"), zi())],
+      ["(-0)+(0*i)", () => binary("add", neg0(), zi())],
+      ["(-0)-(0*i)", () => binary("sub", neg0(), zi())],
+    ];
+    const wantOf = (op: "add" | "sub", group: string, complexOnRight: boolean): string => {
+      const imagNeg = group.includes("-(0*i)");
+      const realNeg = group.startsWith("(-0)");
+      const leftRealNeg = complexOnRight ? true : realNeg;
+      const rightRealNeg = complexOnRight ? realNeg : true;
+      const rightSign = op === "sub" ? !rightRealNeg : rightRealNeg;
+      const reNeg = leftRealNeg && rightSign;
+      const imNeg = complexOnRight && op === "sub" ? !imagNeg : imagNeg;
+      if (reNeg && imNeg) return `${LOW}∞ ${LOW} ${PI}i`;
+      if (reNeg) return `${LOW}∞ + ${PI}i`;
+      if (imNeg) return `${LOW}∞ ${LOW} 0i`;
+      return `${LOW}∞`;
+    };
+    for (const [group, build] of groups) {
+      for (const op of ["add", "sub"] as const) {
+        const srcRight = `ln((-0)${op === "add" ? "+" : "-"}(${group}))`;
+        text(srcRight, literal(srcRight), wantOf(op, group, true));
+        text(`keys ${srcRight}`, keyed(() => unary("ln", binary(op, neg0(), build()))), wantOf(op, group, true));
+        const srcLeft = `ln((${group})${op === "add" ? "+" : "-"}(-0))`;
+        text(srcLeft, literal(srcLeft), wantOf(op, group, false));
+        text(`keys ${srcLeft}`, keyed(() => unary("ln", binary(op, build(), neg0()))), wantOf(op, group, false));
+      }
+    }
+    // The same two sums spelled with an explicit +0.
+    for (const src of ["ln((-0)+((+0)+(0*i)))", "ln(((+0)+(0*i))+(-0))"]) text(src, literal(src), `${LOW}∞`);
+    text("keys ln((-0)+((+0)+(0*i)))", keyed(() => unary("ln", binary("add", neg0(), binary("add", push("0"), zi())))), `${LOW}∞`);
+    text("keys ln(((+0)+(0*i))+(-0))", keyed(() => unary("ln", binary("add", binary("add", push("0"), zi()), neg0()))), `${LOW}∞`);
     const loadedNeg = loaded("ln(x)", "-0-0*i");
     for (const [route, got] of [["loaded", loadedNeg.app], ["loaded-wire", loadedNeg.wire]] as const) {
       if (got !== lowNeg && got !== R && got !== "no-word") ctx.fail("FAIL check 276", route, "ln(x) at -0-0*i", got, "want", lowNeg);

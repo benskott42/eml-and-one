@@ -590,26 +590,53 @@ const negImagZeros = new WeakSet<Ast>();
 /** Calls whose value at ±0 ± 0i does not depend on the imaginary zero's sign, beyond the zero itself. */
 const ZERO_SAFE_CALLS = new Set(["sin", "cos", "tan", "sinh", "cosh", "tanh", "exp", "arcsin", "arccos", "arctan", "arsinh", "artanh", "sigma"]);
 
+function literalZeroAst(ast: Ast): boolean {
+  if (ast.k !== "n" || imagUnitLeaf.has(ast) || nonFiniteLeaf.has(ast)) return false;
+  const v = realLeaf.get(ast);
+  return v === 0;
+}
+
+function imagUnitAst(ast: Ast): boolean {
+  return ast.k === "n" && imagUnitLeaf.has(ast);
+}
+
+/**
+ * A sum, difference, or 0·i made only of signed zeros. Flattening one into a
+ * longer sum turns C(−0, +0) into the shared +0 leaf, and ln then refuses.
+ */
+function signedZeroGroup(ast: Ast): boolean {
+  if (literalZeroAst(ast)) return true;
+  if (ast.k === "pre" && ast.name === "neg") return signedZeroGroup(ast.arg);
+  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a));
+  if (ast.k === "*") {
+    return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a) || imagUnitAst(a)) && ast.args.some((a) => imagUnitAst(a));
+  }
+  return false;
+}
+
+/** Associative + or ·, with a parenthesized signed-zero sum kept as one term. */
+function flattenAssoc(ast: Ast, kind: "+" | "*"): Ast[] {
+  const flat: Ast[] = [];
+  const pending: Ast[] = [ast];
+  while (pending.length) {
+    const item = pending.pop();
+    if (!item) break;
+    if (item.k === kind && !(kind === "+" && item !== ast && signedZeroGroup(item))) {
+      for (let i = item.args.length - 1; i >= 0; i -= 1) {
+        const child = item.args[i];
+        if (child) pending.push(child);
+      }
+    } else flat.push(item);
+  }
+  return flat;
+}
+
 /** The operands foldAstBuild folded for this node, flattened the same way. */
 function operandsOf(ast: Ast): Ast[] {
   if (ast.k === "n") return [];
   if (ast.k === "pre") return [ast.arg];
   if (ast.k === "+" && holdsNegatedGroup(ast)) return ast.args;
-  if (ast.k === "+" || ast.k === "*") {
-    const flat: Ast[] = [];
-    const pending: Ast[] = [ast];
-    while (pending.length) {
-      const item = pending.pop();
-      if (!item) break;
-      if (item.k === ast.k) {
-        for (let i = item.args.length - 1; i >= 0; i -= 1) {
-          const child = item.args[i];
-          if (child) pending.push(child);
-        }
-      } else flat.push(item);
-    }
-    return flat;
-  }
+  if (ast.k === "+" || ast.k === "*") return flattenAssoc(ast, ast.k);
   return ast.args;
 }
 
@@ -771,7 +798,15 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero && !signedLn) return refuse(rawMul(ONE, out));
   if (outZero) {
     complexZeros.add(ast);
-    if (
+    // A signed complex input already stores Im ±0. The subtraction heuristic
+    // would mark every C − R as Im −0 and flip ln(C(+0, +0) − (−0)).
+    const explicitImag =
+      out.type === "input" &&
+      (out.value.im === 0 || Object.is(out.value.im, -0)) &&
+      (isComplexZero(out) || isNegImagComplexZero(out));
+    if (explicitImag) {
+      if (isNegImagComplexZero(out) || Object.is(out.value.im, -0)) negImagZeros.add(ast);
+    } else if (
       (ast.k === "bin" && ast.name === "-" && (tainted[1] || negImagZeros.has(args[0] as Ast))) ||
       args.some((arg) => negImagZeros.has(arg))
     ) {
@@ -1803,18 +1838,7 @@ function foldAstBuild(ast: Ast): Node {
     return parts.slice(1).reduce((sum, part) => refuseFrom([sum, part], userAdd(sum, part)), first);
   }
   if (ast.k === "+" || ast.k === "*") {
-    const flat: Ast[] = [];
-    const pending: Ast[] = [ast];
-    while (pending.length) {
-      const item = pending.pop();
-      if (!item) break;
-      if (item.k === ast.k) {
-        for (let i = item.args.length - 1; i >= 0; i -= 1) {
-          const child = item.args[i];
-          if (child) pending.push(child);
-        }
-      } else flat.push(item);
-    }
+    const flat = flattenAssoc(ast, ast.k);
     const parts = flat.map(foldAst);
     if (ast.k === "+" && flat.length === 2 && parts[0] && parts[1] && flat[0] && flat[1]) {
       const glued = imagZeroOnto(flat[0], flat[1], parts[0], parts[1], false) ?? imagZeroOnto(flat[1], flat[0], parts[1], parts[0], false);

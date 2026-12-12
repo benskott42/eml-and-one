@@ -96,13 +96,14 @@ function trackedImagZero(node: Node): boolean {
 }
 
 /**
- * Real-zero sign of C(±0, −0). Pure 0·i is not one of these: its real +0 is the
+ * Real-zero sign of C(±0, ±0). Pure 0·i is not one of these: its real +0 is the
  * imaginary type's promotion, not an addend. Null means the real signs are not combined.
  */
 function realSignOfComplexZero(node: Node): -1 | 1 | null {
   if (isImagAxisZero(node) || node.type !== "input") return null;
   const { re, im } = node.value;
-  if (!Object.is(im, -0) || (re !== 0 && !Object.is(re, -0))) return null;
+  const zero = (part: number) => part === 0 || Object.is(part, -0);
+  if (!zero(re) || !zero(im)) return null;
   if (!isComplexZero(node) && !isNegImagComplexZero(node)) return null;
   return Object.is(re, -0) ? -1 : 1;
 }
@@ -152,13 +153,15 @@ function imagAxisZero(imNeg: boolean): Node {
   return leaf;
 }
 
-/** Exact complex zero with both signs. Im −0 is marked so a later cut reads the lower bank. */
+/**
+ * Exact complex zero with both signs. Im +0 stays complex: folding it to a real
+ * ±0 drops the real addend, so a later sum reads C(±0, +0) as pure 0·i.
+ * Im −0 is marked so a later cut reads the lower bank.
+ */
 export function signedComplexZero(reNeg: boolean, imNeg: boolean): Node {
-  if (!imNeg && reNeg) return negativeZero();
-  if (!imNeg && !reNeg) return tZero();
-  const leaf = freshInput({ re: reNeg ? -0 : 0, im: -0 }, reNeg ? "-0" : "0");
+  const leaf = freshInput({ re: reNeg ? -0 : 0, im: imNeg ? -0 : 0 }, reNeg ? "-0" : "0");
   markComplexZero(leaf);
-  markNegImagComplexZero(leaf);
+  if (imNeg) markNegImagComplexZero(leaf);
   return leaf;
 }
 
@@ -1075,22 +1078,37 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     // (−0) − (0·i) is −0 − 0i. signedZeroSum drops the imaginary zero, and the
     // exact-zero identity below returns the real −0, so ln of the keys reads the
     // upper bank. A real infinity is not a certified zero; it stays on that identity.
-    const glueImagZero = (real: Node, imag: Node, minus: boolean): Node | null => {
-      if (!trackedImagZero(imag) || trackedImagZero(real)) return null;
+    // A real ±0 beside a pure 0·i keeps that real sign (the imaginary type's +0 is
+    // not an addend). A real ±0 beside C(±0, ±0) combines both real signs: IEEE
+    // addition is −0 only when both are −0, and subtraction negates the right one
+    // first. The imaginary sign flips only when the complex zero is subtracted.
+    const glueImagZero = (left: Node, right: Node, minus: boolean): Node | null => {
+      const leftImag = trackedImagZero(left);
+      const rightImag = trackedImagZero(right);
+      if (leftImag === rightImag) return null;
+      const imagOnRight = !leftImag;
+      const real = imagOnRight ? left : right;
+      const imag = imagOnRight ? right : left;
       const z = certifiedZeroSign(real);
       const iz = complexImagSign(imag);
       if (z === null || iz === null) return null;
-      // Pure 0·i keeps the other operand's real sign. C(±0, −0) has a real part,
-      // and IEEE addition is −0 only when both real zeros are −0.
       const imagReal = realSignOfComplexZero(imag);
-      let reNeg = z === -1;
-      if (imagReal !== null) {
-        const sign = minus ? (imagReal === 1 ? -1 : 1) : imagReal;
-        reNeg = z === -1 && sign === -1;
+      const leftRe = imagOnRight ? z : imagReal;
+      const rightRe = imagOnRight ? imagReal : z;
+      let reNeg: boolean;
+      if (leftRe === null || rightRe === null) {
+        const only = (leftRe ?? rightRe) as -1 | 1;
+        const onlyOnRight = leftRe === null;
+        const sign = minus && onlyOnRight ? (only === -1 ? 1 : -1) : only;
+        reNeg = sign === -1;
+      } else {
+        const sign = minus ? (rightRe === -1 ? 1 : -1) : rightRe;
+        reNeg = leftRe === -1 && sign === -1;
       }
-      return signedComplexZero(reNeg, minus ? iz === 1 : iz === -1);
+      const imNeg = imagOnRight && minus ? iz === 1 : iz === -1;
+      return signedComplexZero(reNeg, imNeg);
     };
-    const gluedZero = glueImagZero(a, b, sub) ?? (!sub ? glueImagZero(b, a, false) : null);
+    const gluedZero = glueImagZero(a, b, sub);
     if (gluedZero) return gluedZero;
     const zeros = signedZeroSum(a, b, sub);
     if (zeros) return zeros;
