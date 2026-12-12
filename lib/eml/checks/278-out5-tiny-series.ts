@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { engineEnclose } from "../ball-engine";
 import { seriesEnclose } from "../ball-series";
 import { ballExactReport } from "../ball-report";
 import { decadeOf, seriesMeaningsOf } from "../facts";
@@ -97,6 +98,43 @@ const checkModule: CheckModule = {
 
     const wide = both("tan(0.6)-0.6");
     if (wide.app !== "0.084136808342" || wide.wire !== wide.app) ctx.fail(`FAIL tiny-series tan(0.6)-0.6: ${wide.app} wire ${wide.wire}`);
+
+    // sin and tan of 10^(−400) are each the lead x, not the exact decimal of x.
+    // sin − tan is −(1/2)·10^(−1200). Stamping x's decimal on f(x) made the
+    // difference the exact 0. A bound that still contains that tail is not that 0.
+    const sinMinusTan = both("sin(10^(-400))-tan(10^(-400))");
+    for (const [where, text] of [
+      ["app", sinMinusTan.app],
+      ["wire", sinMinusTan.wire],
+    ] as const) {
+      if (text === "0" || text === "−0") ctx.fail(`FAIL tiny-series sin-tan exact 0 (${where})`);
+    }
+    // sin(x)/x = 1 − (1/6)·10^(−800). Twelve places may print 1. An exact point
+    // at 1 does not contain the tail.
+    const sinOverXNode = compileExpression("sin(10^(-400))/10^(-400)", {});
+    const sinOverXPacked = packCircuit(sinOverXNode);
+    const sinOverXTruth = new Decimal(1).sub(new Decimal(10).pow(-800).div(6));
+    for (const [where, target] of [
+      ["app", sinOverXNode],
+      ["wire", unpackCircuit(sinOverXPacked.tokens, sinOverXPacked.root)],
+    ] as const) {
+      const report = ballExactReport(target, {}, { ...BUDGET, deadline: performance.now() + 60_000 });
+      const part = report.parts?.re;
+      if (!report.unverified && part?.kind === "exact" && part.text === "1") ctx.fail(`FAIL tiny-series sin/x exact 1 (${where})`);
+      const enc = engineEnclose(target, {}, 480, { words: true, maxNodes: 80_000 });
+      if (!enc.ok) {
+        ctx.fail(`FAIL tiny-series sin/x enclose (${where}) ${enc.reason}`);
+        continue;
+      }
+      const ball = enc.balls[0];
+      if (!ball || ball.re.r.isZero()) {
+        ctx.fail(`FAIL tiny-series sin/x exact 1 (${where})`);
+        continue;
+      }
+      const lo = ball.re.v.sub(ball.re.r);
+      const hi = ball.re.v.add(ball.re.r);
+      if (lo.gt(sinOverXTruth) || hi.lt(sinOverXTruth)) ctx.fail(`FAIL tiny-series sin/x missed the tail (${where})`);
+    }
 
     const root = compileExpression("cosh(10^(-300))-1", {});
     const nodes: Node[] = [];

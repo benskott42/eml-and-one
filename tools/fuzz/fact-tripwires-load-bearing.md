@@ -26,26 +26,26 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | built-real-sub | built real sub | 300 | 0 | 0 | 0 | 89 | 268 |
 | built-cos-arg | built cos arg | 300 | 0 | 0 | 0 | 89 | 2 |
 | built-cosh-arg | built cosh arg | 300 | 0 | 0 | 0 | 89 | 1 |
-| built-exp-arg | built exp arg | 298 | 0 | 0 | 2 | 89 | 286 |
+| built-exp-arg | built exp arg | 300 | 0 | 0 | 0 | 89 | 286 |
 | built-ln-arg | built ln arg | 300 | 0 | 0 | 0 | 89 | 203 |
 | built-sqrt-arg | built sqrt arg | 300 | 0 | 0 | 0 | 89 | 4 |
-| built-one-plus | built one plus | 298 | 0 | 0 | 2 | 89 | 333 |
+| built-one-plus | built one plus | 300 | 0 | 0 | 0 | 89 | 333 |
 | built-one-minus | built one minus | 300 | 0 | 0 | 0 | 89 | 53 |
-| built-negation-of | built negation | 299 | 0 | 0 | 1 | 89 | 146 |
-| built-neg-of | built neg | 299 | 0 | 0 | 1 | 89 | 346 |
+| built-negation-of | built negation | 300 | 0 | 0 | 0 | 89 | 146 |
+| built-neg-of | built neg | 300 | 0 | 0 | 0 | 89 | 346 |
 | unverified | unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
 | exact-unsure | exact-unsure mark | 300 | 0 | 0 | 0 | 89 | 21 |
 | depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
 | proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 2 |
-| series-shortcut | series shortcut | 296 | 0 | 0 | 4 | 89 | 62 |
-| series-error | series error | 299 | 0 | 0 | 1 | 89 | 57 |
-| lost-tiny | lost tiny | 299 | 0 | 0 | 1 | 89 | 276 |
+| series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 62 |
+| series-error | series error | 300 | 0 | 0 | 0 | 89 | 57 |
+| lost-tiny | lost tiny | 300 | 0 | 0 | 0 | 89 | 276 |
 | two-scaled | two scaled | 300 | 0 | 0 | 0 | 89 | 15 |
 | scaled-shell | scaled shell | 300 | 0 | 0 | 0 | 89 | 16 |
 | lifted-combine | lifted combine | 300 | 0 | 0 | 0 | 89 | 15 |
 | infinity | infinity | 300 | 0 | 0 | 0 | 89 | 21 |
-| imag-rational | imaginary rational | 299 | 0 | 0 | 1 | 89 | 117 |
-| real-sign | real sign | 299 | 0 | 0 | 1 | 89 | 299 |
+| imag-rational | imaginary rational | 300 | 0 | 0 | 0 | 89 | 117 |
+| real-sign | real sign | 300 | 0 | 0 | 0 | 89 | 299 |
 | pole-sign | pole sign | 300 | 0 | 0 | 0 | 89 | 5 |
 | div-operands | quotient operands | 300 | 0 | 0 | 0 | 89 | 182 |
 

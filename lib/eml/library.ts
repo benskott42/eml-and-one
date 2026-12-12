@@ -3162,8 +3162,8 @@ function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asin
   // because that decade says the base is finite; the product alone has no float.
   const decade = decadeOf(t);
   if (decade !== undefined) noteDecade(out, decade);
-  const dec = exactDecimalOf(t);
-  if (dec) noteExactDecimal(out, dec);
+  // Not t's exact decimal. f(t) is t only up to the dropped tail, and stamping
+  // that decimal made derive treat sin(10^(−400)) and tan(10^(−400)) as the same point.
   if (fn !== "asinh") noteSeriesMeaning(out, fn, t);
   return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
