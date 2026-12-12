@@ -85,8 +85,14 @@ const checkModule: CheckModule = {
         if (power.app !== literal.app || power.wire !== literal.app) ctx.fail("FAIL check 266 spelling", `${fn}, k = ${k}`, power.app, power.wire, literal.app);
       }
     }
-    // Still refused: the answer needs more than 960 digits, or a series shortcut cancels against its own argument.
-    for (const source of ["(exp(5000)+1)-exp(5000)", "tan(10^(-300))-10^(-300)"]) {
+    // The typed route (builders' notes included) certifies the tail. A bare word does not carry it.
+    const tail: Array<[string, string]> = [["tan(10^(-300))-10^(-300)", "3.333333333333×10^−901"]];
+    for (const [source, want] of tail) {
+      const t = typed(source);
+      if (t.app !== want || t.wire !== want) ctx.fail("FAIL check 266 tail", source, t.app, t.wire, "want", want);
+    }
+    // Still refused: the answer needs more than 960 digits.
+    for (const source of ["(exp(5000)+1)-exp(5000)"]) {
       const t = typed(source);
       if (t.app !== "refused" || t.wire !== "refused") ctx.fail("FAIL check 266 refusal", source, t.app, t.wire);
     }

@@ -502,7 +502,10 @@ function gaussianOf(n: Node, memo: WeakMap<Node, Gaussian | null>): Gaussian | n
     const v = provenInteger(n);
     return v === undefined ? null : realGaussian(v);
   }
-  if (op && !isLaneOp(op.op)) return null;
+  // A power such as 10^(−300) is not a lane op, but its exact decimal is the value.
+  // Reading it here lets the lane drop the gate's one-ulp radius, which would otherwise
+  // swallow a residual's next term (Re of cosh((1+i)·10^(−300)) − 1).
+  if (op && !isLaneOp(op.op)) return realLeafGaussian(n);
   if (op && isLaneOp(op.op) && op.x !== n && op.y !== n) {
     const x = circuitGaussian(op.x, memo);
     const y = op.y ? circuitGaussian(op.y, memo) ?? undefined : undefined;
@@ -2712,8 +2715,10 @@ export function engineEnclose(
    * A shortcut that recorded what it stands for, f(arg) (facts.ts noteSeriesMeaning): the
    * hull of the circuit's ball and f's Taylor enclosure on each candidate of arg's ball
    * (ball-series.ts, which proves the remainder). The hull, not f alone, because a
-   * hash-consed node may also be reached as its plain circuit. A part stays an exact 0
-   * only where the circuit has that exact 0 and f is 0 on the whole rectangle.
+   * hash-consed node may also be reached as its plain circuit. An exclusive meaning is
+   * the tail itself, so the Taylor ball is the value and is not hulled with the lead circuit.
+   * A part stays an exact 0 only where the circuit has that exact 0 and f is 0 on the whole
+   * rectangle, or where an exclusive tail is exactly 0 on the rectangle.
    * An asinAsym meaning is Theorem A above, not a Taylor polynomial.
    */
   const hullSeries = (n: Node, balls: Ball[]): Ball[] => {
@@ -2742,10 +2747,52 @@ export function engineEnclose(
             cur = widenAsym(cur, a, m.side, cutImagOf(m.arg) === -1);
             continue;
           }
-          const f = seriesEnclose(m.fn, { v: a.re.v, r: a.re.r }, { v: a.im.v, r: a.im.r }, P);
+          const dec = decadeOf(m.arg);
+          if (dec !== undefined && dec < 0 && isExactZero(a.re) && isExactZero(a.im) && a.re.r.isZero() && a.im.r.isZero()) fail("series-range");
+          // An exclusive tail's next term can sit far below one ulp of the leading term
+          // (Re of cosh((1+i)·10^(−300)) − 1). When the argument is a proved Gaussian
+          // inside this ball, enclose the tail at that point.
+          let reV = a.re.v;
+          let reR = a.re.r;
+          let imV = a.im.v;
+          let imR = a.im.r;
+          if (m.exclusive) {
+            const gArg = circuitGaussian(m.arg, laneMemo);
+            const holds = (c: Comp, q: Rational): boolean => {
+              if (partIsZero(q)) return c.v.isFinite() && c.r.isFinite() && c.v.abs().lte(c.r);
+              return c.v.isFinite() && c.r.isFinite() && partContains(c.v, c.r, q, ulp(c.v));
+            };
+            if (gArg && holds(a.re, gArg.re) && holds(a.im, gArg.im)) {
+              const take = (q: Rational, c: Comp): { v: Decimal; r: Decimal } | null => {
+                if (partIsZero(q)) return { v: c.v.isZero() ? c.v : new B(0), r: zeroU };
+                const t = roundGaussianPart(q, P);
+                if (!t.v.isFinite() || !t.r.isFinite()) return null;
+                const v = new B(t.v);
+                const r = t.exact ? zeroU : new DU(t.r);
+                return v.isFinite() && r.isFinite() ? { v, r } : null;
+              };
+              const reT = take(gArg.re, a.re);
+              const imT = take(gArg.im, a.im);
+              if (reT && imT) {
+                reV = reT.v;
+                reR = reT.r;
+                imV = imT.v;
+                imR = imT.r;
+              }
+            }
+          }
+          const f = seriesEnclose(m.fn, { v: reV, r: reR }, { v: imV, r: imR }, P);
           if (!f) fail("series-range");
           const g = f as NonNullable<typeof f>;
-          cur = { re: hullComp(cur.re, g.re, g.reZero), im: hullComp(cur.im, g.im, g.imZero) };
+          if (m.exclusive) {
+            const re = g.reZero ? ZERO : { v: new B(g.re.v), r: new DU(g.re.r), exact: false };
+            const im = g.imZero ? ZERO : { v: new B(g.im.v), r: new DU(g.im.r), exact: false };
+            if (!g.reZero && (!re.v.isFinite() || !re.r.isFinite())) fail("series-range");
+            if (!g.imZero && (!im.v.isFinite() || !im.r.isFinite())) fail("series-range");
+            cur = { re, im };
+          } else {
+            cur = { re: hullComp(cur.re, g.re, g.reZero), im: hullComp(cur.im, g.im, g.imZero) };
+          }
         }
       }
       out.push({ re: cur.re, im: cur.im, ...ownKey(`H${n.id}`, balls.length) });
