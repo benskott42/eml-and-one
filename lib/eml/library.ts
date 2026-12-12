@@ -2368,7 +2368,7 @@ function tDivBuild(a: Node, b: Node): Node {
     } catch {
       vq = null;
     }
-    if (vq && (!Number.isFinite(vq.re) || !Number.isFinite(vq.im)) && !(vq.re === 0 && !Number.isNaN(vq.im))) return refusedForSign(markUnverified(rawDiv(a, b)));
+    if (vq && (!Number.isFinite(vq.re) || !Number.isFinite(vq.im)) && !(vq.re === 0 && !Number.isNaN(vq.im)) && !(vq.im === 0 && Math.abs(vq.re) === Infinity && vq.re > 0)) return refusedForSign(markUnverified(rawDiv(a, b)));
   }
   const dirB = directionOf(b);
   const poleB = dirB ? null : realInfinitySign(b);
