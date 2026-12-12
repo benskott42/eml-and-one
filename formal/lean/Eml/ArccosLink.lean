@@ -1,3 +1,4 @@
+import Eml.AppAsin
 import Eml.AppOps
 import Eml.InverseTrig
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -125,6 +126,243 @@ theorem extEmlArccos_eq_word {a : ℂ} (hm : 1 - a ≠ 0) (hp : 1 + a ≠ 0) :
     rw [this]; exact mul_ne_zero I_ne_zero (inv_ne_zero hw0)
   rw [extEmlArccos_eq hm hp hsum, arccos_value_eq_ext]
 
+/-! ### Flat token words for `arcsin`, `arccos`, `arsinh`
 
+`asinToks`, `acosToks`, and `asinhToks` are built with `Tok.subst`. Each equals the
+flat `substFlat` expansion the bridge prints, and each evaluates to the
+`InverseTrig` formula. `acosToks` is `substFlat` of `π/2` and the `arcsin` word
+into the `x − y` word. -/
+
+open Eml.AppAsin Eml.AppOps Eml.AppSub Eml.DirectedInf
+
+theorem kahanS_eq_cpow (a : ℂ) :
+    kahanS a = (1 - a * a) ^ ((1 : ℂ) / 2) :=
+  sqrt_one_sub_mul_sqrt_one_add a
+
+theorem kahanS_I_eq_cpow (a : ℂ) :
+    kahanS (I * a) = (a * a + 1) ^ ((1 : ℂ) / 2) := by
+  rw [kahanS_eq_cpow]
+  have h : I * a * (I * a) = -(a * a) := by
+    calc I * a * (I * a) = I * I * (a * a) := by ring
+      _ = -(a * a) := by rw [I_mul_I]; ring
+  congr 1
+  calc (1 : ℂ) - I * a * (I * a) = 1 - -(a * a) := by rw [h]
+    _ = a * a + 1 := by ring
+
+theorem asinToks_flat :
+    asinToks = substFlat (mulW negIToks asinSigmaToks)
+      (lnW (addW (mulW asinSigmaToks (mulW iToks [.x])) asinSToks)) mulToks := by
+  rw [asinToks, mulW, subst_eq_substFlat]
+
+theorem acosToks_flat :
+    acosToks = substFlat halfPiToks asinToks appSubToks := by
+  rw [acosToks, subW, subst_eq_substFlat]
+
+theorem asinhToks_flat :
+    asinhToks = substFlat negIToks (substFlat (mulW iToks [.x]) [.y] asinToks) mulToks := by
+  rw [asinhToks, mulW, subst_eq_substFlat]
+
+/-- The flat `arcsin` word is `−i · Log(i a + √(1 − a²))` for every `a`. -/
+theorem asinToks_linked (a y : ℂ) :
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml asinToks []) =
+      some (-I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) := by
+  rw [asin_correct, kahanS_eq_cpow]
+
+/-- Where `extEmlArcsin` is finite, it is the value of `asinToks`. -/
+theorem asinToks_eq_extEml {a : ℂ} (h1 : 1 - a * a ≠ 0)
+    (h2 : I * a + (1 - a * a) ^ ((1 : ℂ) / 2) ≠ 0) (y : ℂ) :
+    extEmlArcsin (.finite a) =
+      .finite (-I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) ∧
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml asinToks []) =
+      some (-I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) :=
+  ⟨extEmlArcsin_eq h1 h2, asinToks_linked a y⟩
+
+/-- The flat `arccos` word (`Tok.subst` of `π/2` and `arcsin` into `x − y`) is
+    `π/2 − arcsin`, which is the `InverseTrig` formula wherever that applies. -/
+theorem acosToks_linked (a y : ℂ) :
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml acosToks []) =
+      some ((Real.pi : ℂ) / 2 - -I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) := by
+  rw [acos_correct, kahanS_eq_cpow]
+
+theorem acosToks_eq_extEml {a : ℂ} (hm : 1 - a ≠ 0) (hp : 1 + a ≠ 0) (y : ℂ) :
+    extEmlArccos (.finite a) =
+      .finite ((Real.pi : ℂ) / 2 - -I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) ∧
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml acosToks []) =
+      some ((Real.pi : ℂ) / 2 - -I * log (I * a + (1 - a * a) ^ ((1 : ℂ) / 2))) := by
+  refine ⟨?_, acosToks_linked a y⟩
+  rw [extEmlArccos_eq_word hm hp]
+
+/-- The flat `arsinh` word is `Log(a + √(a² + 1))`. -/
+theorem asinhToks_linked (a y : ℂ) :
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml asinhToks []) =
+      some (log (a + (a * a + 1) ^ ((1 : ℂ) / 2))) := by
+  rw [asinh_correct, kahanS_I_eq_cpow]
+
+theorem asinhToks_eq_extEml {a : ℂ} (h1 : a * a + 1 ≠ 0)
+    (h2 : a + (a * a + 1) ^ ((1 : ℂ) / 2) ≠ 0) (y : ℂ) :
+    extEmlArsinh (.finite a) =
+      .finite (log (a + (a * a + 1) ^ ((1 : ℂ) / 2))) ∧
+    valueOf (evalTok (.finite 1) (.finite a) (.finite y) dirEml asinhToks []) =
+      some (log (a + (a * a + 1) ^ ((1 : ℂ) / 2))) :=
+  ⟨extEmlArsinh_eq h1 h2, asinhToks_linked a y⟩
+
+private theorem imagAxis_ne_I {y : ℝ} (hy : y ≠ 1) : (y : ℂ) * I ≠ I := by
+  intro h
+  have : (y : ℂ) = 1 := (mul_right_inj' I_ne_zero).mp (by simpa using h)
+  exact hy (by exact_mod_cast this)
+
+private theorem imagAxis_ne_negI {y : ℝ} (hy : y ≠ -1) : (y : ℂ) * I ≠ -I := by
+  intro h
+  have hI : I * (y : ℂ) = I * (-1 : ℂ) := by
+    calc I * (y : ℂ) = (y : ℂ) * I := by ring
+      _ = -I := h
+      _ = I * (-1 : ℂ) := by ring
+  exact hy (by exact_mod_cast (mul_right_inj' I_ne_zero).mp hI)
+
+theorem arctan_sqrtFormula_lower {y : ℝ} (hy : y < -1) :
+    -I * log (((1 + I * ((y : ℂ) * I)) ^ ((1 : ℂ) / 2)) /
+      ((1 - I * ((y : ℂ) * I)) ^ ((1 : ℂ) / 2))) = annexGCatan y .neg := by
+  have hIy : I * ((y : ℂ) * I) = (-(y : ℝ) : ℂ) := by
+    calc I * ((y : ℂ) * I) = (y : ℂ) * (I * I) := by ring
+      _ = (-(y : ℝ) : ℂ) := by rw [I_mul_I]; ring
+  have hp : (1 : ℂ) + I * ((y : ℂ) * I) ≠ 0 := by
+    rw [hIy, show (1 : ℂ) + (-(y : ℝ) : ℂ) = ((1 - y : ℝ) : ℂ) by push_cast; ring]
+    exact ofReal_ne_zero.mpr (by linarith)
+  have hm : (1 : ℂ) - I * ((y : ℂ) * I) ≠ 0 := by
+    rw [hIy, show (1 : ℂ) - (-(y : ℝ) : ℂ) = ((1 + y : ℝ) : ℂ) by push_cast; ring]
+    exact ofReal_ne_zero.mpr (by linarith)
+  have h1 := extEmlArctan_eq (z := (y : ℂ) * I) hp hm
+  have h2 := extEmlArctan_lower_annexG hy
+  have hinj := h1.symm.trans h2
+  injection hinj
+
+theorem arctan_sqrtFormula_upper {y : ℝ} (hy : 1 < y) :
+    -I * log (((1 + I * ((y : ℂ) * I)) ^ ((1 : ℂ) / 2)) /
+      ((1 - I * ((y : ℂ) * I)) ^ ((1 : ℂ) / 2))) = annexGCatan y .pos := by
+  have hIy : I * ((y : ℂ) * I) = (-(y : ℝ) : ℂ) := by
+    calc I * ((y : ℂ) * I) = (y : ℂ) * (I * I) := by ring
+      _ = (-(y : ℝ) : ℂ) := by rw [I_mul_I]; ring
+  have hp : (1 : ℂ) + I * ((y : ℂ) * I) ≠ 0 := by
+    rw [hIy, show (1 : ℂ) + (-(y : ℝ) : ℂ) = ((1 - y : ℝ) : ℂ) by push_cast; ring]
+    exact ofReal_ne_zero.mpr (by linarith)
+  have hm : (1 : ℂ) - I * ((y : ℂ) * I) ≠ 0 := by
+    rw [hIy, show (1 : ℂ) - (-(y : ℝ) : ℂ) = ((1 + y : ℝ) : ℂ) by push_cast; ring]
+    exact ofReal_ne_zero.mpr (by linarith)
+  have h1 := extEmlArctan_eq (z := (y : ℂ) * I) hp hm
+  have h2 := extEmlArctan_upper_annexG hy
+  have hinj := h1.symm.trans h2
+  injection hinj
+
+/-- On `{i y : y < −1}` the compiled `arctan` word is Annex G `catan(−0 + y i)`,
+    which is `Complex.arctan (y i) − π`. -/
+theorem arctanToks_lower_annexG {y : ℝ} (hy : y < -1) (ey : EmlDir) :
+    evalTok (.finite 1) (.finite ((y : ℂ) * I)) ey dirEml arctanToks [] =
+      some [.finite (annexGCatan y .neg)] := by
+  rw [arctan_correct (imagAxis_ne_I (by linarith : y ≠ 1))
+      (imagAxis_ne_negI (by linarith : y ≠ -1)) ey, arctan_sqrtFormula_lower hy]
+
+theorem arctanToks_lower_eq_complex_sub_pi {y : ℝ} (hy : y < -1) (ey : EmlDir) :
+    evalTok (.finite 1) (.finite ((y : ℂ) * I)) ey dirEml arctanToks [] =
+      some [.finite (Complex.arctan ((y : ℂ) * I) - Real.pi)] := by
+  rw [arctanToks_lower_annexG hy ey, annexGCatan_neg_eq_complex_sub_pi hy]
+
+/-- On `{i y : y > 1}` the compiled `arctan` word is Annex G `catan(+0 + y i)`,
+    which is `Complex.arctan`. -/
+theorem arctanToks_upper_annexG {y : ℝ} (hy : 1 < y) (ey : EmlDir) :
+    evalTok (.finite 1) (.finite ((y : ℂ) * I)) ey dirEml arctanToks [] =
+      some [.finite (Complex.arctan ((y : ℂ) * I))] := by
+  rw [arctan_correct (imagAxis_ne_I (by linarith : y ≠ 1))
+      (imagAxis_ne_negI (by linarith : y ≠ -1)) ey, arctan_sqrtFormula_upper hy,
+    annexGCatan_pos_eq_complex (Or.inr hy)]
+
+private theorem asinh_pos_imag_log {y : ℝ} (hy : 1 < y) :
+    log ((y : ℂ) * I + ((y : ℂ) * I * ((y : ℂ) * I) + 1) ^ ((1 : ℂ) / 2)) =
+      (Real.log (y + Real.sqrt (y ^ 2 - 1)) : ℂ) + ((Real.pi / 2 : ℝ) : ℂ) * I := by
+  have hsq : ((y : ℂ) * I) * ((y : ℂ) * I) + 1 = ((1 - y ^ 2 : ℝ) : ℂ) := by
+    have : ((y : ℂ) * I) * ((y : ℂ) * I) = (y : ℂ) * (y : ℂ) * (I * I) := by ring
+    rw [this, I_mul_I]
+    push_cast
+    ring
+  have hneg : (1 - y ^ 2 : ℝ) < 0 := by nlinarith
+  rw [hsq, cpow_half_ofReal_neg hneg]
+  have hsqrt : Real.sqrt (-(1 - y ^ 2)) = Real.sqrt (y ^ 2 - 1) := by
+    congr 1
+    ring
+  rw [hsqrt]
+  have hsum : (y : ℂ) * I + (Real.sqrt (y ^ 2 - 1) : ℂ) * I =
+      ((y + Real.sqrt (y ^ 2 - 1) : ℝ) : ℂ) * I := by
+    push_cast
+    ring
+  have hpos : 0 < y + Real.sqrt (y ^ 2 - 1) := by
+    have := Real.sqrt_nonneg (y ^ 2 - 1)
+    linarith
+  rw [hsum, log_ofReal_mul_I hpos]
+
+/-- For `y > 1` the compiled `arsinh` word is Annex G `casinh(+0 + y i)`. -/
+theorem asinhToks_pos_imag_annexG {y : ℝ} (hy : 1 < y) (ey : ℂ) :
+    valueOf (evalTok (.finite 1) (.finite ((y : ℂ) * I)) (.finite ey) dirEml asinhToks []) =
+      some (annexGCasinh y .pos) := by
+  rw [asinh_correct, kahanS_I_eq_cpow]
+  have harg : (y : ℂ) * I * ((y : ℂ) * I) + 1 =
+      ((y : ℂ) * I) * ((y : ℂ) * I) + 1 := by ring
+  rw [harg, asinh_pos_imag_log hy]
+  unfold annexGCasinh
+  rw [if_pos (by decide : RealZeroSign.pos = .pos), if_pos (by linarith : 0 ≤ y),
+    abs_of_pos (by linarith : 0 < y)]
+
+private theorem log_ofReal_mul_negI {r : ℝ} (hr : 0 < r) :
+    log ((r : ℂ) * -I) = (Real.log r : ℂ) - ((Real.pi / 2 : ℝ) : ℂ) * I := by
+  apply Complex.ext
+  · simp [Complex.log_re, abs_of_pos hr]
+  · rw [Complex.log_im, Complex.arg_real_mul (-I) hr, Complex.arg_neg_I]
+    simp [Complex.sub_im, Complex.ofReal_im, Complex.mul_im, Complex.I_re, Complex.I_im]
+
+private theorem asinh_neg_imag_log {t : ℝ} (ht : 1 < t) :
+    log ((-(t : ℂ)) * I + ((-(t : ℂ)) * I * ((-(t : ℂ)) * I) + 1) ^ ((1 : ℂ) / 2)) =
+      -((Real.log (t + Real.sqrt (t ^ 2 - 1)) : ℂ)) - ((Real.pi / 2 : ℝ) : ℂ) * I := by
+  have hsq : ((-(t : ℂ)) * I) * ((-(t : ℂ)) * I) + 1 = ((1 - t ^ 2 : ℝ) : ℂ) := by
+    have : ((-(t : ℂ)) * I) * ((-(t : ℂ)) * I) = (t : ℂ) * (t : ℂ) * (I * I) := by ring
+    rw [this, I_mul_I]
+    push_cast
+    ring
+  have hneg : (1 - t ^ 2 : ℝ) < 0 := by nlinarith
+  rw [hsq, cpow_half_ofReal_neg hneg]
+  have hsqrt : Real.sqrt (-(1 - t ^ 2)) = Real.sqrt (t ^ 2 - 1) := by
+    congr 1
+    ring
+  rw [hsqrt]
+  set s : ℝ := Real.sqrt (t ^ 2 - 1)
+  have hrpos : 0 < t - s := by
+    have hs : s < t := by
+      rw [Real.sqrt_lt' (by linarith)]
+      nlinarith
+    linarith
+  have hsum : (-(t : ℂ)) * I + (s : ℂ) * I = ((t - s : ℝ) : ℂ) * -I := by
+    push_cast
+    ring
+  rw [hsum, log_ofReal_mul_negI hrpos]
+  have hinv : t - s = (t + s)⁻¹ := by
+    apply eq_inv_of_mul_eq_one_left
+    have hsqs : s ^ 2 = t ^ 2 - 1 := Real.sq_sqrt (by nlinarith)
+    nlinarith
+  have hlog : Real.log (t - s) = -Real.log (t + s) := by
+    rw [hinv, Real.log_inv]
+  rw [hlog, Complex.ofReal_neg]
+
+/-- For `t > 1` the compiled `arsinh` word at `−t i` is Annex G `casinh(−0 − t i)`.
+    `casinh(+0 − t i)` is the other real-zero bank; `.finite (−t i)` does not record it. -/
+theorem asinhToks_neg_imag_annexG {t : ℝ} (ht : 1 < t) (ey : ℂ) :
+    valueOf (evalTok (.finite 1) (.finite ((-(t : ℂ)) * I)) (.finite ey) dirEml asinhToks []) =
+      some (annexGCasinh (-t) .neg) := by
+  rw [asinh_correct, kahanS_I_eq_cpow]
+  have harg : (-(t : ℂ)) * I * ((-(t : ℂ)) * I) + 1 =
+      ((-(t : ℂ)) * I) * ((-(t : ℂ)) * I) + 1 := by ring
+  rw [harg, asinh_neg_imag_log ht]
+  unfold annexGCasinh
+  rw [if_neg (by decide : ¬ RealZeroSign.neg = .pos), if_neg (by linarith : ¬ 0 ≤ -t),
+    abs_of_neg (by linarith : -t < 0), show (-t) ^ 2 = t ^ 2 by ring]
+  congr 1
+  push_cast
+  ring_nf
 
 end Eml
