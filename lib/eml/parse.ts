@@ -1062,8 +1062,9 @@ const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus
 
 /**
  * f(arg) by Annex G for a real argument: ln and sqrt of a positive and the
- * functions above stay real. asin, acos, asinh, acosh and atanh are complex:
- * on their real domain the imaginary part is +0, or −0 for acos.
+ * functions above stay real, and so do asin, acos, asinh, acosh and atanh on their
+ * real domain (G.7: a real operand keeps the real function). Past it they are the
+ * complex function at x + 0i.
  */
 function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if (arg.t === "free") return FREE;
@@ -1091,15 +1092,19 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   }
   // cacos(x + 0i) past 1 is +0 − i·acosh x.
   if (x && name === "arccos" && x.lo > 1) return { t: "C", re: "+0", im: "neg" };
-  if (x && (name === "arcsin" || name === "arccos") && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "C", re: "?", im: name === "arccos" ? "-0" : "+0" }, node);
-  if (name === "arsinh") return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  // G.7: a real operand on a real function's domain keeps the real function. The result is real, and a
+  // later operation that leaves the reals promotes it with +0 (acos(acos(0)) is cacos(pi/2 + 0i)).
+  const zeroKept = zeroSign(arg.re) ? arg.re : "?";
+  if (x && name === "arcsin" && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "R", re: zeroKept }, node);
+  if (x && name === "arccos" && x.lo >= -1 && x.hi <= 1) return refineTyped({ t: "R", re: "?" }, node);
+  if (name === "arsinh") return refineTyped({ t: "R", re: zeroKept }, node);
   // cacosh's real part is never negative, and a zero one is +0: −acosh(−0.5) is −0 − 2.09i.
   // On [−1, 1] it is +0 + i·acos x, whose float may be NaN (acosh(−0.5)).
   if (name === "arcosh" && (x ? x.lo >= -1 && x.hi < 1 : wellInsideUnit(argNode))) return { t: "C", re: "+0", im: "pos" };
-  if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+  if (x && name === "arcosh" && x.lo >= 1) return refineTyped({ t: "R", re: "?" }, node);
   if (name === "artanh") {
     if (x && (x.lo > 1 || x.hi < -1)) return refineTyped({ t: "C", re: "?", im: "pos" }, node);
-    if (x && x.lo > -1 && x.hi < 1) return refineTyped({ t: "C", re: "?", im: "+0" }, node);
+    if (x && x.lo > -1 && x.hi < 1) return refineTyped({ t: "R", re: zeroKept }, node);
     const im = valueSign(node, "im");
     return refineTyped({ t: "C", re: "?", im: im !== "?" ? im : "+0" }, node);
   }
