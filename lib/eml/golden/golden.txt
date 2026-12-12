@@ -147,7 +147,7 @@ expr: exp(-1000)-exp(-1001) | exact: 3.20861797491×10^−435 | exact-notes: cer
 expr: exp(-1200) | exact: 7.024601888177×10^−522 | exact-notes: certified,ln0 | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 787+ | round-trip: OK
 expr: exp(((1+10^-500)-1)*i) | exact: 1 + (0 to 478 digits)i | exact-notes: certified,im:0-to-478-digits,ln0 | float: 1 | float-notes: ln0,underflowed | press: 947+ | round-trip: OK
 expr: exp(1) | exact: 2.718281828459 | exact-notes: certified | float: 2.71828182846 | float-notes:  | press: 3 | round-trip: OK
-expr: exp(10^(-1000))-1 | exact: — | exact-notes: couldn't verify | float: −0 | float-notes: ln0,underflowed | press: 1031+ | round-trip: OK
+expr: exp(10^(-1000))-1 | exact: 1×10^−1000 | exact-notes: certified,ln0,series-shortcut | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 923+ | round-trip: OK
 expr: exp(1e-432)-1 | exact: 1×10^−432 | exact-notes: certified,ln0 | float: −0 | float-notes: ln0,underflowed,differs-from-exact | press: 45933+ | round-trip: OK
 expr: exp(1e-50)-1 | exact: 1×10^−50 | exact-notes: certified | float: 0 | float-notes: differs-from-exact | press: 5329+ | round-trip: OK
 expr: exp(800)-exp(800) | exact: 0 | exact-notes: certified | float: 0 | float-notes:  | press: 7 | round-trip: OK | # KNOWN-BUG jimmy1: −∞, singular:passed through a non-finite value, true value is 0
@@ -191,7 +191,7 @@ expr: sqrt(-0) | exact: −0 | exact-notes: certified | float: −0 | float-note
 expr: sqrt(2) | exact: 1.414213562373 | exact-notes: certified | float: 1.41421356237 | float-notes:  | press: 61+ | round-trip: OK
 expr: tan(10^(-20)) | exact: 1×10^−20 | exact-notes: certified,ln0,series-shortcut | float: 1×10^−20 ≈ | float-notes: ln0 | press: 244403+ | round-trip: OK
 expr: tan(10^(-40)) | exact: 1×10^−40 | exact-notes: certified,ln0,series-shortcut | float: 1×10^−40 ≈ | float-notes: ln0 | press: 103355+ | round-trip: OK
-expr: tan(10^(-5000)) | exact: 0 to 476 digits | exact-notes: certified,re:0-to-476-digits,ln0 | float: −0 | float-notes: ln0,underflowed | press: 18357+ | round-trip: OK
+expr: tan(10^(-5000)) | exact: 1×10^−5000 | exact-notes: certified,ln0,series-shortcut | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 1057+ | round-trip: OK
 expr: tan(1e-5000) | exact: 1×10^−5000 | exact-notes: certified,series-shortcut | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 530017+ | round-trip: OK
 expr: tan(1e100) | exact: 0.401231961991 | exact-notes: certified,ln0 | float: −0 | float-notes: singular:argument too large to reduce,ln0,differs-from-exact | press: 142637+ | round-trip: OK | # KNOWN-BUG cache-second: fresh eval is argument too large; the repeat certifies it
 expr: tan(1e140)+1 | exact: — | exact-notes: couldn't verify | float: 1 | float-notes: ln0 | press: 197921+ | round-trip: OK

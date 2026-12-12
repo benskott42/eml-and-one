@@ -2723,6 +2723,40 @@ export function engineEnclose(
       g,
     }));
   };
+  /**
+   * A carried huge integer (lowering's carryHugeInt) is a node whose gates hold only the
+   * bare power, 10^400, while its value is 1−10^400. Its own ball is the exact integer,
+   * but a node built on it can read the log inside it (ln(e^H) is H) and so skip the
+   * integer: that node's ball is the gates' value, not the value. carriedLogs is those
+   * logs; a node that reads one is lossy, and so is everything built on it. A lossy
+   * root is refused. A sum or difference whose gate ball misses its operands' sum is
+   * replaced by it (see put), and is clean.
+   */
+  const carriedLogs = new Set<Node>();
+  const lossy = new Set<Node>();
+  const replaced = new Set<Node>();
+  {
+    const seenScan = new Set<Node>();
+    const scan: Node[] = [root];
+    while (scan.length) {
+      const m = scan.pop() as Node;
+      if (seenScan.has(m)) continue;
+      seenScan.add(m);
+      if (m.type !== "eml") continue;
+      if (isMarkedExactInt(m)) {
+        const big = provenInteger(m);
+        if (big !== undefined && !Number.isFinite(Number(big))) carriedLogs.add(m.a);
+        continue;
+      }
+      scan.push(m.a, m.b);
+      // A sum's operands are not always under its gates, and a carried integer is one that is not.
+      for (const op of [sumOperandsOf(m), subOperandsOf(m), besideSumOf(m)]) {
+        if (!op) continue;
+        if ("huge" in op) scan.push(op.huge, op.other);
+        else scan.push(op.left, op.right);
+      }
+    }
+  }
   const put = (n: Node, raw: Ball[]): void => {
     // A domain add or sub whose magnitude is unknown is a rotation (lowering's
     // rotSub). Its lemmas need finite operands: an infinite one comes out with
@@ -2731,20 +2765,48 @@ export function engineEnclose(
     // Subtraction has no add note. subOfExp also drops an operand whose root
     // gate is E 1, so that node is never stored and the note cannot see it.
     if (n.type === "eml") {
-      const arms: { left: Node; right: Node }[] = [];
+      const arms: { left: Node; right: Node; adding: boolean }[] = [];
       const noted = precisionNoteOf(n);
-      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push(noted);
+      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push({ left: noted.left, right: noted.right, adding: true });
       const sum = sumOperandsOf(n);
-      if (sum && sum.left !== n && sum.right !== n) arms.push(sum);
+      if (sum && sum.left !== n && sum.right !== n) arms.push({ ...sum, adding: true });
       const sub = subOperandsOf(n);
       // naiveSub (eml(ln x, exp y)) is not a rotation: its gate walk handles
       // exact real ±∞ operands directly (same-sign infinities fail inside gate()).
-      if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push(sub);
+      if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push({ ...sub, adding: false });
       for (const arm of arms) {
         const left = memo.get(arm.left);
         const right = memo.get(arm.right);
         if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
         if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
+      }
+      // A sum or difference of a carried huge integer (carriedLogs below) has gates that
+      // hold only the bare power, so its gate ball can miss the operands' sum by the whole
+      // small part: (1−10^400)+exp(−1000) came out as −10^400 ± 10^(−73), the 1 outside
+      // the ball. The operands' own balls are sound, and so is their sum or difference.
+      // Only a sum with no ball that meets it is replaced, and it is then clean.
+      if (carriedLogs.size > 0) {
+        for (const arm of arms) {
+          const left = memo.get(arm.left);
+          const right = memo.get(arm.right);
+          if (!left || !right || left.length === 0 || right.length === 0) continue;
+          if (!left.every(finiteBall) || !right.every(finiteBall) || !raw.every(finiteBall)) continue;
+          if (left.length * right.length > MAX_BRANCHES) continue;
+          const direct: Ball[] = [];
+          try {
+            for (const x of left) for (const y of right) direct.push(arm.adding ? addBall(x, y) : subBall(x, y));
+          } catch (err) {
+            if (err instanceof BallFail) continue;
+            throw err;
+          }
+          if (!direct.every(finiteBall)) continue;
+          const meets = (g: Comp, d: Comp): boolean => new WU(g.v).sub(new WU(d.v)).abs().lte(upWide(g.r, d.r).add(ulp(g.v)).add(ulp(d.v)));
+          if (raw.every((g) => direct.every((d) => !meets(g.re, d.re) || !meets(g.im, d.im)))) {
+            raw = direct;
+            replaced.add(n);
+            break;
+          }
+        }
       }
     }
     const finiteComp = (c: Comp): boolean => c.v.isFinite() && c.r.isFinite();
@@ -3180,6 +3242,16 @@ export function engineEnclose(
             : n.type === "eml"
               ? [n.a, n.b]
               : [];
+    if (carriedLogs.size > 0) {
+      const reads = [...kids];
+      // A word that fell back to its gates reads the gates' children, not its operands.
+      if (n.type === "eml" && (opFallback.has(n) || rotFallback.has(n))) reads.push(n.a, n.b);
+      for (const m of meaningsOf(n)) reads.push(m.arg, ...(m.y ? [m.y] : []));
+      for (const m of seriesMeaningsOf(n)) reads.push(m.arg);
+      for (const m of invMeaningsOf(n)) reads.push(m.arg);
+      if (replaced.has(n)) lossy.delete(n);
+      else if (carriedLogs.has(n) || reads.some((k) => k !== n && lossy.has(k))) lossy.add(n);
+    }
     if (infGate.has(n) || kids.some((k) => infGate.has(k))) infGate.add(n);
     if (signRead.has(n) || kids.some((k) => tainted.has(k))) tainted.add(n);
     if (kids.some((k) => settled.has(k) || fromSettled.has(k))) fromSettled.add(n);
@@ -3375,6 +3447,14 @@ export function engineEnclose(
         for (const m of meaningsOf(n)) {
           if (m.arg !== n && !memo.has(m.arg)) pending.push(m.arg);
           if (m.y && m.y !== n && !memo.has(m.y)) pending.push(m.y);
+        }
+      }
+      // A carried huge integer is not under the gates of a sum built on it: its leaf ball is
+      // what the sum is checked against in put.
+      if (carriedLogs.size > 0 && n.type === "eml") {
+        for (const op of [sumOperandsOf(n), subOperandsOf(n)]) {
+          if (!op) continue;
+          for (const o of [op.left, op.right]) if (o !== n && isMarkedExactInt(o) && !memo.has(o)) pending.push(o);
         }
       }
       if (pending.length) {
@@ -3718,6 +3798,7 @@ export function engineEnclose(
     // The root was built from the inside of an abs word, so it is ±z rather than
     // the modulus. A lone abs word is exempt: its own gates are |x| for a real.
     if (useWords && absTainted.has(root) && !isAbsShape(root)) fail("abs");
+    if (lossy.has(root)) fail("carried");
     out = memo.get(root);
   } catch (err) {
     if (err instanceof KeyCheckTripwire) throw err;

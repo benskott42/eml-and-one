@@ -10,9 +10,8 @@ import type { Node } from "../node";
  * Out 6: a pure Gaussian-rational circuit certifies from the rational itself,
  * including cancellations whose gates never return a ball.
  *
- * AC-8 (docs/known-limitations.md) and registering this check in
- * check-shards.json wait until integ/limits-2 lands. An unregistered id is
- * discovered with the other checks and runs in the numeric round-robin.
+ * Registered in check-shards.json. docs/known-limitations.md Out 6 states
+ * the lane's scope: exact on a pure Gaussian-rational circuit, off otherwise.
  */
 
 function shown(report: ExactReport): string {

@@ -20,7 +20,9 @@ import type { CheckModule } from "./_types";
  *    (or multiplying a negative real by i·0) produces complex signed-zero
  *    components whose signs depend on grouping and algorithm (e.g.
  *    (cos(2)*i)*0 = +0 − 0i vs cos(2)*(i*0) = −0 + 0i, and (−0)/i = +0 + 0i
- *    vs (−0)*(−i) = −0 + 0i). All five must stay refused on app and wire.
+ *    vs (−0)*(−i) = −0 + 0i). The typed Annex G reading is unambiguous, since a real
+ *    times an imaginary is imaginary: the ball engine answers 0 on app and wire (check 265),
+ *    while the float and point readings of the same circuit stay refused.
  */
 
 const DEADLINE_MS = 2_000;
@@ -97,11 +99,11 @@ const checkModule: CheckModule = {
         wireFloat.unverified !== true ||
         appPoint.unverified !== true ||
         wirePoint.report.unverified !== true ||
-        appBall.unverified !== true ||
-        wireBall.unverified !== true
+        shown(appBall) !== "0" ||
+        shown(wireBall) !== "0"
       ) {
         ctx.fail(
-          "FAIL signed-zero refusal",
+          "FAIL signed-zero row",
           source,
           {
             appFloat: appFloat.unverified,

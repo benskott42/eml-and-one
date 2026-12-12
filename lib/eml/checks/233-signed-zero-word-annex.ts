@@ -81,8 +81,8 @@ const checkModule: CheckModule = {
     typed("i*0", "0");
     typed("0*i", "0");
     typed("0/i", "0");
-    typed("i*(-0)", "refused");
-    typed("(-0)*i", "refused");
+    typed("i*(-0)", "0");
+    typed("(-0)*i", "0");
     typed("(0+0*i)*i", "refused");
     typed("i*(0+0*i)", "refused");
     typed("(i*0)*i", "refused");

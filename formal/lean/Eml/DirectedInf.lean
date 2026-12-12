@@ -690,4 +690,40 @@ theorem dirScaledSub_eq_sub {c : ℂ} (hc_re : c.re = 0) (hc_ne : c ≠ 0) (a b 
       rw [mul_sub, mul_div_cancel₀ _ hk_ne, mul_div_cancel₀ _ hk_ne]
     exact hmul
 
+/-! ### Annex G signed-zero banks (v1.3.0)
+
+`EmlDir` has one signed zero, the real `−0` (`.negZero`). `.finite 0` is `+0`.
+Annex G also distinguishes the imaginary sign of a complex zero (`+0−0i`, `−0+0i`,
+`−0−0i`). Those are not constructors. A finite value is a mathlib `ℂ`, which has a
+single zero, so `.finite (y * I)` cannot tell `+0 + yi` from `−0 + yi`. Adding the
+four zeros would rewrite `dirExp`, `dirLowerLog`, `dirSub`, and every circuit that
+matches on `EmlDir`. `RealZeroSign` records only the real-zero sign a cut reads.
+The `catan` and `casinh` banks on the imaginary axis are
+`Eml.InverseTrig.annexGCatan` and `annexGCasinh`. -/
+
+/-- Sign of a real zero in the Annex G bank rules. `.pos` is `+0` (`.finite 0`);
+    `.neg` is `−0` (`.negZero`). -/
+inductive RealZeroSign where
+  | pos
+  | neg
+  deriving DecidableEq, Repr
+
+/-- `exp(−0) = 1`, Annex G `cexp(−0)`. -/
+theorem dirExp_negZero_one : dirExp .negZero = .finite 1 := by
+  simp [dirExp]
+
+/-- Annex G `clog(+0) = −∞` (real; the imaginary part is `+0`). -/
+theorem dirLowerLog_posZero : dirLowerLog (.finite 0) = .negInf 0 := by
+  simp [dirLowerLog]
+
+/-- The model's gate log of `.negZero`: `−∞ − iπ`, matching Annex G `clog(−0 − 0i)`.
+    Annex G G.6.3.2 for real `−0 + 0i` gives `−∞ + iπ`. -/
+theorem dirLowerLog_negZero_pi : dirLowerLog .negZero = .negInf (-Real.pi) := by
+  simp [dirLowerLog]
+
+/-- `exp(−∞ + iπ) = −0`. Annex G also signs the imaginary zero; that sign is not a
+    separate `EmlDir` constructor. -/
+theorem dirExp_negInf_pi_annex : dirExp (.negInf Real.pi) = .negZero :=
+  dirExp_negInf_pi
+
 end Eml.DirectedInf

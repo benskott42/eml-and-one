@@ -899,7 +899,12 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
       // to it (asin(x·1) at x = 2). The second puts a private leaf at each field.
       // A second reading with a private leaf at each field would also catch a constant that
       // shares a field's node (asin(x·1) at x = 2), but it refuses -x + 1 at x = 10 too.
-      for (const isPrivate of [false]) {
+      // A field the shared reading could not tell from a constant of the word is read once more with a
+      // private leaf at each field, which has no constant equal to it.
+      const hidden = { value: false };
+      for (let pass = 0; pass < 2; pass += 1) {
+        const isPrivate = pass === 1;
+        if (isPrivate && !hidden.value) break;
         const axis = new Set<Node>();
         const lowerBank = new Set<Node>();
         const blind = new Set<Node>();
@@ -922,7 +927,7 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
               return n.type === "eml" && a && b && (a !== n.a || b !== n.b) ? E(a, b) : n;
             })
           : out;
-        if (wordReadsAxisCut(read, axis, lowerBank, blind)) return markUnverified(out);
+        if (wordReadsAxisCut(read, axis, lowerBank, blind, hidden)) return markUnverified(out);
       }
     }
     return infinite || negativeZero ? markExactUnsure(out) : out;
