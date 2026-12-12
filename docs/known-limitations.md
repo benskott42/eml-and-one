@@ -82,16 +82,15 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
-The block is re-measured on the 1.3.0 head with the zero-part proofs of check 264: the ball column of the JSON was regenerated (`measure.ts --ball engine`, all 3,275 rows); the point column is the 2026-12-01 run. Since the 2026-12-01 measurement most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213), and `ln((((-i))^(0.5)))` now reads `−0.785398163397i` (check 264: a point on the unit circle has a logarithm with real part 0, proved from cos² + sin² = 1). Of the W1 and W2 sources, `6*i+(-6*i)` and `acos(((pi)/(pi)))` still print a bound (0 in both parts, where printing `0` would claim a sign the proof does not follow: `acos(1)` is `+0 − 0i`). `((1+10^-500)-1)+i/2` now certifies `1×10^−500 + 0.5i` (check 270): the cancelled real part is the exact decimal 10^−500. The gap block below is the measurement of the JSON, from before that lane.
+The block is re-measured on `957d4f7` (PR #252, the Gaussian-rational lane): the ball column of the JSON was regenerated (`measure.ts --ball engine --no-today`, all 3,275 rows, 16 shards, 4 at a time); the point column is the 2026-12-01 run. Since the 2026-12-01 measurement most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213), and `ln((((-i))^(0.5)))` now reads `−0.785398163397i` (check 264: a point on the unit circle has a logarithm with real part 0, proved from cos² + sin² = 1). Of the W2 sources, `6*i+(-6*i)` and `acos(((pi)/(pi)))` still print a bound (0 in both parts, where printing `0` would claim a sign the proof does not follow: `acos(1)` is `+0 − 0i`). `((1+10^-500)-1)+i/2` certifies `1×10^−500 + 0.5i` (check 270): the cancelled real part is the exact decimal 10^−500, so that row is no longer a bound and W1 is 0. The gap block below is this measurement.
 
 ```gap-rows
 mpmath 1.4.1
 rows 3275
-W1 1
+W1 0
 W2 2
 W3 10
 class	source	point	ball
-W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 476 digits) + 0.5i
 W2	6*i+(-6*i)	0	0 to 474 digits
 W2	acos(((pi)/(pi)))	0	0 to 238 digits
 W3	((2)/(-2+10^(-20)*i))	−0.999999999999999999999999999999999999999975 − 5×10^−21i	−0.99999999999999999999999999999999999999998 − 5×10^−21i
