@@ -181,8 +181,8 @@
   "text": "1.666666666667×10^−181"
  },
  "exp(10^(-237))-1-10^(-237)": {
-  "text": "0 to 237 digits",
-  "comment": "tools/fuzz/oracle.py at 2,500 digits: about 5e-475, below 10^-237."
+  "text": "5×10^−475",
+  "comment": "x^2/2. tools/fuzz/oracle.py at 2,500 digits: 5e-475."
  },
  "sqrt(1+10^(-250))-1-10^(-250)/2": {
   "text": "−1.25×10^−501"
@@ -206,7 +206,8 @@
   "text": "−691.874140186882"
  },
  "ln(sinh(1e-100)-1e-100)": {
-  "refused": true
+  "text": "−692.567287367442",
+  "comment": "ln(x^3/6) for x = 10^(−100). Same digits as check 181."
  },
  "(sin(1e-50)-1e-50)*1e150": {
   "text": "−0.166666666667"

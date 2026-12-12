@@ -707,6 +707,10 @@ function leadMatches(hit: { fn: ResidualFn; z: Node }, lead: Node): boolean {
   return one ? isOneNode(lead) : lead === hit.z;
 }
 
+function exactZeroArg(z: Node): boolean {
+  return provenInteger(z) === BigInt(0) || certifiedZeroSign(z) !== null;
+}
+
 function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
   if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined) return false;
   if (!tinyResidualArg(hit.z)) return false;
@@ -721,9 +725,14 @@ function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
  */
 function seriesMinusLead(a: Node, b: Node): Node | null {
   const direct = residualOf(a);
-  if (direct && leadMatches(direct, b) && admitResidual(direct)) return residualNode(direct.fn, direct.z);
+  if (direct && leadMatches(direct, b) && admitResidual(direct)) {
+    // Every term of the tail is 0. A series node is not a certified zero, and
+    // acosh(cos(0)) then marks the radical unverified.
+    return exactZeroArg(direct.z) ? tZero() : residualNode(direct.fn, direct.z);
+  }
   const flipped = residualOf(b);
   if (!flipped || !leadMatches(flipped, a) || !admitResidual(flipped)) return null;
+  if (exactZeroArg(flipped.z)) return tZero();
   if (flipped.fn === "coshm1") return residualNode("negcoshm1", flipped.z);
   if (flipped.fn === "cosm1") return residualNode("negcosm1", flipped.z);
   return tNeg(residualNode(flipped.fn, flipped.z));
@@ -884,13 +893,22 @@ export function constantWord(generic: Node): Node {
 }
 
 export function tSub(a: Node, b: Node): Node {
-  return foldSmallInts("sub", a, b, tSubBuild(a, b));
+  return foldSmallInts("sub", a, b, tSubBuild(a, b, true));
 }
 
-function tSubBuild(a: Node, b: Node): Node {
+/**
+ * The subtraction the library uses inside a formula whose later arithmetic needs
+ * the whole exp circuit. The exclusive tail's lead is only the first term, and
+ * (e^{2t}−1)/(e^{2t}+1) turns that missing square into a real part.
+ */
+function subGates(a: Node, b: Node): Node {
+  return foldSmallInts("sub", a, b, tSubBuild(a, b, false));
+}
+
+function tSubBuild(a: Node, b: Node, residual: boolean): Node {
   const zeros = signedZeroSum(a, b, true);
   if (zeros) return zeros;
-  const series = cosMinusOne(a, b) ?? seriesMinusLead(a, b) ?? expMinusOne(a, b) ?? sqrtMinusOne(a, b);
+  const series = cosMinusOne(a, b) ?? (residual ? seriesMinusLead(a, b) : null) ?? expMinusOne(a, b) ?? sqrtMinusOne(a, b);
   if (series) return derive("sub", markMaybeInfinite(series, a, b), a, b);
   const node = domainSub(a, b);
   if (isOneNode(a)) noteBuiltFrom(node, { oneMinus: b });
@@ -3074,8 +3092,10 @@ export function tTanh(t: Node): Node {
     return noteFn(series, "tanh", t);
   }
   // (e^{2t} − 1) / (e^{2t} + 1). The +1 is a subtraction of −1, so the huge term is not exponentiated again.
+  // subGates, not tSub: the exclusive expm1 lead drops the square, and the quotient
+  // then certifies a real part of size |t|² for a pure-imaginary t.
   const e2 = tExp(tAdd(t, t));
-  const out = tDiv(tSub(e2, ONE), tSub(e2, tMinusOne()));
+  const out = tDiv(subGates(e2, ONE), subGates(e2, tMinusOne()));
   // Past |Re t| ≈ 100 the distance from ±1, 2e^(−2|t|), is below the working precision
   // and the quotient rounds to an exact ±1. Not certified.
   // A literal 10^20 has no tagged float, and exp(800) overflows one, so the float
@@ -3138,6 +3158,12 @@ function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asin
   const err = 3 * scale + 3;
   const out = markSeries(rawMul(freshOne(), t), LEAD_NOTE);
   markSeriesError(out, err);
+  // The fresh product is t, so it keeps t's decade. (tan(atan(10^(−400))))^0 is 1
+  // because that decade says the base is finite; the product alone has no float.
+  const decade = decadeOf(t);
+  if (decade !== undefined) noteDecade(out, decade);
+  const dec = exactDecimalOf(t);
+  if (dec) noteExactDecimal(out, dec);
   if (fn !== "asinh") noteSeriesMeaning(out, fn, t);
   return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
