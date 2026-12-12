@@ -2558,9 +2558,17 @@ export function tPow(a: Node, b: Node): Node {
     else if (re === 0) {
       const log10 = Math.log10(va.re) * vb.re;
       const decade = Math.floor(log10 + 1e-10);
-      // Past 480 digits a power spelling stays unresolved. Inside the cap, the
+      // 10^(−k) with k a proven integer is exactly the decade −k, the same value the literal
+      // 1e-k stores: its decade (and, up to the decimal scale cap, its exact decimal) is known
+      // at any depth, so a series shortcut applies to it exactly as it does to 1e-k.
+      // The ball adds the shortcut's remainder, so the answer does not rest on 480 digits.
+      if (ia === BigInt(10) && ib !== undefined && ib < BigInt(0) && ib >= BigInt(-1_000_000)) {
+        noteDecade(node, Number(ib));
+        if (ib >= BigInt(-DECIMAL_SCALE_MAX)) noteExactDecimal(node, { n: BigInt(1), s: Number(-ib) });
+      }
+      // Past 480 digits any other power spelling stays unresolved. Inside the cap, the
       // decade is what lets 1 ± 10^(−k) keep the small term.
-      if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
+      else if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
       // No decade past the cap: a series shortcut must not resolve tan(10^(−5000)).
       // The mark only refuses a later result that collapsed to a confident 0.
       else if (Number.isFinite(decade)) noteLostTiny(node);
@@ -3523,6 +3531,11 @@ export function tArsinh(t: Node): Node {
     const quarter = tMul(tI(), tHalfOf(tPi()));
     return recognized(unit === 1 ? quarter : tNeg(quarter));
   }
+  // arsinh x = x − x³/6 + …: for a real of known decade at or below 10^(−241) the leading term is
+  // the shortcut every odd function takes, and the ball adds its remainder. Without it a decade past
+  // float range reached arcsin's series with an empty float box and was refused.
+  const small = tinyRealArgument(t);
+  if (small) return small;
   // On the imaginary axis past ±i, arsinh is on its cut, and Annex G takes the
   // bank from the sign of the real zero: casinh(±0 − yi) = ±arcosh(y) − iπ/2 and
   // casinh(±0 + yi) = ±arcosh(y) + iπ/2. arsinh(t) = −i·asin(i·t), and the real
