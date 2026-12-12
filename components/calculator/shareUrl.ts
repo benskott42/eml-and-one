@@ -4,6 +4,7 @@ import { compileSubmission } from "@/components/submitTurn";
 import { type Node, isolateCircuit, nodeFromRpn, substitute } from "@/lib/eml/node";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 import type { Entry, FieldTexts, Mode } from "./entry";
+import { linkProgramParam, readLinkProgram } from "./sharePack";
 
 export type ShareState = {
   expr?: string | null;
@@ -110,7 +111,9 @@ export function parseShareParams(search: string): ParsedShareParams {
     }
 
     const expr = exprRaw.length > 0 ? exprRaw : null;
-    const prog = progRaw.length > 0 ? progRaw : null;
+    // A `~1` payload expands back to the program. Any other text is the program itself.
+    const progRead = progRaw.length > 0 ? readLinkProgram(progRaw) : null;
+    const prog = progRead && progRead.length > 0 ? progRead : null;
     const xText = xRaw.length > 0 ? xRaw : null;
     const yText = yRaw.length > 0 ? yRaw : null;
     const zText = zRaw.length > 0 ? zRaw : null;
@@ -146,9 +149,6 @@ export function parseShareParams(search: string): ParsedShareParams {
     return empty;
   }
 }
-
-/** The longest program a link carries. */
-const MAX_LINK_PROGRAM = 2000;
 
 export type ShareTarget = { expr?: string; prog?: string; xText: string; yText: string; zText: string };
 
@@ -190,7 +190,9 @@ export function shareTarget(top: Entry | undefined, current: Required<FieldTexts
   const source = top.source;
   if (source) {
     if ("expr" in source) return { ...fields, expr: source.expr };
-    if (source.prog.length > MAX_LINK_PROGRAM) return null;
+    // The plain word can be far past the old 2,000-token cap. It is linked when the
+    // packed query value still fits; the value carried is the word, not the packing.
+    if (linkProgramParam(source.prog) === null) return null;
     // A word opened fresh has lost what the builders noted, so a pole whose sign only a
     // note knew reads another value: ((−1/0)·cos 2)^3 opened to 1. The link is copied
     // only when the fresh word reads as the screen does.
@@ -229,9 +231,10 @@ export function shareTarget(top: Entry | undefined, current: Required<FieldTexts
       usedTexts.some((text) => !!text && /(^|[^A-Za-z_])i(?![A-Za-z_])/.test(text));
     for (const node of circuits) {
       const presses = pressPreviewForNode(node);
-      if (!presses || !presses.copyable || presses.usesVariables || presses.full.length > MAX_LINK_PROGRAM) continue;
+      if (!presses || !presses.copyable || presses.usesVariables) continue;
       if (droppedImag) continue;
       const prog = presses.full.replace(/0/g, "E");
+      if (linkProgramParam(prog) === null) continue;
       // A fresh build, as the page that opens the link makes it.
       if (reads(isolateCircuit(() => nodeFromRpn(prog.split(""))))) return { ...fields, prog };
     }
@@ -251,7 +254,8 @@ export function buildShareUrl(baseHref: string, state: ShareState): string {
     const prog = state.prog?.trim() ?? "";
     const expr = state.expr?.trim() ?? "";
     if (prog) {
-      url.searchParams.set("prog", prog);
+      const packed = linkProgramParam(prog);
+      if (packed) url.searchParams.set("prog", packed);
     } else if (expr) {
       url.searchParams.set("expr", expr);
     }

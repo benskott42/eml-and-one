@@ -313,6 +313,8 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // minmax means an operand is off the real axis. The same gates are the principal
   // square root of the real formula, and they would certify a complex value.
   let signBlocked = false;
+  // The word walk failed outright (not merely undecided), so the gates stand alone.
+  let wordWalkFailed = false;
   let zeroUnknown = false;
   let minmaxBlocked = false;
   const unsignedZero = (balls: BallOut[]): boolean =>
@@ -324,6 +326,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
       if (!enc.ok) {
         reason = enc.reason;
+        if (words) wordWalkFailed = true;
         if (enc.reason === "abs") absBlocked = true;
         if (enc.reason === "abs-gate") absGate = true;
         // inf-sign: a real ±∞ times a ball the word cannot sign. The gates rebuild that
@@ -337,6 +340,14 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
       }
       if (unsignedZero(enc.balls)) {
         reason = "zero-unknown";
+        break;
+      }
+      // The gates alone rebuild an infinity from its real direction: ln of ∞ + πi, then exp,
+      // drops the πi (ln(ln(0)) + 0.2 loaded fresh printed ∞ for ∞ + πi). With no word walk
+      // to agree, an infinite part from them is not a value.
+      if (!words && wordWalkFailed && enc.balls.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) {
+        reason = "inf-sign";
+        signBlocked = true;
         break;
       }
       ln0 = ln0 || enc.ln0;

@@ -1343,6 +1343,16 @@ export function engineEnclose(
 
   const expBallsRaw = (x: Ball): Ball[] => {
     if (x.key !== undefined) {
+      // The ln of an infinity y with a finite imaginary part dropped that part. An exp of a
+      // combination of it rebuilds a value from the real direction alone.
+      if (infLn.size > 0) {
+        const atoms = combos[x.key];
+        if (atoms) for (const [aId, coeff] of atoms) if (coeff > 0) for (const k of infLn) if (combos[k]?.has(aId)) fail("inf-sign");
+      }
+      if (lossyLn.size > 0) {
+        const atoms = combos[x.key];
+        if (atoms) for (const aId of atoms.keys()) for (const k of lossyLn) if (combos[k]?.has(aId)) fail("inf-sign");
+      }
       // exp(ln(A) − ln(B)) is A / B for exact π-multiples and exact ±1, ±2, ±i.
       const combo = combos[x.key];
       if (combo && combo.size === 2) {
@@ -1467,7 +1477,21 @@ export function engineEnclose(
     ];
   };
 
+  /** Keys of an ln of an infinity with a finite imaginary part: an exp of one cannot rebuild its argument. */
+  const lossyLn = new Set<number>();
+  let lossyCount = 0;
+  /** Keys of an ln of an infinity: exp(+ln y) rebuilds y from its real direction alone. */
+  const infLn = new Set<number>();
   const lnBalls = (y: Ball): Ball[] => {
+    const out = lnBallsRaw(y);
+    if (!isInf(y.re) && !isInf(y.im)) return out;
+    return out.map((o) => {
+      const k = o.key ?? atom(`NI${lossyCount++}`);
+      infLn.add(k);
+      return { ...o, key: k };
+    });
+  };
+  const lnBallsRaw = (y: Ball): Ball[] => {
     const key = y.key !== undefined ? atom(`N${y.key}`) : undefined;
     if (key !== undefined && !lnArg.has(key)) {
       lnArg.set(key, y);
@@ -1497,12 +1521,23 @@ export function engineEnclose(
       const psiPos = y.im.v.gt(y.im.r);
       const psiNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
       const psiExact = isExactZero(y.im);
+      // A finite part that is a number of the circuit's own (1, 0.5), not an angle (a multiple of π, as ln i gives).
+      const settledPsi = (psiPos || psiNeg) && y.im.q === undefined;
       if (y.re.v.isNeg()) {
         if (!psiExact && !psiPos && !psiNeg) fail();
+        // exp(ln y) is not y here: the finite imaginary part is gone, so an exp of this
+        // ln must not rebuild y from the real direction alone.
+        if (settledPsi) {
+          const lossy = key ?? atom(`NL${lossyCount++}`);
+          lossyLn.add(lossy);
+          return [{ re: infinite(false), im: psiPos ? fromQ(QONE) : fromQ(qNeg(QONE)), key: lossy }];
+        }
         return [{ re: infinite(false), im: psiPos ? fromQ(QONE) : fromQ(qNeg(QONE)), key }];
       }
+      const lossyKey = settledPsi ? (key ?? atom(`NL${lossyCount++}`)) : key;
+      if (settledPsi && lossyKey !== undefined) lossyLn.add(lossyKey);
       const zeros = psiExact ? [y.im.v.isNeg()] : psiPos ? [false] : psiNeg ? [true] : [false, true];
-      return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key } : {}) }));
+      return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key: lossyKey } : {}) }));
     }
     // (b1), dirLowerLog: ln of an exact real ±∞ and any finite imaginary ball ψ.
     // ln(+∞ + iψ) = +∞ + i·0. ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ < 0.
@@ -1943,7 +1978,12 @@ export function engineEnclose(
       (op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo" || op === "mul" || op === "div") &&
       (offAxisRealInf(x) || (!!y && offAxisRealInf(y)))
     ) {
-      fail("nonfinite");
+      // inf-sign, not nonfinite: the gate walk is no second opinion on a product, it drops
+      // the imaginary partner ((i + π/4)·ln(−∞) printed ∞ for ∞ + ∞i). A quotient with
+      // one infinite side keeps the direction in the gates' angle (and a finite number
+      // over an infinity is 0), so those stay open to the second walk.
+      const quotient = op === "div" && !!y && offAxisRealInf(x) !== offAxisRealInf(y);
+      fail(quotient ? "nonfinite" : "inf-sign");
     }
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. A real or
@@ -2224,36 +2264,45 @@ export function engineEnclose(
       const realNonzero = d.re.exact && d.re.v.isFinite() && !d.re.v.isZero() && isExactZero(d.im) && !d.im.v.isNeg();
       if (realNonzero) return [{ re: signedZero(false), im: infinite(xs[0].im.v.isNeg() !== d.re.v.isNeg()) }];
     }
+    // √ of an infinity with an infinite imaginary part, off the real axis (a quotient by 0 of a
+    // complex number, or ∞i): the direction is in an open half-plane quadrant or on the imaginary
+    // axis, and half its angle is in the open first or fourth quadrant, so the real part is +∞
+    // and the imaginary part has the sign of the operand's.
+    if (op === "sqrt" && xs.length === 1 && xs[0] && isInf(xs[0].im) && xs[0].im.exact && ((isInf(xs[0].re) && xs[0].re.exact) || isExactZero(xs[0].re))) {
+      return [{ re: infinite(false), im: infinite(xs[0].im.v.isNeg()) }];
+    }
+    // √(±∞ + iψ) for a finite ψ off 0 (a sum of an infinity and a finite complex number):
+    // Re √(−R + iψ) → +0 and Im → ±∞ with the sign of ψ; √(R + iψ) is +∞ with Im → ±0.
+    if (op === "sqrt" && xs.length === 1 && xs[0] && isInf(xs[0].re) && xs[0].re.exact && xs[0].im.v.isFinite() && xs[0].im.r.isFinite() && !isExactZero(xs[0].im)) {
+      const w = xs[0];
+      const neg = w.im.v.isNeg();
+      if (w.im.v.abs().lte(w.im.r)) fail("inf-sign");
+      return [w.re.v.isNeg() ? { re: signedZero(false), im: infinite(neg) } : { re: infinite(false), im: signedZero(neg) }];
+    }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
     }
-    // An exact axis infinity beside an exact finite real is that infinity.
+    // An exact infinity beside a finite number keeps that number's other part.
     // The add word's rotation gates turn −∞ + 1 and ∞i + 1 into a real +∞,
-    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction.
+    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction, and ∞i + 1 lost the 1.
+    // Each part adds on its own: an infinite part stays, the other part is the finite sum.
     if ((op === "add" || op === "sub") && ys && xs.length > 0 && ys.length > 0) {
-      type Axis = "re+" | "re-" | "im+" | "im-";
-      const axisOf = (b: Ball): Axis | null => {
-        if (isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg()) return b.re.v.isNeg() ? "re-" : "re+";
-        if (isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg()) return b.im.v.isNeg() ? "im-" : "im+";
-        return null;
-      };
-      const finiteReal = (b: Ball): boolean => b.re.exact && b.re.v.isFinite() && isExactZero(b.im);
-      const axisBall = (k: Axis): Ball =>
-        k === "re+" ? { re: infinite(false), im: signedZero(false) }
-        : k === "re-" ? { re: infinite(true), im: signedZero(false) }
-        : k === "im+" ? { re: signedZero(false), im: infinite(false) }
-        : { re: signedZero(false), im: infinite(true) };
-      const flip = (k: Axis): Axis => (k === "re+" ? "re-" : k === "re-" ? "re+" : k === "im+" ? "im-" : "im+");
+      const infOf = (b: Ball): boolean => isInf(b.re) || isInf(b.im);
+      const exactInfOnly = (b: Ball): boolean => (!isInf(b.re) || b.re.exact) && (!isInf(b.im) || b.im.exact);
+      const oneInfinite = (a: Ball, b: Ball): boolean =>
+        infOf(a) !== infOf(b) && (infOf(a) ? exactInfOnly(a) && finiteBall(b) : exactInfOnly(b) && finiteBall(a));
       const hits: Ball[] = [];
       let decided = true;
       for (const a of xs) {
         for (const b of ys) {
-          const ia = axisOf(a);
-          const ib = axisOf(b);
-          const hit =
-            op === "add"
-              ? ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(ib) : null
-              : ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(flip(ib)) : null;
+          let hit: Ball | null = null;
+          if (oneInfinite(a, b)) {
+            try {
+              hit = op === "add" ? addBall(a, b) : subBall(a, b);
+            } catch (err) {
+              if (!(err instanceof BallFail)) throw err;
+            }
+          }
           if (!hit) {
             decided = false;
             break;
@@ -2480,6 +2529,21 @@ export function engineEnclose(
   const internal = new Set<Node>();
   /** Arithmetic words whose infinite operand went through their gates, and nodes built on one. */
   const infGate = new Set<Node>();
+  /**
+   * Nodes holding an infinity beside a finite part that arithmetic produced (∞ + i, −∞ + 10^400·i), and
+   * every node built on one. The gates rebuild such a value from its real direction alone, and the
+   * limit rules decide only the products and quotients. A root built on one is refused.
+   */
+  const mixedInf = new Set<Node>();
+  /** Nodes holding an ln of an infinity (∞ + angle), and what is built on one: an exp or product rebuilds the value from its real direction. */
+  const lnOfInf = new Set<Node>();
+  const belowLnOfInf = new Set<Node>();
+  /** A sum or difference holding an infinity, and what is built on one: the sign of a zero part cannot be told apart. */
+  const sumOfInf = new Set<Node>();
+  const belowSumOfInf = new Set<Node>();
+  const offAxisInf = (b: Ball): boolean => !(isInf(b.re) && isInf(b.im)) && ((isInf(b.re) && !isExactZero(b.im)) || (isInf(b.im) && !isExactZero(b.re)));
+  const bothInf = (b: Ball): boolean => isInf(b.re) && isInf(b.im);
+  const DIRECT_LIMIT_OPS = new Set(["mul", "div", "neg", "sq", "inv", "sqrt", "mulTwo", "twoMul", "divTwo", "abs"]);
   let opInternal = false;
   /** Reciprocals of an imaginary zero whose Annex G sign imaginaryReciprocal derived from signed factors. */
   const imagRecip = new Set<Node>();
@@ -2562,8 +2626,17 @@ export function engineEnclose(
         const ax = axisOf(m);
         if (!ax) return null;
         for (const b of bs) {
-          if (!finiteReal(b)) return null;
-          hits.push(ax);
+          if (!finiteReal(b)) {
+            // A finite number with an imaginary part beside the axis infinity: the infinite
+            // part stays and the other is the finite difference (∞i − 1 is −1 + ∞i).
+            if (!finiteBall(b) || !(isInf(m.re) ? m.re.exact : m.im.exact)) return null;
+            try {
+              hits.push(subBall(m, b));
+            } catch (err) {
+              if (err instanceof BallFail) return null;
+              throw err;
+            }
+          } else hits.push(subBall(m, b));
           if (hits.length > MAX_BRANCHES) return null;
         }
       }
@@ -2767,6 +2840,25 @@ export function engineEnclose(
     }
   }
   const put = (n: Node, raw: Ball[]): void => {
+    // A gate's own mixed ball with an angle (a multiple of π) is the ln word's output: ln(−∞) = ∞ + πi.
+    const angled = (b: Ball): boolean => (isInf(b.re) ? b.im.q !== undefined : b.re.q !== undefined);
+
+    const arith = ops.has(n) || rots.has(n);
+    if (n.type === "eml" && arith && raw.some((b) => isInf(b.re) || isInf(b.im))) {
+      const w = ops.get(n);
+      if ((w && (w.op === "add" || w.op === "sub")) || (rots.has(n) && !rotFallback.has(n))) sumOfInf.add(n);
+    }
+    if (n.type === "eml" && !arith && raw.some((b) => isInf(b.re) && !isInf(b.im) && !isExactZero(b.im) && b.im.q !== undefined)) lnOfInf.add(n);
+    if (n.type === "eml" && (arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some((b) => offAxisInf(b) && (arith || !angled(b)))) {
+      // The ln word's own gates (one on a side) hold angles of an infinity; arithmetic nodes do not.
+      const word = ops.get(n);
+      const decided = word !== undefined && !opFallback.has(n);
+      // A subtraction's template also matches the div word, so a rotation decided directly is a sum.
+      const rotated = rots.has(n) && !rotFallback.has(n);
+      const limit = decided && !rotated && DIRECT_LIMIT_OPS.has(word.op);
+      const sums = (decided && (word.op === "add" || word.op === "sub")) || rotated;
+      if (!limit && !(sums && raw.every(bothInf))) mixedInf.add(n);
+    }
     // A domain add or sub whose magnitude is unknown is a rotation (lowering's
     // rotSub). Its lemmas need finite operands: an infinite one comes out with
     // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
@@ -3262,6 +3354,15 @@ export function engineEnclose(
       else if (carriedLogs.has(n) || reads.some((k) => k !== n && lossy.has(k))) lossy.add(n);
     }
     if (infGate.has(n) || kids.some((k) => infGate.has(k))) infGate.add(n);
+    if (mixedInf.has(n) || kids.some((k) => mixedInf.has(k))) mixedInf.add(n);
+    // A sum or difference whose operand holds an infinity beside a finite non-zero part: the rotation
+    // and the gates keep the real direction and drop that part ((ln 0 + πi) − 1 read −∞).
+    if (rot || (op && (op.op === "add" || op.op === "sub"))) {
+      const fallback = rot ? rotFallback.has(n) : opFallback.has(n);
+      if (!fallback && kids.some((k) => memo.get(k)?.some(offAxisInf))) mixedInf.add(n);
+    }
+    if (kids.some((k) => (lnOfInf.has(k) && belowSumOfInf.has(k)) || belowLnOfInf.has(k))) belowLnOfInf.add(n);
+    if (kids.some((k) => sumOfInf.has(k) || belowSumOfInf.has(k))) belowSumOfInf.add(n);
     if (signRead.has(n) || kids.some((k) => tainted.has(k))) tainted.add(n);
     if (kids.some((k) => settled.has(k) || fromSettled.has(k))) fromSettled.add(n);
     const allZero = stored.every((b) => isExactZero(b.re) && isExactZero(b.im));
@@ -4024,6 +4125,9 @@ export function engineEnclose(
     }
   }
   const readsZeroSign = out.some(nonFiniteBall) || zeroOut;
+  if (mixedInf.has(root)) return { ok: false, reason: "inf-sign" };
+  if (belowSumOfInf.has(root) && out.some((b) => b.re.v.isFinite() && b.im.v.isFinite() && (isExactZero(b.re) || isExactZero(b.im)))) return { ok: false, reason: "inf-sign" };
+  if (belowLnOfInf.has(root) && out.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) return { ok: false, reason: "inf-sign" };
   if (infGate.has(root) && out.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) return { ok: false, reason: "inf-sign" };
   if (!provedZero && ((signRead.size > 0 && readsZeroSign) || (read.has(root) && (readsZeroSign || cutLater)))) {
     return { ok: false, reason: "zero-sign" };
