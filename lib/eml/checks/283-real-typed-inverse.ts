@@ -108,9 +108,27 @@ const checkModule: CheckModule = {
       ["acos(atan(2))", "−0.45888583071i"],
       ["acos(acosh(2))", "−0.776530394229i"],
       ["acosh(asinh(2))", "0.910203733965"],
+      // Products, quotients and sums of two real results feed sqrt, ln, acos, asin and atanh as reals.
+      ["sqrt((asin((0.1))*atan((-1))))", "0.280484061245i"],
+      ["sqrt(atan(-1)*asin(0.1))", "0.280484061245i"],
+      ["sqrt(asin(0.1)*atan(1))", "0.280484061245"],
+      ["sqrt(asin(0.1)/atan(-1))", "0.357123398445i"],
+      ["sqrt(atan(-1)*asinh(2))", "1.064813904314i"],
+      ["sqrt(atanh(0.1)*atan(-1))", "0.280719072797i"],
+      ["ln(asin(0.1)*atan(-1))", "−2.542476756579 + 3.14159265359i"],
+      ["ln(atan(-1)*atan(-2))", "−0.139776487483"],
+      ["acos(asin(0.9)*acosh(2))", "−0.939432495586i"],
+      ["acos(asin(0.9)*atan(-3))", "3.14159265359 − 0.865628758827i"],
+      ["atanh(asin(0.9)*acosh(2))", "0.825604818816 + 1.570796326795i"],
+      ["atanh(atan(-1)*acosh(2))", "−2.040860705786 + 1.570796326795i"],
+      ["asin(asinh(-2)*acosh(3))", "−1.570796326795 + 1.586130914809i"],
     ] as const) {
       want(`literal ${src}`, literal(src), [w, R]);
     }
+    want("typed sqrt(asin(x)*atan(-1)) at 0.1", typed("sqrt(asin(x)*atan(-1))", "0.1"), ["0.280484061245i", R]);
+    want("typed acos(asin(x)*atan(-3)) at 0.9", typed("acos(asin(x)*atan(-3))", "0.9"), ["3.14159265359 − 0.865628758827i", R]);
+    want("keyed sqrt(asin(0.1)*atan(-1))", keyed(() => unary("sqrt", binary("mul", unary("arcsin", push("0.1")), unary("arctan", push("-1"))))), ["0.280484061245i", R]);
+    want("keyed ln(asin(0.1)*atan(-1))", keyed(() => unary("ln", binary("mul", unary("arcsin", push("0.1")), unary("arctan", push("-1"))))), ["−2.542476756579 + 3.14159265359i", R]);
     // An explicitly complex operand has acos(0 + 0i) = π/2 − 0i.
     for (const [src, w] of [
       ["acos(acos(10^-240+0*i))", UP],
