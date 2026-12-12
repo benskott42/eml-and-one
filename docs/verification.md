@@ -76,7 +76,7 @@ The proofs model the gate the way the calculator computes it: complex numbers, t
 have a meaning (`EmlExt`, `EmlDir`). On that model:
 
 - **Every key's circuit.** For a variable operand, the compiler's words are proved to compute
-  their functions: subtraction (`APP_SUB_WORD` in `lib/eml/export.ts`, 565 tokens), the 32 words
+  their functions: subtraction (`APP_SUB_WORD` in `lib/eml/export.ts`, 249 tokens), the 32 words
   in `APP_WORDS` (same file), and the five long words in `lib/eml/appLongWords.ts` (asin 24,503
   tokens, acos 319,227, asinh 38,197, min 16,681, max 16,771). That is 38 words. The keypad is
   the 17 unary keys and 8 binary keys in `UNARY_KEYS` and `BINARY_KEYS` (`lib/eml/library.ts`);

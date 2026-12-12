@@ -1,6 +1,6 @@
 import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
-import { applyProgram, programNode } from "./programs";
+import { applyProgram, nodeFromCompact, programNode } from "./programs";
 import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
 
 export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isTwoScaled, markInfiniteSource, markMaybeInfinite, markTwoScaled, mayBeInfinite, noteDecade, noteLiftedCombine, noteLostTiny, noteNonfinite, noteOverflow, noteScaledShell };
@@ -21,15 +21,16 @@ export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt,
  * eml(ln a, exp b) = a − b only while Im(b) is at least 10^(−3) inside
  * (−π, π) and the real parts are moderate. A known subtrahend inside the
  * float strip uses unscaled rotSub. An unknown range, or a value outside
- * that strip, uses k · rotSub(a/k, b/k). The code's k is 1 + √(b²), built
- * from b for a sum as well as a difference. The log inside that square root
- * has imaginary part in [−π, π] on this branch, so the root has nonnegative
- * real part and Re k ≥ 1. Another branch of that log need not keep k off
- * zero. rotSub(u, v) = raw(c·raw(u, v), c·raw(v, v)) / c.
+ * that strip, uses k · raw(a/k, b/k). s = √(b²) has Re s ≥ 0 and |s| = |b|,
+ * and k = eml(H_s, B) = s − ln B = s + c0, where H_s is that square root with
+ * its trailing exp stripped, B = 111E11EEE ∈ (0, 1) and c0 = −ln B > 0.
+ * Then |k| > |b|, so |b/k| < 1 and Im(b/k) ∈ (−1, 1). κ(b/k) = 0, and the raw
+ * subtraction is exact with no rotation. A sum uses the same k and negates the
+ * quotient: k · raw(a/k, −(b/k)), with −v = eml(−∞, exp v), exact for |Im v| < 1.
+ * rotSub(u, v) = raw(c·raw(u, v), c·raw(v, v)) / c remains the in-strip circuit.
  * c is the K 21 word for +iπ, so the unscaled rotation is K 131 with 34 eml
- * nodes. The scale is part of the same circuit: dividing by k brings a huge
- * subtrahend back into the range where exp is finite, and multiplying by k
- * puts the difference back. A known large real away from the cut still
+ * nodes. Dividing by k brings a huge subtrahend inside |z| < 1, and multiplying
+ * by k puts the difference back. A known large real away from the cut still
  * scales by exp(n). An unproven subtrahend is never a divisor by itself.
  * Corless and Jeffrey define the unwinding number in "The unwinding number",
  * ACM SIGSAM Bulletin 30(2):28–35, 1996, doi:10.1145/235699.235705.
@@ -64,6 +65,7 @@ onCircuitIsolate(() => {
   two = undefined;
   zero = undefined;
   turn = undefined;
+  scaleBiasNode = undefined;
   ints.clear();
   powersOfTen.clear();
 });
@@ -976,22 +978,44 @@ function scaled(a: Node, b: Node, k: Node, op: "add" | "sub"): Node {
 }
 
 /**
- * k = 1 + √(b²). The log inside the square root has imaginary part in
- * [−π, π] on this branch, so the root has nonnegative real part, Re k ≥ 1,
- * and k ≠ 0. A different branch of that log can make k zero. |b/k| ≤ 1.
- * b² overflows float only past |b| ≈ 1.3×10^154. At b = 0 the square root
- * word is 0, so k = 1, and a variable bound to 0 still runs this circuit.
- * The 1 is a subtraction of −1, not domainAdd, so the scale does not build
- * another scaled subtraction.
+ * B = 111E11EEE = e − ln(e^e − 1) ∈ (0, 1). No ln 0. c0 = −ln B > 0.
+ * The scale is eml(H_s, B), not a second subtraction, so it does not recurse.
  */
-function magnitudeScale(b: Node): Node {
-  return subOfExp(applyProgram("sqrt", { x: applyProgram("sqr", { x: b }) }), oneNeg());
+const SCALE_BIAS_RPN = "111E11EEE";
+let scaleBiasNode: Node | undefined;
+
+function scaleBias(): Node {
+  if (!scaleBiasNode) scaleBiasNode = nodeFromCompact(SCALE_BIAS_RPN);
+  return scaleBiasNode;
 }
 
-/** k · rotSub(a/k, b/k). The scale is inside the circuit, not applied afterwards. */
+/**
+ * k = √(b²) − ln B = s + c0, with s = √(b²), Re s ≥ 0, |s| = |b|, and c0 > 0.
+ * H_s is the square-root word with its trailing exp stripped, the same peel
+ * subOfExp uses, and the right child is B itself: eml(H_s, B) = exp(H_s) − ln B.
+ * Re k ≥ c0 > 0 and |k| > |b|, so |b/k| < 1. At b = 0 the square root word is 0,
+ * so k = c0, and a variable bound to 0 still runs this circuit.
+ */
+function magnitudeScale(b: Node): Node {
+  const s = applyProgram("sqrt", { x: applyProgram("sqr", { x: b }) });
+  if (s.type === "eml" && s.a && s.b.type === "one" && !isMarkedAbs(s)) return E(s.a, scaleBias());
+  return subOfExp(s, oneNeg());
+}
+
+/** k · raw(a/k, b/k). |b/k| < 1, so the raw word is the difference. */
 function scaledRot(a: Node, b: Node, kFrom: Node = b): Node {
   const k = magnitudeScale(kFrom);
-  return rawMul(k, rotSub(rawDiv(a, k), rawDiv(b, k)));
+  return rawMul(k, subOfExp(rawDiv(a, k), rawDiv(b, k)));
+}
+
+/**
+ * k · raw(a/k, −(b/k)). The negation is eml(−∞, exp v) on the quotient.
+ * |Im(b/k)| < 1, so that word is −(b/k) and the sum is exact.
+ */
+function scaledAdd(a: Node, b: Node): Node {
+  const k = magnitudeScale(b);
+  const negated = applyProgram("minus", { x: rawDiv(b, k) });
+  return rawMul(k, subOfExp(rawDiv(a, k), negated));
 }
 
 function pureReal(node: Node): boolean {
@@ -1687,8 +1711,10 @@ function domainAddBuild(a: Node, b: Node): Node {
   } else if (mag !== null && mag < SHORT_MAG) node = domainSub(a, safeNeg(b));
   else if (mag !== null) node = scaled(a, b, scaleFor(mag), "add");
   else {
-    // k(−b) = 1 + √(b²) = k(b). Build the scale from b, not from the negation.
-    node = domainSub(a, safeNeg(b), b);
+    // A known addend inside the strip keeps the unscaled rotation (x + 1).
+    // An unknown addend scales from b and negates the quotient: |Im(b/k)| < 1.
+    const neg = safeNeg(b);
+    node = knownInsideStrip(neg) ? domainSub(a, neg) : scaledAdd(a, b);
     unknown = true;
   }
   const tagged = int !== undefined ? attachInt(node, int) : setRange(node, range);

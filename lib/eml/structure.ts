@@ -6,7 +6,7 @@ import { showIntLabel } from "./int-label";
 
 /**
  * A readable formula for a circuit: the words the compiler builds from (exp, ln, ×, /, √,
- * powers, the raw and rotated subtractions, the scaled rotation behind x − y and x + y) and
+ * powers, the raw and rotated subtractions, the scaled raw difference behind x − y and x + y) and
  * the stored constants, recognized by shape. The inspector shows it for any circuit, so one
  * of thousands of presses still reads as, for sin x, (exp(i × x) − exp(−1 × (i × x))) / (2 × i).
  * Each recognized word is one the Lean files prove (formal/lean/Eml/App*.lean).
@@ -151,27 +151,25 @@ export function describeStructure(root: Node, options: StructureOptions): string
     return call && closesAtEnd(text, call[0].length - 1) ? text : `(${text})`;
   };
 
-  /** The scaled rotation k · rotSub(x/k, yb/k): returns [x, yb]. */
-  const scaledRotation: (n: Node) => [Node, Node] | null = (n) => {
+  /** k · raw(x/k, yb/k), or k · raw(x/k, −(yb/k)) for a sum. Returns [x, yb, sum]. */
+  const scaledRaw: (n: Node) => [Node, Node, boolean] | null = (n) => {
     const outer = mulArgs(n);
     if (!outer) return null;
     const [k, rest] = outer;
-    const d = divArgs(rest);
-    if (!d || !isIpi(d[1])) return null;
-    const s = eml(d[0]);
+    // rest = eml(divBody(x, k), exp(subtrahend)); subtrahend is yb/k or −(yb/k).
+    const s = eml(rest);
     if (!s) return null;
-    const m2 = expArg(s.b);
-    // s = eml(mulBody(c, T1), exp(mul(c, T2))); T1 = eml(divBody(x, k), exp(b1)); b1 = div(yb, k).
-    const body = eml(s.a);
-    if (!body || !isOne(body.a) || !m2) return null;
-    const inner = eml(expArg(body.b) ?? undefined);
-    if (!inner) return null;
-    const t1 = eml(inner.b);
-    if (!t1) return null;
-    const x = divBodyArgs(t1.a);
-    const b1 = divArgs(expArg(t1.b) ?? undefined);
-    if (!x || !b1 || hash(x[1]) !== hash(k) || hash(b1[1]) !== hash(k)) return null;
-    return [x[0], b1[0]];
+    const subtrahend = expArg(s.b);
+    const x = divBodyArgs(s.a);
+    if (!subtrahend || !x || hash(x[1]) !== hash(k)) return null;
+    const direct = divArgs(subtrahend);
+    if (direct && hash(direct[1]) === hash(k)) return [x[0], direct[0], false];
+    const neg = eml(subtrahend);
+    const inner = neg ? expArg(neg.b) : null;
+    if (!neg || !inner || stored.get(hash(neg.a)) !== "−∞") return null;
+    const quotient = divArgs(inner);
+    if (!quotient || hash(quotient[1]) !== hash(k)) return null;
+    return [x[0], quotient[0], true];
   };
 
   /** The unscaled rotation (c·(x − b) − c·(b − b)) / c: returns [left, b] with left = x or exp H. */
@@ -194,12 +192,10 @@ export function describeStructure(root: Node, options: StructureOptions): string
 
   const recognizers: Op[] = [
     (n) => {
-      const r = scaledRotation(n);
+      const r = scaledRaw(n);
       if (!r) return null;
-      const [x, yb] = r;
-      const neg = mulArgs(yb);
-      if (neg && stored.get(hash(neg[0])) === "−1") return `${wrap(show(x))} + ${wrap(show(neg[1]))}`;
-      return `${wrap(show(x))} − ${wrap(show(yb))}`;
+      const [x, yb, sum] = r;
+      return sum ? `${wrap(show(x))} + ${wrap(show(yb))}` : `${wrap(show(x))} − ${wrap(show(yb))}`;
     },
     (n) => {
       const r = plainRotation(n);
