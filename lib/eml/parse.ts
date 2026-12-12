@@ -852,6 +852,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     : { k: "call", name, args: leaves };
   for (let k = 0; k < args.length; k += 1) {
     guardComplexZero(leaves[k] as Ast, args[k] as Node);
+    if (zeroPartInfinityRows.has(args[k] as Node)) zeroPartInfinity.add(leaves[k] as Ast);
     typedOf.set(leaves[k] as Ast, nodeTyped(args[k] as Node));
     // A row that is a real infinity enters the typed sums as ∞ (infiniteTyped).
     const inf = infiniteLeaf(args[k] as Node);
@@ -875,7 +876,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
   unfollowedInfinityQuotient = false;
+  infiniteTimesZeroPart = false;
   const typed = typedHere(ast, kept);
+  if (infiniteTimesZeroPart) return refusedLeaf();
+  const carriesZero = zeroPartInfinity.has(ast);
   const refusedZero = refusedUnfollowedZero(typed, kept);
   if (refusedZero) return refusedForSign(refusedZero);
   // A zero sign the guard refused is not one a copied word can read.
@@ -887,6 +891,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
   if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
   const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
+  if (carriesZero) zeroPartInfinityRows.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x)))) sqrtOfInfinity.add(pushed);
   noteKeyType(pushed, typed);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
@@ -1303,6 +1308,11 @@ function chainTyped(root: Ast, kind: "+" | "*"): Typed {
  */
 /** Set while a field compiles when a quotient by ∞ made a zero whose sign a loaded word cannot read. */
 let zeroOverInfinity = false;
+/** An infinity times a complex number with a signed-zero part (∞ · (x − 0i)): Annex G leaves a NaN part. */
+let infiniteTimesZeroPart = false;
+/** Rows and subtrees that are, or are built on, an infinity with a signed-zero part. */
+const zeroPartInfinity = new WeakSet<Ast>();
+const zeroPartInfinityRows = new WeakSet<Node>();
 /** Set while a root compiles when a finite non-real quotient by an infinity made a zero whose parts' signs are not followed. */
 let unfollowedInfinityQuotient = false;
 const infParts = new WeakMap<Ast, { re: boolean; im: boolean }>();
@@ -1444,6 +1454,20 @@ function typedHere(ast: Ast, node: Node): Typed {
       return inf.typed;
     }
     return leafTyped(ast, node);
+  }
+  {
+    const kids = astChildren(ast);
+    const zeroPart = (a: Ast): boolean => {
+      const t = typedOf.get(a);
+      if (!t) return false;
+      if (t.t === "I") return t.im === "+0" || t.im === "-0";
+      return t.t === "C" && (t.re === "+0" || t.re === "-0" || t.im === "+0" || t.im === "-0");
+    };
+    const infiniteFactor = (a: Ast): boolean => infParts.has(a) || mayBeInfinite(foldedNodes.get(a) ?? ONE);
+    const carries = (a: Ast): boolean => zeroPartInfinity.has(a) || (zeroPart(a) && infiniteFactor(a));
+    const product = ast.k === "*" || (ast.k === "bin" && (ast.name === "/" || ast.name === "^"));
+    if (product && (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor)))) infiniteTimesZeroPart = true;
+    if (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor))) zeroPartInfinity.add(ast);
   }
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
   // A value with a typed ∞ in it is followed only where infiniteTyped says; everything else is untyped.
@@ -1870,7 +1894,9 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   const root = stack.pop();
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
   zeroOverInfinity = false;
+  infiniteTimesZeroPart = false;
   const node = foldAst(root);
+  if (infiniteTimesZeroPart) return refusedLeaf();
   lastRootTyped = typedOf.get(root) ?? FREE;
   // A finite number over a non-real infinity is a zero whose parts take signs from Annex G's quotient
   // (−0 + 0i for π / (−sqrt(ln 0))). Those signs are not followed and the zero prints the same

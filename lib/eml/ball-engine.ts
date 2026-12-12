@@ -3228,6 +3228,12 @@ export function engineEnclose(
     }
     if (infGate.has(n) || kids.some((k) => infGate.has(k))) infGate.add(n);
     if (mixedInf.has(n) || kids.some((k) => mixedInf.has(k))) mixedInf.add(n);
+    // A sum or difference whose operand holds an infinity beside a finite non-zero part: the rotation
+    // and the gates keep the real direction and drop that part ((ln 0 + πi) − 1 read −∞).
+    if (rot || (op && (op.op === "add" || op.op === "sub"))) {
+      const fallback = rot ? rotFallback.has(n) : opFallback.has(n);
+      if (!fallback && kids.some((k) => memo.get(k)?.some(offAxisInf))) mixedInf.add(n);
+    }
     if (kids.some((k) => (lnOfInf.has(k) && belowSumOfInf.has(k)) || belowLnOfInf.has(k))) belowLnOfInf.add(n);
     if (kids.some((k) => sumOfInf.has(k) || belowSumOfInf.has(k))) belowSumOfInf.add(n);
     if (signRead.has(n) || kids.some((k) => tainted.has(k))) tainted.add(n);

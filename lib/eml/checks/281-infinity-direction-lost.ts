@@ -119,8 +119,22 @@ const checkModule: CheckModule = {
     ];
     // A finite number over an infinity off the real axis is a zero such as −0 + 0i, whose signs print the same
     // as +0: refused on every route rather than shown as 0.
-    const zeroQuotients = ["((pi/6)^0.5)/(-sqrt(ln(0)))", "(3*pi/2)/(-sqrt(ln(0)))", "((pi/6)^(-0.5))/(-sqrt(ln(0)))", "(pi)/(-sqrt(ln(0)))", "(-1-i)/(-i*ln(0))", "(1+i)/ln(0)", "(1+i)/(-i*inf)"];
+    const zeroQuotients = ["((pi/6)^0.5)/(-sqrt(ln(0)))", "(3*pi/2)/(-sqrt(ln(0)))", "((pi/6)^(-0.5))/(-sqrt(ln(0)))", "(pi)/(-sqrt(ln(0)))", "(-1-i)/(-i*ln(0))", "(1+i)/(-i*inf)"];
+    rows.push(["literal (1+i)/ln(0)", literal("(1+i)/ln(0)"), [R, "−0"]]);
     for (const source of zeroQuotients) {
+      rows.push([`literal ${source}`, literal(source), [R]]);
+      rows.push([`loaded ${source}`, loaded(source), [R, W]]);
+      rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
+    }
+    // An infinity beside a finite imaginary part, then a finite real added or subtracted: the right value or a
+    // refusal, never the infinity without its imaginary part (−∞ for −∞ + πi).
+    for (const tail of ["-exp(-1)", "-1", "-0.5", "+1", "+exp(-1)", "+2"]) {
+      for (const lead of ["(ln(0)+pi*i)", "(ln(0)+10^400*i)", "(ln(0)+i)", "(ln(0)-pi*i)"]) family.push([`${lead}${tail}`, null]);
+    }
+    family.push(["1-(ln(0)+pi*i)", null], ["exp(-1)+(ln(0)+i)", null]);
+    // An infinite factor times a sum whose imaginary part is a signed zero leaves a NaN part: refused on every route.
+    const nanProducts = ["((-ln(0))+(10^400))*(ln(0)+(-i)*0)", "(-ln(0))*(ln(0)+(-i)*0)", "(ln(0))*(ln(0)+i*0)", "(-ln(0))*(1+(-i)*0)", "(-ln(0)+10^400)*(2+(-i)*0)"];
+    for (const source of nanProducts) {
       rows.push([`literal ${source}`, literal(source), [R]]);
       rows.push([`loaded ${source}`, loaded(source), [R, W]]);
       rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
