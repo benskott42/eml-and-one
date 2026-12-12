@@ -75,7 +75,7 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, recordedPoleSign, isNonfiniteNode, terminalZeroSign, dependsOnUnverified } from "./facts";
+import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, isNonfiniteNode, terminalZeroSign, dependsOnUnverified } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
