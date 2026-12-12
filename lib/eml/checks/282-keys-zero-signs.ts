@@ -21,8 +21,8 @@ import type { CheckModule } from "./_types";
  * type, so the −0 imaginary part of the difference was lost (ln(−∞ − 0i) is ∞ − iπ). A finite
  * number over ln of an imaginary zero ((−1)/ln(−i·0) = +0 − 0i) is a zero whose imaginary sign
  * the row did not carry, so sqrt(−1/ln(−i·0) − 4) read 2i for −2i; the row now refuses, as typed.
- * (±0i)² is the real −0 (an imaginary times an imaginary is real), where the shared 0 leaf
- * printed 0. −(i·0) is −0i, whose real part is +0: it printed −0.
+ * −(i·0) is −0i, whose real part is +0: it printed −0 (the keys refuse it now). The square of an
+ * imaginary zero is left as it was (a −0 leaf stamped for it lost its sign through products).
  *
  * Each row is read on the typed expression (app and wire), the copied word when one is offered
  * (loaded and a fresh session) and the keys (app and wire), and wants the Annex G value or a refusal.
@@ -56,6 +56,12 @@ const B = (name: string, a: Build, b: Build): Build => () => binary(name, a(), b
 
 const iZero: Build = B("mul", P("i"), P("0"));
 const negIZero: Build = B("mul", U("minus", P("i")), P("0"));
+const imZero: Build = B("sub", P("i"), P("i"));
+const i0: Build = B("mul", P("0"), P("i"));
+const cx = (op: "add" | "sub", a: string): Build => B(op, P(a), i0);
+const pw = (b: Build, n: string): Build => B("pow", b, P(n));
+const mulB = (a: Build, b: Build): Build => B("mul", a, b);
+const divB = (a: Build, b: Build): Build => B("div", a, b);
 const overI: Build = B("div", P("0"), P("i"));
 const lnZero: Build = U("ln", P("0"));
 
@@ -110,22 +116,32 @@ const checkModule: CheckModule = {
       ["sqrt(-1/ln(0)-4)", B("sub", B("div", P("-1"), lnZero), P("4")), ["2i"]],
       ["1/ln(i*0)", B("div", P("1"), U("ln", iZero)), ["−0", R]],
       ["-1/ln(i*0)", B("div", P("-1"), U("ln", iZero)), ["0", R]],
-      // (±0i)² is the real −0; the cube is the imaginary zero (real part +0), the fourth power +0.
-      ["(0*i)^2", U("sqr", iZero), ["−0", R]],
-      ["(i*0)^2 by pow", B("pow", iZero, P("2")), ["−0", R]],
-      ["(2*(i*0))^2", U("sqr", B("mul", P("2"), iZero)), ["−0", R]],
-      ["(0/i)^2", U("sqr", overI), ["−0", R]],
-      ["((-i)*0)^2", U("sqr", negIZero), ["−0", R]],
+      // Powers of an imaginary zero are as on 1.3.0: a power may refuse, and a product or quotient of it keeps the sign of the leaf.
+      ["-((i-i)*(2-0*i))", U("minus", mulB(imZero, cx("sub", "2"))), ["−0", R]],
+      ["-(((i-i)/(2+0*i))^2)", U("minus", pw(divB(imZero, cx("add", "2")), "2")), ["−0", R]],
+      ["-(i*((i-i)^3))", U("minus", mulB(P("i"), pw(imZero, "3"))), ["−0", R]],
+      ["((2-0*i)*((i-i)^6))^3", pw(mulB(cx("sub", "2"), pw(imZero, "6")), "3"), ["0", R]],
+      ["(((i-i)^2)/(1+0*i))^7", pw(divB(pw(imZero, "2"), cx("add", "1")), "7"), ["0", R]],
+      ["(((i*0)^6)*(i-i))^3", pw(mulB(pw(iZero, "6"), imZero), "3"), ["0", R]],
+      // A complex number over an even power of an imaginary zero is an infinity whose direction is not followed.
+      ["((-1+0*i)/((0*i)^2))", divB(cx("add", "-1"), pw(i0, "2")), [R]],
+      ["((2-0*i)/((i*0)^2))", divB(cx("sub", "2"), pw(iZero, "2")), [R]],
+      ["(((-2-0*i)/((0*i)^2))^7)", pw(divB(cx("sub", "-2"), pw(i0, "2")), "7"), [R]],
+      ["ln((-1+0*i)/((0*i)^2))", U("ln", divB(cx("add", "-1"), pw(i0, "2"))), [R]],
+      ["sqrt((3-0*i)/((i*0)^2))", U("sqrt", divB(cx("sub", "3"), pw(iZero, "2"))), [R]],
+      ["ln((2+0*i)/((0/i)^2))", U("ln", divB(cx("add", "2"), pw(overI, "2"))), [R]],
+      ["ln(i/((i*0)^2))", U("ln", divB(P("i"), pw(iZero, "2"))), [R]],
+      ["((1-0*i)/((i*0)^2))^2", pw(divB(cx("sub", "1"), pw(iZero, "2")), "2"), [R]],
+      ["-((1-0*i)/((-(0*i))^2))", U("minus", divB(cx("sub", "1"), pw(U("minus", i0), "2"))), [R]],
+      // An even power of an imaginary zero times or over a complex number: refused or right.
+      ["sqrt(((0*i)^2)/(1+0*i))", U("sqrt", divB(pw(i0, "2"), cx("add", "1"))), [R]],
+      ["sqrt(((i*0)^6)*(2-0*i))", U("sqrt", mulB(pw(iZero, "6"), cx("sub", "2"))), [R]],
+      ["(((0-0*i)*((0*i)^2))^4)", pw(mulB(B("sub", P("0"), i0), pw(i0, "2")), "4"), [R]],
+      ["(((i*0)^2)*(3-0*i))*i", mulB(mulB(pw(iZero, "2"), cx("sub", "3")), P("i")), [R]],
       ["(0*i)^3", B("pow", iZero, P("3")), ["0", R]],
       ["(0*i)^4", B("pow", iZero, P("4")), ["0", R]],
-      ["(0*i)^2*5", B("mul", U("sqr", iZero), P("5")), ["−0", R]],
-      ["(0*i)^2*(-1)", B("mul", U("sqr", iZero), P("-1")), ["0", R]],
-      ["(0*i)^2-0", B("sub", U("sqr", iZero), P("0")), ["−0", R]],
       ["(0*i)^2+0", B("add", U("sqr", iZero), P("0")), ["0", R]],
       ["(0*i)^2+1", B("add", U("sqr", iZero), P("1")), ["1", R]],
-      ["1/(0*i)^2", U("inv", U("sqr", iZero)), ["−∞", R]],
-      ["(0*i)^2.0", B("pow", iZero, P("2.0")), [R]],
-      ["(0*i)^(4/2)", B("pow", iZero, B("div", P("4"), P("2"))), [R]],
       // −(i·0) is −0i: its real part is +0.
       ["-(i*0)", U("minus", iZero), ["0", R]],
       ["-(0*i)", U("minus", B("mul", P("0"), P("i"))), ["0", R]],

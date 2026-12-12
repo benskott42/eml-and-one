@@ -650,29 +650,14 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   // The raw word can hand back a leaf shared by value, or an operand a stack row
   // still holds. The refusal goes on a copy, so it stays with this result.
   const refuse = (node: Node) => {
-    if (node.type === "input") return markUnverified(freshInput(node.value, node.label));
-    if (!parts.includes(node)) return markUnverified(node);
+    // The zero's sign is refused, so no word is offered: the gates read it as a real and print an infinity or 0.
+    if (node.type === "input") return refusedForSign(markUnverified(freshInput(node.value, node.label)));
+    if (!parts.includes(node)) return refusedForSign(markUnverified(node));
     taintCount += 1;
-    return markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`));
+    return refusedForSign(markUnverified(input({ re: Number.NaN, im: Number.NaN }, `unverified-from:${taintCount}`)));
   };
   // i − i is the imaginary 0i on a leaf that reads as a real 0.
   const imagZeroAt = (k: number): boolean => zero(parts[k] as Node) !== null && typedOf.get(args[k] as Ast)?.t === "I";
-  // A power of an imaginary zero follows z·z·…: (±0i)² is the real −0 (an imaginary times an imaginary is
-  // real, Annex G), where the shared 0 leaf printed 0. A fresh leaf, so the −0 stays with this result.
-  if (ast.k === "bin" && ast.name === "^" && outZero) {
-    const base = typedOf.get(args[0] as Ast);
-    const proven = provenInteger(parts[1] as Node);
-    // An exponent that reads as a whole number without a proof (2.0, 4/2) is refused: the sign is the square's.
-    const reading = proven === undefined ? readingOf(parts[1] as Node) : undefined;
-    const looksWhole = !!reading && Math.abs(reading.im) < 1e-9 && Math.abs(reading.re - Math.round(reading.re)) < 1e-9 && reading.re > 1.5 && reading.re < 64.5;
-    const exponent = proven;
-    if (base && base.t === "I" && zeroSign(base.im) && looksWhole) return refuse(out);
-    if (base && base.t === "I" && zeroSign(base.im) && exponent !== undefined && exponent >= BigInt(2) && exponent <= BigInt(64) && !mayBeInfinite(parts[0] as Node)) {
-      let powered: Typed = mulTyped(base, base);
-      for (let k = 2; k < Number(exponent); k += 1) powered = mulTyped(powered, base);
-      if (powered.t === "R" && powered.re === "-0") return freshInput({ re: -0, im: 0 }, "-0");
-    }
-  }
   if (ast.k === "*") {
     const touched = anyTainted || parts.some((part, k) => nonRealFactor(part) || imagZeroAt(k));
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
@@ -905,11 +890,11 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const noted = complexZeros.has(ast) && lnOfComplexZeroRows.has(args[args.length - 1] as Node) && (name === "div" || name === "inv") && certifiedZeroSign(kept) !== null ? UNKNOWN_C : typed;
   // A sum or difference with that zero keeps an imaginary part whose sign nothing follows: the row would read as a real.
   if ((name === "add" || name === "sub") && args.some((arg) => lnOfZeroQuotients.has(arg) && !isUnverified(arg)) && !isUnverified(kept)) return refusedForSign(refusedLeaf());
-  // A negated imaginary zero is an imaginary −0i: its real part is +0, not the −0 leaf's. The press is the row's answer only.
+  // A negated imaginary zero is an imaginary −0i with real part +0, not the −0 leaf's; a row's type can come from a folded complex operand ((i − i)·(2 − 0i)), so the press is refused.
   // Only a negation: a quotient by a row can be complex (x − 0·i folds to x's node), a complex zero whose parts the type does not follow.
   // A quotient's divisor can be complex, so its imaginary zero is not followed: the −0 leaf would print the wrong real part, and the row is refused.
   if ((name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
-  if (name === "minus" && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
+  if (name === "minus" && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
   // The type says the real part is +0 where the node prints −0 ((−0) − (−0 + 0i)): not followed, refused.
   if (printsNegativeForPositiveZero(typed, kept)) return refusedForSign(refusedLeaf());
   if (infiniteTimesZeroPart) return refusedLeaf();
