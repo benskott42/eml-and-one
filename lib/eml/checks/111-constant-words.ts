@@ -1,4 +1,5 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { circuitStats, evaluateReport } from "../node";
 import { compileExpression } from "../parse";
 import type { CheckModule } from "./_types";
@@ -56,8 +57,8 @@ const checkModule: CheckModule = {
     for (const [source, k, want, ln0] of rows) {
       const node = compileExpression(source, {});
       const got = Number(circuitStats(node).rpnLength);
-      const exact = exactReport(node);
-      const text = exact.unverified ? "unverified" : formatExact(exact.value);
+      const report = ballExactReport(node);
+      const text = report.unverified ? "unverified" : reportText(report);
       const float = evaluateReport(node);
       if (got !== k) ctx.fail(`FAIL constant word ${source} K ${got}, want K ${k}`);
       if (text !== want) ctx.fail(`FAIL constant word ${source} exact ${text}, want ${want}`);
@@ -70,8 +71,8 @@ const checkModule: CheckModule = {
     for (const [source, k, want, ln0, im] of imagRows) {
       const node = compileExpression(source, {});
       const got = Number(circuitStats(node).rpnLength);
-      const exact = exactReport(node);
-      const text = exact.unverified ? "unverified" : formatExact(exact.value);
+      const report = ballExactReport(node);
+      const text = report.unverified ? "unverified" : reportText(report);
       const float = evaluateReport(node);
       if (got !== k) ctx.fail(`FAIL constant word ${source} K ${got}, want K ${k}`);
       if (text !== want) ctx.fail(`FAIL constant word ${source} exact ${text}, want ${want}`);

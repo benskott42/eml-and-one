@@ -2,21 +2,11 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { close } from "../complex";
-import { exactReport } from "../exact";
 import { formatC } from "../format";
-import { compileExpression } from "../parse";
-import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckContext } from "./_types";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 export const tsxCli = path.join(repoRoot, "node_modules", "tsx", "dist", "cli.mjs");
-
-/** The screen's worker path: parse, pack, unpack, then the exact engine. */
-export function workerReport(source: string) {
-  const node = compileExpression(source, {});
-  const packed = packCircuit(node);
-  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
-}
 
 /** A fresh node process. `npx` and `URL.pathname` both break on Windows. */
 export function runTsx(script: string, input: string, timeout = 180_000) {

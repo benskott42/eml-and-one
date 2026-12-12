@@ -1,5 +1,6 @@
 import { exactFractionNote } from "../../../components/calculator/entry";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { exactRationalOf, isRecognized } from "../facts";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
@@ -46,8 +47,8 @@ const checkModule: CheckModule = {
         ["direct", node],
         ["wire", wireNode],
       ] as const) {
-        const rep = exactReport(target, {}, { maxNodes: 800_000 });
-        const got = formatExact(rep.value);
+        const rep = ballExactReport(target, {}, { maxNodes: 800_000 });
+        const got = reportText(rep);
         if (rep.unverified || got !== "0") {
           ctx.fail(`FAIL exact-rational-zero ${label} ${src} got=${rep.unverified ? "unverified" : got}`);
         }
@@ -73,8 +74,8 @@ const checkModule: CheckModule = {
     ];
     for (const [src, want] of angleRows) {
       const node = compileExpression(src, {});
-      const rep = exactReport(node, {}, { maxNodes: 800_000 });
-      const got = formatExact(rep.value);
+      const rep = ballExactReport(node, {}, { maxNodes: 800_000 });
+      const got = reportText(rep);
       if (rep.unverified || got !== want || !isRecognized(node)) {
         ctx.fail(`FAIL exact-rational-angle ${src} got=${rep.unverified ? "unverified" : got} want=${want} recognized=${isRecognized(node)}`);
       }

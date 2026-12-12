@@ -1,4 +1,5 @@
-import { exactReport, exactToFloat } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactToFloat } from "../report";
 import {
   LEAN_BOX_SCALE,
   certifyRpnForLean,
@@ -16,7 +17,7 @@ import type { CheckModule } from "./_types";
  * Since the 2026-11-27 rectangle bounds (formal/lean/Eml/CertBox.lean) it also
  * sees values such as e − exp e ≠ 0 and exp(e − ln 2) − exp e ≠ 0.
  *
- * For every certificate: its symbolic value agrees with the exact engine, and the
+ * For every certificate: its symbolic value agrees with the ball engine, and the
  * TypeScript box of every subterm contains the subterm's numeric value (the Lean
  * boxes are proved sound; this catches a transcription slip in the port).
  * The EmlExt checker (`Eml.Cert.certifyExt`, `ln 0 = −∞`) certifies EXT_ONLY as
@@ -97,7 +98,7 @@ const checkModule: CheckModule = {
       }
       if (!cert && ext) {
         gotExt.push(name);
-        const exact = exactReport(nodeFromCompact(word));
+        const exact = ballExactReport(nodeFromCompact(word));
         const w = exact.unverified ? null : exactToFloat(exact.value);
         if (ext.xsym.kind !== "fin") {
           const want = ext.xsym.kind === "negInf" ? -Infinity : Infinity;
@@ -113,7 +114,7 @@ const checkModule: CheckModule = {
       if (!cert) continue;
       got.push(name);
       const v = value(cert.sym);
-      const exact = exactReport(nodeFromCompact(word));
+      const exact = ballExactReport(nodeFromCompact(word));
       if (exact.unverified) {
         ctx.fail(`FAIL lean cert ${name}: exact engine refused`);
         continue;

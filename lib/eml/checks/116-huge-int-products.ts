@@ -1,6 +1,7 @@
 import { entry } from "../../../components/calculator/entry";
 import { compileSubmission } from "../../../components/submitTurn";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { intDecade } from "../facts";
 import { compileExpression } from "../parse";
 import type { CheckModule } from "./_types";
@@ -41,8 +42,8 @@ const checkModule: CheckModule = {
     const ms = performance.now() - t0;
     if (ms > 10_000) ctx.fail(`FAIL x^40 as a product with x = 1e1000000 took ${Math.round(ms)} ms to compile`);
     for (const [source, want] of exactRows) {
-      const r = exactReport(compileExpression(source, {}));
-      const got = r.unverified ? "could not verify" : formatExact(r.value);
+      const r = ballExactReport(compileExpression(source, {}));
+      const got = r.unverified ? "could not verify" : reportText(r);
       if (got !== want) ctx.fail(`FAIL ${source}: ${got}, want ${want}`);
     }
     console.log("huge integer products", `x^40 product compiled in ${Math.round(ms)} ms`);
