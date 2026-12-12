@@ -1274,6 +1274,12 @@ export function engineEnclose(
 
   const expBallsRaw = (x: Ball): Ball[] => {
     if (x.key !== undefined) {
+      // The ln of an infinity y with a finite imaginary part dropped that part. An exp of a
+      // combination of it rebuilds a value from the real direction alone.
+      if (lossyLn.size > 0) {
+        const atoms = combos[x.key];
+        if (atoms) for (const aId of atoms.keys()) for (const k of lossyLn) if (combos[k]?.has(aId)) fail("inf-sign");
+      }
       // exp(ln(A) − ln(B)) is A / B for exact π-multiples and exact ±1, ±2, ±i.
       const combo = combos[x.key];
       if (combo && combo.size === 2) {
@@ -1398,6 +1404,9 @@ export function engineEnclose(
     ];
   };
 
+  /** Keys of an ln of an infinity with a finite imaginary part: an exp of one cannot rebuild its argument. */
+  const lossyLn = new Set<number>();
+  let lossyCount = 0;
   const lnBalls = (y: Ball): Ball[] => {
     const key = y.key !== undefined ? atom(`N${y.key}`) : undefined;
     if (key !== undefined && !lnArg.has(key)) {
@@ -1428,12 +1437,23 @@ export function engineEnclose(
       const psiPos = y.im.v.gt(y.im.r);
       const psiNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
       const psiExact = isExactZero(y.im);
+      // A finite part that is a number of the circuit's own (1, 0.5), not an angle (a multiple of π, as ln i gives).
+      const settledPsi = (psiPos || psiNeg) && y.im.q === undefined;
       if (y.re.v.isNeg()) {
         if (!psiExact && !psiPos && !psiNeg) fail();
+        // exp(ln y) is not y here: the finite imaginary part is gone, so an exp of this
+        // ln must not rebuild y from the real direction alone.
+        if (settledPsi) {
+          const lossy = key ?? atom(`NL${lossyCount++}`);
+          lossyLn.add(lossy);
+          return [{ re: infinite(false), im: psiPos ? fromQ(QONE) : fromQ(qNeg(QONE)), key: lossy }];
+        }
         return [{ re: infinite(false), im: psiPos ? fromQ(QONE) : fromQ(qNeg(QONE)), key }];
       }
+      const lossyKey = settledPsi ? (key ?? atom(`NL${lossyCount++}`)) : key;
+      if (settledPsi && lossyKey !== undefined) lossyLn.add(lossyKey);
       const zeros = psiExact ? [y.im.v.isNeg()] : psiPos ? [false] : psiNeg ? [true] : [false, true];
-      return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key } : {}) }));
+      return zeros.map((neg) => ({ re: infinite(false), im: signedZero(neg), ...(zeros.length === 1 ? { key: lossyKey } : {}) }));
     }
     // (b1), dirLowerLog: ln of an exact real ±∞ and any finite imaginary ball ψ.
     // ln(+∞ + iψ) = +∞ + i·0. ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ < 0.
@@ -1874,7 +1894,12 @@ export function engineEnclose(
       (op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo" || op === "mul" || op === "div") &&
       (offAxisRealInf(x) || (!!y && offAxisRealInf(y)))
     ) {
-      fail("nonfinite");
+      // inf-sign, not nonfinite: the gate walk is no second opinion on a product, it drops
+      // the imaginary partner ((i + π/4)·ln(−∞) printed ∞ for ∞ + ∞i). A quotient with
+      // one infinite side keeps the direction in the gates' angle (and a finite number
+      // over an infinity is 0), so those stay open to the second walk.
+      const quotient = op === "div" && !!y && offAxisRealInf(x) !== offAxisRealInf(y);
+      fail(quotient ? "nonfinite" : "inf-sign");
     }
     // twoMul and divTwo of an exact −0 (Im +0) are −0. Lean's exact form is false there
     // (twoMul_negZero, divTwo_negZero); plusZero would turn it into +0. A real or
@@ -2155,36 +2180,45 @@ export function engineEnclose(
       const realNonzero = d.re.exact && d.re.v.isFinite() && !d.re.v.isZero() && isExactZero(d.im) && !d.im.v.isNeg();
       if (realNonzero) return [{ re: signedZero(false), im: infinite(xs[0].im.v.isNeg() !== d.re.v.isNeg()) }];
     }
+    // √ of an infinity with an infinite imaginary part, off the real axis (a quotient by 0 of a
+    // complex number, or ∞i): the direction is in an open half-plane quadrant or on the imaginary
+    // axis, and half its angle is in the open first or fourth quadrant, so the real part is +∞
+    // and the imaginary part has the sign of the operand's.
+    if (op === "sqrt" && xs.length === 1 && xs[0] && isInf(xs[0].im) && xs[0].im.exact && ((isInf(xs[0].re) && xs[0].re.exact) || isExactZero(xs[0].re))) {
+      return [{ re: infinite(false), im: infinite(xs[0].im.v.isNeg()) }];
+    }
+    // √(±∞ + iψ) for a finite ψ off 0 (a sum of an infinity and a finite complex number):
+    // Re √(−R + iψ) → +0 and Im → ±∞ with the sign of ψ; √(R + iψ) is +∞ with Im → ±0.
+    if (op === "sqrt" && xs.length === 1 && xs[0] && isInf(xs[0].re) && xs[0].re.exact && xs[0].im.v.isFinite() && xs[0].im.r.isFinite() && !isExactZero(xs[0].im)) {
+      const w = xs[0];
+      const neg = w.im.v.isNeg();
+      if (w.im.v.abs().lte(w.im.r)) fail("inf-sign");
+      return [w.re.v.isNeg() ? { re: signedZero(false), im: infinite(neg) } : { re: infinite(false), im: signedZero(neg) }];
+    }
     if (op === "sqrt" && xs.length === 1 && xs[0] && exactRealInf(xs[0])) {
       return [xs[0].re.v.isNeg() ? { re: signedZero(false), im: infinite(false) } : { re: infinite(false), im: signedZero(false) }];
     }
-    // An exact axis infinity beside an exact finite real is that infinity.
+    // An exact infinity beside a finite number keeps that number's other part.
     // The add word's rotation gates turn −∞ + 1 and ∞i + 1 into a real +∞,
-    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction.
+    // so a loaded (ln 0)^3 + 1 and (sqrt(ln 0)) + 1 lost the direction, and ∞i + 1 lost the 1.
+    // Each part adds on its own: an infinite part stays, the other part is the finite sum.
     if ((op === "add" || op === "sub") && ys && xs.length > 0 && ys.length > 0) {
-      type Axis = "re+" | "re-" | "im+" | "im-";
-      const axisOf = (b: Ball): Axis | null => {
-        if (isInf(b.re) && b.re.exact && isExactZero(b.im) && !b.im.v.isNeg()) return b.re.v.isNeg() ? "re-" : "re+";
-        if (isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg()) return b.im.v.isNeg() ? "im-" : "im+";
-        return null;
-      };
-      const finiteReal = (b: Ball): boolean => b.re.exact && b.re.v.isFinite() && isExactZero(b.im);
-      const axisBall = (k: Axis): Ball =>
-        k === "re+" ? { re: infinite(false), im: signedZero(false) }
-        : k === "re-" ? { re: infinite(true), im: signedZero(false) }
-        : k === "im+" ? { re: signedZero(false), im: infinite(false) }
-        : { re: signedZero(false), im: infinite(true) };
-      const flip = (k: Axis): Axis => (k === "re+" ? "re-" : k === "re-" ? "re+" : k === "im+" ? "im-" : "im+");
+      const infOf = (b: Ball): boolean => isInf(b.re) || isInf(b.im);
+      const exactInfOnly = (b: Ball): boolean => (!isInf(b.re) || b.re.exact) && (!isInf(b.im) || b.im.exact);
+      const oneInfinite = (a: Ball, b: Ball): boolean =>
+        infOf(a) !== infOf(b) && (infOf(a) ? exactInfOnly(a) && finiteBall(b) : exactInfOnly(b) && finiteBall(a));
       const hits: Ball[] = [];
       let decided = true;
       for (const a of xs) {
         for (const b of ys) {
-          const ia = axisOf(a);
-          const ib = axisOf(b);
-          const hit =
-            op === "add"
-              ? ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(ib) : null
-              : ia && finiteReal(b) ? axisBall(ia) : ib && finiteReal(a) ? axisBall(flip(ib)) : null;
+          let hit: Ball | null = null;
+          if (oneInfinite(a, b)) {
+            try {
+              hit = op === "add" ? addBall(a, b) : subBall(a, b);
+            } catch (err) {
+              if (!(err instanceof BallFail)) throw err;
+            }
+          }
           if (!hit) {
             decided = false;
             break;
@@ -2493,8 +2527,17 @@ export function engineEnclose(
         const ax = axisOf(m);
         if (!ax) return null;
         for (const b of bs) {
-          if (!finiteReal(b)) return null;
-          hits.push(ax);
+          if (!finiteReal(b)) {
+            // A finite number with an imaginary part beside the axis infinity: the infinite
+            // part stays and the other is the finite difference (∞i − 1 is −1 + ∞i).
+            if (!finiteBall(b) || !(isInf(m.re) ? m.re.exact : m.im.exact)) return null;
+            try {
+              hits.push(subBall(m, b));
+            } catch (err) {
+              if (err instanceof BallFail) return null;
+              throw err;
+            }
+          } else hits.push(subBall(m, b));
           if (hits.length > MAX_BRANCHES) return null;
         }
       }

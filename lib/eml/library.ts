@@ -1116,7 +1116,8 @@ function mayReadOtherBank(node: Node): boolean {
   const open = bankUnproved.get(node);
   if (!open || hasVar(open.arg)) return false;
   const v = readingOf(open.arg);
-  if (!v || Number.isNaN(v.re) || Number.isNaN(v.im)) return true;
+  // An overflowed float says nothing about the parts: exp(800) + 0.1 read (0, −∞).
+  if (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)) return true;
   if (Math.abs(v.im) > Math.abs(v.re) * 1e-9) return false;
   return (open.negativeAgrees ? v.re : Math.abs(v.re)) >= 1 - 1e-9;
 }
