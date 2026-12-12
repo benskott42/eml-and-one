@@ -137,6 +137,7 @@ Refused on purpose (the value is right on another route, or would need a sign th
 
 - The square of an imaginary zero shows `0`; Annex G gives `−0` (a typed `i` times itself is real `−1`): `(0*i)^2`, `(2*(i*0))^2`, `(0/i)^2`, `((−i)*0)^2`. Only the sign of a zero differs.
 - `−(i*0)` shows `−0`, where the zero is the imaginary `−0i` and its real part is `+0`.
+- A real times an imaginary zero answers `0` at the root (`cos(2)*(i*0)`, `(−1)*(i*0)`, `i*(−0)`), following Annex G (a real times an imaginary is imaginary, real part `+0`). The same quantity reached by negating or dividing (`−(i*0)`, `(i−i)/(−1)`) prints `−0`, and `−(i*0)*5` prints `0` again, so the printed sign of the real part of such a zero is not consistent across spellings. Only the sign of a zero differs; anything built on such a zero refuses.
 
 A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 
