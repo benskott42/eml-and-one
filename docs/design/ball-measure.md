@@ -308,7 +308,7 @@ PYTHONIOENCODING=utf-8 python3 tools/ball-measure/scoreboard.py docs/design/ball
 python3 tools/ball-measure/gap.py docs/design/ball-engine-round12.json
 ```
 
-Remeasured after 1.3.0 (ball column only; the point column and the listing are the 2026-12-01 run): W1 1, W2 2, W3 10 on `docs/design/ball-engine-round12.json`. The table above is the original 2026-12-01 result.
+Remeasured on `957d4f7` (ball column only; the point column and the listing are the 2026-12-01 run): W1 0, W2 2, W3 10 on `docs/design/ball-engine-round12.json`. On the 1.3.0 head the same remeasure was W1 1, W2 2, W3 10; W1 closed when `((1+10^-500)-1)+i/2` certified the exact decimal (check 270). The table above is the original 2026-12-01 result.
 
 ### Reproduce
 
