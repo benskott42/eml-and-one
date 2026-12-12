@@ -1461,12 +1461,18 @@ function typedHere(ast: Ast, node: Node): Typed {
       const t = typedOf.get(a);
       if (!t) return false;
       if (t.t === "I") return t.im === "+0" || t.im === "-0";
-      return t.t === "C" && (t.re === "+0" || t.re === "-0" || t.im === "+0" || t.im === "-0");
+      return t.t === "C" && (t.im === "+0" || t.im === "-0");
     };
     const infiniteFactor = (a: Ast): boolean => infParts.has(a) || mayBeInfinite(foldedNodes.get(a) ?? ONE);
-    const carries = (a: Ast): boolean => zeroPartInfinity.has(a) || (zeroPart(a) && infiniteFactor(a));
+    // An infinity whose own imaginary part is a signed zero beside a signed real part: (ln 0 + (−i)·0).
+    const signedReal = (a: Ast): boolean => {
+      const t = typedOf.get(a);
+      return !!t && t.t === "C" && (t.re === "pos" || t.re === "neg");
+    };
+    const carries = (a: Ast): boolean => zeroPartInfinity.has(a) || (zeroPart(a) && signedReal(a) && infiniteFactor(a));
     const product = ast.k === "*" || (ast.k === "bin" && (ast.name === "/" || ast.name === "^"));
-    if (product && (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor)))) infiniteTimesZeroPart = true;
+    const distinct = kids.some((z, k) => zeroPart(z) && kids.some((f, j) => j !== k && infiniteFactor(f)));
+    if (product && (kids.some(carries) || distinct)) infiniteTimesZeroPart = true;
     if (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor))) zeroPartInfinity.add(ast);
   }
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
