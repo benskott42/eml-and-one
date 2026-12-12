@@ -899,7 +899,6 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     if (argType && (argType.t === "I" || argType.t === "C") && (zeroSign(imOf(argType)) || zeroSign(reOf(argType)))) complexZeros.add(ast);
   }
   // i − i is the imaginary 0i on the shared 0 leaf: its own copy carries the mark, as the typed i − i does through imagZeroAt.
-  if (process.env.DBGFILE && (name === "add" || name === "sub")) dbgLog("DBGSUB", name, isUnverified(guarded), isExactUnsure(guarded), certifiedZeroSign(guarded), JSON.stringify(typedOf.get(first)), JSON.stringify(typedOf.get(second)));
   if ((name === "add" || name === "sub") && !isUnverified(guarded) && !isExactUnsure(guarded) && certifiedZeroSign(guarded) !== null) {
     const l = typedOf.get(first);
     const r = typedOf.get(second);
@@ -937,7 +936,6 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     // A root of an infinity is a zero part beside an infinite one: times another infinity it is NaN in Annex G.
     if ((sqrtOfInfinity.has(x) && infinite(y)) || (sqrtOfInfinity.has(y) && infinite(x))) return refusedLeaf();
   }
-  if (process.env.DBGFILE) dbgLog("DBGKEY", name, JSON.stringify(typed), JSON.stringify(readingOf(kept)), args.map((x) => [mayBeInfinite(x), sqrtOfInfinity.has(x), realInfinitySign(x), infiniteRows.has(x), JSON.stringify(nodeTyped(x))].join("/")).join(" | "), isUnverified(kept));
   // A zero over a root of an infinity (2/(0 + ∞i) is +0 − 0i): both parts are signed, and no row follows them.
   if ((name === "div" || name === "inv") && sqrtOfInfinity.has(args[args.length - 1] as Node) && !isUnverified(kept) && !isExactUnsure(kept)) return refusedForSign(refusedLeaf());
   const refusedZero = refusedUnfollowedZero(typed, kept);
@@ -991,7 +989,6 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if ((isUnverified(pushed) || dependsOnUnverified(pushed) || isExactUnsure(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
   const exact = gaussianOfAst(ast);
   if (exact) nodeGaussian.set(pushed, exact);
-  if (process.env.DBGFILE) dbgLog("DBGEND", name, isUnverified(pushed), isExactUnsure(pushed), "cz", isComplexZero(pushed), "cs", certifiedZeroSign(pushed), "own", pushed === guarded,  JSON.stringify(readingOf(pushed)));
   return pushed;
 }
 
@@ -1819,8 +1816,6 @@ function typedHere(ast: Ast, node: Node): Typed {
   return refineTyped(UNKNOWN_C, node);
 }
 
-import { appendFileSync } from "node:fs";
-function dbgLog(...a: unknown[]): void { appendFileSync(process.env.DBGFILE as string, a.join(" ") + "\n"); }
 let lastRootTyped: Typed = FREE;
 
 /** A fresh refused leaf: no word carries it, so no other route reads a bank for it. */
@@ -2177,7 +2172,6 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   // (−0 + 0i for π / (−sqrt(ln 0))). Those signs are not followed and the zero prints the same
   // either way, so a root that is such a zero is refused rather than shown as 0.
   const rootT = lastRootTyped;
-  if (process.env.DBGFILE) dbgLog("DBG", source, JSON.stringify(rootT), zeroOverInfinity);
   if (zeroOverInfinity && unfollowedZero(rootT, node)) return refusedLeaf();
   const exact = complexGaussian(root);
   if (exact) learn(node, { gaussian: exact });
@@ -2363,4 +2357,3 @@ export function agreementNote(caption: string, value: C, variables: Record<strin
   }
   return `usual value ${formatC(ref)}`;
 }
-export function nodeTypedForDebug(n: Node): Typed { return nodeTyped(n); }
