@@ -116,10 +116,15 @@ const checkModule: CheckModule = {
       ["sqrt(ln(0)+pi*i)", "∞i"],
       ["sqrt(sqrt(ln(0)+pi*i))", "∞ + ∞i"],
       ["ln(pi-ln(ln(0)))", "∞ − 3.14159265359i"],
-      ["((pi/6)^0.5)/(-sqrt(ln(0)))", null],
-      ["(3*pi/2)/(-sqrt(ln(0)))", null],
-      ["((pi/6)^(-0.5))/(-sqrt(ln(0)))", null],
     ];
+    // A finite number over an infinity off the real axis is a zero such as −0 + 0i, whose signs print the same
+    // as +0: refused on every route rather than shown as 0.
+    const zeroQuotients = ["((pi/6)^0.5)/(-sqrt(ln(0)))", "(3*pi/2)/(-sqrt(ln(0)))", "((pi/6)^(-0.5))/(-sqrt(ln(0)))", "(pi)/(-sqrt(ln(0)))", "(-1-i)/(-i*ln(0))", "(1+i)/ln(0)", "(1+i)/(-i*inf)"];
+    for (const source of zeroQuotients) {
+      rows.push([`literal ${source}`, literal(source), [R]]);
+      rows.push([`loaded ${source}`, loaded(source), [R, W]]);
+      rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
+    }
     for (const x of X) {
       family.push([`sqrt(ln(0)-${x}*i)`, "−∞i"], [`ln(ln(0)-${x}*i)`, "∞ − 3.14159265359i"]);
       family.push([`exp(ln(ln(0)+${x}*i))`, "−∞ + ∞i"], [`exp(ln(ln(0)-${x}*i))`, "−∞ − ∞i"]);

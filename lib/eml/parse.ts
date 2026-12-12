@@ -787,6 +787,25 @@ function keepComplexZero(ast: Ast, node: Node): Node {
   return copy;
 }
 
+/** Rows built on a sqrt of an infinity: their real zero can be −0 where the type says I (−sqrt(−∞) is −0 − ∞i). */
+const sqrtOfInfinity = new WeakSet<Node>();
+
+/**
+ * A finite number over an infinity is a zero whose parts take signs from Annex G's quotient
+ * (−0 + 0i for π / (−sqrt(ln 0))). Where the type does not follow both signs, the zero prints
+ * the same either way, so it is refused rather than shown as 0.
+ */
+function unfollowedZero(t: Typed, node: Node, denominator?: Typed, sqrtRead = false): boolean {
+  if (t.t === "free") return false;
+  // A denominator whose real part is a signed infinity: the zero's parts follow it, as the typed 1/ln(0 · i) does.
+  if (denominator?.t === "C" && (denominator.re === "neg" || denominator.re === "pos") && t.t === "C") return false;
+  const part = (p: string): boolean => p === "+0" || p === "-0";
+  const followed = t.t === "R" ? part(t.re) : t.t === "I" ? !(denominator !== undefined && (denominator.t === "C" || sqrtRead)) : part(t.re) && part(t.im);
+  if (followed) return false;
+  const v = readingOf(node);
+  return !!v && v.re === 0 && v.im === 0 && !isUnverified(node);
+}
+
 /**
  * The parser's two operand guards, for a stack key: a refused operand refuses the
  * result, and a zero with untracked signed parts keeps its mark or refuses.
@@ -830,7 +849,9 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   const typed = typedHere(ast, kept);
   // An infinite row with a −0 imaginary part (ln(0) − 0·i) has no node of its own to hold that type: refused.
   if (infParts.has(ast) && typed.t === "C" && typed.im === "-0" && typed.re !== "pos" && mayBeInfinite(kept) && !isUnverified(kept)) return refusedLeaf();
+  if ((name === "div" || name === "inv") && args.some((x) => mayBeInfinite(x)) && unfollowedZero(typed, kept, name === "div" ? typedOf.get(second) : undefined, sqrtOfInfinity.has(args[1] as Node))) return refusedLeaf();
   const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
+  if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x)))) sqrtOfInfinity.add(pushed);
   noteKeyType(pushed, typed);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
   // square root loads as the certified upper bank. Its word is not offered either.
@@ -1408,6 +1429,8 @@ function typedHere(ast: Ast, node: Node): Typed {
       if (a.t === "I" && finiteSigned(a.im)) return refineTyped({ t: "I", im: (a.im === "neg") !== (pole === -1) ? "-0" : "+0" }, node);
       if (a.t === "C" && (finiteSigned(a.re) || finiteSigned(a.im))) return { t: "C", re: "?", im: "?" };
     }
+    // A value over a non-real infinity can be a zero whose parts take signs from the quotient.
+    if (den && mayBeInfinite(den)) zeroOverInfinity = true;
     return refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
   }
   if (a.t === "free" || b.t === "free") return FREE;
@@ -1765,8 +1788,14 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   }
   const root = stack.pop();
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
+  zeroOverInfinity = false;
   const node = foldAst(root);
   lastRootTyped = typedOf.get(root) ?? FREE;
+  // A finite number over a non-real infinity is a zero whose parts take signs from Annex G's quotient
+  // (−0 + 0i for π / (−sqrt(ln 0))). Those signs are not followed and the zero prints the same
+  // either way, so a root that is such a zero is refused rather than shown as 0.
+  const rootT = lastRootTyped;
+  if (zeroOverInfinity && unfollowedZero(rootT, node)) return refusedLeaf();
   const exact = complexGaussian(root);
   if (exact) learn(node, { gaussian: exact });
   return keepComplexZero(root, node);
