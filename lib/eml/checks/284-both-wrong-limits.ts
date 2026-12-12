@@ -96,13 +96,25 @@ const checkModule: CheckModule = {
       "ln(-i/0 + (-i))",
       "ln((ln(0)+i)+(-1-i))",
       "((-3*pi/2)-(3*pi/2))/((i/0)/(-3*pi/2))",
-      "(atan(2))*(1/0)",
-      "(((0.5)/(-3*pi/2))-(atan(3*pi/2)))*(1/0)",
       // (asinh(-1))*((3*pi/2)*(-(1/0))) is a real times -inf: +inf under the real-typed ruling (PR #248), so it is not pinned as refused.
       "((1)*(-sqrt(ln(0))))*(tan(i*inf))",
       "((exp(-800))/(i*inf))*(-1-i)",
       "((-i/0)^(-1))^2",
       "(0*i)^2",
+      // A real-typed (or real) operand times a product of imaginary zeros: the real −0 is not followed, so it never prints 0.
+      "asin(0.5)*((i-i)*(i-i))",
+      "((i-i)*(i-i))*asinh(0.5)",
+      "acos(0.5)*((i-i)*(i*0))",
+      "acosh(2)*((i-i)*(i-i))",
+      "atanh(0.5)*((i-i)*(i-i))",
+      "0.5*((i-i)*(i-i))",
+      "((i-i)*(i-i))*(-3)",
+      "((i-i)*(i-i))/2",
+      "(i-i)*(i-i)",
+      "(sqrt(ln(0)))*(inf)",
+      "asin(0.5)*((i*0)*(i*0))",
+      "asinh(0.5)*((0*i)*(-0*i))",
+      "(((0*i)*(0*i))*2)-0",
       "(i*inf)*0",
       "(inf*i)*0",
       "(-i*inf)*0",
@@ -119,6 +131,10 @@ const checkModule: CheckModule = {
     }
     // Values that are right and stay right (or refuse).
     const keep: Array<[string, string[]]> = [
+      // A real-typed atan or asinh of a real times a real infinity is that real infinity (G.7).
+      ["(atan(2))*(1/0)", ["∞", R]],
+      ["(((0.5)/(-3*pi/2))-(atan(3*pi/2)))*(1/0)", ["−∞", R]],
+      ["(asinh(-1))*((3*pi/2)*(-(1/0)))", ["∞", R]],
       ["(-inf)/(-0)", ["∞"]],
       ["((-0)-inf)/(-0)", ["∞"]],
       ["exp(ln(inf))", ["∞"]],

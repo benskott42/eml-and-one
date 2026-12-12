@@ -922,6 +922,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
   }
+  if (typed.t === "R" && typed.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
+    const v = readingOf(kept);
+    if (v && Object.is(v.re, 0) && v.im === 0) return refusedForSign(refusedLeaf());
+  }
   // A zero with a −0 part that no leaf can hold prints 0 ((exp(−800)/(i·∞))·(−1 − i) is −0 + 0i).
   if (typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept)) {
     const v = readingOf(kept);
@@ -1559,6 +1563,9 @@ function typedHere(ast: Ast, node: Node): Typed {
       return !!t && t.t === "C" && (t.re === "+0" || t.re === "-0");
     };
     if (ast.k === "*" && kids.some((z, k) => zeroRe(z) && kids.some((f, j) => j !== k && holdsInfinity(f)))) infiniteTimesZeroPart = true;
+    // sqrt of an infinity is +0 + ∞i or ∞ + 0i (the zero part is real): beside another infinity it meets that zero part as NaN.
+    const rootOfInfinity = (a: Ast): boolean => a.k === "call" && (UNARY_ALIAS[a.name] ?? a.name) === "sqrt" && a.args.some(holdsInfinity);
+    if (ast.k === "*" && kids.some((z, k) => rootOfInfinity(z) && kids.some((f, j) => j !== k && holdsInfinity(f)))) infiniteTimesZeroPart = true;
     // A real ±0 beside a non-real infinity ((i·∞)·0) is the indeterminate 0·∞ (a real infinity has its own named refusal).
     const realZero = (a: Ast): boolean => {
       const t = typedOf.get(a);
@@ -2048,6 +2055,11 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   if (moved === kept && astHoldsInfinity(root) && rootType.t === "C" && (rootType.re === "-0" || rootType.im === "-0") && (rootType.re === "+0" || rootType.re === "-0") && (rootType.im === "+0" || rootType.im === "-0")) {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0 && !isUnverified(kept)) return refusedLeaf();
+  }
+  // A real −0 that no leaf holds (the product of two imaginary zeros, (i − i)·(i − i)): it would print as 0.
+  if (moved === kept && rootType.t === "R" && rootType.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
+    const v = readingOf(kept);
+    if (v && Object.is(v.re, 0) && v.im === 0) return refusedForSign(refusedLeaf());
   }
   return moved;
 }

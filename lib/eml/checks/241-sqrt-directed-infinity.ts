@@ -50,7 +50,7 @@ const checkModule: CheckModule = {
       ["sqrt(-(1/0))*2", "∞i"],
       ["sqrt(-inf)*i", "−∞"],
       ["sqrt(-inf)^2", "refused"],
-      ["sqrt(-inf)*sqrt(-inf)", "−∞"],
+      ["sqrt(-inf)*sqrt(-inf)", "refused"],
       ["sqrt(sqrt(-inf))", "refused"],
       ["exp(-(sqrt(-inf)*2))", "refused"],
       ["1/(1+exp(-(sqrt(-inf)*2)))", "refused"],
