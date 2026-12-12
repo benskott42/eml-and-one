@@ -127,6 +127,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
 - A negative infinity with `−0i` (`ln(−∞ − 0·i)`, whose value is `∞ − πi`, and `sqrt(−∞ − 0·i)`), and a cut on a value built on a quotient by `i·∞` (`sqrt(1/(i·∞) − 4)`, whose value is `−2i`): the lower bank is not built for an infinity, so they say "couldn't verify".
+- The same on the stack keys: `ln(ln(0) − 0·i)` and `sqrt(ln(0) − 0·i)` pressed as rows (the ln(0) row has the −0 imaginary part `−∞ − 0i` that makes it the lower bank) say "couldn't verify", as typed does; the keys showed `∞ + πi` and `∞i` before. A finite number over `ln` of an imaginary zero pressed as rows (`1/ln(i·0)`, `−1/ln(−i·0)`) keeps its printed `±0`, but a sum or root built on it is refused (`sqrt(−1/ln(−i·0) − 4)` showed `2i`; the value is `−2i`). The typed input refuses all of these. Check 282.
+- A power of an imaginary zero whose exponent is not a proven integer (`(0*i)^2.0`, `(0*i)^(4/2)`) says "couldn't verify" (the square is the real `−0`, and the float exponent does not prove it).
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`, `1/ln(−sqrt(0))`).
 - A finite non-real number over an infinity, where the quotient is a zero (`(0 − i)/ln(0)`, `(1 + i)/(i·∞)`, `(acosh(π/2)/(1 + i))/atan(i)`): Annex G gives each part of the zero its own sign (`−0 + 0i`, `−0 − 0i`), which the parser's types do not follow. A real numerator, or a complex one with both parts nonzero, over a real infinity is followed (`(3π/2)/(−∞)` is `−0`). Check 280.
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
@@ -139,9 +141,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- The square of an imaginary zero shows `0`; Annex G gives `−0` (a typed `i` times itself is real `−1`): `(0*i)^2`, `(2*(i*0))^2`, `(0/i)^2`, `((−i)*0)^2`. Only the sign of a zero differs.
-- `−(i*0)` shows `−0`, where the zero is the imaginary `−0i` and its real part is `+0`.
-- A real times an imaginary zero answers `0` at the root (`cos(2)*(i*0)`, `(−1)*(i*0)`, `i*(−0)`), following Annex G (a real times an imaginary is imaginary, real part `+0`). The same quantity reached by negating or dividing (`−(i*0)`, `(i−i)/(−1)`) prints `−0`, and `−(i*0)*5` prints `0` again, so the printed sign of the real part of such a zero is not consistent across spellings. Only the sign of a zero differs; anything built on such a zero refuses.
+- A cube or fourth power built on a negated imaginary zero prints the sign of a `−0` leaf where Annex G has `+0` (`(−(i*0))^3`, `(i*0 − 0)^4`). `−(i*0)`, `(i−i)/(−1)` and the squares of imaginary zeros (`(0*i)^2` is `−0`) print the Annex G sign now, and a row built on a negated imaginary zero is refused on the stack keys (`−(i*0) + 1` pressed as rows) where the typed input answers. Only the sign of a zero differs.
+- A loaded word of `(0*i)^(−2)` reads `∞` where Annex G has `−∞` (typed refuses). Only the sign of an infinity differs.
 
 A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 

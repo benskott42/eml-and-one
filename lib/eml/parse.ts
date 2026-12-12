@@ -657,6 +657,22 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   };
   // i − i is the imaginary 0i on a leaf that reads as a real 0.
   const imagZeroAt = (k: number): boolean => zero(parts[k] as Node) !== null && typedOf.get(args[k] as Ast)?.t === "I";
+  // A power of an imaginary zero follows z·z·…: (±0i)² is the real −0 (an imaginary times an imaginary is
+  // real, Annex G), where the shared 0 leaf printed 0. A fresh leaf, so the −0 stays with this result.
+  if (ast.k === "bin" && ast.name === "^" && outZero) {
+    const base = typedOf.get(args[0] as Ast);
+    const proven = provenInteger(parts[1] as Node);
+    // An exponent that reads as a whole number without a proof (2.0, 4/2) is refused: the sign is the square's.
+    const reading = proven === undefined ? readingOf(parts[1] as Node) : undefined;
+    const looksWhole = !!reading && Math.abs(reading.im) < 1e-9 && Math.abs(reading.re - Math.round(reading.re)) < 1e-9 && reading.re > 1.5 && reading.re < 64.5;
+    const exponent = proven;
+    if (base && base.t === "I" && zeroSign(base.im) && looksWhole) return refuse(out);
+    if (base && base.t === "I" && zeroSign(base.im) && exponent !== undefined && exponent >= BigInt(2) && exponent <= BigInt(64) && !mayBeInfinite(parts[0] as Node)) {
+      let powered: Typed = mulTyped(base, base);
+      for (let k = 2; k < Number(exponent); k += 1) powered = mulTyped(powered, base);
+      if (powered.t === "R" && powered.re === "-0") return freshInput({ re: -0, im: 0 }, "-0");
+    }
+  }
   if (ast.k === "*") {
     const touched = anyTainted || parts.some((part, k) => nonRealFactor(part) || imagZeroAt(k));
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
@@ -872,12 +888,25 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   }
   // x^0 is 1 even when the exponent's sign was refused (foldAstBuild).
   const taken = name === "pow" && isZeroExponent(args[1] as Node) ? out : refuseFrom(args, out);
-  const kept = keepComplexZero(ast, guardComplexZero(ast, taken));
+  const guarded = guardComplexZero(ast, taken);
+  // A finite number over ln of an imaginary zero is a zero whose imaginary part takes its sign from the
+  // infinity's direction (1/(−∞ − 0i) is −0 + 0i), which a row does not carry: it is marked, so a later
+  // sum or root that reads that sign refuses, as the typed 1/ln(i·0) does.
+  if ((name === "div" || name === "inv") && !isUnverified(guarded) && certifiedZeroSign(guarded) !== null && lnOfComplexZeroRows.has(args[args.length - 1] as Node)) {
+    complexZeros.add(ast);
+  }
+  const kept = keepComplexZero(ast, guarded);
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
   unfollowedInfinityQuotient = false;
   infiniteTimesZeroPart = false;
   const typed = typedHere(ast, kept);
+  // The zero over ln of an imaginary zero has parts whose signs are not followed: its row keeps no real type.
+  const noted = complexZeros.has(ast) && lnOfComplexZeroRows.has(args[args.length - 1] as Node) && (name === "div" || name === "inv") && certifiedZeroSign(kept) !== null ? UNKNOWN_C : typed;
+  // A sum or difference with that zero keeps an imaginary part whose sign nothing follows: the row would read as a real.
+  if ((name === "add" || name === "sub") && args.some((arg) => lnOfZeroQuotients.has(arg) && !isUnverified(arg)) && !isUnverified(kept)) return refusedForSign(refusedLeaf());
+  // A negated or divided imaginary zero is an imaginary −0i: its real part is +0, not the −0 leaf's. The press is the row's answer only.
+  if (typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
   if (infiniteTimesZeroPart) return refusedLeaf();
   const carriesZero = zeroPartInfinity.has(ast);
   const refusedZero = refusedUnfollowedZero(typed, kept);
@@ -891,9 +920,14 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
   if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
   const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
+  if ((name === "ln" || name === "log") && args.length === 1) {
+    const zeroArg = args[0] as Node;
+    if (isComplexZero(zeroArg) || (certifiedZeroSign(zeroArg) !== null && (terminalZeroSign(zeroArg) !== null || isUnverified(zeroArg)))) lnOfComplexZeroRows.add(pushed);
+  }
   if (carriesZero) zeroPartInfinityRows.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x)))) sqrtOfInfinity.add(pushed);
-  noteKeyType(pushed, typed);
+  if (noted !== typed) lnOfZeroQuotients.add(pushed);
+  noteKeyType(pushed, noted);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
   // square root loads as the certified upper bank. Its word is not offered either.
   if ((isUnverified(pushed) || dependsOnUnverified(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
@@ -1326,7 +1360,8 @@ const infParts = new WeakMap<Ast, { re: boolean; im: boolean }>();
 function infiniteLeaf(node: Node): { typed: Typed; parts: { re: boolean; im: boolean } } | null {
   if (isUnverified(node) || isExactUnsure(node)) return null;
   // An ln row is left alone: ln(−i·0) is not ln(+0), and a row cannot say which zero it was made from.
-  const pole = factsOf(node).builtFrom?.lnArg ? null : realInfinitySign(node);
+  // ln(+0) of a certified real +0 is the real −∞ (plusZeroLog); the row's types are then followed like the typed ln(0).
+  const pole = factsOf(node).builtFrom?.lnArg && !plusZeroLog(node) ? null : realInfinitySign(node);
   if (pole !== null) return { typed: { t: "R", re: pole === 1 ? "pos" : "neg" }, parts: { re: true, im: false } };
   const dir = recordedDirection(node);
   if (dir) {
@@ -1335,6 +1370,12 @@ function infiniteLeaf(node: Node): { typed: Typed; parts: { re: boolean; im: boo
   }
   return null;
 }
+
+/** Rows that are the ln of a complex zero (i·0, i − i): −∞ with an imaginary part whose sign and bank a row does not hold. */
+const lnOfComplexZeroRows = new WeakSet<Node>();
+
+/** Rows that are a finite number over such an ln: a zero whose imaginary sign is not carried. */
+const lnOfZeroQuotients = new WeakSet<Node>();
 
 /** ln of a certified real +0 (ln(e^(−∞))): the real infinity −∞, not a complex one. */
 function plusZeroLog(node: Node): boolean {
@@ -1919,7 +1960,14 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   const rootType = typedOf.get(root) ?? FREE;
   const refused = refusedUnfollowedZero(rootType, node);
   if (refused) return refused;
+  // An imaginary zero has the real part +0 (no promotion before a sum): −(i·0) is −0i, and prints 0 where its −0 leaf printed −0.
+  if (rootType.t === "I" && (rootType.im === "+0" || rootType.im === "-0") && imaginaryZeroOnNegativeLeaf(node)) return markFollowedImagZero(rootType.im);
   return withNegRealZero(rootType, keepComplexZero(root, node));
+}
+
+/** A certified zero that prints −0 (a −0 leaf), for a value whose type says it is imaginary with real part +0. */
+function imaginaryZeroOnNegativeLeaf(node: Node): boolean {
+  return !isUnverified(node) && !isExactUnsure(node) && !dependsOnUnverified(node) && certifiedZeroSign(node) === -1;
 }
 
 /** A literal as an exact rational: 10, 2.5, 1e-3. */
