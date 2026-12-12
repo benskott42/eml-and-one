@@ -141,8 +141,6 @@ export type BallEncloseResult =
 export type BallValue = { re: Decimal | number; im: Decimal | number };
 
 const MAX_BRANCHES = 8;
-/** A marked exact integer this large is past the float range: its gates hold only the bare power. */
-const CARRIED_MIN = BigInt(2) ** BigInt(1024);
 /** Words of plain arithmetic, whose infinite operands only their limit rules decide. */
 const ARITH_WORDS = new Set(["add", "sub", "mul", "div", "inv", "neg", "sq", "mulTwo", "twoMul", "divTwo"]);
 
@@ -2635,7 +2633,7 @@ export function engineEnclose(
       if (m.type !== "eml") continue;
       if (isMarkedExactInt(m)) {
         const big = provenInteger(m);
-        if (big !== undefined && (big >= CARRIED_MIN || big <= -CARRIED_MIN)) carriedLogs.add(m.a);
+        if (big !== undefined && !Number.isFinite(Number(big))) carriedLogs.add(m.a);
         continue;
       }
       scan.push(m.a, m.b);

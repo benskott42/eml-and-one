@@ -99,6 +99,16 @@ const checkModule: CheckModule = {
       // A root built on the sum's own gates is refused or right, not off by the integer's 1.
       ["literal sqrt((10^400-1)+2*10^-100)", literal("sqrt((10^400-1)+2*10^-100)"), ["1×10^200", "refused"]],
       ["literal sqrt((10^400-1)+2*10^-100)-10^200", literal("sqrt((10^400-1)+2*10^-100)-10^200"), ["−5×10^−201", "refused"]],
+
+      // Integers just under 2^1024 round to Infinity as a double, so they are carried too (a reviewer found
+      // the bound 2^1024 left this window open).
+      ["literal ((2^1024-1)+exp(-1000))-2^1024", literal("((2^1024-1)+exp(-1000))-2^1024"), ["−1", "refused"]],
+      ["literal (((1-2^1024)+exp(-1000))*2/2)+2^1024", literal("(((1-2^1024)+exp(-1000))*2/2)+2^1024"), ["1", "refused"]],
+      ["literal sin((1-2^1024)+0.5)", literal("sin((1-2^1024)+0.5)"), ["0.430693307535", "refused"]],
+      ["literal (((2^1024-1)+1/3)*sqrt(2)/sqrt(2))-2^1024", literal("(((2^1024-1)+1/3)*sqrt(2)/sqrt(2))-2^1024"), ["−0.666666666667", "refused"]],
+      ["literal (((1-2^1024)-1/3)*2/2)+2^1024", literal("(((1-2^1024)-1/3)*2/2)+2^1024"), ["0.666666666667", "refused"]],
+      ["literal ((2^1023*2-1)+exp(-1000))-2^1023*2", literal("((2^1023*2-1)+exp(-1000))-2^1023*2"), ["−1", "refused"]],
+      ["literal (2^1024-2^970+exp(-1000))-2^1024", literal("(2^1024-2^970+exp(-1000))-2^1024"), ["−9.979201547674×10^291", "refused"]],
     );
     for (const [name, got, want] of rows) {
       const ok = (value: string) => (typeof want === "string" ? value === want : want.includes(value));
