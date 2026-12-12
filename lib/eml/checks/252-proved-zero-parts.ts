@@ -69,9 +69,10 @@ const checkModule: CheckModule = {
           ["asin((-1)+(1+i))", "0.88137358702i"],
           ["sin(1)-3*exp(-1000)", "0.841470984808"],
           ["asinh(exp(-300))-exp(-1000)", "5.148200222412×10^−131"],
-          // A part that is not 0 stays what the ball proved of it.
-          ["((1+10^-500)-1)+i/2", "(0 to N digits) + 0.5i"],
-          ["(10^(-600)+i)+i", "(0 to N digits) + 2i"],
+          // A cancelled exact decimal is that decimal (check 270). A part no Gaussian
+          // rational covers stays the bound the ball proved.
+          ["((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i"],
+          ["(10^(-600)+i)+i", "1×10^−600 + 2i"],
           ["pi+i*10^(-600)", "3.14159265359 + (0 to N digits)i"],
           ["sin(1+i*10^(-600))", "0.841470984808 + (0 to N digits)i"],
           ["sqrt(4+i*10^(-600))", "2 + (0 to N digits)i"],
