@@ -13,6 +13,7 @@
       `sinh(arsinh z) = z`, `cosh(arcosh z) = z`, `sin(arcsin z) = z`,
       `cos(arccos z) = z`.
 -/
+import Mathlib.Analysis.SpecialFunctions.Complex.Arctan
 import Mathlib.Analysis.SpecialFunctions.Pow.Complex
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 import Eml.Basic
@@ -591,5 +592,180 @@ theorem extEmlArcsin_ofReal_gt_one {x : ℝ} (hx : 1 < x) :
     rw [Complex.exp_add, ← Complex.ofReal_exp, Real.exp_log hr_pos, Complex.exp_pi_div_two_mul_I]
   rw [← hexp, Complex.log_exp (by simp; linarith [Real.pi_pos]) (by simp; linarith [Real.pi_pos])]
   linear_combination -(Real.pi / 2 : ℂ) * Complex.I_mul_I
+
+/-! ### Annex G banks on the imaginary cuts
+
+Mathlib's `Complex.arctan z = −i/2 · log((1 + z i)/(1 − z i))` is C99 Annex G
+`catan(+0 + z)` on the imaginary axis. The compiled word (and `extEmlArctan`)
+follows `sign(Im)`: it agrees with `Complex.arctan` for `y > 1`, and on
+`{i y : y < −1}` it is Annex G `catan(−0 + y i)`, which is `Complex.arctan (y i) − π`. -/
+
+private theorem log_neg_ofReal {r : ℝ} (hr : 0 < r) :
+    Complex.log (-(r : ℂ)) = (Real.log r : ℂ) + Real.pi * Complex.I := by
+  have heq : (-(r : ℂ)) =
+      Complex.exp ((Real.log r : ℂ) + Real.pi * Complex.I) := by
+    rw [Complex.exp_add, Complex.exp_pi_mul_I, ← Complex.ofReal_exp, Real.exp_log hr]
+    ring
+  rw [heq, Complex.log_exp (by simp; linarith [Real.pi_pos]) (by simp)]
+
+/-- The word's value on the imaginary axis: `+π/2` above `i`, `−π/2` below `−i`. -/
+noncomputable def arctanWordOnImag (y : ℝ) : ℂ :=
+  open Classical in
+  if 0 ≤ y then
+    (Real.pi / 2 : ℂ) + ((Real.log ((y + 1) / (y - 1)) / 2 : ℝ) : ℂ) * Complex.I
+  else
+    -(Real.pi / 2 : ℂ) - ((Real.log ((1 - y) / (-1 - y)) / 2 : ℝ) : ℂ) * Complex.I
+
+/-- Annex G `catan(σ0 + y i)` for a real-zero sign `σ`. The compiled word is
+    `arctanWordOnImag`. Above `+i` that is the `+0` bank; below `−i` it is the `−0`
+    bank. The other sign differs by `π`. -/
+noncomputable def annexGCatan (y : ℝ) (bank : RealZeroSign) : ℂ :=
+  open Classical in
+  if bank = .pos then
+    if 0 ≤ y then arctanWordOnImag y else arctanWordOnImag y + Real.pi
+  else
+    if 0 ≤ y then arctanWordOnImag y - Real.pi else arctanWordOnImag y
+
+theorem arctanWordOnImag_of_lt {y : ℝ} (hy : y < -1) :
+    arctanWordOnImag y =
+      -(Real.pi / 2 : ℂ) - ((Real.log ((1 - y) / (-1 - y)) / 2 : ℝ) : ℂ) * Complex.I := by
+  unfold arctanWordOnImag
+  rw [if_neg (by linarith : ¬ 0 ≤ y)]
+
+theorem arctanWordOnImag_of_gt {y : ℝ} (hy : 1 < y) :
+    arctanWordOnImag y =
+      (Real.pi / 2 : ℂ) + ((Real.log ((y + 1) / (y - 1)) / 2 : ℝ) : ℂ) * Complex.I := by
+  unfold arctanWordOnImag
+  rw [if_pos (by linarith : 0 ≤ y)]
+
+theorem annexGCatan_neg_of_lt {y : ℝ} (hy : y < -1) :
+    annexGCatan y .neg = arctanWordOnImag y := by
+  unfold annexGCatan
+  rw [if_neg (by decide : ¬ RealZeroSign.neg = .pos), if_neg (by linarith : ¬ 0 ≤ y)]
+
+theorem annexGCatan_pos_of_lt {y : ℝ} (hy : y < -1) :
+    annexGCatan y .pos = arctanWordOnImag y + Real.pi := by
+  unfold annexGCatan
+  rw [if_pos (by decide : RealZeroSign.pos = .pos), if_neg (by linarith : ¬ 0 ≤ y)]
+
+theorem annexGCatan_pos_of_gt {y : ℝ} (hy : 1 < y) :
+    annexGCatan y .pos = arctanWordOnImag y := by
+  unfold annexGCatan
+  rw [if_pos (by decide : RealZeroSign.pos = .pos), if_pos (by linarith : 0 ≤ y)]
+
+theorem annexGCatan_neg_of_gt {y : ℝ} (hy : 1 < y) :
+    annexGCatan y .neg = arctanWordOnImag y - Real.pi := by
+  unfold annexGCatan
+  rw [if_neg (by decide : ¬ RealZeroSign.neg = .pos), if_pos (by linarith : 0 ≤ y)]
+
+/-- `Complex.arctan (y i)` for `y < −1` is Annex G `catan(+0 + y i)`:
+    `π/2 − (½ log((1 − y)/(−1 − y))) i`. -/
+theorem complex_arctan_ofImag_lt_neg_one {y : ℝ} (hy : y < -1) :
+    Complex.arctan ((y : ℂ) * Complex.I) =
+      (Real.pi / 2 : ℂ) -
+        ((Real.log ((1 - y) / (-1 - y)) / 2 : ℝ) : ℂ) * Complex.I := by
+  set r : ℝ := (1 - y) / (-1 - y) with hrdef
+  have hr : 0 < r := by
+    rw [hrdef]
+    exact div_pos (by linarith) (by linarith)
+  have hzI : ((y : ℂ) * Complex.I) * Complex.I = (-(y : ℝ) : ℂ) := by
+    calc ((y : ℂ) * Complex.I) * Complex.I = (y : ℂ) * (Complex.I * Complex.I) := by ring
+      _ = (-(y : ℝ) : ℂ) := by rw [Complex.I_mul_I]; ring
+  have hquot : (1 + ((y : ℂ) * Complex.I) * Complex.I) /
+      (1 - ((y : ℂ) * Complex.I) * Complex.I) = -(r : ℂ) := by
+    rw [hzI, hrdef]
+    have hden : (1 + y : ℝ) ≠ 0 := by linarith
+    have hden2 : (-1 - y : ℝ) ≠ 0 := by linarith
+    rw [show (1 : ℂ) + (-(y : ℝ) : ℂ) = ((1 - y : ℝ) : ℂ) by push_cast; ring,
+      show (1 : ℂ) - (-(y : ℝ) : ℂ) = ((1 + y : ℝ) : ℂ) by push_cast; ring,
+      ← Complex.ofReal_div, ← Complex.ofReal_neg]
+    congr 1
+    field_simp [hden, hden2]
+    ring
+  rw [Complex.arctan, hquot, log_neg_ofReal hr]
+  have halg : -Complex.I / 2 * ((Real.log r : ℂ) + Real.pi * Complex.I) =
+      -(Complex.I * Complex.I) * (Real.pi / 2) -
+        ((Real.log r / 2 : ℝ) : ℂ) * Complex.I := by
+    push_cast
+    ring
+  rw [halg, Complex.I_mul_I]
+  ring
+
+/-- `Complex.arctan (y i)` for `y > 1` agrees with the word:
+    `π/2 + (½ log((y + 1)/(y − 1))) i`. -/
+theorem complex_arctan_ofImag_gt_one {y : ℝ} (hy : 1 < y) :
+    Complex.arctan ((y : ℂ) * Complex.I) =
+      (Real.pi / 2 : ℂ) +
+        ((Real.log ((y + 1) / (y - 1)) / 2 : ℝ) : ℂ) * Complex.I := by
+  set r : ℝ := (y - 1) / (y + 1) with hrdef
+  have hr : 0 < r := by
+    rw [hrdef]
+    exact div_pos (by linarith) (by linarith)
+  have hzI : ((y : ℂ) * Complex.I) * Complex.I = (-(y : ℝ) : ℂ) := by
+    calc ((y : ℂ) * Complex.I) * Complex.I = (y : ℂ) * (Complex.I * Complex.I) := by ring
+      _ = (-(y : ℝ) : ℂ) := by rw [Complex.I_mul_I]; ring
+  have hquot : (1 + ((y : ℂ) * Complex.I) * Complex.I) /
+      (1 - ((y : ℂ) * Complex.I) * Complex.I) = -(r : ℂ) := by
+    rw [hzI, hrdef]
+    have hden : (1 + y : ℝ) ≠ 0 := by linarith
+    have hnum : (1 - y : ℝ) ≠ 0 := by linarith
+    rw [show (1 : ℂ) + (-(y : ℝ) : ℂ) = ((1 - y : ℝ) : ℂ) by push_cast; ring,
+      show (1 : ℂ) - (-(y : ℝ) : ℂ) = ((1 + y : ℝ) : ℂ) by push_cast; ring,
+      ← Complex.ofReal_div, ← Complex.ofReal_neg]
+    congr 1
+    field_simp [hden, hnum]
+    ring
+  rw [Complex.arctan, hquot, log_neg_ofReal hr]
+  have hlogneg : Real.log r = -Real.log ((y + 1) / (y - 1)) := by
+    have hinv : r = ((y + 1) / (y - 1))⁻¹ := by
+      rw [hrdef]
+      field_simp
+    rw [hinv, Real.log_inv]
+  have halg : -Complex.I / 2 * ((Real.log r : ℂ) + Real.pi * Complex.I) =
+      -(Complex.I * Complex.I) * (Real.pi / 2) -
+        ((Real.log r / 2 : ℝ) : ℂ) * Complex.I := by
+    push_cast
+    ring
+  rw [halg, Complex.I_mul_I, hlogneg]
+  push_cast
+  ring
+
+theorem annexGCatan_pos_eq_complex {y : ℝ} (hy : y < -1 ∨ 1 < y) :
+    annexGCatan y .pos = Complex.arctan ((y : ℂ) * Complex.I) := by
+  rcases hy with hy | hy
+  · rw [annexGCatan_pos_of_lt hy, arctanWordOnImag_of_lt hy,
+      complex_arctan_ofImag_lt_neg_one hy]
+    push_cast
+    ring
+  · rw [annexGCatan_pos_of_gt hy, arctanWordOnImag_of_gt hy,
+      complex_arctan_ofImag_gt_one hy]
+
+theorem annexGCatan_neg_eq_complex_sub_pi {y : ℝ} (hy : y < -1) :
+    annexGCatan y .neg = Complex.arctan ((y : ℂ) * Complex.I) - Real.pi := by
+  rw [annexGCatan_neg_of_lt hy, arctanWordOnImag_of_lt hy,
+    complex_arctan_ofImag_lt_neg_one hy]
+  push_cast
+  ring
+
+theorem extEmlArctan_lower_annexG {y : ℝ} (hy : y < -1) :
+    extEmlArctan (.finite ((y : ℂ) * Complex.I)) =
+      .finite (annexGCatan y .neg) := by
+  rw [extEmlArctan_ofImag_lt_neg_one hy, annexGCatan_neg_of_lt hy,
+    arctanWordOnImag_of_lt hy]
+
+theorem extEmlArctan_upper_annexG {y : ℝ} (hy : 1 < y) :
+    extEmlArctan (.finite ((y : ℂ) * Complex.I)) =
+      .finite (annexGCatan y .pos) := by
+  rw [extEmlArctan_ofImag_gt_one hy, annexGCatan_pos_of_gt hy, arctanWordOnImag_of_gt hy]
+
+/-- Annex G `casinh(σ0 + y i)` for `|y| > 1`. The real part follows `σ` and the
+    imaginary part follows `y`: `casinh(±0 + y i) = ±arcosh|y| + sign(y) · iπ/2`.
+    The formula is stated for every `y`; the cut theorems use `|y| > 1`. -/
+noncomputable def annexGCasinh (y : ℝ) (bank : RealZeroSign) : ℂ :=
+  open Classical in
+  let mag : ℂ := (Real.log (|y| + Real.sqrt (y ^ 2 - 1)) : ℂ)
+  let imag : ℂ :=
+    ((if 0 ≤ y then (Real.pi / 2 : ℝ) else -(Real.pi / 2)) : ℂ) * Complex.I
+  if bank = .pos then mag + imag else -mag + imag
 
 end Eml.InverseTrig
