@@ -23,7 +23,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | beside-sum | beside sum | 298 | 0 | 0 | 2 | 89 | 2 |
 | built-real-sum | built real sum | 299 | 1 | 0 | 0 | 89 | 347 |
-| built-real-sub | built real sub | 300 | 0 | 0 | 0 | 89 | 268 |
+| built-real-sub | built real sub | 300 | 0 | 0 | 0 | 89 | 264 |
 | built-cos-arg | built cos arg | 300 | 0 | 0 | 0 | 89 | 2 |
 | built-exp-arg | built exp arg | 300 | 0 | 0 | 0 | 89 | 286 |
 | built-ln-arg | built ln arg | 300 | 0 | 0 | 0 | 89 | 204 |
@@ -31,9 +31,9 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | built-one-minus | built one minus | 300 | 0 | 0 | 0 | 89 | 54 |
 | built-negation-of | built negation | 300 | 0 | 0 | 0 | 89 | 146 |
 | built-neg-of | built neg | 300 | 0 | 0 | 0 | 89 | 346 |
-| unverified | unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
+| unverified | unverified mark | 300 | 0 | 0 | 0 | 89 | 59 |
 | exact-unsure | exact-unsure mark | 300 | 0 | 0 | 0 | 89 | 21 |
-| depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
+| depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 59 |
 | proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 2 |
 | series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 61 |
 | series-error | series error | 300 | 0 | 0 | 0 | 89 | 57 |
