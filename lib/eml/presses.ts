@@ -2,7 +2,7 @@
  * The button-press spelling of a program.
  * The 1 key is the bit 1, the EML key is the bit 0, and x or y stay as letters.
  */
-import { signStamped } from "./library";
+import { seriesShortcutHeld, signStamped } from "./library";
 import { type Node, circuitStats, rpnTokens } from "./node";
 
 const PRESS_LIMIT = 30;
@@ -103,6 +103,13 @@ function leadingTokens(node: Node, limit: number): string[] | null {
 
 /** Press spelling of a circuit, or null when a leaf is not 1, x, y, or EML. */
 export function pressPreviewForNode(node: Node, limit = PRESS_LIMIT): PressPreview | null {
+  const preview = pressPreviewOf(node, limit);
+  // A word is not offered when its gates are not what the typed circuit reads: a parser-stamped
+  // zero sign (library signStamped), or a series shortcut whose dropped tail only the facts hold.
+  return preview && preview.copyable && (signStamped(node) || seriesShortcutHeld(node)) ? { ...preview, copyable: false } : preview;
+}
+
+function pressPreviewOf(node: Node, limit: number): PressPreview | null {
   const kind = leafKind(node);
   if (kind === "foreign") return null;
   let length = BigInt(0);
@@ -125,6 +132,5 @@ export function pressPreviewForNode(node: Node, limit = PRESS_LIMIT): PressPrevi
   const full = encodePresses(tokens);
   if (full === null) return null;
   const shown = previewPresses(full, length, limit);
-  // A zero sign held only in a parser stamp is not in the word (library signStamped).
-  return signStamped(node) ? { ...shown, copyable: false } : shown;
+  return shown;
 }
