@@ -145,6 +145,24 @@ const checkModule: CheckModule = {
     want("literal (2-3*i)/(-inf)", literal("(2-3*i)/(-inf)"), "−0");
     want("literal (-1+i)/(-inf)", literal("(-1+i)/(-inf)"), "0");
     want("literal (-(pi/6)^0.5)/(inf)", literal("(-(pi/6)^0.5)/(inf)"), "−0");
+    // A real over an imaginary infinity is an imaginary zero whose real part is not +0 ((3π/2)/(−√ln 0) has −0).
+    for (const src of [
+      "((pi/6)^(-0.5))/(-sqrt(ln(0)))",
+      "((pi/6)^0.5)/(-sqrt(ln(0)))",
+      "(3*pi/2)/(-sqrt(ln(0)))",
+      "(0.1)/(-sqrt(ln(0)))",
+      "ln((-3*pi/2)/((-ln(0))*i)+((-i)*0-0))",
+      "(exp(800))/((1-i)*ln(0))",
+    ]) {
+      want(`literal ${src}`, literal(src), R);
+      want(`keys-free typed ${src}`, typed(src, "0"), R);
+    }
+    for (const src of ["(3*pi/2)/(-sqrt(ln(x)))", "(0.1)/(-sqrt(ln(x)))", "(pi/6)^0.5/(-sqrt(ln(x)))", "ln((-3*pi/2)/((-ln(x))*i)+((-i)*0-0))"]) {
+      want(`loaded ${src} at x=0`, loaded(src, "0"), [R, "no-word"]);
+    }
+    want("keys (3*pi/2)/(-sqrt(ln(0)))", keyed(() => div(threePiHalf(), neg(unary("sqrt", unary("ln", push("0")))))), R);
+    want("keys 0.1/(-sqrt(ln(0)))", keyed(() => div(push("0.1"), neg(unary("sqrt", unary("ln", push("0")))))), R);
+    want("literal 1/(1/(pi*i-pi*i))", literal("1/(1/(pi*i-pi*i))"), "0");
     // Controls: a value, not a zero, and a real over a real infinity, stay.
     want("literal (1+i)/(-inf)+1", literal("(1+i)/(-inf)+1"), "1");
     want("literal exp((1+i)/(-inf))", literal("exp((1+i)/(-inf))"), "1");

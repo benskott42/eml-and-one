@@ -2270,6 +2270,9 @@ export function tDiv(a: Node, b: Node): Node {
   return out;
 }
 
+/** −i∞ made by a positive real over +0i: its real zero is +0. */
+const plainImagInfinity = new WeakSet<Node>();
+
 function tDivBuild(a: Node, b: Node): Node {
   // Dividing by an unsigned 0 (from finite/(±∞i) or pure-imag/(±∞)) cannot certify
   // a real ±∞; dividing an unsigned 0 by a proven finite nonzero or infinity stays
@@ -2342,9 +2345,14 @@ function tDivBuild(a: Node, b: Node): Node {
       if (sa === null) return markUnverified(rawDiv(a, b));
       return sa === (quarter === 0 ? 1 : -1) ? tZero() : negativeZero();
     }
-    // A real over −i∞ is a zero whose real part takes its sign from the numerator's, the divisor's real zero being +0: it
-    // is +0 for a positive real and −0 for a negative one ((−3π/2)/(−i∞) is −0 − 0i); a real of unknown sign is refused.
-    if (quarter === 3 && !pureImagFactor(a) && (factorIsReal(a) || exactSign !== null) && (certifiedZeroSign(a) ?? realFactorSign(a) ?? exactSign) !== 1) return refusedForSign(markUnverified(rawDiv(a, b)));
+    // A real over ±i∞ is an imaginary zero (G.5.1), and its real part is whatever the divisor's real zero and the
+    // numerator's sign make it: over −sqrt(ln(0)) = −0 − i∞ it is −0 for a positive real. The unsigned zero this
+    // makes is only offered for a finite numerator with a range over the infinity 1/(+0i) (pinned by check 243);
+    // an exact numerator (3π/2) or any other imaginary infinity is refused, so it cannot feed a sum or a cut.
+    if ((quarter === 1 || quarter === 3) && !pureImagFactor(a) && (factorIsReal(a) || exactSign !== null)) {
+      const plain = plainImagInfinity.has(b) && (certifiedZeroSign(a) ?? realFactorSign(a)) === 1 && provenFinite(a);
+      if (!provenFinite(a) || quarter === 3 && !plain) return refusedForSign(markUnverified(rawDiv(a, b)));
+    }
     if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
   }
@@ -2385,7 +2393,9 @@ function tDivBuild(a: Node, b: Node): Node {
   ) {
     const sa = a.type === "one" ? 1 : nonzeroRealSign(a);
     if (sa === null) return markUnverified(rawDiv(a, b));
-    return rememberDirection(tDiv(ONE, tZero()), sa === 1 ? 3 : 1);
+    const plainInf = rememberDirection(tDiv(ONE, tZero()), sa === 1 ? 3 : 1);
+    if (sa === 1) plainImagInfinity.add(plainInf);
+    return plainInf;
   }
   // ±0 over a finite nonzero real: the sign is the product of the signs.
   // The quotient word prints an unsigned 0, so 0/(−(e^0.5)^2) was 0 and not −0.
