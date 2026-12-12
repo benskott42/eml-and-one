@@ -446,10 +446,9 @@ try {
   console.log("ln(-1)", JSON.stringify(ln));
   if (ln.text !== "3.14159265359i") fail(`ln(-1) ${shownText(ln)}`);
 
-  const tan = await compute("tan(10^(-5000))", '(shown) => shown.text === "0 to 476 digits"', 25000, true);
+  const tan = await compute("tan(10^(-5000))", '(shown) => shown.text === "1×10^−5000"', 25000, true);
   console.log("tan", JSON.stringify(tan));
-  if (tan.text !== "0 to 476 digits") fail(`tan(10^(-5000)) ${shownText(tan)}`);
-  if (!String(tan.note || "").split(" · ").includes("|Re| < 10^−476, not proved 0")) fail(`tan(10^(-5000)) ${shownText(tan)}`);
+  if (tan.text !== "1×10^−5000") fail(`tan(10^(-5000)) ${shownText(tan)}`);
   const long = (tan.tasks || []).filter((duration) => duration > 50);
   if (long.length) fail(`tan(10^(-5000)) long tasks ${JSON.stringify(tan.tasks)}`);
   if (tan.chips) fail(`collapsed view rendered ${tan.chips} chips`);
