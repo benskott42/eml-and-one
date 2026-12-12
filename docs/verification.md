@@ -18,8 +18,9 @@ the cases each mode still gets wrong or refuses.
 1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
    the ball engine, below. The float result is never patched toward the exact one; a
    disagreement is shown.
-2. **The check suite** (`npm run eml:check`, 114 modules in `lib/eml/checks/`, run in CI in six
-   shards):
+2. **The check suite** (`npm run eml:check`, 115 modules in `lib/eml/checks/`: every `*.ts`
+   that does not start with `_`, so `_helpers.ts`, `_shown.ts`, and `_types.ts` are not checks;
+   run in CI in six shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
    regressions from every review and fuzz round.
 3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 203 expressions with
@@ -62,11 +63,11 @@ The check suite, the golden corpus, and the nightly fuzz run the ball engine by 
   `tools/fuzz/containment.ts` + `tools/fuzz/containment-oracle.py` additionally run 250
   random-precision (`P ∈ [40, 60, 80, 120, 180, 240, 320, 480]`, `words ∈ [true, false]`)
   ball-containment checks per slot against 2,500-digit mpmath, and `tools/fuzz/parse-fuzz.ts`
-  runs 20,000 malformed/extreme inputs per slot. On `main` (`8e0dec1`), `fuzz.yml` run
-  `46884539985` passed 4/4 across all four checks (4,000 differential fuzz cases with 0 wrong
-  and 0 wire mismatches, 1,000 random-precision containment cases with 0 violations, and 80,000
-  parse-fuzz inputs with 0 findings). The same `oracle.py` scores the corpus listings under
-  `docs/design/`.
+  runs 20,000 malformed/extreme inputs per slot. `fuzz.yml` run `46884539985` at `8e0dec1`
+  (recorded in the 1.2.0 changelog) passed 4/4: 4,000 differential fuzz cases with 0 wrong
+  and 0 wire mismatches, 1,000 random-precision containment cases with 0 violations, and
+  80,000 parse-fuzz inputs with 0 findings. The same `oracle.py` scores the corpus listings
+  under `docs/design/`.
 
 ## What Lean proves
 
@@ -74,8 +75,13 @@ The proofs model the gate the way the calculator computes it: complex numbers, t
 `Arg ∈ [−π, π)`, and `ln 0 = −∞`, with directed infinities so that words passing through `−∞`
 have a meaning (`EmlExt`, `EmlDir`). On that model:
 
-- **Every key's circuit.** For a variable operand, the compiler's word for each of the 38 operator words
-  on the keys is proved to compute its function: `x ± y` for all complex inputs, `×`, `÷`, powers,
+- **Every key's circuit.** For a variable operand, the compiler's words are proved to compute
+  their functions: subtraction (`APP_SUB_WORD` in `lib/eml/export.ts`, 565 tokens), the 32 words
+  in `APP_WORDS` (same file), and the five long words in `lib/eml/appLongWords.ts` (asin 24,503
+  tokens, acos 319,227, asinh 38,197, min 16,681, max 16,771). That is 38 words. The keypad is
+  the 17 unary keys and 8 binary keys in `UNARY_KEYS` and `BINARY_KEYS` (`lib/eml/library.ts`);
+  check 170 compares each key's circuit with the word its theorem names. The proved operations
+  are `x ± y` for all complex inputs, `×`, `÷`, powers,
   roots, logs, the trigonometric and hyperbolic functions and their inverses. For example
   `asin_real_correct` says the 24,503-token word the `asin` key presses is `Real.arcsin` on
   `[−1, 1]`, and `asin_correct` gives its value for every complex input. Some theorems hold
@@ -105,8 +111,8 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   - `Eml.BallTrigSoundness`: trigonometric range reduction, `atan2` argument reduction, rational
     `π`-multiple wrapping, and the closed-image rules R and I.
 - **No gaps.** `AxiomCheck.lean` audits every declaration (**2,402 declarations** across `Eml.*`
-  modules as of PR #192, `lean.yml` run `47460974120`) for `sorry` and custom axioms: only Lean's
-  standard three are used.
+  modules; `lean.yml` run `48134302985` at `89d3a3e`, and `formal/lean` is unchanged at `c2f5437`)
+  for `sorry` and custom axioms: only Lean's standard three are used.
 
 The link to the site is checked by script: `scripts/lean-bridge-check.ts` compiles each key in
 TypeScript and compares the word with the token list Lean proves, token for token (for the three
