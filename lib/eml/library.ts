@@ -1384,6 +1384,41 @@ function realFactorSign(node: Node): -1 | 1 | null {
 }
 
 /**
+ * The sign of a finite nonzero real known exactly: an integer, a rational or decimal, or a
+ * recorded real multiple of π. These have no float range to read (10^400, 3π/2), and the
+ * quotient word's sign over an infinity is not theirs to read. Null for anything else.
+ */
+function exactRealSign(node: Node): -1 | 1 | null {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
+  const int = provenInteger(node);
+  if (int !== undefined) return int > BigInt(0) ? 1 : int < BigInt(0) ? -1 : null;
+  const q = exactRationalOf(node);
+  if (q) return q.n > BigInt(0) ? 1 : q.n < BigInt(0) ? -1 : null;
+  const angle = factsOf(node).angle;
+  if (angle && angle.unit === "real" && angle.q.n !== BigInt(0)) return angle.q.n > BigInt(0) ? 1 : -1;
+  return quotientFactorSign(node);
+}
+
+/** A finite nonzero real whose sign is certified, by its range or exactly. */
+function realFactorOrExact(node: Node): boolean {
+  return provenFinite(node) ? nonzeroRealSign(node) !== null : exactRealSign(node) !== null;
+}
+
+/** A numerator the parser typed as a nonzero real of known sign and whose float is finite (noteParsedRealSign). */
+const parsedFinite = new WeakSet<Node>();
+
+/**
+ * Record, from the parser's type, the sign of a finite nonzero real numerator that has no
+ * range of its own ((π/6)^0.5). The caller checks the float is finite and agrees.
+ */
+export function noteParsedRealSign(node: Node, sign: -1 | 1): void {
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node) || isNonfiniteNode(node) || mayBeInfinite(node)) return;
+  if (realSigns.has(node) && realSigns.get(node) !== sign) return;
+  noteRealSign(node, sign);
+  parsedFinite.add(node);
+}
+
+/**
  * Sign of 0·a. One rule for a literal, a computed enclosure, and a variable
  * bound to either: the sign of a, when that sign is certified.
  * null means the sign cannot be certified. A cap-collapsed tiny has no sign
@@ -1605,6 +1640,9 @@ function factorQuarter(node: Node): number | null {
   // and drops the direction, and 1/(1/(x·y)) comes back +∞.
   const dec = exactDecimalOf(node);
   if (dec && dec.n !== BigInt(0) && factorIsReal(node)) return dec.n < BigInt(0) ? 2 : 0;
+  // A finite real known exactly has no range of its own (3π/2, 10^400): −∞·(3π/2) is −∞.
+  const exact = exactRealSign(node);
+  if (exact !== null && !mayBeInfinite(node) && !isNonfiniteNode(node)) return exact === 1 ? 0 : 2;
   return null;
 }
 
@@ -2288,23 +2326,47 @@ function tDivBuild(a: Node, b: Node): Node {
   }
   const dirB = directionOf(b);
   const poleB = dirB ? null : realInfinitySign(b);
+  const exactSign = exactRealSign(a);
   if (
     (dirB || poleB !== null) &&
     !directionOf(a) &&
     realInfinitySign(a) === null &&
-    provenFinite(a) &&
+    (provenFinite(a) || exactSign !== null || parsedFinite.has(a)) &&
     !isUnverified(a) &&
     !isExactUnsure(a) &&
     !dependsOnUnverified(a)
   ) {
     const quarter = dirB ? ((dirB.quarter % 4) + 4) % 4 : poleB === -1 ? 2 : 0;
-    if ((quarter === 0 || quarter === 2) && (factorIsReal(a) || certifiedZeroSign(a) !== null)) {
-      const sa = certifiedZeroSign(a) ?? realFactorSign(a);
+    if ((quarter === 0 || quarter === 2) && (factorIsReal(a) || certifiedZeroSign(a) !== null || exactSign !== null)) {
+      const sa = certifiedZeroSign(a) ?? realFactorSign(a) ?? exactSign;
       if (sa === null) return markUnverified(rawDiv(a, b));
       return sa === (quarter === 0 ? 1 : -1) ? tZero() : negativeZero();
     }
+    // A real over −i∞ is a zero whose real part takes its sign from the numerator's, the divisor's real zero being +0: it
+    // is +0 for a positive real and −0 for a negative one ((−3π/2)/(−i∞) is −0 − 0i); a real of unknown sign is refused.
+    if (quarter === 3 && !pureImagFactor(a) && (factorIsReal(a) || exactSign !== null) && (certifiedZeroSign(a) ?? realFactorSign(a) ?? exactSign) !== 1) return refusedForSign(markUnverified(rawDiv(a, b)));
     if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
+  }
+  // A numerator with no range, no exact value and no parsed sign over a real infinity: the
+  // quotient word's zero is signed by its gates, not by the numerator ((3π/2)/(−∞) printed 0,
+  // and (−π/2)/(−∞) printed −0). The sign of that zero is not known: refused.
+  if (
+    (dirB || poleB !== null) &&
+    !hasVar(a) &&
+    !directionOf(a) &&
+    realInfinitySign(a) === null &&
+    !isNonfiniteNode(a) &&
+    !mayBeInfinite(a) &&
+    certifiedZeroSign(a) === null &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a) &&
+    !provenFinite(a) &&
+    rangeOf(a).re === null
+  ) {
+    const q = dirB ? ((dirB.quarter % 4) + 4) % 4 : poleB === -1 ? 2 : 0;
+    if (q === 0 || q === 2) return refusedForSign(markUnverified(rawDiv(a, b)));
   }
   // An imaginary π-difference such as πi − πi is +0i (Annex G.5.2): a nonzero
   // real over +0i is ∓∞i (quarter 3 or 1), not a real pole.
@@ -2352,6 +2414,10 @@ function tDivBuild(a: Node, b: Node): Node {
     const qA = ((dirA.quarter % 4) + 4) % 4;
     const quarterB = factorQuarter(b);
     if ((qA === 0 || qA === 2) && (quarterB === 1 || quarterB === 3)) {
+      return rememberDirection(dirA.magnitude, qA - quarterB);
+    }
+    // A real infinity over a finite nonzero real keeps its direction, turned by the divisor's sign.
+    if ((qA === 0 || qA === 2) && (quarterB === 0 || quarterB === 2) && realFactorOrExact(b)) {
       return rememberDirection(dirA.magnitude, qA - quarterB);
     }
   }
