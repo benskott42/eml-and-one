@@ -99,6 +99,38 @@ const checkModule: CheckModule = {
       ["literal acos(acos(10^(-240)))", literal("acos(acos(10^(-240)))"), ["1.023227478548i", R]],
       ["literal acos(pi/2)", literal("acos(pi/2)"), ["−1.023227478548i", R]],
     ];
+    // An infinity plus a finite part with an imaginary part, on every route that reads a word: the
+    // right value or a refusal, never −∞ for ∞ − ∞i, ∞ for ∞i, or the other bank of ln.
+    const X = ["10^400", "3*pi/2", "exp(800)"];
+    const family: Array<[string, string | null]> = [
+      ["(ln(0)*(-1+i))+(-1-i)", "∞ − ∞i"],
+      ["(ln(0)*(-1-i))-(pi)", "∞ + ∞i"],
+      ["(ln(0)*(-1+i))+(i)", "∞ − ∞i"],
+      ["(ln(0)*(-1+i))+(1+i)", "∞ − ∞i"],
+      ["(ln(0)*(-1+i))-(pi*i)", "∞ − ∞i"],
+      ["(ln(0)*(-1+i))-(i)", "∞ − ∞i"],
+      ["(ln(0)*(-1+i))+(pi)", "∞ − ∞i"],
+      ["(ln(0)*(-1-i))-(1+i)", "∞ + ∞i"],
+      ["sqrt((ln(0)*(-1-i))+(-i))", "∞ + ∞i"],
+      ["tan((ln(0)*(-1-i))+(pi*i))", "i"],
+      ["sqrt(ln(0)+pi*i)", "∞i"],
+      ["sqrt(sqrt(ln(0)+pi*i))", "∞ + ∞i"],
+      ["ln(pi-ln(ln(0)))", "∞ − 3.14159265359i"],
+      ["((pi/6)^0.5)/(-sqrt(ln(0)))", null],
+      ["(3*pi/2)/(-sqrt(ln(0)))", null],
+      ["((pi/6)^(-0.5))/(-sqrt(ln(0)))", null],
+    ];
+    for (const x of X) {
+      family.push([`sqrt(ln(0)-${x}*i)`, "−∞i"], [`ln(ln(0)-${x}*i)`, "∞ − 3.14159265359i"]);
+      family.push([`exp(ln(ln(0)+${x}*i))`, "−∞ + ∞i"], [`exp(ln(ln(0)-${x}*i))`, "−∞ − ∞i"]);
+      family.push([`(ln(0)+${x}*i)^(-1)`, null], [`(ln(0)-${x}*i)^(-1)`, null]);
+    }
+    for (const [source, right] of family) {
+      const want = right === null ? [R, W] : [R, W, right];
+      rows.push([`literal ${source}`, literal(source), right === null ? [R, "0"] : [R, right]]);
+      rows.push([`loaded ${source}`, loaded(source), want]);
+      rows.push([`fresh ${source}`, loaded(source, true), want]);
+    }
     // The keys route: ln(2 / −0) + 0.2.
     const keysItem = (() => {
       const zero = pressUnary("minus", push("0"));

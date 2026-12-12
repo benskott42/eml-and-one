@@ -1276,6 +1276,10 @@ export function engineEnclose(
     if (x.key !== undefined) {
       // The ln of an infinity y with a finite imaginary part dropped that part. An exp of a
       // combination of it rebuilds a value from the real direction alone.
+      if (infLn.size > 0) {
+        const atoms = combos[x.key];
+        if (atoms) for (const [aId, coeff] of atoms) if (coeff > 0) for (const k of infLn) if (combos[k]?.has(aId)) fail("inf-sign");
+      }
       if (lossyLn.size > 0) {
         const atoms = combos[x.key];
         if (atoms) for (const aId of atoms.keys()) for (const k of lossyLn) if (combos[k]?.has(aId)) fail("inf-sign");
@@ -1407,7 +1411,18 @@ export function engineEnclose(
   /** Keys of an ln of an infinity with a finite imaginary part: an exp of one cannot rebuild its argument. */
   const lossyLn = new Set<number>();
   let lossyCount = 0;
+  /** Keys of an ln of an infinity: exp(+ln y) rebuilds y from its real direction alone. */
+  const infLn = new Set<number>();
   const lnBalls = (y: Ball): Ball[] => {
+    const out = lnBallsRaw(y);
+    if (!isInf(y.re) && !isInf(y.im)) return out;
+    return out.map((o) => {
+      const k = o.key ?? atom(`NI${lossyCount++}`);
+      infLn.add(k);
+      return { ...o, key: k };
+    });
+  };
+  const lnBallsRaw = (y: Ball): Ball[] => {
     const key = y.key !== undefined ? atom(`N${y.key}`) : undefined;
     if (key !== undefined && !lnArg.has(key)) {
       lnArg.set(key, y);
@@ -2445,6 +2460,21 @@ export function engineEnclose(
   const internal = new Set<Node>();
   /** Arithmetic words whose infinite operand went through their gates, and nodes built on one. */
   const infGate = new Set<Node>();
+  /**
+   * Nodes holding an infinity beside a finite part that arithmetic produced (∞ + i, −∞ + 10^400·i), and
+   * every node built on one. The gates rebuild such a value from its real direction alone, and the
+   * limit rules decide only the products and quotients. A root built on one is refused.
+   */
+  const mixedInf = new Set<Node>();
+  /** Nodes holding an ln of an infinity (∞ + angle), and what is built on one: an exp or product rebuilds the value from its real direction. */
+  const lnOfInf = new Set<Node>();
+  const belowLnOfInf = new Set<Node>();
+  /** A sum or difference holding an infinity, and what is built on one: the sign of a zero part cannot be told apart. */
+  const sumOfInf = new Set<Node>();
+  const belowSumOfInf = new Set<Node>();
+  const offAxisInf = (b: Ball): boolean => (isInf(b.re) && !isExactZero(b.im)) || (isInf(b.im) && !isExactZero(b.re));
+  const bothInf = (b: Ball): boolean => isInf(b.re) && isInf(b.im);
+  const DIRECT_LIMIT_OPS = new Set(["mul", "div", "neg", "sq", "inv", "sqrt", "mulTwo", "twoMul", "divTwo", "abs"]);
   let opInternal = false;
   /** Reciprocals of an imaginary zero whose Annex G sign imaginaryReciprocal derived from signed factors. */
   const imagRecip = new Set<Node>();
@@ -2689,6 +2719,24 @@ export function engineEnclose(
     }
   }
   const put = (n: Node, raw: Ball[]): void => {
+    // A gate's own mixed ball with an angle (a multiple of π) is the ln word's output: ln(−∞) = ∞ + πi.
+    const angled = (b: Ball): boolean => (isInf(b.re) ? b.im.q !== undefined : b.re.q !== undefined);
+    const arith = ops.has(n) || rots.has(n);
+    if (n.type === "eml" && arith && raw.some((b) => isInf(b.re) || isInf(b.im))) {
+      const w = ops.get(n);
+      if ((w && (w.op === "add" || w.op === "sub")) || (rots.has(n) && !rotFallback.has(n))) sumOfInf.add(n);
+    }
+    if (n.type === "eml" && !arith && raw.some((b) => isInf(b.re) && !isInf(b.im) && !isExactZero(b.im) && b.im.q !== undefined)) lnOfInf.add(n);
+    if (n.type === "eml" && (arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some((b) => offAxisInf(b) && (arith || !angled(b)))) {
+      // The ln word's own gates (one on a side) hold angles of an infinity; arithmetic nodes do not.
+      const word = ops.get(n);
+      const decided = word !== undefined && !opFallback.has(n);
+      // A subtraction's template also matches the div word, so a rotation decided directly is a sum.
+      const rotated = rots.has(n) && !rotFallback.has(n);
+      const limit = decided && !rotated && DIRECT_LIMIT_OPS.has(word.op);
+      const sums = (decided && (word.op === "add" || word.op === "sub")) || rotated;
+      if (!limit && !(sums && raw.every(bothInf))) mixedInf.add(n);
+    }
     // A domain add or sub whose magnitude is unknown is a rotation (lowering's
     // rotSub). Its lemmas need finite operands: an infinite one comes out with
     // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
@@ -3179,6 +3227,9 @@ export function engineEnclose(
       else if (carriedLogs.has(n) || reads.some((k) => k !== n && lossy.has(k))) lossy.add(n);
     }
     if (infGate.has(n) || kids.some((k) => infGate.has(k))) infGate.add(n);
+    if (mixedInf.has(n) || kids.some((k) => mixedInf.has(k))) mixedInf.add(n);
+    if (kids.some((k) => (lnOfInf.has(k) && belowSumOfInf.has(k)) || belowLnOfInf.has(k))) belowLnOfInf.add(n);
+    if (kids.some((k) => sumOfInf.has(k) || belowSumOfInf.has(k))) belowSumOfInf.add(n);
     if (signRead.has(n) || kids.some((k) => tainted.has(k))) tainted.add(n);
     if (kids.some((k) => settled.has(k) || fromSettled.has(k))) fromSettled.add(n);
     const allZero = stored.every((b) => isExactZero(b.re) && isExactZero(b.im));
@@ -3756,6 +3807,9 @@ export function engineEnclose(
     }
   }
   const readsZeroSign = out.some(nonFiniteBall) || zeroOut;
+  if (mixedInf.has(root)) return { ok: false, reason: "inf-sign" };
+  if (belowSumOfInf.has(root) && out.some((b) => b.re.v.isFinite() && b.im.v.isFinite() && (isExactZero(b.re) || isExactZero(b.im)))) return { ok: false, reason: "inf-sign" };
+  if (belowLnOfInf.has(root) && out.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) return { ok: false, reason: "inf-sign" };
   if (infGate.has(root) && out.some((b) => !b.re.v.isFinite() || !b.im.v.isFinite())) return { ok: false, reason: "inf-sign" };
   if (!provedZero && ((signRead.size > 0 && readsZeroSign) || (read.has(root) && (readsZeroSign || cutLater)))) {
     return { ok: false, reason: "zero-sign" };
