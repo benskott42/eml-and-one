@@ -66,10 +66,11 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
 2. **Display wording for a tiny part.** A part that is only small prints `0 to N digits`. Whether to
    write `|Im| < 10^−N` instead is undecided (Ben's call).
 3. **Where the ball engine says less.** [known-limitations.md](known-limitations.md) keeps the
-   2026-12-01 listing: 3,275 rows, 1 W1, 56 W2, and 10 W3 (67 rows). That block has not been
-   re-measured. v1.3.0 prints a proved exact 0 as `0` (check 252), which closed that W2 cluster
-   (`4i + 0.5i` reads `4.5i`). Of the W1 and W2 sources, four still print a bound; they are named
-   in that file. A refusal is not a wrong answer.
+   listing, re-measured on `957d4f7` (PR #252): 3,275 rows, 0 W1, 2 W2, and 10 W3 (12 rows;
+   `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json` prints that
+   block). v1.3.0 prints a proved exact 0 as `0` (check 252), which closed most of the W2 cluster
+   (`4i + 0.5i` reads `4.5i`). The two W2 sources, `6*i+(-6*i)` and `acos(((pi)/(pi)))`, still
+   print a bound. A refusal is not a wrong answer.
 
 ## Product and outreach (needs Ben's approval)
 
