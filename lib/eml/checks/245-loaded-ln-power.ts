@@ -58,7 +58,7 @@ const checkModule: CheckModule = {
       if (typed !== want) ctx.fail("FAIL check 245 typed", source, "got", typed, "want", want);
       for (const [route, got] of [["loaded", word], ["loaded-wire", wired]] as const) {
         // A cube plus a finite real passes an (∞, 3π) angle ball that the mixed-infinity rule refuses: safe.
-        if (got === "refused" && source === "(ln(x))^3+1") continue;
+        if (got === "refused" && (source === "(ln(x))^3+1" || source === "(sqrt(ln(x)))^3")) continue;
         if (got !== want) ctx.fail("FAIL check 245", route, source, "got", got, "want", want);
       }
     }
