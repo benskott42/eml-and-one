@@ -907,7 +907,9 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if ((name === "add" || name === "sub") && args.some((arg) => lnOfZeroQuotients.has(arg) && !isUnverified(arg)) && !isUnverified(kept)) return refusedForSign(refusedLeaf());
   // A negated imaginary zero is an imaginary −0i: its real part is +0, not the −0 leaf's. The press is the row's answer only.
   // Only a negation: a quotient by a row can be complex (x − 0·i folds to x's node), a complex zero whose parts the type does not follow.
-  if (name === "minus" && !quotientRows.has(args[0] as Node) && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
+  // A quotient's divisor can be complex, so its imaginary zero is not followed: the −0 leaf would print the wrong real part, and the row is refused.
+  if ((name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
+  if (name === "minus" && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return markFollowedImagZero(typed.im);
   // The type says the real part is +0 where the node prints −0 ((−0) − (−0 + 0i)): not followed, refused.
   if (printsNegativeForPositiveZero(typed, kept)) return refusedForSign(refusedLeaf());
   if (infiniteTimesZeroPart) return refusedLeaf();
