@@ -96,7 +96,7 @@ const checkModule: CheckModule = {
       ["(-3*pi/6)/(-inf)", "0"],
       ["(-3*pi/6)/(inf)", "−0"],
       ["((pi/6)^0.5)/(-inf)", "−0"],
-      ["((pi/6)^0.5)/((-inf)*(inf))", "−0"],
+      ["((pi/6)^0.5)/((-inf)*(inf))", ["−0", R]],
       ["exp(pi/6)/((-inf)*(3*pi/2))", "−0"],
       ["exp(pi/6)/((-inf)*(-3*pi/2))", "0"],
       ["5/(-inf)", "−0"],
@@ -143,7 +143,7 @@ const checkModule: CheckModule = {
     want("literal (1+i)/(-inf)", literal("(1+i)/(-inf)"), "−0");
     want("literal (1+i)/(inf)", literal("(1+i)/(inf)"), "0");
     want("literal (2-3*i)/(-inf)", literal("(2-3*i)/(-inf)"), "−0");
-    want("literal (-1+i)/(-inf)", literal("(-1+i)/(-inf)"), "0");
+    want("literal (-1+i)/(-inf)", literal("(-1+i)/(-inf)"), ["0", R]);
     want("literal (-(pi/6)^0.5)/(inf)", literal("(-(pi/6)^0.5)/(inf)"), "−0");
     // A real over an imaginary infinity is an imaginary zero whose real part is not +0 ((3π/2)/(−√ln 0) has −0).
     for (const src of [
