@@ -2683,7 +2683,11 @@ export function engineEnclose(
     const t = roundGaussianPart(q, P);
     const v = new B(t.v);
     if (!v.isFinite()) fail("gaussian-mismatch");
-    if (t.exact) return { v, r: zeroU, exact: true };
+    // Radius 0, but not the exact flag. exactText prints an integer in full and
+    // only twelve decimal places, so 10^300 became 301 digits and 1+10^(−16)
+    // printed as 1. A zero radius still takes the digit expansion, which shows
+    // the tail and keeps a huge power of ten in scientific form.
+    if (t.exact) return { v, r: zeroU, exact: false };
     const r = new DU(t.r);
     if (!r.isFinite()) fail("gaussian-mismatch");
     return { v, r, exact: false };
@@ -2706,6 +2710,10 @@ export function engineEnclose(
     return partContains(c.v, c.r, q, ulp(c.v));
   };
   const replaceLanePart = (c: Comp, q: Rational): Comp => {
+    // Below the ladder cap, a part that does not fit in P stays the engine's ball,
+    // so 4+10^(−400) can climb until the tail is a point. At the cap the one-ulp
+    // rounding is the certificate (2/(10^600+1) prints −2×10^−600).
+    if (!roundGaussianPart(q, P).exact && P < 480) return c;
     const next = laneComp(q);
     if (c.exact && c.r.isZero() && c.v.eq(next.v) && c.v.isNeg() === next.v.isNeg()) return c;
     if (c.exact && c.r.isZero()) return c;
@@ -3804,7 +3812,8 @@ export function engineEnclose(
     if (err instanceof KeyCheckTripwire) throw err;
     // A pure Gaussian rational whose gates cannot be walked (a cancellation past the
     // working digits) still has an exact value. The gate failure is not that value.
-    if (err instanceof BallFail && err.message === "fail" && laneOn && rootGaussian) {
+    const laneReady = (q: Rational): boolean => partIsZero(q) || roundGaussianPart(q, P).exact || P >= 480;
+    if (err instanceof BallFail && err.message === "fail" && laneOn && rootGaussian && laneReady(rootGaussian.re) && laneReady(rootGaussian.im)) {
       try {
         out = tightenLane(root, [laneBall(rootGaussian)], rootGaussian);
       } catch (err2) {
