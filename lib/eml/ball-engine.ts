@@ -2540,7 +2540,7 @@ export function engineEnclose(
   /** A sum or difference holding an infinity, and what is built on one: the sign of a zero part cannot be told apart. */
   const sumOfInf = new Set<Node>();
   const belowSumOfInf = new Set<Node>();
-  const offAxisInf = (b: Ball): boolean => (isInf(b.re) && !isExactZero(b.im)) || (isInf(b.im) && !isExactZero(b.re));
+  const offAxisInf = (b: Ball): boolean => !(isInf(b.re) && isInf(b.im)) && ((isInf(b.re) && !isExactZero(b.im)) || (isInf(b.im) && !isExactZero(b.re)));
   const bothInf = (b: Ball): boolean => isInf(b.re) && isInf(b.im);
   const DIRECT_LIMIT_OPS = new Set(["mul", "div", "neg", "sq", "inv", "sqrt", "mulTwo", "twoMul", "divTwo", "abs"]);
   let opInternal = false;
@@ -2841,6 +2841,7 @@ export function engineEnclose(
   const put = (n: Node, raw: Ball[]): void => {
     // A gate's own mixed ball with an angle (a multiple of π) is the ln word's output: ln(−∞) = ∞ + πi.
     const angled = (b: Ball): boolean => (isInf(b.re) ? b.im.q !== undefined : b.re.q !== undefined);
+
     const arith = ops.has(n) || rots.has(n);
     if (n.type === "eml" && arith && raw.some((b) => isInf(b.re) || isInf(b.im))) {
       const w = ops.get(n);
