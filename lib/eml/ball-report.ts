@@ -18,7 +18,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, input, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -268,7 +268,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // A refused zero product whose sign is certain (library.ts terminalZero), read as the
   // root itself: 0·10^400 is +0. Anything built on it stays refused.
   const zeroSign = terminalZeroSign(root);
-  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
+  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: cutImagOf(root) === -1 ? -0 : 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;

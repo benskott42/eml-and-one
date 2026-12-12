@@ -70,8 +70,8 @@ What that cut fixes:
 
 What stays open:
 
-- Out 1. The #139 signed-zero refusals stay refused: `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, and the family `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`.
-- Out 2. `ln(0*(-1))` / `ln(-0)`. The four oracle artifacts stay: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`.
+- Out 1. **Done, as a root answer**: the #139 signed-zero rows `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, `cos(2)*(i*0)`, `(0*cos(2))*i` and `i*(0*cos(2))` read `0` on typed, wire and keys (check 265). By Annex G a real times an imaginary is imaginary with no promotion, so each is the imaginary zero the Typed lattice follows (`cos(2)·(i·0)` is `−0i`, `(0·cos(2))/i` is `+0i`), whatever the grouping. A result built on such a zero is still refused (`cos(2)*(i*0) + 1`, `ln(cos(2)*(i*0))`, `1/(cos(2)*(i*0))`): the later calls and powers do not follow its imaginary sign. The float and point readings of the same circuit still refuse.
+- Out 2. **Done**: `ln(-0)`, `ln((-0))` and `ln(0*(-1))` read `−∞ + 3.14159265359i` (`clog(−0 + 0i)`) on typed, wire and keys, and the four oracle artifacts read `∞i` for `(ln(0)*i)^3` and `((i*(-inf)))^3` and `−∞ + 3.14159265359i` for `ln(-0)` and `ln((-0))`; the Annex G oracle agrees. Check 265.
 - Out 3. **Done**: the ball engine is the only shipped exact engine. The point engine is a test oracle only; there is no user opt-out. Legacy point-engine cleanup follows `docs/design/ball-engine.md` §6(c).
 - Out 4. **Done**: `holdDustBand` in legacy `exact.ts` now requires `proved.digits >= 12` and relative 12-digit agreement on the non-dropped component before accepting `droppedComponent`, and uses strictly relative per-component comparison instead of `exactClose`'s `10^(−12)` floor.
 - Out 5. Other refusals of correct values: remaining refused-correct rows (e.g. unverified series shortcuts without remainder balls, and tiny-set / near-pole / cancellation rows past the 480-digit cap). A refusal is never a wrong answer.
@@ -134,6 +134,8 @@ Refused on purpose (the value is right on another route, or would need a sign th
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
+- The square of an imaginary zero shows `0`; Annex G gives `−0` (a typed `i` times itself is real `−1`): `(0*i)^2`, `(2*(i*0))^2`, `(0/i)^2`, `((−i)*0)^2`. Only the sign of a zero differs.
+- `−(i*0)` shows `−0`, where the zero is the imaginary `−0i` and its real part is `+0`.
 
 A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 

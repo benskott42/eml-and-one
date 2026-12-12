@@ -40,6 +40,7 @@ import {
   tMul,
   productOf,
   isZeroExponent,
+  markZeroExponent,
   nonRealFactor,
   positiveRealFactor,
   lowerImagFactor,
@@ -73,7 +74,7 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
+import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -550,6 +551,26 @@ function foldAst(ast: Ast): Node {
 }
 
 /**
+ * The sign of an imaginary zero whose every factor the Annex G types followed: a pure
+ * imaginary (no real part to promote) with a signed-zero imaginary part. Null otherwise.
+ * A zero that is real or complex keeps refusing: those depend on the algorithm.
+ */
+function followedImagZero(t: Typed, outZero: boolean): "+0" | "-0" | null {
+  return outZero && t.t === "I" && (t.im === "+0" || t.im === "-0") ? t.im : null;
+}
+
+/**
+ * The followed imaginary zero is certified as the root answer only: a refused leaf that
+ * records the +0 its real part prints (the terminal zero of library.ts). Anything built on
+ * it stays refused, since the marks the parser keeps do not follow the imaginary sign
+ * through every later call or power ((i·0)^2 is −0, 1/(i·0) points the other way).
+ */
+function markFollowedImagZero(sign: "+0" | "-0"): Node {
+  const node = markZeroExponent(refusedForSign(markTerminalZero(refusedLeaf(), 1)));
+  return sign === "-0" ? learn(node, { cutImag: -1 }) : node;
+}
+
+/**
  * A zero the user built from a non-real factor, such as i·0, (i·0)/1 or (i·0)^1.
  * Its imaginary part is a signed zero the circuit does not track, and IEEE
  * complex arithmetic moves that sign into the real part: c·(0 ± 0i) is −0 or +0
@@ -605,6 +626,16 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   const tainted = args.map((arg) => complexZeros.has(arg));
   const anyTainted = tainted.some(Boolean);
   if (isUnverified(out)) {
+    // The library refuses a zero times a factor whose sign it does not follow. When every factor is
+    // a verified finite the Annex G types follow, the product is the imaginary zero those types give.
+    if (
+      ast.k === "*" &&
+      parts.every((part) => !isUnverified(part) && !isExactUnsure(part) && !dependsOnUnverified(part) && !mayBeInfinite(part)) &&
+      parts.some((part) => certifiedZeroSign(part) !== null)
+    ) {
+      const followed = followedImagZero(chainTyped(ast, "*"), true);
+      if (followed !== null) return markFollowedImagZero(followed);
+    }
     // A terminalZero product built from a complex zero (e.g. (-10^309)*(0*i)) is not
     // a real ±0: drop the terminalZero mark by returning a fresh unverified node.
     if (terminalZeroSign(out) !== null && (anyTainted || parts.some((part) => nonRealFactor(part)))) {
@@ -630,6 +661,12 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // The product word can print a zero that is not a certified leaf, so any certified zero factor counts.
     const hasZero = outZero || parts.some((part) => zero(part) !== null);
     if (!hasZero || !touched || parts.some((part) => mayBeInfinite(part))) return out;
+    // An imaginary zero the Annex G types follow end to end ((−1)·(i·0) is the imaginary −0i) is no
+    // algorithm's or grouping's to move: a real times an imaginary is imaginary, with no promotion.
+    const followedOrRefuse = (): Node => {
+      const followed = followedImagZero(chainTyped(ast, "*"), outZero);
+      return followed !== null ? markFollowedImagZero(followed) : refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+    };
     // (+0+0i)·i is −0+(+0)i (Annex G G.5.1), and (±0i)·(±0i) is −0. A real +0·i is +0i.
     // All fold to the shared +0 leaf, so a complex zero times ±i or another complex zero
     // must not certify that leaf.
@@ -638,7 +675,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
       (taintedZeros >= 1 && parts.some((part) => unitImagFactor(part) !== 0 || lowerImagFactor(part))) ||
       taintedZeros >= 2
     ) {
-      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+      return followedOrRefuse();
     }
     // +0 times positive reals and at most one ±i is +0 in every grouping and algorithm.
     // A marked zero times −i is not: −i is −0 − i, and −0 − (±0) is either zero.
@@ -661,7 +698,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     if (!plain) {
       // Only i − i brought us here: the product can be a shared node, so a fresh leaf is refused.
       if (!anyTainted && !parts.some((part) => nonRealFactor(part))) return refusedLeaf();
-      return refuse(parts.slice(1).reduce((acc, part) => rawMul(acc, part), parts[0] as Node));
+      return followedOrRefuse();
     }
     complexZeros.add(ast);
     if (parts.some((part) => unitImagFactor(part) === -1 || lowerImagFactor(part)) || args.some((arg) => negImagZeros.has(arg))) {
@@ -680,7 +717,12 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // depends on the imaginary zero or on the division algorithm: (−0)/i and 0/(−i).
     // The quotient word printed 0/i as −0, so the +0 leaf is returned here, tagged as −0i.
     const overI = zero(a) === 1 && !tainted[0] && unitImagFactor(b) === 1;
-    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) return refuse(rawDiv(a, b));
+    if (!overI && !(zero(a) === 1 && positiveRealFactor(b))) {
+      const [num, den] = args.map((arg) => (typedOf.get(arg) ?? FREE)) as [Typed, Typed];
+      const followed = followedImagZero(divTyped(num, den), outZero);
+      if (followed !== null) return markFollowedImagZero(followed);
+      return refuse(rawDiv(a, b));
+    }
     complexZeros.add(ast);
     if (overI || negImagZeros.has(args[0] as Ast)) negImagZeros.add(ast);
     return overI ? tZero() : out;

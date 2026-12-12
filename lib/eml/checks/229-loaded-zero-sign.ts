@@ -189,7 +189,8 @@ const rows: readonly Row[] = [
   { source: "atanh(x*(-1))", x: "0", y: "2", typed: "−0", cert: "−0", wrong: "0" },
   { source: "(x*(-1))^2", x: "0", y: "2", typed: "0", cert: "0", wrong: "−0" },
   // The imag sign is the cut. Certifying 0, −4, or 2 drops it.
-  { source: "i*(x*(-1))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "0" },
+  // Typed, it is the imaginary −0i: a real times an imaginary is imaginary (check 265), so the root reads 0 with Im −0.
+  { source: "i*(x*(-1))", x: "0", y: "2", typed: "0", cert: "refused", wrong: "0" },
   { source: "-4+i*(x*(-1))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "−4" },
   { source: "2+i*(x*(-1))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "2" },
   { source: "atan(-4+i*(x*(-1)))", x: "0", y: "2", typed: "refused", cert: "refused", wrong: "2i" },
