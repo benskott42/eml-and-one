@@ -42,10 +42,10 @@
   "text": "0"
  },
  "cos(2)*((i*0)/1)": {
-  "refused": true
+  "text": "0"
  },
  "(0*cos(2))/i": {
-  "refused": true
+  "text": "0"
  },
  "ln(-0)": {
   "text": "−∞ + 3.14159265359i"
@@ -147,7 +147,7 @@
   "text": "5×10^−401"
  },
  "exp(1e-237)-1-1e-237": {
-  "refused": true
+  "text": "5×10^−475"
  },
  "exp(1e-300)-1-1e-300": {
   "text": "0 to 477 digits",
@@ -185,7 +185,7 @@
   "comment": "tools/fuzz/oracle.py at 2,500 digits: about 5e-475, below 10^-237."
  },
  "sqrt(1+10^(-250))-1-10^(-250)/2": {
-  "refused": true
+  "text": "−1.25×10^−501"
  },
  "ln(sin(1e-100)-1e-100)": {
   "text": "−692.567287367442 + 3.14159265359i"

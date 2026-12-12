@@ -202,13 +202,14 @@ const checks: CheckModule[] = [
         ["hypot(1e160,-1)", "1×10^160"],
         // A Gaussian rational: its recorded exact value (check 150). Refused before.
         ["((1+10^(-500))-1)+i/2", "1×10^−500 + 0.5i"],
+        // The 10^(−k) spelling records its decade, so the 960-digit walk certifies it.
+        ["ln(1-10^(-500))", "−1×10^−500"],
       ];
       // Still refused: a term absorbed into a huge value and cancelled with it, a part
       // past the cap, a collapsed logarithm, and a series zero.
       const refused = [
         "(exp(1200)+1)-exp(1200)",
         "exp(800)*0",
-        "ln(1-10^(-500))",
         "ln(1+exp(-1000))",
         "ln(1-exp(-1000))",
         "pi+sqrt(exp(800))-sqrt(exp(800))-pi",
