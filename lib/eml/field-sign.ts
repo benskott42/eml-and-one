@@ -569,7 +569,7 @@ export function wordReadsAxisCut(
   };
   go(root);
   // A field the word holds but the walk never met is a node inside a matched shape: the word
-  // has a constant equal to the field (the 2 in asin(x·1) at x = 2), and which one a template
+  // has a constant equal to the field (the 2 in asin(x*1) at x = 2), and which one a template
   // took as its operand is a matter of how the shape was split.
   for (const f of axis) if (!reached.has(f) && holds(root, new Set([f]))) hidden.value = true;
   return reads;
