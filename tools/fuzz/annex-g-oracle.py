@@ -413,10 +413,8 @@ def v_sqrt(a: Val) -> Val:
         if p_isnan(a.re):
             return R(NAN_P)
         if p_iszero(a.re):
-            if p_signbit(a.re):
-                # Real IEEE sqrt(-0) = -0 vs C99 csqrt(-0+0i) = +0: leave unjudged.
-                raise SkipTruth("sqrt(-0)")
-            return R(Z_POS)
+            # IEEE sqrt(±0) = ±0. csqrt(-0+0i) = +0 only for a complex argument.
+            return R(a.re)
         if a.re.v > 0:
             return R(INF_POS if p_isinf(a.re) else Part(mp.sqrt(a.re.v), False))
         p = prom(a)
@@ -804,6 +802,98 @@ def c_atan(x: Part, y: Part) -> Val:
     return C(th.im, p_neg(th.re))
 
 
+def v_asin(a: Val) -> Val:
+    # G.7: real-typed asin stays real on [-1, 1]. asin(±0) = ±0.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if p_iszero(x):
+            return R(x)
+        if p_isfinite(x) and abs(x.v) <= 1:
+            return R(p_from_mpf(mp.asin(x.v), False))
+        return c_asin(x, Z_POS)
+    p = prom(a)
+    return c_asin(p.re, p.im)
+
+
+def v_acos(a: Val) -> Val:
+    # G.7: real-typed acos stays real on [-1, 1]. acos(1) = +0.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if p_isfinite(x) and abs(x.v) <= 1:
+            if x.v == 1:
+                return R(Z_POS)
+            return R(p_from_mpf(mp.acos(x.v), False))
+        return c_acos(x, Z_POS)
+    p = prom(a)
+    return c_acos(p.re, p.im)
+
+
+def v_atan(a: Val) -> Val:
+    # G.7: real-typed atan is real for every real. atan(±0) = ±0, atan(±inf) = ±pi/2.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if p_iszero(x):
+            return R(x)
+        if p_isinf(x):
+            return R(p_copysign(Part(mp.pi / 2, False), x))
+        return R(p_from_mpf(mp.atan(x.v), False))
+    p = prom(a)
+    return c_atan(p.re, p.im)
+
+
+def v_asinh(a: Val) -> Val:
+    # G.7: real-typed asinh is real for every real, including ±0 and ±inf.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if p_iszero(x) or p_isinf(x):
+            return R(x)
+        return R(p_from_mpf(mp.asinh(x.v), False))
+    p = prom(a)
+    return c_asinh(p.re, p.im)
+
+
+def v_acosh(a: Val) -> Val:
+    # G.7: real-typed acosh stays real for x >= 1. acosh(1) = +0, acosh(+inf) = +inf.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if (p_isfinite(x) and x.v >= 1) or (p_isinf(x) and not p_signbit(x)):
+            if x.v == 1:
+                return R(Z_POS)
+            if p_isinf(x):
+                return R(INF_POS)
+            return R(p_from_mpf(mp.acosh(x.v), False))
+        return c_acosh(x, Z_POS)
+    p = prom(a)
+    return c_acosh(p.re, p.im)
+
+
+def v_atanh(a: Val) -> Val:
+    # G.7: real-typed atanh stays real on [-1, 1]. atanh(±0) = ±0, atanh(±1) = ±inf.
+    if a.t == "R":
+        x = a.re
+        if p_isnan(x):
+            return R(NAN_P)
+        if p_iszero(x):
+            return R(x)
+        if p_isfinite(x) and abs(x.v) <= 1:
+            if abs(x.v) == 1:
+                return R(p_copysign(INF_POS, x))
+            return R(p_from_mpf(mp.atanh(x.v), False))
+        return c_atanh(x, Z_POS)
+    p = prom(a)
+    return c_atanh(p.re, p.im)
+
+
 def v_pow(a: Val, b: Val) -> Val:
     # Fast exact path for small integer exponents (preserves R/I/C types and signed zeros)
     if b.t == "R" and p_isfinite(b.re) and b.re.v == int(b.re.v) and abs(b.re.v) <= 64:
@@ -1055,14 +1145,11 @@ class ExprParser:
             if fn == "tan":
                 return v_tan(a)
             if fn in ("asin", "arcsin"):
-                p = prom(a)
-                return c_asin(p.re, p.im)
+                return v_asin(a)
             if fn in ("acos", "arccos"):
-                p = prom(a)
-                return c_acos(p.re, p.im)
+                return v_acos(a)
             if fn in ("atan", "arctan"):
-                p = prom(a)
-                return c_atan(p.re, p.im)
+                return v_atan(a)
             if fn == "sinh":
                 return v_sinh(a)
             if fn == "cosh":
@@ -1070,14 +1157,11 @@ class ExprParser:
             if fn == "tanh":
                 return v_tanh(a)
             if fn in ("asinh", "arsinh"):
-                p = prom(a)
-                return c_asinh(p.re, p.im)
+                return v_asinh(a)
             if fn in ("acosh", "arcosh"):
-                p = prom(a)
-                return c_acosh(p.re, p.im)
+                return v_acosh(a)
             if fn in ("atanh", "artanh"):
-                p = prom(a)
-                return c_atanh(p.re, p.im)
+                return v_atanh(a)
             if fn in ("sigma", "sigmoid"):
                 return v_div(R(ONE_P), v_add(R(ONE_P), v_exp(v_neg(a))))
             raise SkipTruth(f"unsupported unary function {fn}")
@@ -1560,8 +1644,64 @@ def run_self_test() -> int:
     v = eval_annex_g("asin(2)")
     check("asin(2) direct (+pi/2 + acosh(2)i)", v is not None and abs(v.re.v - mp.pi / 2) < mp.mpf("1e-50") and v.im.v > 0, repr(v))
 
+    v = eval_annex_g("((-0)/asinh(1+10^-16))")
+    check("(-0)/asinh(1+1e-16) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("sqrt(asin(-0))")
+    check("sqrt(asin(-0)) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atan(-0)")
+    check("atan(-0) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("sqrt(atan(-0))")
+    check("sqrt(atan(-0)) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atan(-0+0*i)")
+    check("atan(-0+0i) stays complex -0", v is not None and v.t == "C" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
     v = eval_annex_g("acos(2)")
-    check("acos(2) direct (+0 - acosh(2)i)", v is not None and p_iszero(v.re) and not p_signbit(v.re) and v.im.v < 0, repr(v))
+    check("acos(2) direct (+0 - acosh(2)i)", v is not None and v.t == "C" and p_iszero(v.re) and not p_signbit(v.re) and v.im.v < 0, repr(v))
+
+    v = eval_annex_g("acos(1)")
+    check("acos(1) is real +0", v is not None and v.t == "R" and p_iszero(v.re) and not p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("arccos(1)")
+    check("arccos(1) is real +0", v is not None and v.t == "R" and p_iszero(v.re) and not p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("acos(0.5)")
+    check("acos(0.5) is real", v is not None and v.t == "R" and abs(v.re.v - mp.acos(mp.mpf("0.5"))) < mp.mpf("1e-50"), repr(v))
+
+    v = eval_annex_g("acosh(pi/2)")
+    check("acosh(pi/2) is real", v is not None and v.t == "R" and abs(v.re.v - mp.acosh(mp.pi / 2)) < mp.mpf("1e-50"), repr(v))
+
+    v = eval_annex_g("(((pi/3)/(-inf))/acosh((pi/2)))")
+    check("((pi/3)/(-inf))/acosh(pi/2) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atanh(-0)")
+    check("atanh(-0) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("artanh(-0)")
+    check("artanh(-0) is real -0", v is not None and v.t == "R" and p_iszero(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atanh(1)")
+    check("atanh(1) is real +inf", v is not None and v.t == "R" and p_isinf(v.re) and not p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atanh(-1)")
+    check("atanh(-1) is real -inf", v is not None and v.t == "R" and p_isinf(v.re) and p_signbit(v.re), repr(v))
+
+    v = eval_annex_g("atanh(0.5)")
+    check("atanh(0.5) is real", v is not None and v.t == "R" and abs(v.re.v - mp.atanh(mp.mpf("0.5"))) < mp.mpf("1e-50"), repr(v))
+
+    for name, fn in (
+        ("asin", v_asin),
+        ("acos", v_acos),
+        ("atan", v_atan),
+        ("asinh", v_asinh),
+        ("acosh", v_acosh),
+        ("atanh", v_atanh),
+    ):
+        got = fn(R(NAN_P))
+        check(f"{name}(NaN) is real NaN", got.t == "R" and p_isnan(got.re), repr(got))
 
     v = eval_annex_g("atanh(2)")
     check("atanh(2) direct (atanh(0.5) + pi/2 i)", v is not None and abs(v.re.v - mp.atanh(mp.mpf("0.5"))) < mp.mpf("1e-50") and abs(v.im.v - mp.pi / 2) < mp.mpf("1e-50"), repr(v))
