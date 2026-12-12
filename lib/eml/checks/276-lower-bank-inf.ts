@@ -108,6 +108,16 @@ const checkModule: CheckModule = {
     text("ln(-0-0*i)", literal("ln(-0-0*i)"), lowNeg);
     text("typed ln(x) at -0-0*i", typed("ln(x)", "-0-0*i"), lowNeg);
     text("keys ln(-0-0*i)", keyed(() => unary("ln", binary("sub", push("-0"), binary("mul", push("0"), push("i"))))), lowNeg);
+    // C(−0, −0) has a real part. (−0) − C(−0, −0) is +0, so the log is −∞.
+    // (−0) + C(+0, −0) is +0 − 0i, so the log is −∞ − 0i.
+    const negMinusNeg = "ln((-0)-((-0)-(0*i)))";
+    const negPlusPos = "ln((-0)+((0)-(0*i)))";
+    text(negMinusNeg, literal(negMinusNeg), `${LOW}∞`);
+    text(negPlusPos, literal(negPlusPos), `${LOW}∞ ${LOW} 0i`);
+    const keyNegMinus = () => unary("ln", binary("sub", push("-0"), binary("sub", push("-0"), binary("mul", push("0"), push("i")))));
+    const keyNegPlus = () => unary("ln", binary("add", push("-0"), binary("sub", push("0"), binary("mul", push("0"), push("i")))));
+    text("keys ln((-0)-((-0)-(0*i)))", keyed(keyNegMinus), `${LOW}∞`);
+    text("keys ln((-0)+((0)-(0*i)))", keyed(keyNegPlus), `${LOW}∞ ${LOW} 0i`);
     const loadedNeg = loaded("ln(x)", "-0-0*i");
     for (const [route, got] of [["loaded", loadedNeg.app], ["loaded-wire", loadedNeg.wire]] as const) {
       if (got !== lowNeg && got !== R && got !== "no-word") ctx.fail("FAIL check 276", route, "ln(x) at -0-0*i", got, "want", lowNeg);

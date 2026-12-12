@@ -95,6 +95,18 @@ function trackedImagZero(node: Node): boolean {
   return isComplexZero(node) || isNegImagComplexZero(node) || cutImagOf(node) === -1;
 }
 
+/**
+ * Real-zero sign of C(±0, −0). Pure 0·i is not one of these: its real +0 is the
+ * imaginary type's promotion, not an addend. Null means the real signs are not combined.
+ */
+function realSignOfComplexZero(node: Node): -1 | 1 | null {
+  if (isImagAxisZero(node) || node.type !== "input") return null;
+  const { re, im } = node.value;
+  if (!Object.is(im, -0) || (re !== 0 && !Object.is(re, -0))) return null;
+  if (!isComplexZero(node) && !isNegImagComplexZero(node)) return null;
+  return Object.is(re, -0) ? -1 : 1;
+}
+
 /** Imaginary-zero sign of a complex zero: −1 for Im −0, +1 for Im +0. A real zero is null. */
 function complexImagSign(node: Node): -1 | 1 | null {
   const inputImag = node.type === "input" && (node.value.re === 0 || Object.is(node.value.re, -0)) && (node.value.im === 0 || Object.is(node.value.im, -0));
@@ -1068,7 +1080,15 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
       const z = certifiedZeroSign(real);
       const iz = complexImagSign(imag);
       if (z === null || iz === null) return null;
-      return signedComplexZero(z === -1, minus ? iz === 1 : iz === -1);
+      // Pure 0·i keeps the other operand's real sign. C(±0, −0) has a real part,
+      // and IEEE addition is −0 only when both real zeros are −0.
+      const imagReal = realSignOfComplexZero(imag);
+      let reNeg = z === -1;
+      if (imagReal !== null) {
+        const sign = minus ? (imagReal === 1 ? -1 : 1) : imagReal;
+        reNeg = z === -1 && sign === -1;
+      }
+      return signedComplexZero(reNeg, minus ? iz === 1 : iz === -1);
     };
     const gluedZero = glueImagZero(a, b, sub) ?? (!sub ? glueImagZero(b, a, false) : null);
     if (gluedZero) return gluedZero;
