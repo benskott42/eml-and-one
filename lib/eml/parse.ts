@@ -68,6 +68,11 @@ import {
   noteAxisReal,
   ownCopy,
   realInfinitySign,
+  realInfinityImag,
+  signedComplexZero,
+  certifiedInfQuotient,
+  isImagAxisZero,
+  hasExplicitImagZero,
   noteParsedRealSign,
   refusedForSign,
   signStamped,
@@ -631,7 +636,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // a verified finite the Annex G types follow, the product is the imaginary zero those types give.
     if (
       ast.k === "*" &&
-      parts.every((part) => !isUnverified(part) && !isExactUnsure(part) && !dependsOnUnverified(part) && !mayBeInfinite(part)) &&
+      parts.every((part) => !isUnverified(part) && !isExactUnsure(part) && !dependsOnUnverified(part) && !mayBeInfinite(part) && realInfinitySign(part) === null && recordedDirection(part) === null) &&
       parts.some((part) => certifiedZeroSign(part) !== null)
     ) {
       const followed = followedImagZero(chainTyped(ast, "*"), true);
@@ -647,6 +652,7 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   const zero = (node: Node) => certifiedZeroSign(node);
   const outZero = zero(out) !== null;
+  if (isImagAxisZero(out)) return out;
   // The raw word can hand back a leaf shared by value, or an operand a stack row
   // still holds. The refusal goes on a copy, so it stays with this result.
   const refuse = (node: Node) => {
@@ -754,7 +760,15 @@ function guardComplexZero(ast: Ast, out: Node): Node {
   }
   // ln(+0 ± 0i) is −∞ ± 0i either way; ln(−0 ± 0i) is −∞ ± πi.
   const lnOfPlusZero = (ast.k === "call" && (ast.name === "ln" || ast.name === "log") && parts.length === 1 && zero(parts[0] as Node) === 1);
-  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero) return refuse(rawMul(ONE, out));
+  // ln(−0 − 0i) is −∞ − πi. The argument is a signed input, not an untracked zero.
+  const arg0 = parts[0];
+  const signedLn =
+    ast.k === "call" &&
+    (ast.name === "ln" || ast.name === "log") &&
+    arg0?.type === "input" &&
+    (arg0.value.re === 0 || Object.is(arg0.value.re, -0)) &&
+    (arg0.value.im === 0 || Object.is(arg0.value.im, -0));
+  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero && !signedLn) return refuse(rawMul(ONE, out));
   if (outZero) {
     complexZeros.add(ast);
     if (
@@ -797,6 +811,7 @@ const sqrtOfInfinity = new WeakSet<Node>();
  * the same either way, so it is refused rather than shown as 0.
  */
 function unfollowedZero(t: Typed, node: Node, denominator?: Typed, sqrtRead = false): boolean {
+  if (certifiedInfQuotient(node) || isImagAxisZero(node)) return false;
   if (t.t === "free") return false;
   // A denominator whose real part is a signed infinity: the zero's parts follow it, as the typed 1/ln(0 · i) does.
   if (denominator?.t === "C" && (denominator.re === "neg" || denominator.re === "pos") && t.t === "C") return false;
@@ -813,6 +828,7 @@ function unfollowedZero(t: Typed, node: Node, denominator?: Typed, sqrtRead = fa
  * both, so it is refused. A nonzero value built on such a zero has no sign to read, and stays.
  */
 function refusedUnfollowedZero(t: Typed, node: Node): Node | null {
+  if (certifiedInfQuotient(node) || isImagAxisZero(node)) return null;
   if (!unfollowedInfinityQuotient || isUnverified(node) || isExactUnsure(node)) return null;
   if (t.t === "C" && !unfollowedPart(t.re) && !unfollowedPart(t.im)) return null;
   if (t.t !== "C" && t.t !== "free") return null;
@@ -885,7 +901,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // A zero sign the guard refused is not one a copied word can read.
   if (isUnverified(kept) && !isUnverified(taken)) refusedForSign(kept);
   // An infinite row with a −0 imaginary part (ln(0) − 0·i) has no node of its own to hold that type: refused.
-  if (infParts.has(ast) && typed.t === "C" && typed.im === "-0" && typed.re !== "pos" && mayBeInfinite(kept) && !isUnverified(kept)) return refusedLeaf();
+  if (infParts.has(ast) && typed.t === "C" && typed.im === "-0" && typed.re !== "pos" && mayBeInfinite(kept) && !isUnverified(kept) && realInfinitySign(kept) === null) return refusedLeaf();
   if ((name === "div" || name === "inv") && args.some((x) => mayBeInfinite(x)) && unfollowedZero(typed, kept, name === "div" ? typedOf.get(second) : undefined, sqrtOfInfinity.has(args[1] as Node))) return refusedLeaf();
   // A row's type is read from its operands' rows, which keep less than the parser's own: a −0 real
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
@@ -1322,7 +1338,14 @@ function infiniteLeaf(node: Node): { typed: Typed; parts: { re: boolean; im: boo
   if (isUnverified(node) || isExactUnsure(node)) return null;
   // An ln row is left alone: ln(−i·0) is not ln(+0), and a row cannot say which zero it was made from.
   const pole = factsOf(node).builtFrom?.lnArg ? null : realInfinitySign(node);
-  if (pole !== null) return { typed: { t: "R", re: pole === 1 ? "pos" : "neg" }, parts: { re: true, im: false } };
+  if (pole !== null) {
+    // C(±∞, ±0) is not the real infinity. 1/(−∞ + 0i) and 1/(−∞) differ.
+    if (hasExplicitImagZero(node) && node.type === "input") {
+      const imNeg = Object.is(node.value.im, -0);
+      return { typed: { t: "C", re: pole === 1 ? "pos" : "neg", im: imNeg ? "-0" : "+0" }, parts: { re: true, im: false } };
+    }
+    return { typed: { t: "R", re: pole === 1 ? "pos" : "neg" }, parts: { re: true, im: false } };
+  }
   const dir = recordedDirection(node);
   if (dir) {
     const quarter = ((dir.quarter % 4) + 4) % 4;
@@ -1419,6 +1442,14 @@ function infiniteTyped(ast: Ast, node: Node): Typed | null {
       const zero = (s: PartSign): PartSign => ((s === "neg") !== negativeDen ? "-0" : "+0");
       return refineTyped({ t: "C", re: zero(num.re), im: zero(num.im) }, node);
     }
+    // z / I(v) = (b/v) + i(−a/v). Both parts are signed zeros when a and b are finite and signed.
+    if (num.t === "C" && finiteSigned(num.re) && finiteSigned(num.im) && !p.re && den.t === "I" && negativeDen !== null) {
+      zeroOverInfinity = true;
+      const vNeg = negativeDen;
+      const reZ: PartSign = (num.im === "neg") !== vNeg ? "-0" : "+0";
+      const imZ: PartSign = (num.re === "neg") !== vNeg ? "+0" : "-0";
+      return refineTyped({ t: "C", re: reZ, im: imZ }, node);
+    }
     if (num.t === "C" && (finiteSigned(num.re) || finiteSigned(num.im))) {
       zeroOverInfinity = true;
       unfollowedInfinityQuotient = true;
@@ -1472,7 +1503,12 @@ function typedHere(ast: Ast, node: Node): Typed {
     const carries = (a: Ast): boolean => zeroPartInfinity.has(a) || (zeroPart(a) && signedReal(a) && infiniteFactor(a));
     const product = ast.k === "*" || (ast.k === "bin" && (ast.name === "/" || ast.name === "^"));
     const distinct = kids.some((z, k) => zeroPart(z) && kids.some((f, j) => j !== k && infiniteFactor(f)));
-    if (product && (kids.some(carries) || distinct)) infiniteTimesZeroPart = true;
+    if (product && (kids.some(carries) || distinct)) {
+      // Dividing by C(±∞, ±0) is the quotient. The flag is for a zero part times an infinity.
+      const dividing = ast.k === "bin" && ast.name === "/";
+      const num = dividing ? ast.args[0] : undefined;
+      if (!(dividing && num && !carries(num) && !distinct)) infiniteTimesZeroPart = true;
+    }
     if (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor))) zeroPartInfinity.add(ast);
   }
   if (isUnverified(node) || isExactUnsure(node)) return FREE;
@@ -1648,6 +1684,12 @@ function lowerBankArgument(t: Typed | undefined, node: Node): Node {
   // stamp is on a fresh node that only this ln, sqrt or power reads.
   // A positive real part is off the cut of ln, sqrt and a power, whatever the zero.
   if (t.re === "pos") return node;
+  // A signed complex zero already carries both signs. Stamping the lower bank
+  // hides them and refuses ln(−0 − 0i).
+  if ((t.re === "+0" || t.re === "-0") && t.im === "-0" && node.type === "input") return node;
+  // A real infinity already carries its imaginary zero on the input. Stamping the
+  // lower bank would hide that sign and refuse the infinite magnitude.
+  if (t.im === "-0" && realInfinitySign(node) !== null) return node;
   // A followed −0 is read from below the cut, and the library answers there.
   if (t.im === "-0") return noteLowerBank(node);
   if (cutImagOf(node) === -1) return node;
@@ -1703,7 +1745,8 @@ export function compileField(source: string): Node {
   // A bank-built value is not followed into a loaded word, which reads cuts in gates (sqrt(−4−0i) + 1, then (x−1)²).
   if (readsBankBuilt(node)) return refusedLeaf();
   // A zero from a quotient by ∞ with a −0 part (1/(i·∞)): the word's gates read +0 there.
-  if (t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0") && (zeroOverInfinity || mayBeInfinite(node)) && !isComplexZero(node)) return refusedLeaf();
+  // An infinity that itself has a −0 part (−∞ − 0i) is not that zero.
+  if (t.t !== "free" && (reOf(t) === "-0" || imOf(t) === "-0") && (zeroOverInfinity || mayBeInfinite(node)) && !isComplexZero(node) && realInfinitySign(node) === null) return refusedLeaf();
   const field = stampLeaving(t, node);
   if (t.t === "C" && t.re === "-0") markNegRealField(field);
   return field;
@@ -1736,6 +1779,20 @@ export function refusedKey(): Node {
 /** The node each folded subexpression produced, for the parent's complex-zero guard. */
 const foldedNodes = new WeakMap<Ast, Node>();
 
+/**
+ * A real ±∞ or a real ±0 beside an imaginary zero (0·i). The zero folds to the
+ * shared real 0, which drops Im −0. The type still has it: −∞ − 0i, +0 − 0i.
+ */
+function imagZeroOnto(leftAst: Ast, rightAst: Ast, left: Node, right: Node, sub: boolean): Node | null {
+  const lt = typedOf.get(leftAst);
+  const rt = typedOf.get(rightAst);
+  if (!lt || !rt || rt.t !== "I" || (rt.im !== "+0" && rt.im !== "-0")) return null;
+  const imNeg = sub ? rt.im === "+0" : rt.im === "-0";
+  if (realInfinitySign(left) !== null) return realInfinityImag(left, imNeg);
+  if (lt.t === "R" && (lt.re === "+0" || lt.re === "-0")) return signedComplexZero(lt.re === "-0", imNeg);
+  return null;
+}
+
 function foldAstBuild(ast: Ast): Node {
   if (ast.k === "n") return ast.node;
   // Flattening would split (a+b)+(-(a+b)) into a, b, and -(a+b), so the identical nodes never meet.
@@ -1759,6 +1816,10 @@ function foldAstBuild(ast: Ast): Node {
       } else flat.push(item);
     }
     const parts = flat.map(foldAst);
+    if (ast.k === "+" && flat.length === 2 && parts[0] && parts[1] && flat[0] && flat[1]) {
+      const glued = imagZeroOnto(flat[0], flat[1], parts[0], parts[1], false) ?? imagZeroOnto(flat[1], flat[0], parts[1], parts[0], false);
+      if (glued) return refuseFrom(parts, glued);
+    }
     return refuseFrom(parts, ast.k === "*" ? productOf(parts) : balanced("+", parts));
   }
   if (ast.k === "pre") {
@@ -1787,7 +1848,10 @@ function foldAstBuild(ast: Ast): Node {
   const left = foldAst(ast.args[0]);
   const right = foldAst(ast.args[1]);
   const pair = [left, right];
-  if (ast.name === "-") return refuseFrom(pair, userSub(left, right));
+  if (ast.name === "-") {
+    const glued = imagZeroOnto(ast.args[0], ast.args[1], left, right, true);
+    return refuseFrom(pair, glued ?? userSub(left, right));
+  }
   if (ast.name === "/") {
     noteNumeratorSign(ast.args[0], left, right);
     return refuseFrom(pair, tDiv(left, right));

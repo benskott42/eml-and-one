@@ -1,0 +1,203 @@
+import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
+import { readScalar } from "../../../components/keyTables";
+import { compileSubmission } from "../../../components/submitTurn";
+import { ballExactReport } from "../ball-report";
+import { variableRpnFromNode } from "../export";
+import { isolateCircuit, nodeFromRpn, type Node, V } from "../node";
+import { compileExpression } from "../parse";
+import { reportText, type ExactReport } from "../report";
+import { reportUnpacked } from "../packed-eval";
+import { packCircuit } from "../wire";
+import type { CheckModule } from "./_types";
+
+/**
+ * Track 9: Annex G lower-bank infinities and i·∞ quotients.
+ * clog(−∞ − 0i) = +∞ − πi, csqrt(−∞ − 0i) = +0 − ∞i, and a complex zero over a
+ * real zero ((0 − (−i))/0) is C(NaN, +∞) and must be refused, never ∞i.
+ */
+function cert(report: ExactReport): string {
+  return report.unverified ? "refused" : reportText(report).replace(/​/g, "");
+}
+
+function pair(node: Node): { app: ExactReport; wire: ExactReport } {
+  const packed = packCircuit(node);
+  return {
+    app: ballExactReport(node, {}, { maxNodes: 120_000 }),
+    wire: reportUnpacked(packed.tokens, packed.root, 120_000).report,
+  };
+}
+
+function literal(source: string): { app: ExactReport; wire: ExactReport } {
+  return pair(compileExpression(source, {}));
+}
+
+function typed(source: string, x: string): { app: ExactReport; wire: ExactReport } {
+  return pair(compileSubmission(source, x, "2", "3").node);
+}
+
+function loaded(source: string, x: string): { app: string; wire: string } {
+  const rpn = variableRpnFromNode(compileExpression(source, { x: V("x") }), 100_000);
+  if (rpn === null) return { app: "no-word", wire: "no-word" };
+  const tokens = Array.isArray(rpn) ? rpn : rpn.split("");
+  const item = entry(nodeFromRpn(tokens), tokens.join(""), "exact", {}, { x: readScalar(x, "x") });
+  const got = pair(item.target ?? item.node);
+  return { app: cert(got.app), wire: cert(got.wire) };
+}
+
+const push = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+const unary = (name: string, a: Entry): Entry => {
+  const p = pressUnary(name, a);
+  return entry(p.node, name, "exact", a.bound, a.boundNodes, a.skipAgreement, p.target);
+};
+const binary = (name: string, a: Entry, b: Entry): Entry => {
+  const p = pressBinary(name, a, b);
+  return entry(p.node, name, "exact", p.bound, p.boundNodes, p.skipAgreement, p.target);
+};
+const keyed = (build: () => Entry): { app: ExactReport; wire: ExactReport } => {
+  const item = isolateCircuit(build);
+  return pair(item.target ?? item.node);
+};
+
+const R = "refused";
+const LOW = "−";
+const PI = "3.14159265359";
+const HALF = "1.570796326795";
+const THREE_Q = "2.356194490192";
+const QUARTER = "0.785398163397";
+
+function partText(report: ExactReport): string {
+  const parts = report.parts;
+  if (!parts || parts.re.kind === "bound" || parts.im.kind === "bound") return "";
+  return `${parts.re.text}+${parts.im.text}`;
+}
+
+const checkModule: CheckModule = {
+  id: 276,
+  weight: 2500,
+  run(ctx) {
+    const text = (label: string, got: { app: ExactReport; wire: ExactReport }, want: string) => {
+      const app = cert(got.app);
+      const wire = cert(got.wire);
+      if (app !== want) ctx.fail("FAIL check 276", label, "app", app, "want", want);
+      if (wire !== want) ctx.fail("FAIL check 276", label, "wire", wire, "want", want);
+    };
+    const parts = (label: string, got: { app: ExactReport; wire: ExactReport }, re: string, im: string) => {
+      for (const [route, report] of [["app", got.app], ["wire", got.wire]] as const) {
+        if (report.unverified) ctx.fail("FAIL check 276", label, route, "refused", report.ballReason ?? "");
+        const gotParts = partText(report);
+        if (gotParts !== `${re}+${im}`) ctx.fail("FAIL check 276", label, route, "parts", gotParts, "want", `${re}+${im}`);
+      }
+    };
+    const refuse = (label: string, got: { app: string; wire: string }) => {
+      if (got.app !== R) ctx.fail("FAIL check 276", label, "app", got.app, "want", R);
+      if (got.wire !== R) ctx.fail("FAIL check 276", label, "wire", got.wire, "want", R);
+    };
+
+    // AC-LB1. clog, lower bank of a negative infinity and of a negative zero.
+    text("ln(-inf-0*i)", literal("ln(-inf-0*i)"), `∞ ${LOW} ${PI}i`);
+    text("ln(-inf+0*i)", literal("ln(-inf+0*i)"), `∞ + ${PI}i`);
+    text("ln(inf-0*i)", literal("ln(inf-0*i)"), `∞ ${LOW} 0i`);
+    parts("ln(inf-0*i) parts", literal("ln(inf-0*i)"), "∞", `${LOW}0`);
+    text("ln(0-0*i)", literal("ln(0-0*i)"), `${LOW}∞ ${LOW} 0i`);
+    parts("ln(0-0*i) parts", literal("ln(0-0*i)"), `${LOW}∞`, `${LOW}0`);
+    text("ln(-0-0*i)", literal("ln(-0-0*i)"), `${LOW}∞ ${LOW} ${PI}i`);
+    text("ln(-inf-2*i)", literal("ln(-inf-2*i)"), `∞ ${LOW} ${PI}i`);
+    text("ln(-inf+2*i)", literal("ln(-inf+2*i)"), `∞ + ${PI}i`);
+    text("ln(3+inf*i)", literal("ln(3+inf*i)"), `∞ + ${HALF}i`);
+    text("ln(3-inf*i)", literal("ln(3-inf*i)"), `∞ ${LOW} ${HALF}i`);
+    text("ln(-inf+inf*i)", literal("ln(-inf+inf*i)"), `∞ + ${THREE_Q}i`);
+    text("ln(inf-inf*i)", literal("ln(inf-inf*i)"), `∞ ${LOW} ${QUARTER}i`);
+    text("typed ln(x) at -inf-0*i", typed("ln(x)", "-inf-0*i"), `∞ ${LOW} ${PI}i`);
+    text("keys ln(-inf-0*i)", keyed(() => unary("ln", binary("sub", push("-inf"), binary("mul", push("0"), push("i"))))), `∞ ${LOW} ${PI}i`);
+
+    // AC-LB2. csqrt.
+    text("sqrt(-inf-0*i)", literal("sqrt(-inf-0*i)"), `${LOW}∞i`);
+    text("sqrt(-inf+0*i)", literal("sqrt(-inf+0*i)"), "∞i");
+    text("sqrt(inf-0*i)", literal("sqrt(inf-0*i)"), `∞ ${LOW} 0i`);
+    parts("sqrt(inf-0*i) parts", literal("sqrt(inf-0*i)"), "∞", `${LOW}0`);
+    text("sqrt(-inf-2*i)", literal("sqrt(-inf-2*i)"), `${LOW}∞i`);
+    text("sqrt(3+inf*i)", literal("sqrt(3+inf*i)"), "∞ + ∞i");
+    text("sqrt(3-inf*i)", literal("sqrt(3-inf*i)"), `∞ ${LOW} ∞i`);
+    text("typed sqrt(x) at -inf-0*i", typed("sqrt(x)", "-inf-0*i"), `${LOW}∞i`);
+
+    // AC-LB3. i·∞ quotients. Real +0 with imaginary −0 prints 0 − 0i, never a real −0.
+    text("1/(i*inf)", literal("1/(i*inf)"), `0 ${LOW} 0i`);
+    parts("1/(i*inf) parts", literal("1/(i*inf)"), "0", `${LOW}0`);
+    text("1/(i*(-inf))", literal("1/(i*(-inf))"), "0");
+    parts("1/(i*(-inf)) parts", literal("1/(i*(-inf))"), "0", "0");
+    text("sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), `${LOW}2i`);
+    text("sqrt(1/(i*(-inf))-4)", literal("sqrt(1/(i*(-inf))-4)"), "2i");
+    text("typed sqrt(x-4) at 1/(i*inf)", typed("sqrt(x-4)", "1/(i*inf)"), `${LOW}2i`);
+    const loadedSqrt = loaded("sqrt(x-4)", "1/(i*inf)");
+    if (loadedSqrt.app !== `${LOW}2i` && loadedSqrt.app !== R && loadedSqrt.app !== "no-word") {
+      ctx.fail("FAIL check 276", "loaded sqrt(x-4)", loadedSqrt.app);
+    }
+    if (loadedSqrt.wire !== `${LOW}2i` && loadedSqrt.wire !== R && loadedSqrt.wire !== "no-word") {
+      ctx.fail("FAIL check 276", "loaded sqrt(x-4) wire", loadedSqrt.wire);
+    }
+    parts("(2+3*i)/(i*inf)", literal("(2+3*i)/(i*inf)"), "0", `${LOW}0`);
+    parts("(2+3*i)/(i*(-inf))", literal("(2+3*i)/(i*(-inf))"), `${LOW}0`, "0");
+    text("(i*inf)+(-inf)", literal("(i*inf)+(-inf)"), `${LOW}∞ + ∞i`);
+    text("inf-(i*inf)", literal("inf-(i*inf)"), `∞ ${LOW} ∞i`);
+    text("(i*inf)-inf", literal("(i*inf)-inf"), `${LOW}∞ + ∞i`);
+
+    // AC-LB4. Division by an infinity. Text collapses ±0 ± 0i, so the parts are the pin.
+    parts("1/(-inf+0*i)", literal("1/(-inf+0*i)"), `${LOW}0`, `${LOW}0`);
+    parts("1/(-inf-0*i)", literal("1/(-inf-0*i)"), `${LOW}0`, "0");
+    parts("1/(0+inf*i)", literal("1/(0+inf*i)"), "0", `${LOW}0`);
+    parts("1/(-0-inf*i)", literal("1/(-0-inf*i)"), `${LOW}0`, "0");
+    parts("1/ln(-0)", literal("1/ln(-0)"), `${LOW}0`, `${LOW}0`);
+    parts("((0.1)^i)/ln(-0)", literal("((0.1)^i)/ln(-0)"), "0", "0");
+    parts("(i+pi/6)/ln(0)", literal("(i+pi/6)/ln(0)"), `${LOW}0`, `${LOW}0`);
+    parts("1/(-inf) stays real", literal("1/(-inf)"), `${LOW}0`, "0");
+
+    // A pure imaginary over 0 is still an imaginary infinity. 0 − (−i) is not pure.
+    text("i/0", literal("i/0"), "∞i");
+    text("(-i)/0", literal("(-i)/0"), `${LOW}∞i`);
+    text("(0+i)/0", literal("(0+i)/0"), "∞i");
+    text("(1+i)/0", literal("(1+i)/0"), "∞ + ∞i");
+    text("ln(-0)", literal("ln(-0)"), `${LOW}∞ + ${PI}i`);
+    text("ln(-inf)", literal("ln(-inf)"), `∞ + ${PI}i`);
+    text("sqrt(-4)", literal("sqrt(-4)"), "2i");
+    text("sqrt(-4-0*i)", literal("sqrt(-4-0*i)"), `${LOW}2i`);
+    text("ln(-1)", literal("ln(-1)"), `${PI}i`);
+
+    // AC-LB6 and the post-#253 add-on. Must refuse, never a certificate.
+    const mustRefuse = [
+      "(i*inf)*0",
+      "0*(i*inf)",
+      "inf-inf",
+      "inf/inf",
+      "0*inf",
+      "inf*0",
+      "(i*inf)-(i*inf)",
+      "(i*inf)/(i*inf)",
+      "inf/(i*inf)",
+      "ln(0)/ln(0)",
+      "ln(0)-ln(0)",
+      "(inf+i)/(inf+i)",
+      "1/(ln(-0)-ln(-0))",
+      "1/(0*(1+i))",
+      "1/(i-i)",
+      "1/(0*i)",
+      "1/(-0*i)",
+      "(((0)-(-i))/(0))",
+      "0/0",
+    ];
+    for (const source of mustRefuse) {
+      text(source, literal(source), R);
+      text(`typed ${source}`, typed(source, "0"), R);
+    }
+    refuse("loaded (((x)-(-i))/(0))", loaded("(((x)-(-i))/(0))", "0"));
+    refuse("loaded (i*x)*0", loaded("(i*x)*0", "inf"));
+    text(
+      "keys (((0)-(-i))/0",
+      keyed(() => binary("div", binary("sub", push("0"), unary("minus", push("i"))), push("0"))),
+      R,
+    );
+    text("keys (i*inf)*0", keyed(() => binary("mul", binary("mul", push("i"), push("inf")), push("0"))), R);
+  },
+};
+
+export default checkModule;

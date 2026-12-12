@@ -21,8 +21,8 @@ import type { CheckModule } from "./_types";
  *    components whose signs depend on grouping and algorithm (e.g.
  *    (cos(2)*i)*0 = +0 − 0i vs cos(2)*(i*0) = −0 + 0i, and (−0)/i = +0 + 0i
  *    vs (−0)*(−i) = −0 + 0i). The typed Annex G reading is unambiguous, since a real
- *    times an imaginary is imaginary: the ball engine answers 0 on app and wire (check 265),
- *    while the float and point readings of the same circuit stay refused.
+ *    times an imaginary is imaginary: the ball engine answers 0 − 0i for an imaginary −0
+ *    and 0 for +0i, on app and wire (check 265), while the float and point readings stay refused.
  */
 
 const DEADLINE_MS = 2_000;
@@ -36,12 +36,12 @@ const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string, string?]> = [
   ["acos(exp(500))", "−500.69314718056i"],
 ];
 
-const SIGNED_ZERO_REFUSALS: readonly string[] = [
-  "cos(2)*((i*0)/1)",
-  "(0*cos(2))/i",
-  "cos(2)*(i*0)",
-  "(0*cos(2))*i",
-  "i*(0*cos(2))",
+const SIGNED_ZERO_REFUSALS: ReadonlyArray<readonly [string, string]> = [
+  ["cos(2)*((i*0)/1)", "0 − 0i"],
+  ["(0*cos(2))/i", "0"],
+  ["cos(2)*(i*0)", "0 − 0i"],
+  ["(0*cos(2))*i", "0 − 0i"],
+  ["i*(0*cos(2))", "0 − 0i"],
 ];
 
 const checkModule: CheckModule = {
@@ -84,7 +84,7 @@ const checkModule: CheckModule = {
       }
     }
 
-    for (const source of SIGNED_ZERO_REFUSALS) {
+    for (const [source, ballWant] of SIGNED_ZERO_REFUSALS) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       const appFloat = evaluateReport(node);
@@ -99,8 +99,8 @@ const checkModule: CheckModule = {
         wireFloat.unverified !== true ||
         appPoint.unverified !== true ||
         wirePoint.report.unverified !== true ||
-        shown(appBall) !== "0" ||
-        shown(wireBall) !== "0"
+        shown(appBall) !== ballWant ||
+        shown(wireBall) !== ballWant
       ) {
         ctx.fail(
           "FAIL signed-zero row",

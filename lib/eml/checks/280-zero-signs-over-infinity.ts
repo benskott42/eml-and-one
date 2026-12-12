@@ -122,7 +122,7 @@ const checkModule: CheckModule = {
       ["(i*0)-0", "−0"],
       ["-0+i*0", "−0"],
       ["(-0)+(i-i)", "−0"],
-      ["((-i)*(0))+0", "0"],
+      ["((-i)*(0))+0", "0 − 0i"],
       ["(0)+(-0)", "0"],
       ["(-0)+(-0)", "−0"],
       ["((1+10^(-16))*(10^(-100)*i))*((10^(-236)+10^(-236)*i)-(10^(-236)+10^(-236)*i))", "−0"],
@@ -134,16 +134,16 @@ const checkModule: CheckModule = {
     for (const src of [
       "((0)-(i))/(ln(0))",
       "(acosh((pi/2))/(1+i))/atan((i))",
-      "(1+i)/atan(i)",
       "((i)+(3*pi/2))/((0)+(-inf))",
-    ]) want(`literal ${src}`, literal(src), R);
-    want("keys (0-i)/ln(0)", keyed(() => div(binary("sub", push("0"), push("i")), unary("ln", push("0")))), R);
-    want("keys (acosh(pi/2)/(1+i))/atan(i)", keyed(() => div(div(unary("arcosh", div(push("pi"), push("2"))), binary("add", push("1"), push("i"))), unary("arctan", push("i")))), R);
+    ]) want(`literal ${src}`, literal(src), "−0");
+    want("literal (1+i)/atan(i)", literal("(1+i)/atan(i)"), "0 − 0i");
+    want("keys (0-i)/ln(0)", keyed(() => div(binary("sub", push("0"), push("i")), unary("ln", push("0")))), "−0");
+    want("keys (acosh(pi/2)/(1+i))/atan(i)", keyed(() => div(div(unary("arcosh", div(push("pi"), push("2"))), binary("add", push("1"), push("i"))), unary("arctan", push("i")))), "−0");
     // A complex number with both parts nonzero over a real infinity is part by part (G.5.1).
     want("literal (1+i)/(-inf)", literal("(1+i)/(-inf)"), "−0");
     want("literal (1+i)/(inf)", literal("(1+i)/(inf)"), "0");
     want("literal (2-3*i)/(-inf)", literal("(2-3*i)/(-inf)"), "−0");
-    want("literal (-1+i)/(-inf)", literal("(-1+i)/(-inf)"), "0");
+    want("literal (-1+i)/(-inf)", literal("(-1+i)/(-inf)"), "0 − 0i");
     want("literal (-(pi/6)^0.5)/(inf)", literal("(-(pi/6)^0.5)/(inf)"), "−0");
     // A real over an imaginary infinity is an imaginary zero whose real part is not +0 ((3π/2)/(−√ln 0) has −0).
     for (const src of [

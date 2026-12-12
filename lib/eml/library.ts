@@ -51,7 +51,8 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -87,6 +88,61 @@ onCircuitIsolate(() => {
 
 function imagZero(v: { re: number; im: number }): boolean {
   return v.im === 0 || Object.is(v.im, -0);
+}
+
+/** Imaginary-zero sign of a complex zero: −1 for Im −0, +1 for Im +0. A real zero is null. */
+function complexImagSign(node: Node): -1 | 1 | null {
+  const inputImag = node.type === "input" && (node.value.re === 0 || Object.is(node.value.re, -0)) && (node.value.im === 0 || Object.is(node.value.im, -0));
+  if (!isComplexZero(node) && !inputImag && cutImagOf(node) !== -1) return null;
+  if (isNegImagComplexZero(node) || (node.type === "input" && Object.is(node.value.im, -0)) || cutImagOf(node) === -1) return -1;
+  if (isComplexZero(node) || inputImag) return 1;
+  return null;
+}
+
+/** A real infinity written with an explicit imaginary zero, including +0 (C(±∞, +0) is not R(±∞)). */
+const explicitImagOnInf = new WeakSet<Node>();
+
+/** True when this real infinity was written with an explicit imaginary zero. */
+export function hasExplicitImagZero(node: Node): boolean {
+  return explicitImagOnInf.has(node);
+}
+
+/** A real ±∞ carrying an explicit imaginary zero. Im +0 stays complex for quotients. */
+export function realInfinityImag(node: Node, imNeg: boolean): Node {
+  const sign = realInfinitySign(node);
+  if (sign === null) return node;
+  const leaf = freshInput({ re: sign < 0 ? -Infinity : Infinity, im: imNeg ? -0 : 0 }, sign < 0 ? "-inf" : "inf");
+  explicitImagOnInf.add(leaf);
+  return noteNonfinite(leaf, sign);
+}
+
+/**
+ * A pure imaginary zero I(±0). Negation and scaling flip only the imaginary sign,
+ * and a reciprocal stays off the real axis. A complex input of the same value
+ * would negate the real +0 and turn 1/I(±0) into a real infinity.
+ */
+const imagAxisZeros = new WeakSet<Node>();
+
+export function isImagAxisZero(node: Node): boolean {
+  return imagAxisZeros.has(node);
+}
+
+function imagAxisZero(imNeg: boolean): Node {
+  const leaf = freshInput({ re: 0, im: imNeg ? -0 : 0 }, imNeg ? "-0" : "0");
+  markComplexZero(leaf);
+  if (imNeg) markNegImagComplexZero(leaf);
+  imagAxisZeros.add(leaf);
+  return leaf;
+}
+
+/** Exact complex zero with both signs. Im −0 is marked so a later cut reads the lower bank. */
+export function signedComplexZero(reNeg: boolean, imNeg: boolean): Node {
+  if (!imNeg && reNeg) return negativeZero();
+  if (!imNeg && !reNeg) return tZero();
+  const leaf = freshInput({ re: reNeg ? -0 : 0, im: -0 }, reNeg ? "-0" : "0");
+  markComplexZero(leaf);
+  markNegImagComplexZero(leaf);
+  return leaf;
 }
 
 /** The recorded multiple of π on the real axis (q·π), or null. See facts.ts. */
@@ -209,7 +265,12 @@ function expGates(t: Node): Node {
     return node;
   }
   if (known && Number.isFinite(known.re) && known.re > 709 && Math.abs(known.im) < 1e-6) return noteOverflow(node);
-  if (isNonfiniteNode(t) && !(known && known.re < 0)) return noteNonfinite(node, 1);
+  // A real +∞. A finite nonzero angle is not that pole: exp(+∞ − iπ) = −∞,
+  // and stamping +∞ certified exp(−ln(−0)) + 0 as +∞.
+  if (isNonfiniteNode(t) && !(known && known.re < 0)) {
+    if (known && Number.isFinite(known.im) && !imagZero(known)) return node;
+    return noteNonfinite(node, 1);
+  }
   return node;
 }
 
@@ -309,7 +370,7 @@ export function tLn(t: Node): Node {
   // A +0 carrying the complex-zero mark is a copy of the 0 circuit (parse.ts
   // keepComplexZero), and ln of the copy is not the −∞ program: a stack row's
   // ln(i·0) had no pole sign, and 1/ln(i·0) printed 0 for −0.
-  if (isComplexZero(t) && certifiedZeroSign(t) === 1) return tLn(tZero());
+  if (isComplexZero(t) && certifiedZeroSign(t) === 1 && !(t.type === "input" && Object.is(t.value.im, -0))) return tLn(tZero());
   // exp(−∞) is +0 (exp(−∞ + 0i) = +0 + 0i), so its ln is ln(+0) with the pole sign
   // 1/ln(e^(−∞)) needs: it is −0, and the bare quotient read +0 for the sign it never saw.
   const expArg = factsOf(t).builtFrom?.expArg;
@@ -330,7 +391,35 @@ function isKnownZero(t: Node): boolean {
   return !!kv && kv.re === 0 && kv.im === 0 && !isComplexZero(t) && !unsignedZeros.has(t);
 }
 
+/** ln(−∞) − 2πi = +∞ − πi. The ln word of a negative infinity flips a lower bank up. */
+function lowerNegInfLog(): Node {
+  const plain = noteNonfinite(freshInput({ re: -Infinity, im: 0 }, "-inf"), -1);
+  return tSub(tLn(plain), tMul(tTwo(), tMul(tI(), tPi())));
+}
+
+/** ln(−0) − 2πi = −∞ − πi. ln(−0 − 0i) is the lower bank of ln(−0). */
+function lowerNegZeroLog(): Node {
+  return tSub(tLn(freshInput({ re: -0, im: 0 }, "-0")), tMul(tTwo(), tMul(tI(), tPi())));
+}
+
+/**
+ * clog of a signed infinity or a signed zero, where the ln word drops the bank.
+ * −∞ with Im ≤ 0 is +∞ − πi. +∞ − 0i stays +∞ − 0i. +0 − 0i is −∞ − 0i.
+ */
+function annexInfinityLn(t: Node): Node | null {
+  const v = t.type === "input" ? t.value : null;
+  if (!v || Number.isNaN(v.re) || Number.isNaN(v.im)) return null;
+  if (v.re === -Infinity && Number.isFinite(v.im) && (Object.is(v.im, -0) || v.im < 0)) return lowerNegInfLog();
+  if (v.re === -Infinity && Number.isFinite(v.im) && v.im > 0) return tLn(noteNonfinite(freshInput({ re: -Infinity, im: 0 }, "-inf"), -1));
+  if (v.re === Infinity && Object.is(v.im, -0)) return realInfinityImag(t, true);
+  if (v.re === 0 && !Object.is(v.re, -0) && Object.is(v.im, -0)) return realInfinityImag(noteNonfinite(freshInput({ re: -Infinity, im: 0 }, "-inf"), -1), true);
+  if (Object.is(v.re, -0) && Object.is(v.im, -0)) return lowerNegZeroLog();
+  return null;
+}
+
 function tLnBuild(t: Node): Node {
+  const annexLn = annexInfinityLn(t);
+  if (annexLn) return annexLn;
   if (unsignedZeros.has(t)) return markMaybeInfinite(refuseUnsignedZero(), t);
   if (lowerBankCut(t)) {
     const m = belowCutMagnitude(t);
@@ -754,6 +843,7 @@ function tSubBuild(a: Node, b: Node): Node {
 }
 
 export function tNeg(b: Node): Node {
+  if (imagAxisZeros.has(b)) return imagAxisZero(complexImagSign(b) !== -1);
   if (unsignedZeros.has(b)) return b;
   const dir = directionOf(b);
   if (dir) {
@@ -875,6 +965,71 @@ function angleDifferenceIsZero(a: Node, b: Node, sub: boolean): boolean {
   return left.q.n * right.q.d + sign * right.q.n * left.q.d === BigInt(0);
 }
 
+function axisQuarterOf(node: Node): number | null {
+  const dir = directionOf(node);
+  if (dir) return ((dir.quarter % 4) + 4) % 4;
+  const sign = realInfinitySign(node);
+  if (sign === 1) return 0;
+  if (sign === -1) return 2;
+  return null;
+}
+
+/** One real-axis infinity and one imaginary-axis infinity. */
+function mixedAxisInfinities(a: Node, b: Node): boolean {
+  const qa = axisQuarterOf(a);
+  const qb = axisQuarterOf(b);
+  if (qa === null || qb === null) return false;
+  return qa % 2 !== qb % 2;
+}
+
+/** Componentwise sum of a real-axis infinity and an imaginary-axis infinity. */
+function axisSumInput(a: Node, b: Node, sub: boolean): Node | null {
+  if (!mixedAxisInfinities(a, b)) return null;
+  const coords = (q: number): { re: number; im: number } => {
+    if (q === 0) return { re: Infinity, im: 0 };
+    if (q === 1) return { re: 0, im: Infinity };
+    if (q === 2) return { re: -Infinity, im: 0 };
+    return { re: 0, im: -Infinity };
+  };
+  const qa = axisQuarterOf(a);
+  const qb = axisQuarterOf(b);
+  if (qa === null || qb === null) return null;
+  const va = coords(qa);
+  const vb = coords(qb);
+  const re = va.re + (sub ? -vb.re : vb.re);
+  const im = va.im + (sub ? -vb.im : vb.im);
+  if (Number.isNaN(re) || Number.isNaN(im)) return null;
+  const leaf = freshInput({ re, im }, "inf");
+  explicitImagOnInf.add(leaf);
+  return noteNonfinite(leaf, re === -Infinity ? -1 : 1);
+}
+
+/** A finite pure imaginary beside a real ±∞ (−∞ + 2i, +∞ − 2i). */
+function glueImagOntoInf(real: Node, imag: Node, sub: boolean): Node | null {
+  const sign = realInfinitySign(real);
+  if (sign === null || explicitImagOnInf.has(real)) return null;
+  const v = imag.type === "input" ? imag.value : floatOf(imag);
+  if (!v || !Number.isFinite(v.im) || v.im === 0 || Object.is(v.im, -0)) return null;
+  if (v.re !== 0 && !Object.is(v.re, -0) && Math.abs(v.re) > Math.abs(v.im) * 1e-12) return null;
+  const im = sub ? -v.im : v.im;
+  if (!Number.isFinite(im)) return null;
+  return noteNonfinite(freshInput({ re: sign < 0 ? -Infinity : Infinity, im }, "inf"), sign);
+}
+
+/** A finite real beside ±∞i (3 + ∞i, 3 − ∞i). A real zero is left to the zero identities. */
+function glueRealOntoImagInf(imag: Node, real: Node, negateReal: boolean, flipImag: boolean): Node | null {
+  const q = axisQuarterOf(imag);
+  if (q !== 1 && q !== 3) return null;
+  const v = real.type === "one" ? { re: 1, im: 0 } : real.type === "input" ? real.value : floatOf(real);
+  if (!v || !Number.isFinite(v.re) || v.re === 0 || Object.is(v.re, -0)) return null;
+  if (v.im !== 0 && !Object.is(v.im, -0)) return null;
+  const re = negateReal ? -v.re : v.re;
+  const im = (q === 1) !== flipImag ? Infinity : -Infinity;
+  const leaf = freshInput({ re, im }, "inf");
+  explicitImagOnInf.add(leaf);
+  return noteNonfinite(leaf, re < 0 ? -1 : 1);
+}
+
 function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   const same = a === b;
   const negation = !sub && isNegationPair(a, b);
@@ -889,6 +1044,15 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   // An operand refused as unverified can carry a float-known 0 (its overflowed terms read as 0).
   // It is not an identity: dropping it would certify the other operand as the whole sum.
   const refused = isUnverified(a) || isUnverified(b) || isExactUnsure(a) || isExactUnsure(b);
+  // (−0) − (+∞i) and (−0) + (−∞i) keep the real −0. exactZero skips −0.
+  if (!refused && !negation && certifiedZeroSign(a) === -1) {
+    const q = axisQuarterOf(b);
+    if ((sub && q === 1) || (!sub && q === 3)) {
+      const leaf = freshInput({ re: -0, im: -Infinity }, "inf");
+      explicitImagOnInf.add(leaf);
+      return noteNonfinite(leaf, -1);
+    }
+  }
   // (+0) + (−0) is +0. exactZero used to treat +0 as an identity and return the −0.
   if (!same && !negation && !refused) {
     const zeros = signedZeroSum(a, b, sub);
@@ -901,14 +1065,28 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
     // passes through: its printed value has no zero part to sign.
     // tAdd and tSub fold the same identities, so the kept sum is the sub word itself.
     if (exactZero(b) && maxSeriesErrorExp(b) === undefined) {
+      const iz = complexImagSign(b);
+      // A real infinity minus an imaginary +0 keeps Im −0 (G.5.2). Dropping 0·i
+      // turned −∞ − 0i into the upper bank.
+      if (iz !== null && realInfinitySign(a) !== null) return realInfinityImag(a, sub ? iz === 1 : iz === -1);
       if (sub || certainInfinity(a) || realPartNotZeroOfSign(a, -1)) return a;
       return addPositiveZero(a, b);
     }
     if (!sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      const iz = complexImagSign(a);
+      if (iz === -1 && realInfinitySign(b) !== null) return realInfinityImag(b, true);
       if (certainInfinity(b) || realPartNotZeroOfSign(b, -1)) return b;
       return addPositiveZero(b, a);
     }
     if (sub && exactZero(a) && maxSeriesErrorExp(a) === undefined) {
+      // (−0) − (+∞i) keeps the real −0. Dropping it made 1/(−0 − ∞i) unsigned.
+      if (certifiedZeroSign(a) === -1 && axisQuarterOf(b) === 1) {
+        const leaf = freshInput({ re: -0, im: -Infinity }, "inf");
+        explicitImagOnInf.add(leaf);
+        return noteNonfinite(leaf, -1);
+      }
+      // I(−0) − u = −u + I(−0). A positive real is then on the lower bank.
+      if (complexImagSign(a) === -1 && finiteReal(b) && nonzeroRealSign(b) === 1) return noteLowerBank(tNeg(b));
       if (certainInfinity(b) || realPartNotZeroOfSign(b, 1)) return tNeg(b);
       return tSub(a, b);
     }
@@ -934,6 +1112,16 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   const node = sub ? tSub(a, b) : tAdd(a, b);
   // Identical subtraction stays on the circuit so ∞ − ∞ is undefined, not 0.
   if (same && sub) return node;
+  // A real-axis infinity beside an imaginary-axis infinity is componentwise
+  // (∞ − i∞, i∞ + (−∞)). Same-axis pairs stay indeterminate.
+  if (!negation && !refused) {
+    const summed = axisSumInput(a, b, sub);
+    if (summed) return summed;
+    const glued = glueImagOntoInf(a, b, sub) ?? (!sub ? glueImagOntoInf(b, a, false) : null);
+    if (glued) return glued;
+    const onto = glueRealOntoImagInf(a, b, sub, false) ?? glueRealOntoImagInf(b, a, false, sub);
+    if (onto) return onto;
+  }
   if (negation || !left || !right || (!left.inf && !right.inf)) {
     // 1+(2+∞) must not drop the inner refusal and certify a NaN as ∞−∞.
     if (isUnverified(a) || isUnverified(b)) return markUnverified(node);
@@ -1728,7 +1916,11 @@ function positiveZeroProduct(parts: Node[]): boolean {
       if (nonReal > 1 || !isUnitImag(part)) return false;
       continue;
     }
-    if (factorIsReal(part) && realFactorSign(part) === 1) continue;
+    if (factorIsReal(part) && realFactorSign(part) === 1) {
+      // +∞ is not a positive finite real: (i·∞)·0 is I(NaN), not +0.
+      if (realInfinitySign(part) !== null || mayBeInfinite(part) || nonFiniteFactor(part)) return false;
+      continue;
+    }
     return false;
   }
   return zeros >= 1 && nonReal === 1;
@@ -1878,6 +2070,16 @@ export function tMul(a: Node, b: Node): Node {
 }
 
 function tMulBuild(a: Node, b: Node): Node {
+  if (imagAxisZeros.has(a) || imagAxisZeros.has(b)) {
+    const z = imagAxisZeros.has(a) ? a : b;
+    const other = imagAxisZeros.has(a) ? b : a;
+    const s = other.type === "one" ? 1 : (nonzeroRealSign(other) ?? realFactorSign(other));
+    if (s !== null && factorIsReal(other) && provenFinite(other) && !mayBeInfinite(other)) {
+      const imNeg = complexImagSign(z) === -1;
+      return imagAxisZero(s === 1 ? imNeg : !imNeg);
+    }
+    return refuseUnsignedZero(other);
+  }
   // An unsigned 0 from finite/(±∞i) or pure-imag/(±∞) multiplied by a proven finite
   // non-variable stays unsigned 0 rather than certifying a real −0; otherwise refuse
   // so loaded words with a variable binding cannot certify a real −0.
@@ -1899,8 +2101,11 @@ function tMulBuild(a: Node, b: Node): Node {
     return refuseUnsignedZero(other);
   }
   // 0 · ∞ is indeterminate. A known −∞ is not a finite negative factor, so it must not become −0.
-  if ((certifiedZeroSign(a) !== null && nonFiniteFactor(b)) || (certifiedZeroSign(b) !== null && nonFiniteFactor(a))) {
-    const pole = nonFiniteFactor(a) ? a : b;
+  // (i·∞)·0 is I(NaN). A direction is not always nonFiniteFactor, and the product word prints 0.
+  const infiniteFactor = (n: Node) =>
+    nonFiniteFactor(n) || directionOf(n) !== null || realInfinitySign(n) !== null || (mayBeInfinite(n) && !provenFinite(n));
+  if ((certifiedZeroSign(a) !== null && infiniteFactor(b)) || (certifiedZeroSign(b) !== null && infiniteFactor(a))) {
+    const pole = infiniteFactor(a) ? a : b;
     return markMaybeInfinite(naiveIndeterminate(pole), a, b);
   }
   // sign(0·a) is sign(a) whenever that sign is certified. The product word
@@ -2258,6 +2463,69 @@ function moderateExponent(node: Node): boolean {
   return Math.abs(re.lo) < 40 && Math.abs(re.hi) < 40;
 }
 
+/**
+ * Annex G quotient by an infinity, as a signed zero, or null when a sign is not
+ * certified. A real ±∞ with no explicit imaginary zero divides each part and a
+ * real numerator stays real. Every other infinite denominator uses the _Cdivd box.
+ */
+const annexZeros = new WeakSet<Node>();
+
+/** A zero whose signs Annex G's infinity quotient already fixed. The parser must not refuse it. */
+export function certifiedInfQuotient(node: Node): boolean {
+  return annexZeros.has(node);
+}
+
+function annexZero(reNeg: boolean, imNeg: boolean): Node {
+  const leaf = freshInput({ re: reNeg ? -0 : 0, im: imNeg ? -0 : 0 }, reNeg || imNeg ? "-0" : "0");
+  if (imNeg) {
+    markComplexZero(leaf);
+    markNegImagComplexZero(leaf);
+  }
+  annexZeros.add(leaf);
+  return leaf;
+}
+
+function annexInfQuotient(a: Node, b: Node): Node | null {
+  const va = a.type === "one" ? { re: 1, im: 0 } : a.type === "input" ? a.value : floatOf(a);
+  const vb = b.type === "input" ? b.value : floatOf(b);
+  if (!va || !vb) return null;
+  if (!Number.isFinite(va.re) || !Number.isFinite(va.im)) return null;
+  if (Number.isNaN(vb.re) || Number.isNaN(vb.im)) return null;
+  const cInf = !Number.isFinite(vb.re);
+  const dInf = !Number.isFinite(vb.im);
+  if (!cInf && !dInf) return null;
+  const clear = (x: number) => !Number.isFinite(x) || x === 0 || Math.abs(x) > 1e-8;
+  if (!clear(va.re) || !clear(va.im) || !clear(vb.re) || !clear(vb.im)) return null;
+  // A real over a pure imaginary infinity stays on the imaginary-zero word. A signed
+  // input there is a complex zero: its reciprocal became a real ∞ and z^0 became 1.
+  const numReal = va.im === 0 && !Object.is(va.im, -0);
+  const denPureImag = dInf && !cInf && (vb.re === 0 || Object.is(vb.re, -0));
+  const denPureReal = cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0);
+  // i/(±∞) and 1/(±i∞) stay on the axis word. 0 − i is C(0, −1), not I(−1),
+  // so only a pure imaginary factor is skipped, not every zero real part.
+  if ((numReal && denPureImag) || (isUnitImag(a) && denPureReal)) return null;
+  const quot = (p: number, u: number): number => ((p < 0 || Object.is(p, -0)) !== (u < 0) ? -0 : 0);
+  if (cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0) && !explicitImagOnInf.has(b)) {
+    const re = quot(va.re, vb.re);
+    if (va.im === 0 && !Object.is(va.im, -0)) return Object.is(re, -0) ? negativeZero() : tZero();
+    return annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
+  }
+  const cPrime = cInf ? Math.sign(vb.re) : Object.is(vb.re, -0) ? -0 : 0;
+  const dPrime = dInf ? Math.sign(vb.im) : Object.is(vb.im, -0) ? -0 : 0;
+  const reComb = va.re * cPrime + va.im * dPrime;
+  const imComb = va.im * cPrime - va.re * dPrime;
+  if (!Number.isFinite(reComb) || !Number.isFinite(imComb)) return null;
+  const zt = (comb: number): number | null => {
+    if (Object.is(comb, -0) || comb === 0) return comb;
+    if (Math.abs(comb) < 1e-6) return null;
+    return comb < 0 ? -0 : 0;
+  };
+  const re = zt(reComb);
+  const im = zt(imComb);
+  if (re === null || im === null) return null;
+  return annexZero(Object.is(re, -0), Object.is(im, -0));
+}
+
 export function tDiv(a: Node, b: Node): Node {
   const out = quotientWord(a, b, tDivBuild(a, b));
   // A nonzero real over a certified ±0 is a real ±∞ with the IEEE sign.
@@ -2275,6 +2543,15 @@ export function tDiv(a: Node, b: Node): Node {
 const plainImagInfinity = new WeakSet<Node>();
 
 function tDivBuild(a: Node, b: Node): Node {
+  // I(y) / r scales the imaginary sign. 1/I(±0) is an imaginary infinity, not a real one.
+  if (imagAxisZeros.has(a) && !imagAxisZeros.has(b)) {
+    const s = b.type === "one" ? 1 : (nonzeroRealSign(b) ?? realFactorSign(b));
+    if (s !== null && factorIsReal(b) && provenFinite(b) && !mayBeInfinite(b)) {
+      const imNeg = complexImagSign(a) === -1;
+      return imagAxisZero(s === 1 ? imNeg : !imNeg);
+    }
+  }
+  if (imagAxisZeros.has(b) || imagAxisZeros.has(a)) return markMaybeInfinite(refuseUnsignedZero(imagAxisZeros.has(b) ? a : b), a, b);
   // Dividing by an unsigned 0 (from finite/(±∞i) or pure-imag/(±∞)) cannot certify
   // a real ±∞; dividing an unsigned 0 by a proven finite nonzero or infinity stays
   // unsigned 0 rather than certifying a real −0.
@@ -2308,7 +2585,15 @@ function tDivBuild(a: Node, b: Node): Node {
   // −1/ln(−0) is +0 + 0i. The div word printed 0 and −0, the other way round, and
   // a recorded direction on 2·ln(−0) says only "−∞". That zero is refused. A real
   // infinity (∞ − ln 0) keeps the reading below.
-  if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && provenFinite(a) && factsOf(b).infinity?.kind !== "overflow") {
+  const numFloatFinite = (node: Node): boolean => {
+    if (node.type === "one") return true;
+    if (node.type === "input") return Number.isFinite(node.value.re) && Number.isFinite(node.value.im);
+    const v = floatOf(node);
+    return !!v && Number.isFinite(v.re) && Number.isFinite(v.im);
+  };
+  if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && (provenFinite(a) || numFloatFinite(a)) && factsOf(b).infinity?.kind !== "overflow") {
+    const annexed = annexInfQuotient(a, b);
+    if (annexed) return annexed;
     let vb: { re: number; im: number } | null = null;
     try {
       vb = evaluateReport(b).value;
@@ -2351,8 +2636,17 @@ function tDivBuild(a: Node, b: Node): Node {
     // makes is only offered for a finite numerator with a range over the infinity 1/(+0i) (pinned by check 243);
     // an exact numerator (3π/2) or any other imaginary infinity is refused, so it cannot feed a sum or a cut.
     if ((quarter === 1 || quarter === 3) && !pureImagFactor(a) && (factorIsReal(a) || exactSign !== null)) {
+      const sa = certifiedZeroSign(a) ?? realFactorSign(a) ?? exactSign;
+      // A directed ±i∞ whose magnitude is a plain +∞ (i·±∞), not −sqrt(ln 0).
+      const dir = directionOf(b);
+      const mag = dir?.magnitude;
+      const plainMag = mag?.type === "input" && mag.value.re === Infinity && mag.value.im === 0 && !Object.is(mag.value.im, -0);
+      if (sa !== null && provenFinite(a) && plainMag) {
+        const imagNeg = quarter === 1 ? sa === 1 : sa === -1;
+        return imagAxisZero(imagNeg);
+      }
       const plain = plainImagInfinity.has(b) && (certifiedZeroSign(a) ?? realFactorSign(a)) === 1 && provenFinite(a);
-      if (!provenFinite(a) || quarter === 3 && !plain) return refusedForSign(markUnverified(rawDiv(a, b)));
+      if (!provenFinite(a) || (quarter === 3 && !plain)) return refusedForSign(markUnverified(rawDiv(a, b)));
     }
     if (quarter === 1 || quarter === 3 || pureImagFactor(a)) return unsignedZero();
     return tZero();
@@ -2513,6 +2807,7 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
+  if (imagAxisZeros.has(a)) return markMaybeInfinite(refuseUnsignedZero(b), a, b);
   // e^(−∞) is exp(−∞): the power word has no zero sign for 1/ln(e^(−∞)) to read.
   if (a === tE() && !isUnverified(b) && !isExactUnsure(b) && realInfinitySign(b) === -1) return tExp(b);
   const hidden = integerExponent(b) === null ? hiddenBank(a, "negative") : null;
@@ -2788,8 +3083,13 @@ export function tSqrt(t: Node): Node {
   const v = t.type === "input" ? t.value : approxValue(t);
   // sqrt(−∞) is +∞i. The principal value has a non-negative real part, as sqrt(−1) = +i.
   // sqrt(+∞) stays +∞. The square-root word drops the angle, so the direction is recorded.
-  if (v && imagZero(v) && v.re === Number.POSITIVE_INFINITY) return rememberDirection(t, 0);
-  if (v && imagZero(v) && v.re === Number.NEGATIVE_INFINITY) return rememberDirection(t, 1);
+  if (v && imagZero(v) && v.re === Number.POSITIVE_INFINITY) return Object.is(v.im, -0) ? realInfinityImag(t, true) : rememberDirection(t, 0);
+  if (v && imagZero(v) && v.re === Number.NEGATIVE_INFINITY) {
+    // √(−∞ − 0i) = +0 − ∞i. The direction's magnitude must be a clean +∞:
+    // the signed-zero input itself has no positive magnitude.
+    if (Object.is(v.im, -0)) return rememberDirection(noteNonfinite(freshInput({ re: Infinity, im: 0 }, "inf"), 1), 3);
+    return rememberDirection(t, 1);
+  }
   // A directed real ±∞ (−inf, inf·(−1)) has no float ±∞, so the checks above miss it.
   // The square-root word then has no quarter, and a later product certifies a real ∞.
   // The turn is the same one a typed ±∞ takes, on the positive magnitude.

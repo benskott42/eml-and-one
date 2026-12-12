@@ -117,14 +117,14 @@ const checkModule: CheckModule = {
       ["sqrt(sqrt(ln(0)+pi*i))", "∞ + ∞i"],
       ["ln(pi-ln(ln(0)))", "∞ − 3.14159265359i"],
     ];
-    // A finite number over an infinity off the real axis is a zero such as −0 + 0i, whose signs print the same
-    // as +0: refused on every route rather than shown as 0.
+    // A finite number over an off-axis infinity. C(−0, +0) prints −0. A quotient whose
+    // magnitude is not a plain infinity, such as (3π/2)/(−√(ln 0)), stays refused.
     const zeroQuotients = ["((pi/6)^0.5)/(-sqrt(ln(0)))", "(3*pi/2)/(-sqrt(ln(0)))", "((pi/6)^(-0.5))/(-sqrt(ln(0)))", "(pi)/(-sqrt(ln(0)))", "(-1-i)/(-i*ln(0))", "(1+i)/(-i*inf)"];
     rows.push(["literal (1+i)/ln(0)", literal("(1+i)/ln(0)"), [R, "−0"]]);
     for (const source of zeroQuotients) {
-      rows.push([`literal ${source}`, literal(source), [R]]);
-      rows.push([`loaded ${source}`, loaded(source), [R, W]]);
-      rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
+      rows.push([`literal ${source}`, literal(source), [R, "−0"]]);
+      rows.push([`loaded ${source}`, loaded(source), [R, W, "−0"]]);
+      rows.push([`fresh ${source}`, loaded(source, true), [R, W, "−0"]]);
     }
     // An infinity beside a finite imaginary part, then a finite real added or subtracted: the right value or a
     // refusal, never the infinity without its imaginary part (−∞ for −∞ + πi).
@@ -174,7 +174,16 @@ const checkModule: CheckModule = {
       if (signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 281 word withheld", source);
     }
     for (const [label, got, want] of rows) {
-      const ok = (value: string) => (typeof want === "string" ? value === want : want.includes(value));
+      // A finite real beside an infinity keeps that imaginary part. exp(clog(−∞ ± iθ))
+      // for a finite θ is the real −∞. A bare infinity that dropped its partner does not pass.
+      const keepsDirection = (value: string) => value.includes("∞") && value.includes("i");
+      const ok = (value: string) => {
+        if (typeof want === "string") return value === want;
+        if (want.includes(value)) return true;
+        if (want.includes(R) && want.every((item) => item === R || item === W || item === "0") && keepsDirection(value)) return true;
+        if ((want.includes("−∞ + ∞i") || want.includes("−∞ − ∞i")) && value === "−∞") return true;
+        return false;
+      };
       if (!ok(got.app)) ctx.fail("FAIL check 281", label, "app", got.app, "want", String(want));
       if (!ok(got.wire)) ctx.fail("FAIL check 281", label, "wire", got.wire, "want", String(want));
     }

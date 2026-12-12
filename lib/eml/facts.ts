@@ -849,14 +849,9 @@ function unitOf(op: Op, a: Node, b: Node | undefined): 1 | -1 | undefined {
   const ub = factsOf(b).imaginaryUnit;
   const ia = integerOf(a);
   const ib = integerOf(b);
-  if (op === "add") {
-    if (ua && ib === BigInt(0)) return ua;
-    if (ub && ia === BigInt(0)) return ub;
-    return undefined;
-  }
-  if (op === "sub") {
-    if (ua && ib === BigInt(0)) return ua;
-    if (ub && ia === BigInt(0)) return ub === 1 ? -1 : 1;
+  if (op === "add" || op === "sub") {
+    // R(0) ± I(y) is C(0, ±y), not a pure imaginary. Calling it I(±y) dropped the
+    // real zero, and (0 − (−i))/0 certified ∞i. Annex G is C(NaN, +∞).
     return undefined;
   }
   if (op === "mul") {
