@@ -82,72 +82,18 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
-The block is the 2026-12-01 measurement and is not re-measured. Since then most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213). Of the W1 and W2 sources, four still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow), and `ln((((-i))^(0.5)))` (its real part is 0 only because the argument has modulus 1, which is not proved).
+The block is re-measured on the 1.3.0 head with the zero-part proofs of check 264: the ball column of the JSON was regenerated (`measure.ts --ball engine`, all 3,275 rows); the point column is the 2026-12-01 run. Since the 2026-12-01 measurement most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213), and `ln((((-i))^(0.5)))` now reads `−0.785398163397i` (check 264: a point on the unit circle has a logarithm with real part 0, proved from cos² + sin² = 1). Of the W1 and W2 sources, three still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), and `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow: `acos(1)` is `+0 − 0i`).
 
 ```gap-rows
 mpmath 1.4.1
 rows 3275
 W1 1
-W2 56
+W2 2
 W3 10
 class	source	point	ball
-W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 475 digits) + 0.5i
-W2	(sin(1e-50)-1e-50)*1e150	−0.166666666667	−0.166666666667 + (0 to 324 digits)i
-W2	4*i+0.5*i	4.5i	(0 to 475 digits) + 4.5i
-W2	0.00005*i+4*i	4.00005i	(0 to 475 digits) + 4.00005i
+W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 476 digits) + 0.5i
 W2	6*i+(-6*i)	0	0 to 474 digits
-W2	(sin((1))-((3)*(exp(-1000))))	0.841470984808	0.841470984808 + (0 to 474 digits)i
-W2	(((-1))^(0.5))	i	(0 to 236 digits) + i
-W2	(((10^(-500))+(10^(-240)))*((10^(-130))+(0.1)))	1×10^−241	1×10^−241 + (0 to 478 digits)i
-W2	((((3*pi/2)-(pi/2)))^(0.5))	1.772453850906	1.772453850906 + (0 to 475 digits)i
-W2	cos((((-1))^(0.5)))	1.543080634815	1.543080634815 + (0 to 236 digits)i
-W2	((1+i)+(-1))	i	(0 to 475 digits) + i
-W2	(((pi/4)/(ln(0)))-((pi/6)/(-i)))	−0.523598775598i	(0 to 475 digits) − 0.523598775598i
-W2	acosh((pi/4))	0.667457216028i	(0 to 475 digits) + 0.667457216028i
-W2	ln((((-i))^(0.5)))	−0.785398163397i	(0 to 476 digits) − 0.785398163397i
-W2	((10^(-400))-(1e-320))	−1×10^−320	−1×10^−320 + (0 to 477 digits)i
-W2	((-2+10^(-20)*i)+(2))	1×10^−20i	(0 to 475 digits) + 1×10^−20i
-W2	(acosh((2))+sqrt((1e-50)))	1.316957896925	1.316957896925 + (0 to 478 digits)i
-W2	((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))	0.999948053256	0.999948053256 + (0 to 124 digits)i
-W2	(((-i)+(pi/6))+(i))	0.523598775598	0.523598775598 + (0 to 476 digits)i
-W2	atanh((10^(-100)*i))	1×10^−100i	(0 to 298 digits) + 1×10^−100i
-W2	acosh(((0.3)*((0.2)-(0.1))))	1.540791824971i	(0 to 475 digits) + 1.540791824971i
-W2	acos(((pi)*(3*pi/2)))	3.386929439036i	(0 to 469 digits) + 3.386929439036i
-W2	(((pi/2)-(3*pi/2))-(pi/3))	−4.188790204786	−4.188790204786 + (0 to 476 digits)i
-W2	(asinh((1.5))+exp((3)))	21.280300140475	21.280300140475 + (0 to 473 digits)i
-W2	((acosh((pi/4)))^(-1))	−1.498223370706i	(0 to 474 digits) − 1.498223370706i
-W2	((10^(-400))-((-0)-(0.1)))	0.1	0.1 + (0 to 477 digits)i
-W2	(acosh((-1))+(10^(-100)*i))	3.14159265359i	(0 to 475 digits) + 3.14159265359i
-W2	(sinh(atanh((exp(-300))))-(10^(-240)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 388 digits)i
-W2	(((10^(-500))+(10^(-240)))/(((10^(-130)))^(1)))	1×10^−110	1×10^−110 + (0 to 347 digits)i
-W2	((-2-10^(-20)*i)+(-2+10^(-20)*i))	−4	−4 + (0 to 475 digits)i
-W2	(exp((-inf))+((pi)*(pi/4)))	2.467401100272	2.467401100272 + (0 to 475 digits)i
-W2	acos((((pi)+(0.3))*acosh((1.5))))	1.867173071883i	(0 to 465 digits) + 1.867173071883i
-W2	(acosh((((0.2))^(-1)))+(pi/2))	3.863227996356	3.863227996356 + (0 to 476 digits)i
-W2	tanh(((3*pi/2)+(pi/2)))	0.99999302534	0.99999302534 + (0 to 474 digits)i
-W2	((-2-10^(-20)*i)*(-2+10^(-20)*i))	4.0000000000000000000000000000000000000001	4.0000000000000000000000000000000000000001 + (0 to 476 digits)i
-W2	((((0.1))^(-1))+acos((-0)))	11.570796326795	11.570796326795 + (0 to 476 digits)i
-W2	(acos((10^(-130)))-((exp(-1000))-(0.5)))	2.070796326795	2.070796326795 + (0 to 388 digits)i
-W2	acosh(((-2+10^(-20)*i)*(-2-10^(-20)*i)))	2.063437068896	2.063437068896 + (0 to 471 digits)i
-W2	(tanh((-1))+(1e-50))	−0.761594155956	−0.761594155956 + (0 to 478 digits)i
-W2	((((-1))^(0.5))*(10^(-500)))	1×10^−500i	(0 to 736 digits) + 1×10^−500i
-W2	cos(((-i)*(pi)))	11.591953275522	11.591953275522 + (0 to 473 digits)i
-W2	atan((atanh((exp(-300)))+(1e-320)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 387 digits)i
-W2	acosh(((1+10^(-16))*(0.5)))	1.047197551197i	(0 to 475 digits) + 1.047197551197i
-W2	(asinh((exp(-300)))-(exp(-1000)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 907 digits)i
-W2	(((((10^(-400))/(-1))*((1e-320)+(exp(-1000)))))^(0.5))	1×10^−360i	(0 to 832 digits) + 1×10^−360i
-W2	(asinh((3))+(((1e-320))^(0)))	2.818446459232	2.818446459232 + (0 to 473 digits)i
-W2	((1+i)/(-1-i))	−1	−1 + (0 to 480 digits)i
-W2	asin(((-1)+(1+i)))	0.88137358702i	(0 to 471 digits) + 0.88137358702i
-W2	(((10^(-236)+10^(-236)*i))^(2))	2×10^−472i	(0 to 943 digits) + 2×10^−472i
-W2	acosh((1e-320))	1.570796326795i	(0 to 475 digits) + 1.570796326795i
 W2	acos(((pi)/(pi)))	0	0 to 238 digits
-W2	acosh((((-1))^(i)))	1.527568947296i	(0 to 475 digits) + 1.527568947296i
-W2	((((-1)-(1)))^(0.5))	1.414213562373i	(0 to 236 digits) + 1.414213562373i
-W2	(((-1+10^(-120)*i)-(0.1))+(-1-10^(-120)*i))	−2.1	−2.1 + (0 to 474 digits)i
-W2	((10^(-400))+(10^(-130)))	1×10^−130	1×10^−130 + (0 to 477 digits)i
-W2	((((((-1))^(0.5))/cosh((-i))))^(3))	−6.340004074776i	(0 to 233 digits) − 6.340004074776i
-W2	(((exp(800))+(10^(-240)))-(exp(-300)))	2.726374572113×10^347	2.726374572113×10^347 + (0 to 124 digits)i
 W3	((2)/(-2+10^(-20)*i))	−0.999999999999999999999999999999999999999975 − 5×10^−21i	−0.99999999999999999999999999999999999999998 − 5×10^−21i
 W3	sinh(ln((-2-10^(-20)*i)))	−0.75000000000000000000000000000000000000000625 − 6.25×10^−21i	−0.75000000000000000000000000000000000000001 − 6.25×10^−21i
 W3	(((-2+10^(-20)*i))^(3))	−7.9999999999999999999999999999999999999994 + 1.2×10^−19i	−7.999999999999999999999999999999999999999 + 1.2×10^−19i
