@@ -4,7 +4,8 @@ import { installFastMul } from "./fast-mul";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
 import { knownParts, type NodeBound, type PartBound, type Source } from "./zero-part";
-import { besideSumOf, cutImagOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExactInt, isSeriesShortcut, isTwoScaled, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { besideSumOf, cutImagOf, DECIMAL_SCALE_MAX, decadeOf, exactDecimalOf, factsOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isTwoScaled, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, type InvMeaning } from "./facts";
+import { fitsGaussianDigits, gaussianBothZero, isLaneOp, laneCombine, partContains, partIsZero, perturbRational, realGaussian, realLeafGaussian, roundGaussianPart, type Gaussian, type Rational } from "./gaussian-lane";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { tMaxReal, tMinReal } from "./library";
 import { EmlLimitError, V, evaluateReport, onCircuitIsolate, precisionNoteOf, type Node } from "./node";
@@ -123,7 +124,7 @@ type Axis = "real" | "imag";
  * `sure`: every exact-zero part has its Annex G sign. Leaves and G.5 results on sure
  * operands are; a gate walk's zero is not (the gates rebuild a zero as +0).
  */
-type Ball = { re: Comp; im: Comp; key?: number; kind?: Axis; sure?: boolean };
+type Ball = { re: Comp; im: Comp; key?: number; kind?: Axis; sure?: boolean; g?: Gaussian };
 
 class BallFail extends Error {
   constructor(reason = "fail") {
@@ -470,6 +471,65 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   return null;
 }
 
+/**
+ * Exact Gaussian rational of a pure + − · / circuit, or null (Out 6).
+ * A node under a square root, an absolute value, a series, a variable, or π is null,
+ * and so is anything built on a null. The recorded `gaussian` fact is not read.
+ * A literal whose decade sits past DECIMAL_SCALE_MAX and was not recorded as a
+ * decimal is null, so 1e±1100 is not laned.
+ */
+function circuitGaussian(n: Node, memo: WeakMap<Node, Gaussian | null>): Gaussian | null {
+  if (memo.has(n)) return memo.get(n) ?? null;
+  memo.set(n, null);
+  const g = gaussianOf(n, memo);
+  memo.set(n, g);
+  return g;
+}
+
+function gaussianOf(n: Node, memo: WeakMap<Node, Gaussian | null>): Gaussian | null {
+  if (n.type === "var" || isSeriesShortcut(n) || isUnverified(n) || isExactUnsure(n) || seriesMeaningsOf(n).length > 0) return null;
+  const f = factsOf(n);
+  if (f.angle || f.infinity) return null;
+  const op = n.type === "eml" ? matchOp(n) : null;
+  // Before the i fact: sqrt(−1) carries imaginaryUnit and must stay off the lane.
+  if (op?.op === "sqrt" || op?.op === "abs") return null;
+  const decade = decadeOf(n);
+  if (decade !== undefined && Math.abs(decade) > DECIMAL_SCALE_MAX && exactDecimalOf(n) === null) return null;
+  if (n.type === "one") return realGaussian(B1);
+  if (f.imaginaryUnit) return { re: { n: B0, d: B1 }, im: { n: BigInt(f.imaginaryUnit), d: B1 } };
+  if (f.imagRational && fitsGaussianDigits(f.imagRational)) return { re: { n: B0, d: B1 }, im: f.imagRational };
+  if (isMarkedExactInt(n)) {
+    const v = provenInteger(n);
+    return v === undefined ? null : realGaussian(v);
+  }
+  if (op && !isLaneOp(op.op)) return null;
+  if (op && isLaneOp(op.op) && op.x !== n && op.y !== n) {
+    const x = circuitGaussian(op.x, memo);
+    const y = op.y ? circuitGaussian(op.y, memo) ?? undefined : undefined;
+    if (x && (!op.y || y)) {
+      const combined = laneCombine(op.op, x, y);
+      if (combined) return combined;
+    }
+  }
+  if (n.type === "eml") {
+    const sum = sumOperandsOf(n);
+    const sub = sum ? undefined : subOperandsOf(n);
+    const arm = sum ?? sub;
+    if (arm && arm.left !== n && arm.right !== n) {
+      const x = circuitGaussian(arm.left, memo);
+      const y = circuitGaussian(arm.right, memo);
+      if (x && y) return laneCombine(sum ? "add" : "sub", x, y);
+    }
+  }
+  const leaf = realLeafGaussian(n);
+  if (leaf) return leaf;
+  if (n.type !== "eml") {
+    const pint = provenInteger(n);
+    if (pint !== undefined) return realGaussian(pint);
+  }
+  return null;
+}
+
 function matchShape(t: Tmpl, n: Node): { x?: Node; y?: Node } | null {
   const bind: { x?: Node; y?: Node } = {};
   const go = (u: Tmpl, m: Node): boolean => {
@@ -808,6 +868,11 @@ export function engineEnclose(
     cut?: boolean;
     /** Plant two balls with one key and run the real merge or subtract. Check 226 only. */
     keyProbe?: { op: "merge" | "sub"; a: KeyProbeBall; b: KeyProbeBall };
+    /**
+     * Multiply one nonzero part of the root's Gaussian by 1 + num/den before the
+     * containment check. Check 270 only. Not set on the report path.
+     */
+    gaussianPerturb?: { num: bigint; den: bigint };
   } = {},
 ): BallEncloseResult {
   const maxNodes = budget.maxNodes ?? 400_000;
@@ -815,6 +880,9 @@ export function engineEnclose(
   // every gate: no operation words and no inverse templates, which skip them.
   const traceCut = budget.cut === true;
   const useWords = !traceCut && budget.words !== false;
+  const laneMemo = new WeakMap<Node, Gaussian | null>();
+  let rootGaussian: Gaussian | null = null;
+  let laneOn = false;
   let sawLn0 = false;
   const deadline = budget.deadline ?? 0;
   const P = Math.max(precision, 40);
@@ -2611,6 +2679,50 @@ export function engineEnclose(
     }
     return out;
   };
+  const laneComp = (q: Rational): Comp => {
+    const t = roundGaussianPart(q, P);
+    const v = new B(t.v);
+    if (!v.isFinite()) fail("gaussian-mismatch");
+    if (t.exact) return { v, r: zeroU, exact: true };
+    const r = new DU(t.r);
+    if (!r.isFinite()) fail("gaussian-mismatch");
+    return { v, r, exact: false };
+  };
+  const laneBall = (g: Gaussian): Ball => ({
+    re: partIsZero(g.re) ? ZERO : laneComp(g.re),
+    im: partIsZero(g.im) ? ZERO : laneComp(g.im),
+    g,
+  });
+  /** The root check sees the mutant; every other node, and every replacement, sees the real value. */
+  const laneSeen = (n: Node, g: Gaussian): Gaussian => {
+    const spec = n === root ? budget.gaussianPerturb : undefined;
+    if (!spec || spec.den === B0 || gaussianBothZero(g)) return g;
+    if (!partIsZero(g.re)) return { re: perturbRational(g.re, spec.num, spec.den), im: g.im };
+    return { re: g.re, im: perturbRational(g.im, spec.num, spec.den) };
+  };
+  const laneHolds = (c: Comp, q: Rational): boolean => {
+    if (partIsZero(q)) return c.v.isFinite() && c.r.isFinite() && c.v.abs().lte(c.r);
+    if (!c.v.isFinite() || !c.r.isFinite()) return false;
+    return partContains(c.v, c.r, q, ulp(c.v));
+  };
+  const replaceLanePart = (c: Comp, q: Rational): Comp => {
+    const next = laneComp(q);
+    if (c.exact && c.r.isZero() && c.v.eq(next.v) && c.v.isNeg() === next.v.isNeg()) return c;
+    if (c.exact && c.r.isZero()) return c;
+    return next;
+  };
+  const tightenLane = (n: Node, balls: Ball[], g: Gaussian): Ball[] => {
+    const seen = laneSeen(n, g);
+    for (const b of balls) {
+      if (!laneHolds(b.re, seen.re) || !laneHolds(b.im, seen.im)) fail("gaussian-mismatch");
+    }
+    return balls.map((b) => ({
+      ...b,
+      re: partIsZero(g.re) ? b.re : replaceLanePart(b.re, g.re),
+      im: partIsZero(g.im) ? b.im : replaceLanePart(b.im, g.im),
+      g,
+    }));
+  };
   const put = (n: Node, raw: Ball[]): void => {
     // A domain add or sub whose magnitude is unknown is a rotation (lowering's
     // rotSub). Its lemmas need finite operands: an infinite one comes out with
@@ -2832,6 +2944,11 @@ export function engineEnclose(
     };
     memo.set(n, applyMeanings(n, balls).map(axisOf));
     noteSign(n);
+    if (laneOn && useWords && !underAbs.has(n)) {
+      const cur = memo.get(n);
+      const g0 = cur && circuitGaussian(n, laneMemo);
+      if (cur && g0 && !gaussianBothZero(g0)) memo.set(n, tightenLane(n, cur, g0));
+    }
     if (process.env.BALL_TRACE) { const fmt = (c: Comp) => (c.exact && c.v.isZero() ? (c.v.isNeg() ? "-0" : "+0") : c.v.toString().slice(0, 8) + (c.exact ? "" : "~")); const o = ops.get(n); console.error("T", n.id, n.type, o ? o.op + (opFallback.has(n) ? "!fb" : "") + `(${o.x.id}${o.y ? "," + o.y.id : ""})` : "", (memo.get(n) ?? []).map((b) => `${fmt(b.re)},${fmt(b.im)}${b.kind ? ":" + b.kind : ""}${annexKept.has(b) ? "!" : ""}`).join(" | ")); }
     if (traceCut) cutOf.set(n, imFromCut(n));
   };
@@ -3217,6 +3334,7 @@ export function engineEnclose(
   const absTainted = new WeakSet<Node>();
   let steps = 0;
   /** Walk `start` into memo. A result means the walk gave up. */
+
   function walk(start: Node): BallEncloseResult | undefined {
     const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: start, seen: false }];
     while (stack.length) {
@@ -3418,6 +3536,10 @@ export function engineEnclose(
         opInternal = internal.has(n);
         let direct = xs && (!op.y || ys) && !readsImagZero ? directOp(op.op, xs, ys, n === root, ix, iy, cleanZero, operandsSigned, hasAbs) : null;
         opInternal = false;
+        if (laneOn && !underAbs.has(n) && (!direct || direct.length === 0 || direct.length > MAX_BRANCHES)) {
+          const g = circuitGaussian(n, laneMemo);
+          if (g && !gaussianBothZero(g)) direct = [laneBall(g)];
+        }
         if (direct && cutImagOf(n) === 1) {
           const posIm = direct.filter((b) => !(isExactZero(b.im) && b.im.v.isNeg()));
           if (posIm.length > 0) direct = posIm;
@@ -3540,6 +3662,13 @@ export function engineEnclose(
           continue;
         }
         if (useWords && (underAbs.has(n.a) || underAbs.has(n.b) || absTainted.has(n.a) || absTainted.has(n.b))) absTainted.add(n);
+        if (laneOn && !underAbs.has(n) && !internal.has(n) && !opFallback.has(n)) {
+          const g = circuitGaussian(n, laneMemo);
+          if (g && !gaussianBothZero(g)) {
+            put(n, [laneBall(g)]);
+            continue;
+          }
+        }
         const res = gate(a, b);
         if (!internal.has(n) && axis.has(n.b)) cutLater = true;
         // x^(−1) is not an operation word. Its gates read an imaginary zero as
@@ -3579,7 +3708,11 @@ export function engineEnclose(
       else unite(left, right);
       return { ok: true, balls: [], ln0: false };
     }
-    if (useWords) subtreeHasAbs(root);
+    if (useWords) {
+      subtreeHasAbs(root);
+      rootGaussian = circuitGaussian(root, laneMemo);
+      laneOn = rootGaussian !== null && !gaussianBothZero(rootGaussian);
+    }
     const gaveUp = walk(root);
     if (gaveUp) return gaveUp;
     // The root was built from the inside of an abs word, so it is ±z rather than
@@ -3588,13 +3721,22 @@ export function engineEnclose(
     out = memo.get(root);
   } catch (err) {
     if (err instanceof KeyCheckTripwire) throw err;
-    if (err instanceof BallFail) {
+    // A pure Gaussian rational whose gates cannot be walked (a cancellation past the
+    // working digits) still has an exact value. The gate failure is not that value.
+    if (err instanceof BallFail && err.message === "fail" && laneOn && rootGaussian) {
+      try {
+        out = tightenLane(root, [laneBall(rootGaussian)], rootGaussian);
+      } catch (err2) {
+        if (err2 instanceof BallFail) return { ok: false, reason: err2.message };
+        throw err2;
+      }
+    } else if (err instanceof BallFail) {
       if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error(err.stack);
       return { ok: false, reason: err.message };
-    }
-    // decimal.js refuses a trig argument past its π table, among others.
-    if (err instanceof Error && /DecimalError/.test(err.message)) return { ok: false, reason: err.message };
-    throw err;
+    } else if (err instanceof Error && /DecimalError/.test(err.message)) {
+      // decimal.js refuses a trig argument past its π table, among others.
+      return { ok: false, reason: err.message };
+    } else throw err;
   }
   if (!out || out.length === 0) return { ok: false, reason: "empty" };
   // A real zero at the root whose sign is proved along its whole path (certSign) is
@@ -3684,6 +3826,15 @@ export function engineEnclose(
     const im = wantIm && proved("im");
     if (re || im) zero = { ...(re ? { re: true as const } : {}), ...(im ? { im: true as const } : {}) };
   }
+  if (laneOn && rootGaussian && !gaussianBothZero(rootGaussian)) {
+    const re0 = partIsZero(rootGaussian.re);
+    const im0 = partIsZero(rootGaussian.im);
+    const stillBound = (c: Comp) => !c.exact && c.v.isFinite() && c.r.isFinite() && c.v.abs().lte(c.r);
+    const re = zero?.re === true || (re0 && !im0 && out.some((b) => stillBound(b.re)));
+    const im = zero?.im === true || (im0 && !re0 && out.some((b) => stillBound(b.im)));
+    if (re || im) zero = { ...(re ? { re: true as const } : {}), ...(im ? { im: true as const } : {}) };
+  }
+  for (const b of out) delete b.g;
   return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}), ...(zero ? { zero } : {}) };
 
   /** What the walk's balls prove about a node, or null when it has none or one is not finite. */
