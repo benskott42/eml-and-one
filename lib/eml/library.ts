@@ -90,6 +90,11 @@ function imagZero(v: { re: number; im: number }): boolean {
   return v.im === 0 || Object.is(v.im, -0);
 }
 
+/** A zero whose imaginary sign is part of the value (0·i), not a real ±0. */
+function trackedImagZero(node: Node): boolean {
+  return isComplexZero(node) || isNegImagComplexZero(node) || cutImagOf(node) === -1;
+}
+
 /** Imaginary-zero sign of a complex zero: −1 for Im −0, +1 for Im +0. A real zero is null. */
 function complexImagSign(node: Node): -1 | 1 | null {
   const inputImag = node.type === "input" && (node.value.re === 0 || Object.is(node.value.re, -0)) && (node.value.im === 0 || Object.is(node.value.im, -0));
@@ -1055,6 +1060,18 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
   }
   // (+0) + (−0) is +0. exactZero used to treat +0 as an identity and return the −0.
   if (!same && !negation && !refused) {
+    // (−0) − (0·i) is −0 − 0i. signedZeroSum drops the imaginary zero, and the
+    // exact-zero identity below returns the real −0, so ln of the keys reads the
+    // upper bank. A real infinity is not a certified zero; it stays on that identity.
+    const glueImagZero = (real: Node, imag: Node, minus: boolean): Node | null => {
+      if (!trackedImagZero(imag) || trackedImagZero(real)) return null;
+      const z = certifiedZeroSign(real);
+      const iz = complexImagSign(imag);
+      if (z === null || iz === null) return null;
+      return signedComplexZero(z === -1, minus ? iz === 1 : iz === -1);
+    };
+    const gluedZero = glueImagZero(a, b, sub) ?? (!sub ? glueImagZero(b, a, false) : null);
+    if (gluedZero) return gluedZero;
     const zeros = signedZeroSum(a, b, sub);
     if (zeros) return zeros;
     // A zero resting on a series shortcut is only zero to that shortcut's remainder: keep it
@@ -1069,6 +1086,7 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
       // A real infinity minus an imaginary +0 keeps Im −0 (G.5.2). Dropping 0·i
       // turned −∞ − 0i into the upper bank.
       if (iz !== null && realInfinitySign(a) !== null) return realInfinityImag(a, sub ? iz === 1 : iz === -1);
+      // A real ±0 beside 0·i was glued above. This identity is a real zero only.
       if (sub || certainInfinity(a) || realPartNotZeroOfSign(a, -1)) return a;
       return addPositiveZero(a, b);
     }

@@ -1,5 +1,6 @@
 import { entry, type Entry } from "../../../components/calculator/entry";
 import { pressBinary, pressUnary } from "../../../components/calculator/operands";
+import { shareTarget } from "../../../components/calculator/shareUrl";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
@@ -101,7 +102,39 @@ const checkModule: CheckModule = {
     parts("ln(inf-0*i) parts", literal("ln(inf-0*i)"), "∞", `${LOW}0`);
     text("ln(0-0*i)", literal("ln(0-0*i)"), `${LOW}∞ ${LOW} 0i`);
     parts("ln(0-0*i) parts", literal("ln(0-0*i)"), `${LOW}∞`, `${LOW}0`);
-    text("ln(-0-0*i)", literal("ln(-0-0*i)"), `${LOW}∞ ${LOW} ${PI}i`);
+    const lowNeg = `${LOW}∞ ${LOW} ${PI}i`;
+    // Keys used to drop 0·i and certify the upper bank. Every route that certifies
+    // must agree with typed: −∞ − πi. A route that refuses is not a certificate.
+    text("ln(-0-0*i)", literal("ln(-0-0*i)"), lowNeg);
+    text("typed ln(x) at -0-0*i", typed("ln(x)", "-0-0*i"), lowNeg);
+    text("keys ln(-0-0*i)", keyed(() => unary("ln", binary("sub", push("-0"), binary("mul", push("0"), push("i"))))), lowNeg);
+    const loadedNeg = loaded("ln(x)", "-0-0*i");
+    for (const [route, got] of [["loaded", loadedNeg.app], ["loaded-wire", loadedNeg.wire]] as const) {
+      if (got !== lowNeg && got !== R && got !== "no-word") ctx.fail("FAIL check 276", route, "ln(x) at -0-0*i", got, "want", lowNeg);
+    }
+    const read = (node: Node) => cert(ballExactReport(node, {}, { maxNodes: 120_000 }));
+    const submitted = compileSubmission("ln(x)", "-0-0*i", "2", "3");
+    const typedItem: Entry = {
+      ...entry(submitted.node, "ln(x)", "exact"),
+      bound: submitted.numbers,
+      source: { expr: "ln(x)" },
+      fieldTexts: { x: "-0-0*i" },
+    };
+    const linked = shareTarget(typedItem, { x: "-0-0*i", y: "2", z: "3" }, read);
+    const shareTyped = linked && "expr" in linked && linked.expr
+      ? read(compileSubmission(linked.expr, linked.xText, linked.yText, linked.zText).node)
+      : "no-link";
+    if (shareTyped !== lowNeg) ctx.fail("FAIL check 276", "share-typed ln(x) at -0-0*i", shareTyped, "want", lowNeg);
+    const keyedItem = isolateCircuit(() => unary("ln", binary("sub", push("-0"), binary("mul", push("0"), push("i")))));
+    const keyLink = shareTarget(keyedItem, { x: "0", y: "2", z: "3" }, read);
+    if (keyLink) {
+      const opened = "expr" in keyLink && keyLink.expr
+        ? read(compileSubmission(keyLink.expr, keyLink.xText, keyLink.yText, keyLink.zText).node)
+        : "prog" in keyLink && keyLink.prog
+          ? read(isolateCircuit(() => nodeFromRpn((keyLink.prog ?? "").split(""))))
+          : "no-link";
+      if (opened !== lowNeg && opened !== "no-link") ctx.fail("FAIL check 276", "share-keys ln(-0-0*i)", opened, "want", lowNeg);
+    }
     text("ln(-inf-2*i)", literal("ln(-inf-2*i)"), `∞ ${LOW} ${PI}i`);
     text("ln(-inf+2*i)", literal("ln(-inf+2*i)"), `∞ + ${PI}i`);
     text("ln(3+inf*i)", literal("ln(3+inf*i)"), `∞ + ${HALF}i`);

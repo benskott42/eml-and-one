@@ -1528,8 +1528,9 @@ export function engineEnclose(
     // (b1) dirLowerLog: an exact real ±∞ and any finite imag ball ψ.
     // ln(+∞ + iψ) = +∞, with imag an exact 0 of sign sgn ψ (both signs when ψ contains 0).
     // ln(−∞ + iψ) = +∞ + iπ when ψ > 0, and +∞ − iπ when ψ < 0.
-    // An exact +0 imaginary part is the upper bank (+π); an exact −0 is the lower (−π).
-    // A non-exact ψ that contains 0 on the −∞ side is π against −π, so it is refused.
+    // Both exact zeros take −π here. lnUpper then lifts an exact +0 to +π and
+    // leaves an exact −0 on this lower bank. A non-exact ψ that contains 0 on
+    // the −∞ side is π against −π, so it is refused.
     if (isInf(y.re) && y.re.exact && y.im.v.isFinite() && y.im.r.isFinite()) {
       const psiPos = y.im.v.gt(y.im.r);
       const psiNeg = y.im.v.isNeg() && y.im.v.abs().gt(y.im.r);
