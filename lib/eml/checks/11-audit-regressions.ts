@@ -204,11 +204,11 @@ const checks: CheckModule[] = [
         ["((1+10^(-500))-1)+i/2", "1×10^−500 + 0.5i"],
         // The 10^(−k) spelling records its decade, so the 960-digit walk certifies it.
         ["ln(1-10^(-500))", "−1×10^−500"],
+        // The same finite exp on both sides cancels at build time (check 271).
+        ["(exp(1200)+1)-exp(1200)", "1"],
       ];
-      // Still refused: a term absorbed into a huge value and cancelled with it, a part
-      // past the cap, a collapsed logarithm, and a series zero.
+      // Still refused: a part past the cap, a collapsed logarithm, and a series zero.
       const refused = [
-        "(exp(1200)+1)-exp(1200)",
         "exp(800)*0",
         "ln(1+exp(-1000))",
         "ln(1-exp(-1000))",
@@ -394,8 +394,9 @@ const checks: CheckModule[] = [
         ["(sinh(5e-7) - 5e-7) + 1e-19", "unverified"],
         ["(artanh(5e-7) - 5e-7) + 1e-19", "unverified"],
         ["(arcsin(1e-5) - 1e-5 - (1e-15)/6) * 1e25", "0.075000000004"],
-        ["tanh(1000) - tanh(1000)", "unverified"],
-        ["(1 + tanh(1000)) - (1 + tanh(1000))", "unverified"],
+        // Identical finite copies cancel. A bare tanh(1000) stays refused (check 271).
+        ["tanh(1000) - tanh(1000)", "0"],
+        ["(1 + tanh(1000)) - (1 + tanh(1000))", "0"],
       ];
       for (const [source, want] of auditRows) {
         const got = show(source);

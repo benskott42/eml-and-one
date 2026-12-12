@@ -67,6 +67,7 @@ const checkModule: CheckModule = {
       ["sqrt(1+10^(-1000))-1", "5×10^−1001"],
       ["(exp(1200)+1)-exp(1200)", "1"],
       ["(exp(2000)+1)-exp(2000)", "1"],
+      ["(exp(5000)+1)-exp(5000)", "1"],
       ["(exp(1200)+pi)-exp(1200)", "3.14159265359"],
       ["(exp(1200)+i)-exp(1200)", "i"],
       ["sqrt(1+10^(-250))-1-10^(-250)/2", "−1.25×10^−501"],
@@ -85,8 +86,8 @@ const checkModule: CheckModule = {
         if (power.app !== literal.app || power.wire !== literal.app) ctx.fail("FAIL check 266 spelling", `${fn}, k = ${k}`, power.app, power.wire, literal.app);
       }
     }
-    // Still refused: the answer needs more than 960 digits, or a series shortcut cancels against its own argument.
-    for (const source of ["(exp(5000)+1)-exp(5000)", "tan(10^(-300))-10^(-300)"]) {
+    // Still refused: a series shortcut cancels against its own argument.
+    for (const source of ["tan(10^(-300))-10^(-300)"]) {
       const t = typed(source);
       if (t.app !== "refused" || t.wire !== "refused") ctx.fail("FAIL check 266 refusal", source, t.app, t.wire);
     }

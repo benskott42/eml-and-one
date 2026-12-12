@@ -1120,13 +1120,45 @@ export function provenFinite(node: Node): boolean {
   return [range.re.lo, range.re.hi, range.im.lo, range.im.hi].every((end) => Number.isFinite(end));
 }
 
+/**
+ * Finite for a cancellation. A float overflow of exp(t), t itself finite, is
+ * still a finite value: exp(5000) is marked overflow only because the float
+ * was +∞. A pole (exp(exp(800)), noteNonfinite) is not, and neither is a
+ * variable or a typed infinity, so ∞ − ∞ is never folded.
+ */
+function cancelFinite(node: Node): boolean {
+  if (mayBeInfinite(node) || mentionsVariable(node) || realInfinitySign(node) !== null) return false;
+  const kind = factsOf(node).infinity?.kind;
+  if (kind === "pole") return false;
+  if (provenFinite(node)) return true;
+  if (kind !== "overflow") return false;
+  const arg = factsOf(node).builtFrom?.expArg;
+  if (!arg || mentionsVariable(arg) || mayBeInfinite(arg) || realInfinitySign(arg) !== null) return false;
+  if (factsOf(arg).infinity?.kind === "pole") return false;
+  return provenFinite(arg) || factsOf(arg).infinity?.kind === "overflow";
+}
+
 function cancelledSummand(sum: Node, part: Node): Node | null {
   const parts = builtSumOf(sum);
+  // Same node only. A numerically close exp is not this term.
+  const rest = parts?.left === part ? parts.right : parts?.right === part ? parts.left : null;
+  if (!parts || !rest || rest === sum) return null;
   // (1 + ∞) − ∞ is ∞ − ∞, not 1. Fold only when both summands are finite.
-  if (!parts || !provenFinite(parts.left) || !provenFinite(parts.right)) return null;
-  if (parts.left === part) return parts.right;
-  if (parts.right === part) return parts.left;
-  return null;
+  if (!cancelFinite(part) || !cancelFinite(rest)) return null;
+  if (
+    isSeriesShortcut(rest) ||
+    isUnverified(rest) ||
+    isExactUnsure(rest) ||
+    dependsOnUnverified(rest) ||
+    isSeriesShortcut(part) ||
+    isUnverified(part) ||
+    isExactUnsure(part)
+  ) {
+    return null;
+  }
+  // (±0) is +0. Returning the −0 leaf made a later ln read −∞.
+  if (zeroValued(rest)) return zeroNode();
+  return rest;
 }
 
 function realInfinitySign(node: Node): -1 | 1 | null {

@@ -94,7 +94,6 @@ const checkModule: CheckModule = {
       "ln(exp(7*10^(-120))) - 7*10^(-120)",
       "sqrt(1 + 1.5*10^(-239)) - 1 - 1.5*10^(-239)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
-      "(exp(1200)+1)-exp(1200)",
     ];
     for (const src of mustRefuse) {
       const node = compileExpression(src, {});
@@ -107,7 +106,6 @@ const checkModule: CheckModule = {
     const ballMustReject = [
       "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
-      "(exp(1200)+1)-exp(1200)",
     ];
     for (const src of ballMustReject) {
       const node = compileExpression(src, {});
