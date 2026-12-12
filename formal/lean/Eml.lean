@@ -33,6 +33,7 @@ import Eml.BallSoundness
 import Eml.BallElemSoundness
 import Eml.BallInvSoundness
 import Eml.BallSeriesSoundness
+import Eml.BallTailSoundness
 import Eml.BallTrigSoundness
 import Eml.RotSubBridge
 import Eml.GaussianLane
