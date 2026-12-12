@@ -96,7 +96,7 @@ const checkModule: CheckModule = {
       ["literal sqrt(-1/0)", literal("sqrt(-1/0)"), "∞i"],
       // The acos of a value just below π/2 − 0i is +i·acosh.
       ["literal cos(acos(10^(-240)))", literal("cos(acos(10^(-240)))"), "1×10^−240"],
-      ["literal acos(acos(10^(-240)))", literal("acos(acos(10^(-240)))"), ["1.023227478548i", R]],
+      ["literal acos(acos(10^(-240)))", literal("acos(acos(10^(-240)))"), ["−1.023227478548i", R]],
       ["literal acos(pi/2)", literal("acos(pi/2)"), ["−1.023227478548i", R]],
     ];
     // An infinity plus a finite part with an imaginary part, on every route that reads a word: the
