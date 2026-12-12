@@ -1,5 +1,6 @@
 import { c } from "../complex";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { factsOf, learn } from "../facts";
 import { applyBinaryNode, applyUnaryNode, integerNode, recognizedNote } from "../library";
 import { input, type Node } from "../node";
@@ -22,9 +23,9 @@ const checkModule: CheckModule = {
       ["arsinh", applyUnaryNode("arsinh", bad)],
     ];
     for (const [label, node] of keypadRefused) {
-      const report = exactReport(node, {}, { maxNodes: 80_000 });
+      const report = ballExactReport(node, {}, { maxNodes: 80_000 });
       if (!report.unverified) {
-        ctx.fail("FAIL keypad refused zero", label, formatExact(report.value));
+        ctx.fail("FAIL keypad refused zero", label, reportText(report));
       }
     }
 
@@ -46,8 +47,8 @@ const checkModule: CheckModule = {
       ["exp(0.5*pi*i)", "i"],
     ];
     for (const [source, want] of rows) {
-      const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-      const got = report.unverified ? "unverified" : formatExact(report.value);
+      const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+      const got = report.unverified ? "unverified" : reportText(report);
       if (got !== want) {
         ctx.fail("FAIL v1.0.4 followup", source, got, "want", want);
       }

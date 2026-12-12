@@ -9,7 +9,13 @@ import { seriesShortcutNote, unaryNode } from "../library";
 import { captionName, formatC } from "../format";
 import { finiteLossMessage } from "../history";
 import table from "../best-known.json";
-import { runTsx, workerReport } from "./_helpers";
+import { runTsx } from "./_helpers";
+
+/** The point engine on the packed wire, in this process. */
+function workerReport(source: string) {
+  const packed = packCircuit(compileExpression(source, {}));
+  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
+}
 
 /**
  * Float accuracy bounds, 12-digit flagging, small-argument series accuracy, and fresh-realm wire unpack.

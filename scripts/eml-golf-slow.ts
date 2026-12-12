@@ -4,8 +4,8 @@
  */
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import Decimal from "decimal.js";
+import { ballExactReport } from "../lib/eml/ball-report";
 import { nodeFromCompact } from "../lib/eml/programs";
-import { exactClose, exactEvaluate } from "../lib/eml/exact";
 import { acceptsConstantProgram, searchConstants, type GolfHit } from "../lib/eml/golf";
 import { evaluateReport } from "../lib/eml/node";
 
@@ -25,6 +25,21 @@ const wanted: Record<string, number> = {
   "-1/2": 29,
   "-3": 35,
 };
+
+/** Thirty significant digits of a ball-engine value. */
+function closeDigits(got: { re: Decimal; im: Decimal }, re: string, im: string, digits = 30): boolean {
+  const D = Decimal.clone({ precision: 80 });
+  const tol = new D(10).pow(-digits);
+  const part = (a: Decimal, b: Decimal) => {
+    const av = new D(a);
+    const bv = new D(b);
+    if (av.isNaN() || bv.isNaN()) return av.isNaN() && bv.isNaN();
+    if (!av.isFinite() || !bv.isFinite()) return av.eq(bv);
+    const scale = D.max(av.abs(), bv.abs(), 1);
+    return av.sub(bv).abs().lte(scale.mul(tol));
+  };
+  return part(got.re, new D(re)) && part(got.im, new D(im));
+}
 
 const precise: Record<string, { re: string; im: string }> = {
   e: { re: e40, im: "0" },
@@ -59,8 +74,8 @@ if (!isMainThread) {
       }
       const target = precise[id];
       if (!target) continue;
-      const value = exactEvaluate(nodeFromCompact(hit.rpn));
-      if (!exactClose(value, target.re, target.im, 30)) {
+      const report = ballExactReport(nodeFromCompact(hit.rpn), {}, { maxNodes: 400_000 });
+      if (report.unverified || !closeDigits(report.value, target.re, target.im, 30)) {
         failed += 1;
         console.log("FAIL 30 digits", id, hit.k, hit.branch);
       } else {

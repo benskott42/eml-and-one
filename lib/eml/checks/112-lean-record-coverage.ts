@@ -1,11 +1,12 @@
-import { exactReport, exactToFloat } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactToFloat } from "../report";
 import { LEAN_VERIFIED_THEOREMS } from "../export";
 import { SHORT_PROGRAMS, nodeFromCompact } from "../programs";
 import type { CheckModule } from "./_types";
 
 /**
  * Every closed word in best-known.json has a Lean theorem link, and each link's
- * `lean` value term agrees with the exact engine's value of its word. The Lean
+ * `lean` value term agrees with the ball engine's value of its word. The Lean
  * bridge (scripts/lean-bridge-check.ts) proves the word evaluates to exactly that
  * term, so the chain is: Lean proof = stored term ≈ what the calculator computes.
  */
@@ -104,7 +105,7 @@ const checkModule: CheckModule = {
         ctx.fail(`FAIL Lean value term not understood: ${ref.theorem} ${ref.lean}`);
         continue;
       }
-      const report = exactReport(nodeFromCompact(word));
+      const report = ballExactReport(nodeFromCompact(word));
       const got = exactToFloat(report.value);
       if (want === "negInf") {
         if (!(got.re === Number.NEGATIVE_INFINITY)) ctx.fail(`FAIL ${ref.theorem} engine ${got.re} + ${got.im}i, Lean −∞`);

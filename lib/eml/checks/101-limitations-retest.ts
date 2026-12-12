@@ -1,4 +1,5 @@
-import { exactReport, exactToFloat } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactToFloat } from "../report";
 import { beyondFloatBound } from "../float-bound";
 import { formatC } from "../format";
 import { evaluateReport } from "../node";
@@ -23,7 +24,7 @@ const checkModule: CheckModule = {
       const node = compileExpression(src, {});
       const fl = evaluateReport(node, {});
       const flText = formatC(fl.value);
-      const ex = exactReport(node, {});
+      const ex = ballExactReport(node, {});
       if (flText !== wantFloat) {
         ctx.fail(`FAIL sinh-float-display ${src} got="${flText}" want="${wantFloat}"`);
       }

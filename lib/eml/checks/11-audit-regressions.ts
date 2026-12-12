@@ -4,10 +4,16 @@ import { EmlError, evaluate, isolateCircuit } from "../node";
 import { agreementNote, compileExpression, referenceExpression } from "../parse";
 import { beyondFloatBound, exactReport, formatExact } from "../exact";
 import { packCircuit, unpackCircuit } from "../wire";
-import { runTsx, workerReport } from "./_helpers";
+import { runTsx } from "./_helpers";
 import { decadeOf } from "../lowering";
 import { literalNode, seriesShortcutNote } from "../library";
 import { c, cdiv, cpow } from "../complex";
+
+/** The point engine on the packed wire, in this process. */
+function workerReport(source: string) {
+  const packed = packCircuit(compileExpression(source, {}));
+  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
+}
 
 /**
  * Audit regressions: pi lexing, build-time float underflow, odd functions at +/-0, enclosures, pole directions, exact display, and v1.0.3/1.0.4 bugs.
