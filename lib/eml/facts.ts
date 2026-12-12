@@ -161,6 +161,8 @@ export type WireFacts = {
   ed?: [string, number];
   er?: [string, string];
   gq?: [string, string, string, string];
+  /** A multiple of i with a known rational size (imagRational), zero included: i − i is the imaginary 0. */
+  ir?: [string, string];
   unver?: 1;
   xu?: 1;
   lead?: 1 | string;
@@ -617,6 +619,7 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.angle) target.ang = [f.angle.q.n.toString(), f.angle.q.d.toString(), f.angle.unit === "real" ? "r" : "i"];
   if (f.decimal) target.ed = [f.decimal.n.toString(), f.decimal.s];
   if (f.rational) target.er = [f.rational.n.toString(), f.rational.d.toString()];
+  if (f.imagRational) target.ir = [f.imagRational.n.toString(), f.imagRational.d.toString()];
   if (f.gaussian) target.gq = [f.gaussian.re.n.toString(), f.gaussian.re.d.toString(), f.gaussian.im.n.toString(), f.gaussian.im.d.toString()];
   if (f.refused?.unverified) target.unver = 1;
   if (f.refused?.exactUnsure) target.xu = 1;
@@ -654,6 +657,7 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   }
   if (source.ed) learn(node, { decimal: { n: BigInt(source.ed[0]), s: source.ed[1] } });
   if (source.er) learn(node, { rational: { n: BigInt(source.er[0]), d: BigInt(source.er[1]) } });
+  if (source.ir) learn(node, { imagRational: { n: BigInt(source.ir[0]), d: BigInt(source.ir[1]) } });
   if (source.gq) {
     const [rn, rd, imn, imd] = source.gq.map((t) => BigInt(t));
     learn(node, { gaussian: { re: { n: rn, d: rd }, im: { n: imn, d: imd } } });

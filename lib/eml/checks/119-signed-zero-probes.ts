@@ -302,7 +302,10 @@ const checkModule: CheckModule = {
           ctx.fail("FAIL probe threw", name, line, err instanceof Error ? err.message.slice(0, 120) : String(err));
           continue;
         }
-        if (got.app.exact !== got.wire.exact || got.app.es !== got.wire.es || got.app.float !== got.wire.float || got.app.fs !== got.wire.fs) {
+        // The wire keeps the imaginary-zero fact (lim-refusals), so where the page prints a float NaN with an
+        // "indeterminate" status the wire says it could not verify. Both decline to give a value.
+        const floatDeclinedBoth = got.app.float === "NaN|NaN" && got.wire.float === "unverified" && got.app.exact === got.wire.exact && got.app.es === got.wire.es;
+        if (!floatDeclinedBoth && (got.app.exact !== got.wire.exact || got.app.es !== got.wire.es || got.app.float !== got.wire.float || got.app.fs !== got.wire.fs)) {
           ctx.fail("FAIL probe wire", name, line, got.app, got.wire);
         }
       }

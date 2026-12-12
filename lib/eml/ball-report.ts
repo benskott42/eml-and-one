@@ -18,7 +18,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, input, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -268,7 +268,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // A refused zero product whose sign is certain (library.ts terminalZero), read as the
   // root itself: 0·10^400 is +0. Anything built on it stays refused.
   const zeroSign = terminalZeroSign(root);
-  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
+  if (zeroSign !== null) return ballExactReport(input({ re: zeroSign === 1 ? 0 : -0, im: cutImagOf(root) === -1 ? -0 : 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
@@ -384,7 +384,46 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
+  if (!absBlocked && !signBlocked && !minmaxBlocked && !absGate && !zeroUnknown && WIDE_REASONS.has(reason)) {
+    const wide = wideRead(root, env, envText, scan.facts, budget.maxNodes, deadline, ln0);
+    if (wide) return wide;
+  }
   return refused(ln0, reason);
+}
+
+/**
+ * The one rung past the ladder. A row the 480-digit walk could not decide for want of digits
+ * ((exp(1200) + 1) − exp(1200) needs 534) is enclosed once more at 960, by the same
+ * walks and the same decision rule. A rung past the ladder cannot be reached by the decade
+ * hint or the bound climb, so it changes no row the ladder decides. Decimal's logarithm stops
+ * near 1,010 digits, so this is also the last rung. A walk that fails, runs out of its own
+ * time, or does not decide leaves the row refused.
+ */
+const WIDE_PRECISION = 960;
+const WIDE_MS = 3_000;
+const WIDE_REASONS: ReadonlySet<string> = new Set(["fail", "loose", "undecided"]);
+
+function wideRead(root: Node, env: Record<string, BallValue>, envText: string, facts: string, maxNodes: number | undefined, deadline: number, ln0: boolean): ExactReport | null {
+  const until = Math.min(deadline, performance.now() + WIDE_MS);
+  for (const words of [true, false]) {
+    let enc: BallEncloseResult;
+    try {
+      enc = cachedEnclose(root, env, envText, facts, WIDE_PRECISION, { maxNodes, deadline: until, words });
+    } catch (err) {
+      if (err instanceof EmlLimitError) return null;
+      if (err instanceof Error && /DecimalError/.test(err.message)) return null;
+      throw err;
+    }
+    if (!enc.ok) {
+      if (enc.reason === "abs" || enc.reason === "abs-gate" || enc.reason === "zero-sign" || enc.reason === "inf-sign" || enc.reason === "infinite-product" || enc.reason === "minmax" || enc.reason === "zero-unknown") return null;
+      continue;
+    }
+    const decided = decide(enc.balls, WIDE_PRECISION, true);
+    if (typeof decided === "string") continue;
+    if (enc.balls.length > 0 && enc.balls.every((b) => b.re.exact && b.re.v.isZero() && b.im.exact && b.im.v.isZero())) return null;
+    return ballSingular(provedZeros({ ...decided, touchedLn0: ln0 || enc.ln0 }, enc.zero));
+  }
+  return null;
 }
 
 /**

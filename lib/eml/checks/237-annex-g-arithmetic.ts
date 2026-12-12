@@ -223,11 +223,11 @@ const checkModule: CheckModule = {
       if (!matches(kwire)) ctx.fail("FAIL check 237 keys-wire", label, x, y, "got", kwire, "want", String(want));
     }
 
-    // The parser still refuses the literal product. Its literal 0 is a gate word whose
-    // zero sign the ball does not certify, so G.5 does not run on it.
+    // The literal product is the imaginary −0i (Annex G, check 265): the root reads 0, and
+    // what is built on it refuses. The gate word of its zero still has no certified sign.
     const literal = compileExpression("i*(0*(-1))", {});
-    const refused = ballExactReport(literal, {}, { maxNodes: 40_000 });
-    if (!refused.unverified) ctx.fail("FAIL check 237 literal product was certified");
+    const answered = ballExactReport(literal, {}, { maxNodes: 40_000 });
+    if (answered.unverified || certText(answered) !== "0") ctx.fail("FAIL check 237 literal product", certText(answered));
     // A bound +0 is a leaf of certain sign. The ball is the Annex G value: (+0)·(−1) = −0, i·(−0) = +0−0i.
     const enc = engineEnclose(compileExpression("i*(x*(-1))", { x: V("x") }), { x: z(0, 0) }, 40, { maxNodes: 40_000, words: true, signed: true });
     if (!enc.ok || enc.balls.length !== 1) ctx.fail("FAIL check 237 literal enclosure", enc.ok ? enc.balls.length : enc.reason);

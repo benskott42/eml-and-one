@@ -142,12 +142,17 @@ const checkModule: CheckModule = {
       "(exp(3.5e-479)-1)/3.5e-479-1",
       "ln(1+3.5e-479)-3.5e-479",
       "sqrt(1+3.5e-479)-1-3.5e-479/2",
-      "exp(3.5*10^(-479))-1",
       "exp(1e-433)-1",
       "exp((exp(3.5e-479)-1)*exp(2205)-3.5e-479*exp(2205))",
       "exp((ln(1+3.5e-479))*exp(2205)-3.5e-479*exp(2205))",
       "exp((exp(3.5e-479)-1)/exp(-2205)-3.5e-479/exp(-2205))",
     ];
+    // The power spelling records its decade, so the 960-digit walk certifies this true value.
+    {
+      const rep = exactReport(compileExpression("exp(3.5*10^(-479))-1", {}), {}, { maxNodes: 800_000 });
+      const text = rep.unverified ? "unverified" : formatExact(rep.value).replace(/\u200b/g, "");
+      if (text !== "3.5×10^−479") ctx.fail(`FAIL 479 power spelling exp(3.5*10^(-479))-1 gave ${text}`);
+    }
     for (const src of refused479) {
       const node = compileExpression(src, {});
       const rep = exactReport(node, {}, { maxNodes: 800_000 });

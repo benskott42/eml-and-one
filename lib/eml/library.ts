@@ -51,7 +51,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -310,6 +310,10 @@ export function tLn(t: Node): Node {
   // keepComplexZero), and ln of the copy is not the −∞ program: a stack row's
   // ln(i·0) had no pole sign, and 1/ln(i·0) printed 0 for −0.
   if (isComplexZero(t) && certifiedZeroSign(t) === 1) return tLn(tZero());
+  // exp(−∞) is +0 (exp(−∞ + 0i) = +0 + 0i), so its ln is ln(+0) with the pole sign
+  // 1/ln(e^(−∞)) needs: it is −0, and the bare quotient read +0 for the sign it never saw.
+  const expArg = factsOf(t).builtFrom?.expArg;
+  if (expArg && !isUnverified(t) && !isExactUnsure(t) && realInfinitySign(expArg) === -1) return tLn(tZero());
   const hidden = hiddenBank(t, "negative");
   if (hidden) return hidden;
   const node = tLnBuild(t);
@@ -318,6 +322,12 @@ export function tLn(t: Node): Node {
   const zero = (kv && kv.re === 0 && kv.im === 0) || isComplexZero(t) || unsignedZeros.has(t);
   if ((zero && certifiedZeroSign(t) !== 1) || realInfinitySign(t) === -1) angledLn.add(node);
   return node;
+}
+
+/** A computed zero of either sign (−sqrt(0)), which certifiedZeroSign does not name. */
+function isKnownZero(t: Node): boolean {
+  const kv = knownValue(t);
+  return !!kv && kv.re === 0 && kv.im === 0 && !isComplexZero(t) && !unsignedZeros.has(t);
 }
 
 function tLnBuild(t: Node): Node {
@@ -354,7 +364,7 @@ function tLnBuild(t: Node): Node {
   if (provenInteger(t) === BigInt(0)) {
     markInfiniteSource(node);
     bareSafe.add(node);
-  } else if (certifiedZeroSign(t) !== null) {
+  } else if (certifiedZeroSign(t) !== null || isKnownZero(t)) {
     markInfiniteSource(node);
   }
   // ln of an imaginary infinity is not the real infinity the log word prints.
@@ -1140,6 +1150,28 @@ export function signStamped(root: Node): boolean {
   return false;
 }
 
+/**
+ * True when the circuit holds a series shortcut: a node whose gates are a leading term or a
+ * truncated polynomial, with the dropped tail kept only in facts (a mark, an error exponent, or
+ * a recorded f(arg)). The ball reads the typed circuit with that tail. A word copied from it
+ * has only the gates, and a cancellation that exposes the tail reads there as an exact value:
+ * tan(10^(−300)) − 10^(−300) folds to the word that is 0 (the true value is 3.3·10^(−901)),
+ * and sinh(10^(−100)) − 10^(−100), scaled by 10^300, reads 0. Such a word is not offered
+ * (presses.ts).
+ */
+export function seriesShortcutHeld(root: Node): boolean {
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (isSeriesShortcut(n) || seriesErrorExp(n) !== undefined || seriesMeaningsOf(n).length > 0) return true;
+    if (n.type === "eml") stack.push(n.a, n.b);
+  }
+  return false;
+}
+
 /** Where the imaginary part of an axis value lies, from exact facts and certified ranges only. */
 type ImagSide = { side: "inside" | "past" | "unknown"; sign: -1 | 0 | 1 };
 const imagSideOf = new WeakMap<Node, ImagSide>();
@@ -1667,6 +1699,12 @@ function positiveZeroProduct(parts: Node[]): boolean {
 const zeroExponents = new WeakSet<Node>();
 /** An even power of a nonzero real, an odd power of a positive real, or tanh of a positive real. +0 times it is the product word's 0. */
 const positiveReals = new WeakSet<Node>();
+
+/** A zero the parser followed (finite factors only): x^0 is 1 whatever the refused sign. */
+export function markZeroExponent(node: Node): Node {
+  zeroExponents.add(node);
+  return node;
+}
 
 export function isZeroExponent(node: Node): boolean {
   return zeroExponents.has(node);
@@ -2398,6 +2436,8 @@ function finitePowerBase(a: Node): boolean {
 }
 
 export function tPow(a: Node, b: Node): Node {
+  // e^(−∞) is exp(−∞): the power word has no zero sign for 1/ln(e^(−∞)) to read.
+  if (a === tE() && !isUnverified(b) && !isExactUnsure(b) && realInfinitySign(b) === -1) return tExp(b);
   const hidden = integerExponent(b) === null ? hiddenBank(a, "negative") : null;
   if (hidden) return hidden;
   if (unsignedZeros.has(a)) {
@@ -2540,9 +2580,17 @@ export function tPow(a: Node, b: Node): Node {
     else if (re === 0) {
       const log10 = Math.log10(va.re) * vb.re;
       const decade = Math.floor(log10 + 1e-10);
-      // Past 480 digits a power spelling stays unresolved. Inside the cap, the
+      // 10^(−k) with k a proven integer is exactly the decade −k, the same value the literal
+      // 1e-k stores: its decade (and, up to the decimal scale cap, its exact decimal) is known
+      // at any depth, so a series shortcut applies to it exactly as it does to 1e-k.
+      // The ball adds the shortcut's remainder, so the answer does not rest on 480 digits.
+      if (ia === BigInt(10) && ib !== undefined && ib < BigInt(0) && ib >= BigInt(-1_000_000)) {
+        noteDecade(node, Number(ib));
+        if (ib >= BigInt(-DECIMAL_SCALE_MAX)) noteExactDecimal(node, { n: BigInt(1), s: Number(-ib) });
+      }
+      // Past 480 digits any other power spelling stays unresolved. Inside the cap, the
       // decade is what lets 1 ± 10^(−k) keep the small term.
-      if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
+      else if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
       // No decade past the cap: a series shortcut must not resolve tan(10^(−5000)).
       // The mark only refuses a later result that collapsed to a confident 0.
       else if (Number.isFinite(decade)) noteLostTiny(node);
@@ -3505,6 +3553,11 @@ export function tArsinh(t: Node): Node {
     const quarter = tMul(tI(), tHalfOf(tPi()));
     return recognized(unit === 1 ? quarter : tNeg(quarter));
   }
+  // arsinh x = x − x³/6 + …: for a real of known decade at or below 10^(−241) the leading term is
+  // the shortcut every odd function takes, and the ball adds its remainder. Without it a decade past
+  // float range reached arcsin's series with an empty float box and was refused.
+  const small = tinyRealArgument(t);
+  if (small) return small;
   // On the imaginary axis past ±i, arsinh is on its cut, and Annex G takes the
   // bank from the sign of the real zero: casinh(±0 − yi) = ±arcosh(y) − iπ/2 and
   // casinh(±0 + yi) = ±arcosh(y) + iπ/2. arsinh(t) = −i·asin(i·t), and the real

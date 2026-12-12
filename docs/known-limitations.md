@@ -12,14 +12,14 @@ Phase-free infinities do not make subtraction or addition work at b = 0. sub(5, 
 
 ## Float
 
-Float is a hardware view of the same gates. It is not patched toward the exact value. The screen compares the real and imaginary parts separately. With 12 digits shown, a relative error of about 5×10^(−12) or larger on either component is flagged, and so is a component that float dropped. Within one working precision, a residual smaller than about 10^(−(digits−8)) relative to its operands is treated as 0. That precision starts at 120 digits and rises, up to 480, when the rounding would hide a value. It is not a fixed snap at 10^(−112). A known magnitude of 10^(−432) still resolves. 10^(−433) is past the cap, and the screen says it could not verify. A power such as 10^(−400) records its decade when that still fits in 480 digits, and division carries that decade, so ln(1+10^(−400)), 0−10^(−400), and 0−1/10^400 keep the small term instead of a confident 0. Past that cap, 0−10^(−500) is negation and still prints the value. A logarithm the circuit collapses, such as ln(1−10^(−500)) or ln(1±exp(−1000)), says it could not verify instead of a confident 0. An exact 0 times a finite factor stays a certified 0. A finite result far below a value past float range is refused unless an enclosure of the circuit confirms it: ln(10^400), ln(10^(−400)), √(4×10^(−400)), hypot(−10^(−200), 3×10^(−200)), hypot(10^160, −1), hypot(10^400, 10^400), hypot(10^(−400), 10^400), and (exp(800)+1)−exp(800) are certified; (exp(1200)+1)−exp(1200) is past the 480-digit cap and stays refused. A sum, difference, product, quotient, or small integer power of decimal and integer literals that comes to 0, such as 0.1 + 0.2 − 0.3, 1/10 + 2/10 − 3/10, 0.1·3 − 0.3, 0.5² − 0.25, 1/3 + 2/3 − 1, or (2/3)² − 4/9, is tracked as an exact rational in `facts.ts` and resolves to an exact 0 (up to 200-digit numerators and denominators). Deep towers whose extra term is absorbed past working precision (e.g. `111E1E1E1EE11EE`, which differs from −1 by about 10^(−1656520), or `1111EE1E1E1EE11EE`, which differs by about 4.4×10^(−116)) or whose intermediate exponential overflows/underflows the decimal range (e.g. `111E1E1E1E1EE1E`) are refused ("could not verify") rather than certified as exact integers. Words whose displayed imaginary part comes from the lower-cut convention on the negative real axis (e.g. `111111E1EEEE11E1E1EEE` and `ln(−1)`) carry the "on or very near the branch cut" note in exact mode as well as float mode. A compare that hits the node limit says the same, and a too-large circuit does not also say it left the finite numbers. A zero that a series shortcut produced is not certified. A program word loaded or typed as words is not certified when an x, y or z field it reads is infinite or undefined, or may be, even where its gates give the right value, such as e^x at x = ∞; typing the expression still reads it. An infinity whose finite partner a gate drops, such as ln(ln(0))·i (−π + i∞) or exp of it (no limit), is not certified; so is any value computed from one, finite or not, even where it is right, such as 1/(ln(ln(0))·i).
+Float is a hardware view of the same gates. It is not patched toward the exact value. The screen compares the real and imaginary parts separately. With 12 digits shown, a relative error of about 5×10^(−12) or larger on either component is flagged, and so is a component that float dropped. Within one working precision, a residual smaller than about 10^(−(digits−8)) relative to its operands is treated as 0. That precision starts at 120 digits and rises, up to 480, when the rounding would hide a value. It is not a fixed snap at 10^(−112). A power of ten with a proven integer exponent, 10^(−k), records its decade at any depth (and its exact decimal up to k = 1000), the same facts the literal 1e-k stores, so 10^(−433), 10^(−5000), 0−10^(−500), ln(1+10^(−400)), ln(1−10^(−500)), and (1+10^(−500))−1 print the small term, and division carries that decade, so 0−1/10^400 keeps it too (check 266). A logarithm the circuit collapses, such as ln(1±exp(−1000)), prints its tiny value. An exact 0 times a finite factor stays a certified 0. A finite result far below a value past float range is refused unless an enclosure of the circuit confirms it: ln(10^400), ln(10^(−400)), √(4×10^(−400)), hypot(−10^(−200), 3×10^(−200)), hypot(10^160, −1), hypot(10^400, 10^400), hypot(10^(−400), 10^400), and (exp(800)+1)−exp(800) are certified. A read the 480-digit walk cannot decide gets one more walk at 960 digits, so (exp(1200)+1)−exp(1200) and (exp(2000)+1)−exp(2000) read 1; (exp(5000)+1)−exp(5000) needs more than 960 digits and stays refused. A sum, difference, product, quotient, or small integer power of decimal and integer literals that comes to 0, such as 0.1 + 0.2 − 0.3, 1/10 + 2/10 − 3/10, 0.1·3 − 0.3, 0.5² − 0.25, 1/3 + 2/3 − 1, or (2/3)² − 4/9, is tracked as an exact rational in `facts.ts` and resolves to an exact 0 (up to 200-digit numerators and denominators). Deep towers whose extra term is absorbed past working precision (e.g. `111E1E1E1EE11EE`, which differs from −1 by about 10^(−1656520), or `1111EE1E1E1EE11EE`, which differs by about 4.4×10^(−116)) or whose intermediate exponential overflows/underflows the decimal range (e.g. `111E1E1E1E1EE1E`) are refused ("could not verify") rather than certified as exact integers. Words whose displayed imaginary part comes from the lower-cut convention on the negative real axis (e.g. `111111E1EEEE11E1E1EEE` and `ln(−1)`) carry the "on or very near the branch cut" note in exact mode as well as float mode. A compare that hits the node limit says the same, and a too-large circuit does not also say it left the finite numbers. A zero that a series shortcut produced is not certified. A program word loaded or typed as words is not certified when an x, y or z field it reads is infinite or undefined, or may be, even where its gates give the right value, such as e^x at x = ∞; typing the expression still reads it. An infinity whose finite partner a gate drops, such as ln(ln(0))·i (−π + i∞) or exp of it (no limit), is not certified; so is any value computed from one, finite or not, even where it is right, such as 1/(ln(ln(0))·i).
 
 These float results stay wrong, and the flag is what publishes that. There is no second float formula for them:
 
 - A variable just off the cut, with |x| > 1 and |eps/x| ≤ 10^(−15), at 17 points of arcsin, arccos, and arsinh.
 - A dropped component, including exp(10^(−9) i) − 1 and 10^300 + i. Scaling keeps (10^(−90) i) − 2×10^(−90) within the displayed digits.
 - tan(50000), whose float and the exact value differ in the later of the 12 displayed digits, and exp(10^(−6)) − 1.
-- A series shortcut keeps a leading term only when the next term is past the cap (|x| ≤ 10^(−241) for sin, tan, tanh, arctan, and cos(x)−1; decade ≤ −479, i.e. |x| < 10^(−478), for ln(1+x), exp(x)−1, and sqrt(1+x)−1, with the dropped x² error scale tracked so cancellations stay refused). Sin keeps odd powers for |x| ≤ 10^(−61). tan, tanh, and arctan keep odd powers, and cos(x)−1 keeps even powers, for |x| ≤ 10^(−20), until the next term is past the cap. A larger argument stays on the real circuit. tan(10^(−20)) is that series, so float and exact agree on the displayed digits. A one-digit literal such as tan(1e-5000) or exp(1e-1000)−1 prints that value, because the significand is 1 and the exponent is stored. The power spellings tan(10^(−5000)) and exp(10^(−1000))−1 do not resolve inside the cap, so they say could not verify rather than 0. cos(10^(−200))−1 keeps the even powers that start with −x²/2. Float still underflows that square, so the flag stays.
+- A series shortcut keeps a leading term only when the next term is past the cap (|x| ≤ 10^(−241) for sin, tan, tanh, arctan, and cos(x)−1; decade ≤ −479, i.e. |x| < 10^(−478), for ln(1+x), exp(x)−1, and sqrt(1+x)−1, with the dropped x² error scale tracked so cancellations stay refused). Sin keeps odd powers for |x| ≤ 10^(−61). tan, tanh, and arctan keep odd powers, and cos(x)−1 keeps even powers, for |x| ≤ 10^(−20), until the next term is past the cap. A larger argument stays on the real circuit. tan(10^(−20)) is that series, so float and exact agree on the displayed digits. A one-digit literal such as tan(1e-5000) or exp(1e-1000)−1 prints that value, because the significand is 1 and the exponent is stored. The power spellings tan(10^(−5000)) and exp(10^(−1000))−1 read as the literals do (check 266). cos(10^(−200))−1 keeps the even powers that start with −x²/2. Float still underflows that square, so the flag stays.
 - Variable asinh of ±10^(−12), which leaves a float residual of about 10^(−15). Below about 10^(−12) the low-precision flag is also set.
 - tan(π/2) and tan(3π/2), labelled near a pole in both modes. The digits of a near-pole float still depend on the engine.
 - sin, cos, and tan of a real at least 10^6, because float π cannot reduce them.
@@ -45,7 +45,7 @@ Fuzz on 2026-11-30 and 2026-12-01, after the ball engine became the default, fou
 - Seed 42, a wrong certificate on the wire, introduced by PR #155: `acosh((-1+10^(−120)*i))/(-1-10^(−120)*i)` certified `1`. The note packer skipped gates, and the missing root became the constant 1. Fixed in PR #157.
 - Seed 1, an app/wire mismatch, not a wrong certificate: `tan(inf/i)` was refused in-process and certified `−i` over the wire. `−i` is the true value. Fixed in PR #155 (check 201); both paths now refuse.
 
-Of the expressions that became refused under the stricter absorbed-term checks, all 10 — `10^(−500) + 10^400`, `hypot(10^400, 10^400)`, `hypot(10^(−400), 10^400)`, `avg(10^(−400), 10^400)`, `hypot(exp(700), 10^350)`, `arsinh(exp(−1000) + 2)`, `arctan(exp(−800)) − π/2`, `cosh(0.7 − 10^(−400))`, `(exp(−300) + 10^(−20) + 10^(−400)) − exp(−300)`, and `exp(3.5×10^(−479)) − 1` — are now certified again (via the ball enclosure and the extended leading-term series shortcut with exact-decimal decade tracking; cancellations exposing the dropped x² term and power spellings past the cap such as `exp(3.5·10^(−479)) − 1` stay refused). A refusal is not a wrong answer.
+Of the expressions that became refused under the stricter absorbed-term checks, all 10 — `10^(−500) + 10^400`, `hypot(10^400, 10^400)`, `hypot(10^(−400), 10^400)`, `avg(10^(−400), 10^400)`, `hypot(exp(700), 10^350)`, `arsinh(exp(−1000) + 2)`, `arctan(exp(−800)) − π/2`, `cosh(0.7 − 10^(−400))`, `(exp(−300) + 10^(−20) + 10^(−400)) − exp(−300)`, and `exp(3.5×10^(−479)) − 1` — are now certified again (via the ball enclosure and the extended leading-term series shortcut with exact-decimal decade tracking; cancellations exposing the dropped x² term stay refused; the power spelling `exp(3.5·10^(−479)) − 1` reads like the literal, check 266). A refusal is not a wrong answer.
 
 ## Default engine, 2026-11-30
 
@@ -70,11 +70,11 @@ What that cut fixes:
 
 What stays open:
 
-- Out 1. The #139 signed-zero refusals stay refused: `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, and the family `cos(2)*(i*0)`, `(0*cos(2))*i`, `i*(0*cos(2))`.
-- Out 2. `ln(0*(-1))` / `ln(-0)`. The four oracle artifacts stay: `ln(-0)`, `ln((-0))`, `(ln(0)*i)^3`, `((i*(-inf)))^3`.
+- Out 1. **Done, as a root answer**: the #139 signed-zero rows `cos(2)*((i*0)/1)`, `(0*cos(2))/i`, `cos(2)*(i*0)`, `(0*cos(2))*i` and `i*(0*cos(2))` read `0` on typed, wire and keys (check 265). By Annex G a real times an imaginary is imaginary with no promotion, so each is the imaginary zero the Typed lattice follows (`cos(2)·(i·0)` is `−0i`, `(0·cos(2))/i` is `+0i`), whatever the grouping. A result built on such a zero is still refused (`cos(2)*(i*0) + 1`, `ln(cos(2)*(i*0))`, `1/(cos(2)*(i*0))`): the later calls and powers do not follow its imaginary sign. The float and point readings of the same circuit still refuse.
+- Out 2. **Done**: `ln(-0)`, `ln((-0))` and `ln(0*(-1))` read `−∞ + 3.14159265359i` (`clog(−0 + 0i)`) on typed, wire and keys, and the four oracle artifacts read `∞i` for `(ln(0)*i)^3` and `((i*(-inf)))^3` and `−∞ + 3.14159265359i` for `ln(-0)` and `ln((-0))`; the Annex G oracle agrees. Check 265.
 - Out 3. **Done**: the ball engine is the only shipped exact engine. The point engine is a test oracle only; there is no user opt-out. Legacy point-engine cleanup follows `docs/design/ball-engine.md` §6(c).
 - Out 4. **Done**: `holdDustBand` in legacy `exact.ts` now requires `proved.digits >= 12` and relative 12-digit agreement on the non-dropped component before accepting `droppedComponent`, and uses strictly relative per-component comparison instead of `exactClose`'s `10^(−12)` floor.
-- Out 5. Other refusals of correct values: remaining refused-correct rows (e.g. unverified series shortcuts without remainder balls, and tiny-set / near-pole / cancellation rows past the 480-digit cap). A refusal is never a wrong answer.
+- Out 5. Other refusals of correct values. A refusal is never a wrong answer. Measured on 3,243 expressions (power spellings `10^(−k)`, literals, quotients, imaginary and complex multiples, cancellations; k from 20 to 100000) against 2,500-digit mpmath (11,000 digits past k = 2000): 606 were refused on v1.3.0 and 222 are now (check 266), and none of the certified values is wrong. Still refused: a series shortcut that cancels against its own argument (`tan(10^(−300)) − 10^(−300)`, `(sin(10^(−300)) − 10^(−300))·10^900`, `(exp(10^(−479)) − 1)·10^479`), because the builder replaced the circuit by a zero and the ball has no remainder for it (`tan(10^(−479)) − 10^(−479)` read a true but empty "0 to 476 digits" on v1.3.0 and is refused now); `cosh(x) − 1` for |x| ≤ 10^(−478), and `cos`, `exp`, `sin`, `tanh` or `sqrt(1+x) − 1` of a complex or imaginary multiple of such an x; a decade past 10^(−1000) that is multiplied, divided by a non-decimal, or taken `^1` (`exp(3.5·10^(−1000)) − 1`, `sin(1/10^1200)`, `sin(10^(−5000)·i)`), because the result has no recorded decade or exact decimal; `1 − tanh(10^100)`; `(1+10^(−1000))^(10^1000)`; and cancellations that need more than 960 digits (`(exp(5000)+1) − exp(5000)`).
 - Out 6. The Gaussian-rational record is not tightened. For a pure expression the parser records as a Gaussian rational, exact mode certifies that parse-tree value when the circuit's own pass agrees to 1 part in 10^6 on every part both of them carry, at least one part anchors the comparison, and a recorded 0 is within 1 part in 10^6 of the pass's other part. A pass of 0+0i agrees only when the rational sits below the pass's own resolution. A bound variable is not rewritten. Agreement at 1e-6 is the whole contract.
 - Out 7. Float-mode display, the `x²` word, Lean, research-ideas, new corpus rows, performance, `WIRE_VERSION`, and a version bump.
 
@@ -82,72 +82,18 @@ What stays open:
 
 Accepted downgrades for v1.2.0 (D2 = accept, cut dated 2026-12-01). Since then a bound accepted at 240 digits is tried again at 480 (check 215), and the ball entries of the rows that change moved with it: W1 fell from 42 to 1, and the W2 bounds carry a larger N. The point engine remains a test oracle. These are the sources in `docs/design/ball-engine-round12.json` where the ball says less than the point engine, classified by `tools/ball-measure/gap.py` under mpmath 1.4.1. W1 is a bound whose printed point part is a finite nonzero. W2 is a bound whose 2,500-digit oracle part has absolute value at most 10^−1000 (`ZERO_ABS`). W3 is a certified expansion with no bound whose longest printed mantissa is 1, 2, or 3 digits shorter. Counts are unique sources. Within each class the order is first occurrence in the JSON. Each data line is the class, the source, the point text, and the ball text. The block is the output of `python3 tools/ball-measure/gap.py --rows docs/design/ball-engine-round12.json`.
 
-The block is the 2026-12-01 measurement and is not re-measured. Since then most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213). Of the W1 and W2 sources, four still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow), and `ln((((-i))^(0.5)))` (its real part is 0 only because the argument has modulus 1, which is not proved).
+The block is re-measured on the 1.3.0 head with the zero-part proofs of check 264: the ball column of the JSON was regenerated (`measure.ts --ball engine`, all 3,275 rows); the point column is the 2026-12-01 run. Since the 2026-12-01 measurement most W2 rows have closed: a part the circuit proves is exactly 0 now prints as 0, so `4*i+0.5*i` reads `4.5i` (check 252, `lib/eml/zero-part.ts`; `atanh((10^(-100)*i))` had closed earlier, check 213), and `ln((((-i))^(0.5)))` now reads `−0.785398163397i` (check 264: a point on the unit circle has a logarithm with real part 0, proved from cos² + sin² = 1). Of the W1 and W2 sources, three still print a bound: `((1+10^-500)-1)+i/2` (that real part is 10^−500, not 0), and `6*i+(-6*i)` and `acos(((pi)/(pi)))` (0 in both parts, where printing `0` would claim a sign the proof does not follow: `acos(1)` is `+0 − 0i`).
 
 ```gap-rows
 mpmath 1.4.1
 rows 3275
 W1 1
-W2 56
+W2 2
 W3 10
 class	source	point	ball
-W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 475 digits) + 0.5i
-W2	(sin(1e-50)-1e-50)*1e150	−0.166666666667	−0.166666666667 + (0 to 324 digits)i
-W2	4*i+0.5*i	4.5i	(0 to 475 digits) + 4.5i
-W2	0.00005*i+4*i	4.00005i	(0 to 475 digits) + 4.00005i
+W1	((1+10^-500)-1)+i/2	1×10^−500 + 0.5i	(0 to 476 digits) + 0.5i
 W2	6*i+(-6*i)	0	0 to 474 digits
-W2	(sin((1))-((3)*(exp(-1000))))	0.841470984808	0.841470984808 + (0 to 474 digits)i
-W2	(((-1))^(0.5))	i	(0 to 236 digits) + i
-W2	(((10^(-500))+(10^(-240)))*((10^(-130))+(0.1)))	1×10^−241	1×10^−241 + (0 to 478 digits)i
-W2	((((3*pi/2)-(pi/2)))^(0.5))	1.772453850906	1.772453850906 + (0 to 475 digits)i
-W2	cos((((-1))^(0.5)))	1.543080634815	1.543080634815 + (0 to 236 digits)i
-W2	((1+i)+(-1))	i	(0 to 475 digits) + i
-W2	(((pi/4)/(ln(0)))-((pi/6)/(-i)))	−0.523598775598i	(0 to 475 digits) − 0.523598775598i
-W2	acosh((pi/4))	0.667457216028i	(0 to 475 digits) + 0.667457216028i
-W2	ln((((-i))^(0.5)))	−0.785398163397i	(0 to 476 digits) − 0.785398163397i
-W2	((10^(-400))-(1e-320))	−1×10^−320	−1×10^−320 + (0 to 477 digits)i
-W2	((-2+10^(-20)*i)+(2))	1×10^−20i	(0 to 475 digits) + 1×10^−20i
-W2	(acosh((2))+sqrt((1e-50)))	1.316957896925	1.316957896925 + (0 to 478 digits)i
-W2	((cos((exp(800)))-((1e-50)+(-0)))+asin((10^(-130))))	0.999948053256	0.999948053256 + (0 to 124 digits)i
-W2	(((-i)+(pi/6))+(i))	0.523598775598	0.523598775598 + (0 to 476 digits)i
-W2	atanh((10^(-100)*i))	1×10^−100i	(0 to 298 digits) + 1×10^−100i
-W2	acosh(((0.3)*((0.2)-(0.1))))	1.540791824971i	(0 to 475 digits) + 1.540791824971i
-W2	acos(((pi)*(3*pi/2)))	3.386929439036i	(0 to 469 digits) + 3.386929439036i
-W2	(((pi/2)-(3*pi/2))-(pi/3))	−4.188790204786	−4.188790204786 + (0 to 476 digits)i
-W2	(asinh((1.5))+exp((3)))	21.280300140475	21.280300140475 + (0 to 473 digits)i
-W2	((acosh((pi/4)))^(-1))	−1.498223370706i	(0 to 474 digits) − 1.498223370706i
-W2	((10^(-400))-((-0)-(0.1)))	0.1	0.1 + (0 to 477 digits)i
-W2	(acosh((-1))+(10^(-100)*i))	3.14159265359i	(0 to 475 digits) + 3.14159265359i
-W2	(sinh(atanh((exp(-300))))-(10^(-240)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 388 digits)i
-W2	(((10^(-500))+(10^(-240)))/(((10^(-130)))^(1)))	1×10^−110	1×10^−110 + (0 to 347 digits)i
-W2	((-2-10^(-20)*i)+(-2+10^(-20)*i))	−4	−4 + (0 to 475 digits)i
-W2	(exp((-inf))+((pi)*(pi/4)))	2.467401100272	2.467401100272 + (0 to 475 digits)i
-W2	acos((((pi)+(0.3))*acosh((1.5))))	1.867173071883i	(0 to 465 digits) + 1.867173071883i
-W2	(acosh((((0.2))^(-1)))+(pi/2))	3.863227996356	3.863227996356 + (0 to 476 digits)i
-W2	tanh(((3*pi/2)+(pi/2)))	0.99999302534	0.99999302534 + (0 to 474 digits)i
-W2	((-2-10^(-20)*i)*(-2+10^(-20)*i))	4.0000000000000000000000000000000000000001	4.0000000000000000000000000000000000000001 + (0 to 476 digits)i
-W2	((((0.1))^(-1))+acos((-0)))	11.570796326795	11.570796326795 + (0 to 476 digits)i
-W2	(acos((10^(-130)))-((exp(-1000))-(0.5)))	2.070796326795	2.070796326795 + (0 to 388 digits)i
-W2	acosh(((-2+10^(-20)*i)*(-2-10^(-20)*i)))	2.063437068896	2.063437068896 + (0 to 471 digits)i
-W2	(tanh((-1))+(1e-50))	−0.761594155956	−0.761594155956 + (0 to 478 digits)i
-W2	((((-1))^(0.5))*(10^(-500)))	1×10^−500i	(0 to 736 digits) + 1×10^−500i
-W2	cos(((-i)*(pi)))	11.591953275522	11.591953275522 + (0 to 473 digits)i
-W2	atan((atanh((exp(-300)))+(1e-320)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 387 digits)i
-W2	acosh(((1+10^(-16))*(0.5)))	1.047197551197i	(0 to 475 digits) + 1.047197551197i
-W2	(asinh((exp(-300)))-(exp(-1000)))	5.148200222412×10^−131	5.148200222412×10^−131 + (0 to 907 digits)i
-W2	(((((10^(-400))/(-1))*((1e-320)+(exp(-1000)))))^(0.5))	1×10^−360i	(0 to 832 digits) + 1×10^−360i
-W2	(asinh((3))+(((1e-320))^(0)))	2.818446459232	2.818446459232 + (0 to 473 digits)i
-W2	((1+i)/(-1-i))	−1	−1 + (0 to 480 digits)i
-W2	asin(((-1)+(1+i)))	0.88137358702i	(0 to 471 digits) + 0.88137358702i
-W2	(((10^(-236)+10^(-236)*i))^(2))	2×10^−472i	(0 to 943 digits) + 2×10^−472i
-W2	acosh((1e-320))	1.570796326795i	(0 to 475 digits) + 1.570796326795i
 W2	acos(((pi)/(pi)))	0	0 to 238 digits
-W2	acosh((((-1))^(i)))	1.527568947296i	(0 to 475 digits) + 1.527568947296i
-W2	((((-1)-(1)))^(0.5))	1.414213562373i	(0 to 236 digits) + 1.414213562373i
-W2	(((-1+10^(-120)*i)-(0.1))+(-1-10^(-120)*i))	−2.1	−2.1 + (0 to 474 digits)i
-W2	((10^(-400))+(10^(-130)))	1×10^−130	1×10^−130 + (0 to 477 digits)i
-W2	((((((-1))^(0.5))/cosh((-i))))^(3))	−6.340004074776i	(0 to 233 digits) − 6.340004074776i
-W2	(((exp(800))+(10^(-240)))-(exp(-300)))	2.726374572113×10^347	2.726374572113×10^347 + (0 to 124 digits)i
 W3	((2)/(-2+10^(-20)*i))	−0.999999999999999999999999999999999999999975 − 5×10^−21i	−0.99999999999999999999999999999999999999998 − 5×10^−21i
 W3	sinh(ln((-2-10^(-20)*i)))	−0.75000000000000000000000000000000000000000625 − 6.25×10^−21i	−0.75000000000000000000000000000000000000001 − 6.25×10^−21i
 W3	(((-2+10^(-20)*i))^(3))	−7.9999999999999999999999999999999999999994 + 1.2×10^−19i	−7.999999999999999999999999999999999999999 + 1.2×10^−19i
@@ -173,25 +119,27 @@ Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part pick
 Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
 
 - `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: for example a stack row built from other rows, or `asinh(i^3·e^800)`.
-- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
+- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers. These stay refused even for a plain real field, where `sqrt(−x)` at `x = 3` is `1.732…i` in the gates: the word cannot tell `sqrt(−x)` from `sqrt(−x − 0·i)`, whose copied word is the same 73 gates and whose typed value at `x = 3` is `−1.732…i`, and the gates of `asin(x)` and `atanh(x)` at `x = 3` read the other bank.
 - A loaded `arctan` of a computed value on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
 - A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
+- A loaded word whose own constant is the field's circuit that reads a cut at a value computed from the field (loaded `asin(x·1)` and `asin(x·2)` at `x = 2`). The walk cannot tell the constant from the field, so the word is read again with the field set apart; that second reading also refuses a few correct values that were not refused before (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`, `sqrt(x·1)` at `x = −1`), as it already did for the same words at `x = 2`.
+- A cut on an integer power of a value with a `±0i` part: `ln((−e^(−50) − 0·i)^3)` followed the upper bank before. The power is followed one factor at a time and the cut reads the sign that gives (a cube of `−0i` is `−0i`, a square is `+0i`); where that does not settle it, the press is refused.
 - `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
-- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`).
+- A negative infinity with `−0i` (`ln(−∞ − 0·i)`, whose value is `∞ − πi`, and `sqrt(−∞ − 0·i)`), and a cut on a value built on a quotient by `i·∞` (`sqrt(1/(i·∞) − 4)`, whose value is `−2i`): the lower bank is not built for an infinity, so they say "couldn't verify".
+- A finite number over a complex infinity with no recorded direction (`1/ln(−0)`, `1/ln(−sqrt(0))`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
+- A quotient by an imaginary zero (`1/(i − i)`, `(1 + i)/(i − i)`): `i − i` is imaginary, so the quotient is an infinity on the imaginary axis whose sign this calculator does not follow, on every route. The worker once printed `∞` for it, and `−∞ + ∞i` for `(10^(−100)·i·(10^(−236) + 10^(−236)·i))/(10^(−100)·i − 10^(−100)·i)`.
+- Copying the word of a typed result that holds a series shortcut (sin, tan, atan, asin, sinh, tanh, atanh, asinh, exp(x)−1, ln(1+x) and cos(x)−1 at a tiny argument): the press count shows, the word is not offered, and a link carries the expression. The dropped tail lives only in the typed circuit, so the word of `tan(10^(−300)) − 10^(−300)` is the 11-gate word for 0 (the true value is 3.3×10^(−901)) and `(sin(10^(−300)) − 10^(−300))·10^900` read 0 loaded (it is about −1/6). A word typed or pasted by hand reads its gates, and those gates are what it computes.
 - Copying the word of a typed result whose zero sign is only in the typed circuit: the press count shows, the word is not offered. This includes `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`).
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- A negative infinity with `−0i` reads the upper bank: `ln(−∞ − 0·i)` shows `∞ + πi`, `sqrt(−∞ − 0·i)` shows `∞i`.
-- A quotient by an imaginary infinity loses the sign of its zero: `sqrt(1/(i·∞) − 4)` shows `2i`.
-- `1/ln(e^(−∞))` shows `0`; it is `−0`. Typed `1/ln(−sqrt(0))` does the same.
-- A cut on an odd power of a `−0i` value can read the upper bank: `ln((−e^(−50) − 0·i)^3) + 1`.
-- Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
-- A loaded `asin(x·1)` at `x = 2` reads the other bank (a constant in the word equals the field, so the field is not seen on the cut; loaded `asin(x)` is refused).
-- A word with no field is its gates alone. The calculator no longer offers the word for the cases it knows read the other bank, but the same gates typed or pasted by hand still read it.
-- On the keys, history can matter: after `i·0` has been pressed, a later `ln((−0 + 2·i)²)` reads the upper bank; in a fresh session it is refused.
+- The square of an imaginary zero shows `0`; Annex G gives `−0` (a typed `i` times itself is real `−1`): `(0*i)^2`, `(2*(i*0))^2`, `(0/i)^2`, `((−i)*0)^2`. Only the sign of a zero differs.
+- `−(i*0)` shows `−0`, where the zero is the imaginary `−0i` and its real part is `+0`.
+- A real times an imaginary zero answers `0` at the root (`cos(2)*(i*0)`, `(−1)*(i*0)`, `i*(−0)`), following Annex G (a real times an imaginary is imaginary, real part `+0`). The same quantity reached by negating or dividing (`−(i*0)`, `(i−i)/(−1)`) prints `−0`, and `−(i*0)*5` prints `0` again, so the printed sign of the real part of such a zero is not consistent across spellings. Only the sign of a zero differs; anything built on such a zero refuses.
+
+A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 
 Some readings still print a real value with an imaginary bound (`1.5574… + (0 to 475 digits)i` for a loaded `tan(x)` at `x = 1`), which is not wrong but says less than it could. The proofs behind check 252 do not use cos² + sin² = 1, |e^(iθ)| = 1, and in a loaded word, which carries no function names, they read only the arithmetic words, the `ln` word and exponentials.
 

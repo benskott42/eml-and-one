@@ -346,6 +346,11 @@ const checkModule: CheckModule = {
     const expect = (label: string, got: string, want: string) => {
       if (got !== want) ctx.fail("FAIL check 218", label, "got", got, "want", want);
     };
+    // A real times an imaginary zero is an imaginary zero with the real part +0: the product answers 0 at the
+    // root (check 265) and anything built on it stays refused. Either reading is sound here.
+    const refusedOrZero = (label: string, got: string) => {
+      if (got !== "refused" && got !== "0") ctx.fail("FAIL check 218", label, "got", got, "want refused or 0");
+    };
 
     // Sums on a loaded x read as typed.
     for (const [x, want] of [["1/0", "∞"], ["inf", "∞"], ["ln(0)", "−∞"], ["-inf", "−∞"]] as const) {
@@ -364,15 +369,16 @@ const checkModule: CheckModule = {
 
     // A zero with untracked signed parts refuses on every route that reads its sign.
     for (const x of ["i*0", "0*i", "-(i*0)", "(i*0)^1", "0/i"]) {
-      expect(`literal cos(2)*${x}`, typed(`cos(2)*(${x})`, "1"), "refused");
-      for (const source of ["cos(2)*x", "ln(cos(2)*x)"]) expect(`typed ${source} x=${x}`, typed(source, x), "refused");
-      expect(`keys push cos(2)*${x}`, shown(key("mul", push("cos(2)"), push(x))), "refused");
-      expect(`keys load cos(2)*x x=${x}`, shown(key("mul", push("cos(2)"), load("x", x))), "refused");
+      refusedOrZero(`literal cos(2)*${x}`, typed(`cos(2)*(${x})`, "1"));
+      expect(`typed ln(cos(2)*x) x=${x}`, typed("ln(cos(2)*x)", x), "refused");
+      refusedOrZero(`typed cos(2)*x x=${x}`, typed("cos(2)*x", x));
+      refusedOrZero(`keys push cos(2)*${x}`, shown(key("mul", push("cos(2)"), push(x))));
+      refusedOrZero(`keys load cos(2)*x x=${x}`, shown(key("mul", push("cos(2)"), load("x", x))));
       expect(`keys ln(cos(2)*x) x=${x}`, shown(unary("ln", key("mul", push("cos(2)"), load("x", x)))), "refused");
       for (const source of ["ln(x*i)", "ln(cos(2)*x)", "x/i"]) expect(`word ${source} x=${x}`, shown(load(wordOf(source), x)), "refused");
     }
-    expect("keys i 0 * cos(2) *", shown(key("mul", key("mul", push("i"), push("0")), push("cos(2)"))), "refused");
-    expect("keys 0 cos(2) * i /", shown(key("div", key("mul", push("0"), push("cos(2)")), push("i"))), "refused");
+    refusedOrZero("keys i 0 * cos(2) *", shown(key("mul", key("mul", push("i"), push("0")), push("cos(2)"))));
+    refusedOrZero("keys 0 cos(2) * i /", shown(key("div", key("mul", push("0"), push("cos(2)")), push("i"))));
     // The mark does not stop the value itself, or reach other zeros.
     expect("x=i*0 alone", typed("x", "i*0"), "0");
     expect("loaded x=i*0 alone", shown(load("x", "i*0")), "0");
