@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A sum on a huge integer kept its gates' value, not its own** (wrong in 1.3.0 and earlier): `((1−10^400)+exp(−1000))·2/2 + 10^400` read `0 to 72 digits` on every route, and the same with `·i/i`, `·sqrt(2)/sqrt(2)` and `·sqrt(−1)/i`; the value is 1 + e^−1000 and now reads `1`. An integer past float range such as `1 − 10^400` is carried exactly, but the gates under it hold only `10^400`, so a sum built on those gates came out as `−10^400 ± 10^(−73)` with the 1 outside the ball. The ball of such a sum is now the sum of its operands' balls, and a result built on the bare gates is refused ("couldn't verify"): the words rung of `sqrt((10^400−1)+2·10^(−100))` missed the value by 5×10^−201 and now refuses and answers on the gate rung. Check 269.
+
 ## 1.3.0 — 2026-12-11
 
 - **Fewer refusals on the cuts**: `asinh(−4·i/2)`, `asinh(acos(3))` and `asinh` near ±i answer, including inside sums.
