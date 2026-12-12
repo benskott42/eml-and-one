@@ -1,7 +1,7 @@
 import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
 import { applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, exactDecimalOf, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
 
 export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isTwoScaled, markInfiniteSource, markMaybeInfinite, markTwoScaled, mayBeInfinite, noteDecade, noteLiftedCombine, noteLostTiny, noteNonfinite, noteOverflow, noteScaledShell };
 
@@ -1232,7 +1232,7 @@ function buildSub(a: Node, b: Node, kFrom: Node = b): Node {
     return a;
   }
   if (isNegInf(rb) || poleSignOf(b) !== null) return finish(naiveSub(a, b), range);
-  const tiny = scaledTinySub(a, b);
+  const tiny = scaledTinySub(a, b) ?? scaledDecadeSub(a, b);
   if (tiny) return tiny;
 
   // Short subtraction is faithful for moderate reals, and for a real beside a
@@ -1649,6 +1649,44 @@ function scaledTiny(a: Node, b: Node, k: number): Node {
 function liftedCombine(node: Node): Node {
   noteLiftedCombine(node);
   return node;
+}
+
+/**
+ * Decade of a real whose float range is missing. 1e−400 and a series at 3.5e−479
+ * have an exact decimal or a recorded decade and no float extent, so maxMag is null
+ * and the variable scale (k ≈ c0) is used. Dividing by an O(1) k drops a 50-digit
+ * gap and, on a series shortcut, certifies the leading term the shortcut dropped.
+ */
+function realTinyDecade(node: Node): number | null {
+  const range = rangeOf(node);
+  if (range.im && (range.im.lo !== 0 || range.im.hi !== 0)) return null;
+  if (range.re && (range.re.lo !== 0 || range.re.hi !== 0)) return null;
+  const noted = decadeOf(node);
+  const dec = exactDecimalOf(node);
+  let fromDec: number | null = null;
+  if (dec && dec.n !== BigInt(0)) {
+    const abs = dec.n < BigInt(0) ? -dec.n : dec.n;
+    fromDec = abs.toString().length - 1 - dec.s;
+  }
+  const decade = noted ?? fromDec;
+  if (decade === undefined || decade === null) return null;
+  if (decade > -4 || decade < -2 * TEN_POW_MAX) return null;
+  return decade;
+}
+
+/**
+ * (a·10^k − b·10^k) / 10^k from recorded decades, when the float range is missing.
+ * The short word then sees a gap of 50 or 100 digits. A series whose leading term
+ * cancels still evaluates to 0 and stays refused: the dropped tail is the error mark.
+ */
+function scaledDecadeSub(a: Node, b: Node): Node | null {
+  const da = realTinyDecade(a);
+  const db = realTinyDecade(b);
+  if (da === null || db === null) return null;
+  const lift = Math.min(2 * TEN_POW_MAX, -Math.max(da, db));
+  if (lift < 1) return null;
+  const combined = liftedCombine(naiveSub(liftBy(a, lift), liftBy(b, lift)));
+  return markTwoScaled(markShell(dropBy(combined, lift), [a, b]));
 }
 
 /** (a·10^k − b·10^k) / 10^k. The short subtraction loses a difference near 10^(−20). */

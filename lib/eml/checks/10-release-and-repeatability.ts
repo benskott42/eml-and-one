@@ -164,8 +164,9 @@ const checks: CheckModule[] = [
       if (plain.singular !== null || Math.abs(plain.value.re - 7) > 1e-12) {
         ctx.fail("FAIL add precision note away from 0", plain);
       }
-      // A preview past 20000 presses shows a prefix. The x in sin(sin(x)) is past it.
-      const nested = pressPreviewForNode(compileExpression("sin(sin(x))", vars));
+      // A preview past 20000 presses shows a prefix. sin(sin(x)) is under that after the
+      // shorter scale; the x in sin(sin(sin(x))) is still past the prefix.
+      const nested = pressPreviewForNode(compileExpression("sin(sin(sin(x)))", vars));
       if (!nested || nested.copyable || !nested.usesVariables || nested.preview.includes("x")) {
         ctx.fail("FAIL long press preview names its variables", nested && { ...nested, full: nested.full.slice(0, 40), presses: nested.presses.toString() });
       }

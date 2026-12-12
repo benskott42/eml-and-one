@@ -1,4 +1,4 @@
-import { type C, C1, eml } from "./complex";
+import { type C, C1, eml, restoreLostRealSubtrahend } from "./complex";
 import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField, cancels, markNegRealField, isNegRealField } from "./field-sign";
 import { cutImagOf, dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
@@ -567,6 +567,12 @@ function evaluateReportAt(root: Node, env: Record<string, C>, budget: EvalBudget
     const angleValue = angle ? memo.get(angle) : undefined;
     const angleInfinite = !!angleValue && (!Number.isFinite(angleValue.re) || !Number.isFinite(angleValue.im));
     let value = angleInfinite ? { re: NaN, im: NaN } : eml(a, b);
+    // Same restoration as the token walk in scripts/eml-rebuild.ts. Both must agree.
+    if (!angleInfinite && n.b.type === "eml" && n.b.a && n.b.b.type === "one") {
+      const t = memo.get(n.b.a);
+      const restored = t ? restoreLostRealSubtrahend(a, t) : null;
+      if (restored) value = restored;
+    }
     // arcosh on or near its cut can land on either side, and the float product
     // sqrt(z−1)·sqrt(z+1) can take the wrong root, which negates the result.
     // The side follows the original imaginary part, which float may have lost,

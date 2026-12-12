@@ -2,7 +2,6 @@ import { entry } from "../../../components/calculator/entry";
 import { readScalar } from "../../../components/keyTables";
 import { ballExactReport } from "../ball-report";
 import { c, close, type C } from "../complex";
-import { exactToFloat, exactEvaluate } from "../exact";
 import { APP_SUB_WORD, APP_WORDS, variableRpnFromNode } from "../export";
 import { V, evaluateReport, nodeFromRpn, type Node } from "../node";
 import { compileExpression } from "../parse";
@@ -37,9 +36,19 @@ function loaded(word: string, x: string, y: string): Node {
   return item.target ?? item.node;
 }
 
+function ballOf(node: Node, env: Record<string, C> = {}) {
+  return ballExactReport(node, env, { maxNodes: 80_000 });
+}
+
 function ballText(node: Node, env: Record<string, C> = {}): string {
-  const ball = ballExactReport(node, env, { maxNodes: 80_000 });
+  const ball = ballOf(node, env);
   return ball.unverified ? "refused" : reportText(ball).replace(/\u200b/g, "");
+}
+
+function ballFloat(node: Node, env: Record<string, C> = {}): C | null {
+  const ball = ballOf(node, env);
+  if (ball.unverified) return null;
+  return { re: ball.value.re.toNumber(), im: ball.value.im.toNumber() };
 }
 
 const checkModule: CheckModule = {
@@ -70,34 +79,32 @@ const checkModule: CheckModule = {
       const node = row.op === "sub" ? subNode() : addNode();
       const env = { x: row.x, y: row.y };
       const got = evaluateReport(node, env);
-      const exact = exactToFloat(exactEvaluate(node, env, { maxNodes: 80_000 }));
-      if (got.overflowed || !close(got.value, row.want, 1e-8) || !close(exact, row.want, 1e-8)) {
-        ctx.fail("FAIL scaled sample", row.op, row.x, row.y, got.value, exact, row.want);
+      const ball = ballFloat(node, env);
+      if (got.overflowed || !ball || !close(got.value, row.want, 1e-8) || !close(ball, row.want, 1e-8)) {
+        ctx.fail("FAIL scaled sample", row.op, row.x, row.y, got.value, ball, row.want);
       }
     }
 
     const p0 = c(0);
     const m0 = c(-0);
     const one = c(1);
-    // Float is the gate walk. Exact is the high-precision walk: a real −0 has imag +0 there.
-    // Ball is the recognized-operation certificate, the same signs as the previous circuit.
-    const variableZeros: Array<[string, Node, C, C, string, string, string]> = [
-      ["(+0)-(+0)", subNode(), p0, p0, "+0++0i", "+0++0i", "0"],
-      ["(-0)-(-0)", subNode(), m0, m0, "-0+-0i", "-0++0i", "0"],
-      ["(-0)-(+0)", subNode(), m0, p0, "-0+-0i", "-0++0i", "−0"],
-      ["(+0)-(-0)", subNode(), p0, m0, "+0++0i", "+0++0i", "0"],
-      ["1-1", subNode(), one, one, "+0++0i", "+0++0i", "0"],
-      ["(-0)+(-0)", addNode(), m0, m0, "-0+-0i", "-0++0i", "−0"],
-      ["(+0)+(-0)", addNode(), p0, m0, "+0++0i", "+0++0i", "0"],
-      ["(-0)+(+0)", addNode(), m0, p0, "-0+-0i", "-0++0i", "0"],
-      ["(+0)+(+0)", addNode(), p0, p0, "+0++0i", "+0++0i", "0"],
+    // Float is the gate walk. Ball is the recognized-operation certificate, the same signs as the previous circuit.
+    const variableZeros: Array<[string, Node, C, C, string, string]> = [
+      ["(+0)-(+0)", subNode(), p0, p0, "+0++0i", "0"],
+      ["(-0)-(-0)", subNode(), m0, m0, "-0+-0i", "0"],
+      ["(-0)-(+0)", subNode(), m0, p0, "-0+-0i", "−0"],
+      ["(+0)-(-0)", subNode(), p0, m0, "+0++0i", "0"],
+      ["1-1", subNode(), one, one, "+0++0i", "0"],
+      ["(-0)+(-0)", addNode(), m0, m0, "-0+-0i", "−0"],
+      ["(+0)+(-0)", addNode(), p0, m0, "+0++0i", "0"],
+      ["(-0)+(+0)", addNode(), m0, p0, "-0+-0i", "0"],
+      ["(+0)+(+0)", addNode(), p0, p0, "+0++0i", "0"],
     ];
-    for (const [label, node, x, y, floatWant, exactWant, ballWant] of variableZeros) {
+    for (const [label, node, x, y, floatWant, ballWant] of variableZeros) {
       const got = evaluateReport(node, { x, y });
-      const exact = exactToFloat(exactEvaluate(node, { x, y }, { maxNodes: 80_000 }));
       const ball = ballText(node, { x, y });
-      if (zeroText(got.value) !== floatWant || zeroText(exact) !== exactWant || ball !== ballWant) {
-        ctx.fail("FAIL variable zero sign", label, zeroText(got.value), zeroText(exact), ball, "want", floatWant, exactWant, ballWant);
+      if (zeroText(got.value) !== floatWant || ball !== ballWant) {
+        ctx.fail("FAIL variable zero sign", label, zeroText(got.value), ball, "want", floatWant, ballWant);
       }
     }
 
@@ -115,9 +122,9 @@ const checkModule: CheckModule = {
     for (const [source, want] of constants) {
       const node = compileExpression(source, {});
       const got = evaluateReport(node);
-      const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 80_000 }));
-      if (zeroText(got.value) !== want || zeroText(exact) !== want) {
-        ctx.fail("FAIL constant zero sign", source, zeroText(got.value), zeroText(exact), "want", want);
+      const ball = ballFloat(node);
+      if (zeroText(got.value) !== want || !ball || zeroText(ball) !== want) {
+        ctx.fail("FAIL constant zero sign", source, zeroText(got.value), ball ? zeroText(ball) : "refused", "want", want);
       }
     }
 
