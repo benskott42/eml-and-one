@@ -203,10 +203,16 @@ const checkModule: CheckModule = {
       }
     }
 
-    // Huge cancellation beyond key tracking must refuse cleanly rather than certifying a false zero.
-    const cancelRefuse = ballExactReport(compileExpression("(pi + exp(800)) - exp(800) - pi", {}), {}, { maxNodes: 80_000 });
-    if (!cancelRefuse.unverified) {
-      ctx.fail(`FAIL check 208 (pi + exp(800)) - exp(800) - pi: expected unverified, got ${shown(cancelRefuse)}`);
+    // (pi + exp(800)) − exp(800) returns that same pi: both exp(800) nodes are one
+    // finite value (check 271). pi − pi is then exactly 0, not a zero the ball lost.
+    // A different exponent is not that cancellation.
+    const cancelPi = ballExactReport(compileExpression("(pi + exp(800)) - exp(800) - pi", {}), {}, { maxNodes: 80_000 });
+    if (shown(cancelPi) !== "0") {
+      ctx.fail(`FAIL check 208 (pi + exp(800)) - exp(800) - pi: expected 0, got ${shown(cancelPi)}`);
+    }
+    const cancelOther = ballExactReport(compileExpression("(pi + exp(800)) - exp(801) - pi", {}), {}, { maxNodes: 80_000 });
+    if (cancelOther.unverified || shown(cancelOther) === "0") {
+      ctx.fail(`FAIL check 208 (pi + exp(800)) - exp(801) - pi: expected a nonzero value, got ${shown(cancelOther)}`);
     }
   },
 };
