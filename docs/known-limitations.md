@@ -117,13 +117,13 @@ Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part pick
 
 Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
 
-- `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: for example a stack row built from other rows, or `asinh(i^3·e^800)`.
+- `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: for example a stack row built from other rows (`asinh((e^800 + (−i)·e^40) − e^800)`).
 - A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers. These stay refused even for a plain real field, where `sqrt(−x)` at `x = 3` is `1.732…i` in the gates: the word cannot tell `sqrt(−x)` from `sqrt(−x − 0·i)`, whose copied word is the same 73 gates and whose typed value at `x = 3` is `−1.732…i`, and the gates of `asin(x)` and `atanh(x)` at `x = 3` read the other bank.
 - A loaded `arctan` of a computed value on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
 - A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
 - A loaded word whose own constant is the field's circuit that reads a cut at a value computed from the field (loaded `asin(x·1)` and `asin(x·2)` at `x = 2`). The walk cannot tell the constant from the field, so the word is read again with the field set apart; that second reading also refuses a few correct values that were not refused before (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`, `sqrt(x·1)` at `x = −1`), as it already did for the same words at `x = 2`.
 - A cut on an integer power of a value with a `±0i` part: `ln((−e^(−50) − 0·i)^3)` followed the upper bank before. The power is followed one factor at a time and the cut reads the sign that gives (a cube of `−0i` is `−0i`, a square is `+0i`); where that does not settle it, the press is refused.
-- `log(b, −3 − 0·i)`, and a lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`).
+- A lower-bank value whose size has no certified range (`−acos(3)·i`, `−e^800`). A lower-bank logarithm whose base may be 1, 0 or ∞, or whose ln is not a certified nonzero finite (`log(1 + i, −3 − 0·i)`).
 - A later cut on a value that was itself read off the lower bank, unless the value is certified off that cut (`sqrt(sqrt(−2 − 0·i)²)`).
 - A negative infinity with `−0i` (`ln(−∞ − 0·i)`, whose value is `∞ − πi`, and `sqrt(−∞ − 0·i)`), and a cut on a value built on a quotient by `i·∞` (`sqrt(1/(i·∞) − 4)`, whose value is `−2i`): the lower bank is not built for an infinity, so they say "couldn't verify".
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`, `1/ln(−sqrt(0))`).
