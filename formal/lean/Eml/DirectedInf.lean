@@ -716,7 +716,8 @@ theorem dirExp_negZero_one : dirExp .negZero = .finite 1 := by
 theorem dirLowerLog_posZero : dirLowerLog (.finite 0) = .negInf 0 := by
   simp [dirLowerLog]
 
-/-- Annex G `clog(−0) = −∞ − iπ`, the same value as the gate log. -/
+/-- The model's gate log of `.negZero`: `−∞ − iπ`, matching Annex G `clog(−0 − 0i)`.
+    Annex G G.6.3.2 for real `−0 + 0i` gives `−∞ + iπ`. -/
 theorem dirLowerLog_negZero_pi : dirLowerLog .negZero = .negInf (-Real.pi) := by
   simp [dirLowerLog]
 

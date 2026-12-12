@@ -110,8 +110,8 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
     (`lib/eml/ball-series.ts`).
   - `Eml.BallTrigSoundness`: trigonometric range reduction, `atan2` argument reduction, rational
     `π`-multiple wrapping, and the closed-image rules R and I.
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,402 declarations** across `Eml.*`
-  modules; `lean.yml` run `48134302985` at `89d3a3e`, and `formal/lean` is unchanged at `c2f5437`)
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,462 declarations** across `Eml.*`
+  modules; `lean.yml` run `48920928884` at `7d18d26`, merged as `4981069`)
   for `sorry` and custom axioms: only Lean's standard three are used.
 
 The link to the site is checked by script: `scripts/lean-bridge-check.ts` compiles each key in
