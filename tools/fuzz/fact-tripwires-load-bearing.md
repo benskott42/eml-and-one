@@ -9,7 +9,7 @@ This report fixes nothing. It is not a stage-5 classification.
 
 A kind is load-bearing when stripping it changes a certified value. A weaker certificate or a refusal is not. A kind the set never carries is not exercised.
 
-27 kinds: 0 load-bearing, 25 not load-bearing, 2 not exercised, 7 top-level unclassified, 18 nested notes.
+27 kinds: 0 load-bearing, 26 not load-bearing, 1 not exercised, 7 top-level unclassified, 18 nested notes.
 
 ## Load-bearing
 
@@ -23,17 +23,18 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | beside-sum | beside sum | 298 | 0 | 0 | 2 | 89 | 2 |
 | built-real-sum | built real sum | 299 | 1 | 0 | 0 | 89 | 347 |
-| built-real-sub | built real sub | 300 | 0 | 0 | 0 | 89 | 268 |
+| built-real-sub | built real sub | 300 | 0 | 0 | 0 | 89 | 269 |
 | built-cos-arg | built cos arg | 300 | 0 | 0 | 0 | 89 | 2 |
 | built-exp-arg | built exp arg | 300 | 0 | 0 | 0 | 89 | 286 |
 | built-ln-arg | built ln arg | 300 | 0 | 0 | 0 | 89 | 204 |
-| built-one-plus | built one plus | 300 | 0 | 0 | 0 | 89 | 333 |
+| built-one-plus | built one plus | 300 | 0 | 0 | 0 | 89 | 334 |
 | built-one-minus | built one minus | 300 | 0 | 0 | 0 | 89 | 54 |
 | built-negation-of | built negation | 300 | 0 | 0 | 0 | 89 | 146 |
 | built-neg-of | built neg | 300 | 0 | 0 | 0 | 89 | 346 |
 | unverified | unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
 | exact-unsure | exact-unsure mark | 300 | 0 | 0 | 0 | 89 | 21 |
 | depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 66 |
+| complex-zero | complex-zero mark | 300 | 0 | 0 | 0 | 89 | 1 |
 | proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 2 |
 | series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 61 |
 | series-error | series error | 300 | 0 | 0 | 0 | 89 | 57 |
@@ -54,7 +55,6 @@ The named set never carried these facts. Stripping them is not a measurement.
 | Kind | Fact | same | weaker | refined | refused | uncertified | stripped rows |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | built-sqrt-arg | built sqrt arg | 300 | 0 | 0 | 0 | 89 | 0 |
-| complex-zero | complex-zero mark | 300 | 0 | 0 | 0 | 89 | 0 |
 
 ## Unclassified
 

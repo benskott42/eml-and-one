@@ -604,12 +604,15 @@ function imagUnitAst(ast: Ast): boolean {
  * A sum, difference, or 0·i made only of signed zeros. Flattening one into a
  * longer sum turns C(−0, +0) into the shared +0 leaf, and ln then refuses.
  */
-function signedZeroGroup(ast: Ast): boolean {
+function signedZeroGroup(ast: Ast, depth = 0): boolean {
+  // A long sum of ones is thousands of nested adds. Walking it would overflow the
+  // stack the parser otherwise avoids. The signed-zero groups are a few nodes deep.
+  if (depth > 6) return false;
   if (literalZeroAst(ast)) return true;
-  if (ast.k === "pre" && ast.name === "neg") return signedZeroGroup(ast.arg);
-  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a));
+  if (ast.k === "pre" && ast.name === "neg") return signedZeroGroup(ast.arg, depth + 1);
+  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a, depth + 1));
   if (ast.k === "*") {
-    return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a) || imagUnitAst(a)) && ast.args.some((a) => imagUnitAst(a));
+    return ast.args.length === 2 && ast.args.every((a) => signedZeroGroup(a, depth + 1) || imagUnitAst(a)) && ast.args.some((a) => imagUnitAst(a));
   }
   return false;
 }
@@ -1828,6 +1831,19 @@ function imagZeroOnto(leftAst: Ast, rightAst: Ast, left: Node, right: Node, sub:
   return null;
 }
 
+/**
+ * I(±0) beside a real ±0, with the imaginary zero on the left. Its sign stays.
+ * Subtraction negates the real zero: i·0 − 0 is −0 + 0i, and ln of that is −∞ + πi.
+ */
+function imagBesideReal(imagAst: Ast, realAst: Ast, sub: boolean): Node | null {
+  const it = typedOf.get(imagAst);
+  const rt = typedOf.get(realAst);
+  if (!it || !rt || it.t !== "I" || (it.im !== "+0" && it.im !== "-0")) return null;
+  if (rt.t !== "R" || (rt.re !== "+0" && rt.re !== "-0")) return null;
+  const realNeg = rt.re === "-0";
+  return signedComplexZero(sub ? !realNeg : realNeg, it.im === "-0");
+}
+
 function foldAstBuild(ast: Ast): Node {
   if (ast.k === "n") return ast.node;
   // Flattening would split (a+b)+(-(a+b)) into a, b, and -(a+b), so the identical nodes never meet.
@@ -1873,7 +1889,7 @@ function foldAstBuild(ast: Ast): Node {
   const right = foldAst(ast.args[1]);
   const pair = [left, right];
   if (ast.name === "-") {
-    const glued = imagZeroOnto(ast.args[0], ast.args[1], left, right, true);
+    const glued = imagZeroOnto(ast.args[0], ast.args[1], left, right, true) ?? imagBesideReal(ast.args[0], ast.args[1], true);
     return refuseFrom(pair, glued ?? userSub(left, right));
   }
   if (ast.name === "/") {
