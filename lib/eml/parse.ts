@@ -741,6 +741,15 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     // A fresh leaf: the result is often a shared program node, such as the 0 itself.
     if ((z === -1 && imagZeroAt(0)) || (z === 1 && negReal(args[0]))) return refusedLeaf();
   }
+  // A call on an imaginary or complex zero that folded to the shared 0 leaf (acos(1 − 0·i) is +0 + 0i, atan(i − i)) is a complex
+  // zero all the same: marked like atan(0·i)'s, so a later product, ln or power does not read the real 0.
+  if (!anyTainted && outZero && ast.k === "call" && parts.length === 1 && ZERO_SAFE_CALLS.has(UNARY_ALIAS[ast.name] ?? ast.name)) {
+    const argType = typedOf.get(args[0] as Ast);
+    if (argType && (argType.t === "I" || argType.t === "C") && (zeroSign(imOf(argType)) || zeroSign(reOf(argType)))) {
+      complexZeros.add(ast);
+      return out;
+    }
+  }
   if (!anyTainted) return out;
   if (ast.k === "bin" && ast.name === "^") {
     // An unsigned zero raised to a complex zero (e.g. (1/(inf*i))^(i*0)) is NaN, not 1.
@@ -859,7 +868,8 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const inf = infiniteLeaf(args[k] as Node);
     if (inf) {
       infParts.set(leaves[k] as Ast, inf.parts);
-      typedOf.set(leaves[k] as Ast, inf.typed);
+      // A root of an infinity is +0 + ∞i, not a pure imaginary: its real part is a zero of a sign no row follows.
+      typedOf.set(leaves[k] as Ast, sqrtOfInfinity.has(args[k] as Node) && inf.typed.t === "I" ? { t: "C", re: "?", im: inf.typed.im } : inf.typed);
     }
   }
   // x² and 1/x are arithmetic, followed as the typed x^2 and 1/x are: as calls their
@@ -880,6 +890,12 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if ((name === "div" || name === "inv") && !isUnverified(guarded) && certifiedZeroSign(guarded) !== null && lnOfComplexZeroRows.has(args[args.length - 1] as Node)) {
     complexZeros.add(ast);
   }
+  // A call on an imaginary or complex zero that folded to the shared 0 leaf (atan(i − i)) is a complex zero all the same: its
+  // own copy carries the mark, as atan(0·i)'s does, so a later ln or power does not read it as the real 0.
+  if (ast.k === "call" && args.length === 1 && ZERO_SAFE_CALLS.has(UNARY_ALIAS[ast.name] ?? ast.name) && !isUnverified(guarded) && !isExactUnsure(guarded) && certifiedZeroSign(guarded) !== null) {
+    const argType = typedOf.get(first);
+    if (argType && (argType.t === "I" || argType.t === "C") && (zeroSign(imOf(argType)) || zeroSign(reOf(argType)))) complexZeros.add(ast);
+  }
   const kept = keepComplexZero(ast, guarded);
   // An arithmetic key on a complex row keeps the imaginary zero's sign on the
   // row it pushes, the way a typed expression's parts do (stampLeaving).
@@ -897,7 +913,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if (name === "minus" && typed.t === "I" && (typed.im === "+0" || typed.im === "-0") && imaginaryZeroOnNegativeLeaf(kept)) return refusedForSign(refusedLeaf());
   // The type says the real part is +0 where the node prints −0 ((−0) − (−0 + 0i)): not followed, refused.
   if (printsNegativeForPositiveZero(typed, kept)) return refusedForSign(refusedLeaf());
-  if (infiniteTimesZeroPart) return refusedLeaf();
+  if (infiniteTimesZeroPart) return refusedForSign(refusedLeaf());
   const carriesZero = zeroPartInfinity.has(ast);
   // A product of such a row with an infinity: the zero part times ∞ is NaN.
   const alias = UNARY_ALIAS[name] ?? name;
@@ -909,6 +925,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     // A root of an infinity is a zero part beside an infinite one: times another infinity it is NaN in Annex G.
     if ((sqrtOfInfinity.has(x) && infinite(y)) || (sqrtOfInfinity.has(y) && infinite(x))) return refusedLeaf();
   }
+  if (process.env.DBGFILE) dbgLog("DBGKEY", name, JSON.stringify(typed), JSON.stringify(readingOf(kept)), args.map((x) => [mayBeInfinite(x), sqrtOfInfinity.has(x), realInfinitySign(x), infiniteRows.has(x), JSON.stringify(nodeTyped(x))].join("/")).join(" | "), isUnverified(kept));
   const refusedZero = refusedUnfollowedZero(typed, kept);
   if (refusedZero) return refusedForSign(refusedZero);
   // A zero sign the guard refused is not one a copied word can read.
@@ -920,7 +937,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
   if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
   // A zero from an infinity operand whose type no rule followed: its signs print as 0 by chance.
-  if ((typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => !mayBeInfinite(x) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
+  if ((typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => (!mayBeInfinite(x) && !sqrtOfInfinity.has(x)) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
   }
@@ -937,11 +954,13 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if ((name === "ln" || name === "log") && args.length === 1) {
     const zeroArg = args[0] as Node;
     if (isComplexZero(zeroArg) || (certifiedZeroSign(zeroArg) !== null && (terminalZeroSign(zeroArg) !== null || isUnverified(zeroArg)))) lnOfComplexZeroRows.add(pushed);
+    // A zero typed imaginary or complex (i − i, atan(0·i)): its ln is −∞ with an imaginary part, not the real −∞ of ln(0).
+    if (!isUnverified(zeroArg) && !isExactUnsure(zeroArg) && certifiedZeroSign(zeroArg) !== null && nodeTyped(zeroArg).t !== "R") lnOfComplexZeroRows.add(pushed);
   }
   if (carriesZero) zeroPartInfinityRows.add(pushed);
   if (marked || (alias === "arctan" && !args.some((x) => mayBeInfinite(x))) || (["sin", "tan", "sinh", "tanh"].includes(alias) && args.some((x) => { const t = nodeTyped(x); return t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0")); }))) zeroPartRows.add(pushed);
   if ((["add", "sub", "mul", "minus", "div"].includes(name)) && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x) || infiniteLeaf(x) !== null)) infiniteRows.add(pushed);
-  if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x)))) sqrtOfInfinity.add(pushed);
+  if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x) || infiniteLeaf(x) !== null || infiniteRows.has(x)))) sqrtOfInfinity.add(pushed);
   if (noted !== typed) lnOfZeroQuotients.add(pushed);
   if (name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) quotientRows.add(pushed);
   noteKeyType(pushed, noted);
@@ -950,9 +969,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   if (noted.t === "free" && ast.k === "call" && !isUnverified(pushed) && !isExactUnsure(pushed) && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x) || sqrtOfInfinity.has(x) || infiniteLeaf(x) !== null)) noteKeyType(pushed, UNKNOWN_C);
   // A key can drop the operand it refused: −3 + (−1)·(i·0) is the −3 word, whose
   // square root loads as the certified upper bank. Its word is not offered either.
-  if ((isUnverified(pushed) || dependsOnUnverified(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
+  if ((isUnverified(pushed) || dependsOnUnverified(pushed) || isExactUnsure(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
   const exact = gaussianOfAst(ast);
   if (exact) nodeGaussian.set(pushed, exact);
+  if (process.env.DBGFILE) dbgLog("DBGEND", name, isUnverified(pushed), isExactUnsure(pushed), JSON.stringify(readingOf(pushed)));
   return pushed;
 }
 
@@ -1613,12 +1633,16 @@ function typedHere(ast: Ast, node: Node): Typed {
         const v = readingOf(baseNode);
         if (v && v.re === 0 && v.im === 0) infiniteTimesZeroPart = true;
       }
+      // A negative power of a root of an infinity (1/(−0 − ∞i) is −0 + 0i): the zero's parts are not followed.
+      if (n !== undefined && n < BigInt(0) && baseNode && sqrtOfInfinity.has(baseNode) && !isUnverified(baseNode)) infiniteTimesZeroPart = true;
+      // A power past ±1 of the ln of a complex zero (−∞ + 0i times itself meets ∞·0): NaN in Annex G, not an infinity.
+      if (n !== undefined && (n >= BigInt(2) || n <= BigInt(-2)) && baseNode && lnOfComplexZeroRows.has(baseNode) && !isUnverified(baseNode)) infiniteTimesZeroPart = true;
       const infiniteBase = infParts.has(base) || (!!baseNode && (mayBeInfinite(baseNode) || sqrtOfInfinity.has(baseNode)));
       // A power past ±1 of an infinity whose type is not followed (sqrt(−∞)² is −∞ + NaN·i in Annex G).
       const rv = baseNode ? readingOf(baseNode) : null;
       if (bt && bt.t === "free" && infiniteBase && !(rv && rv.im === 0) && n !== undefined && (n < BigInt(0) ? -n : n) >= BigInt(2)) infiniteTimesZeroPart = true;
       // A key row built on the sqrt of an infinity is typed imaginary, but its real zero is a signed one (sqrtOfInfinity).
-      const zeroPartBase = !!bt && ((bt.t === "C" && (zeroish(bt.re) || zeroish(bt.im))) || (bt.t === "I" && !!baseNode && sqrtOfInfinity.has(baseNode)));
+      const zeroPartBase = !!bt && ((bt.t === "C" && (zeroish(bt.re) || zeroish(bt.im) || (!!baseNode && sqrtOfInfinity.has(baseNode)))) || (bt.t === "I" && !!baseNode && sqrtOfInfinity.has(baseNode)));
       if (zeroPartBase && infiniteBase && !(n === BigInt(1) || n === BigInt(0) || (n === BigInt(-1) && bt.t === "I" && !(baseNode && sqrtOfInfinity.has(baseNode))))) infiniteTimesZeroPart = true;
     }
     if (kids.some(carries) || (kids.some(zeroPart) && kids.some(infiniteFactor))) zeroPartInfinity.add(ast);
@@ -2258,3 +2282,4 @@ export function agreementNote(caption: string, value: C, variables: Record<strin
   }
   return `usual value ${formatC(ref)}`;
 }
+export function nodeTypedForDebug(n: Node): Typed { return nodeTyped(n); }
