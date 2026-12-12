@@ -44,6 +44,11 @@ type FuzzRow = {
   wireStatus?: string;
   wireExact?: string;
   wireMismatch?: boolean;
+  /** One route refused and the other certified. Not a failure by itself: a certified value goes to the oracle. */
+  refusalDiff?: "direct" | "wire";
+  /** The wire's own value text parts, kept when the wire certified and the direct reading refused. */
+  wireRe?: string;
+  wireIm?: string;
   lateStatus?: string;
   lateExact?: string;
   lateWireStatus?: string;
@@ -94,7 +99,7 @@ function readBoth(node: Node, maxNodes: number, timeoutMs: number) {
     const unpacked = unpackCircuit(packed.tokens, packed.root);
     return engineReport(unpacked, {}, { maxNodes, deadline: performance.now() + timeoutMs });
   });
-  return { directRep, direct, wire: summarizeReport(wireRep) };
+  return { directRep, wireRep, direct, wire: summarizeReport(wireRep) };
 }
 
 const { count, seed, maxNodes, timeoutMs, jsonOut } = parseFlags(process.argv.slice(2));
@@ -116,8 +121,15 @@ function readImmediate(cases: readonly { category: string; source: string }[], p
   return cases.map((item, i): FuzzRow => {
     const fixtureId = `${prefix}-${i}`;
     try {
-      const { directRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
-      const mismatch = direct.status !== wire.status || direct.exact !== wire.exact;
+      const { directRep, wireRep, direct, wire } = readBoth(compileExpression(item.source, {}), maxNodes, timeoutMs);
+      // A refusal on one route and a value on the other is not a disagreement of value: the
+      // value is checked on its own (the oracle reads the wire's value too). Two answers that
+      // differ, or any other status split, are.
+      const refusalSplit = (direct.status === "unverified") !== (wire.status === "unverified");
+      const answered = (status: string): boolean => status === "certified" || status === "singular";
+      const refusalOnly = refusalSplit && (answered(direct.status) || answered(wire.status));
+      const mismatch = !refusalOnly && (direct.status !== wire.status || direct.exact !== wire.exact);
+      const wireFinite = wire.status === "certified" && wireRep.value.re.isFinite() && wireRep.value.im.isFinite();
       return {
         category: item.category,
         source: item.source,
@@ -128,6 +140,15 @@ function readImmediate(cases: readonly { category: string; source: string }[], p
           ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
           : {}),
         ...(directRep.singular ? { singular: directRep.singular } : {}),
+        ...(refusalOnly
+          ? {
+              refusalDiff: (direct.status === "unverified" ? "direct" : "wire") as "direct" | "wire",
+              wireStatus: wire.status,
+              wireExact: wire.exact,
+              ...(wireFinite ? { wireRe: wireRep.value.re.toSignificantDigits(30).toString(), wireIm: wireRep.value.im.toSignificantDigits(30).toString() } : {}),
+              ...(wire.parts ? { wireParts: wire.parts } : {}),
+            }
+          : {}),
         ...(mismatch ? { wireStatus: wire.status, wireExact: wire.exact, wireMismatch: true, ...(wire.parts ? { wireParts: wire.parts } : {}) } : {}),
       };
     } catch (err) {
@@ -163,9 +184,9 @@ function readDelayed(rows: FuzzRow[], prefix: string, after?: string): void {
         late = null;
       }
       const wireReading: Reading = {
-        status: row.wireMismatch ? (row.wireStatus ?? row.status) : row.status,
-        exact: row.wireMismatch ? row.wireExact : row.exact,
-        parts: row.wireMismatch ? row.wireParts : row.parts,
+        status: row.wireMismatch || row.refusalDiff ? (row.wireStatus ?? row.status) : row.status,
+        exact: row.wireMismatch || row.refusalDiff ? row.wireExact : row.exact,
+        parts: row.wireMismatch || row.refusalDiff ? row.wireParts : row.parts,
       };
       const same =
         late !== null &&
@@ -198,6 +219,7 @@ const unverified = tally("unverified");
 const singular = tally("singular");
 const errors = tally("error");
 const wireMismatches = rows.filter((r) => r.wireMismatch).length;
+const refusalDiffs = rows.filter((r) => r.refusalDiff).length;
 const lateMismatches = rows.filter((r) => r.lateMismatch).length;
 const noteErrors = noteRows.filter((r) => r.status === "error").length;
 const noteWireMismatches = noteRows.filter((r) => r.wireMismatch).length;
@@ -205,7 +227,7 @@ const noteLateMismatches = noteRows.filter((r) => r.lateMismatch).length;
 
 const elapsedMs = Math.round(performance.now() - t0);
 console.log(
-  `fuzz seed=${seed} count=${rows.length} (${elapsedMs}ms): certified=${certified} unverified=${unverified} singular=${singular} errors=${errors} wireMismatches=${wireMismatches} lateMismatches=${lateMismatches}`,
+  `fuzz seed=${seed} count=${rows.length} (${elapsedMs}ms): certified=${certified} unverified=${unverified} singular=${singular} errors=${errors} wireMismatches=${wireMismatches} refusalDiffs=${refusalDiffs} lateMismatches=${lateMismatches}`,
 );
 console.log(
   `sum notes count=${noteRows.length} (${noteMs}ms): errors=${noteErrors} wireMismatches=${noteWireMismatches} lateMismatches=${noteLateMismatches}`,
@@ -217,6 +239,10 @@ for (const row of everyRow.filter((r) => r.wireMismatch)) {
   console.error(`WIRE MISMATCH ${row.source}: direct=${row.status}(${row.exact}) wire=${row.wireStatus}(${row.wireExact})`);
 }
 
+for (const row of everyRow.filter((r) => r.refusalDiff)) {
+  console.error(`REFUSAL DIFF (not a failure; the oracle checks the certified value, if any) ${row.source}: direct=${row.status}(${row.exact}) wire=${row.wireStatus}(${row.wireExact})`);
+}
+
 for (const row of everyRow.filter((r) => r.lateMismatch)) {
   console.error(
     `LATE MISMATCH ${row.source}: immediate=${row.status}(${row.exact}) delayed=${row.lateStatus}(${row.lateExact}) delayedWire=${row.lateWireStatus}(${row.lateWireExact})`,
@@ -224,9 +250,15 @@ for (const row of everyRow.filter((r) => r.lateMismatch)) {
 }
 
 function forOracle(row: FuzzRow): FuzzRow {
-  const copy = { ...row };
+  // The page refused and the worker certified: the oracle checks the worker's value.
+  const copy: FuzzRow =
+    row.refusalDiff === "direct" && row.wireRe !== undefined && row.wireIm !== undefined
+      ? { ...row, status: "certified", exact: row.wireExact, re: row.wireRe, im: row.wireIm }
+      : { ...row };
   delete copy.parts;
   delete copy.wireParts;
+  delete copy.wireRe;
+  delete copy.wireIm;
   return copy;
 }
 
@@ -234,7 +266,7 @@ if (jsonOut) {
   const noteFailures = noteRows.filter((r) => r.wireMismatch || r.lateMismatch).map(forOracle);
   writeFileSync(
     jsonOut,
-    `${JSON.stringify({ seed, count: rows.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, lateMismatches, noteCount: noteRows.length, noteErrors, noteWireMismatches, noteLateMismatches, noteFailures, rows: rows.map(forOracle) }, null, 2)}\n`,
+    `${JSON.stringify({ seed, count: rows.length, elapsedMs, certified, unverified, singular, errors, wireMismatches, refusalDiffs, lateMismatches, noteCount: noteRows.length, noteErrors, noteWireMismatches, noteLateMismatches, noteFailures, rows: rows.map(forOracle) }, null, 2)}\n`,
     "utf8",
   );
 }

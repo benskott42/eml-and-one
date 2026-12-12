@@ -8,6 +8,8 @@
 - **A cut on a cube or other integer power of a `−0i` value** (wrong in 1.3.0): `ln((−e^(−50) − 0·i)^3) + 1` showed `−149 + πi`; the cube is `−e^(−150) − 0i`, so it is refused. Powers up to 64 are followed one factor at a time.
 - **A loaded word whose constant is the field's own node** (wrong in 1.3.0): loaded `asin(x·1)` at `x = 2` showed `1.5708 − 1.3170i` (`casin(2 + 0i)` is `1.5708 + 1.3170i`), as did `asin(x·2)` at `x = 2`; they are refused. The field is read again as a leaf of its own. A few correct values are refused as a result (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`).
 - **The keys no longer depend on what was pressed before** (wrong in 1.3.0): after `1/ln(i·0)`, `ln((−0 + 2·i)²)` read `ln 4 + πi`; it is refused, as in a fresh session. A shared leaf such as the −0 a quotient pushes no longer keeps the type of the press that made it.
+- **The worker and the page agree on a quotient by `i − i`** (the worker disagreed with the page in 1.3.0 and earlier): the worker printed `∞` for `1/(i − i)` and `−∞ + ∞i` for `(10^(−100)·i·(10^(−236) + 10^(−236)·i))/(10^(−100)·i − 10^(−100)·i)`, where the calculator refuses. `i − i` is the imaginary zero, so the quotient is an infinity on the imaginary axis whose sign is not followed; the worker lost the fact that the zero is imaginary. Both now say "couldn't verify". Check 263.
+- The route fuzzer (`tools/fuzz/fuzz.ts`) no longer fails when one route refuses and the other answers; it prints `REFUSAL DIFF`, and the oracle checks the value that was answered. Two answers that differ still fail it.
 
 ## 1.3.0 — 2026-12-11
 

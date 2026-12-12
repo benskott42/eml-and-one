@@ -173,7 +173,7 @@ Annex G (C99/C11) is the reference: on a branch cut the sign of a zero part pick
 Refused on purpose (the value is right on another route, or would need a sign the route does not keep):
 
 - `asinh` and `atan` on the imaginary axis past ±i where the real zero's sign is not followed: for example a stack row built from other rows, or `asinh(i^3·e^800)`.
-- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers.
+- A loaded word that reads a branch cut at a value it computed from a field on the real or imaginary axis, for example loaded `asin(x)` at `x = 3`, `atanh(x)` at `x = 3`, `sqrt(-x)` at `x = 3`, `sqrt(x·1)` at `x = −1`. A cut read on the field itself (`sqrt(x)`, `ln(x)` at `x = −4`) still answers. These stay refused even for a plain real field, where `sqrt(−x)` at `x = 3` is `1.732…i` in the gates: the word cannot tell `sqrt(−x)` from `sqrt(−x − 0·i)`, whose copied word is the same 73 gates and whose typed value at `x = 3` is `−1.732…i`, and the gates of `asin(x)` and `atanh(x)` at `x = 3` read the other bank.
 - A loaded `arctan` of a computed value on the imaginary axis below −i (`atan(x)` at `x = −2·i`).
 - A loaded word that reads a cut at a value computed from a field whose own sum cancelled past float precision.
 - A loaded word whose own constant is the field's circuit that reads a cut at a value computed from the field (loaded `asin(x·1)` and `asin(x·2)` at `x = 2`). The walk cannot tell the constant from the field, so the word is read again with the field set apart; that second reading also refuses a few correct values that were not refused before (loaded `−x + 1` at `x = 10`, `ln(−x)` at `x = 2`, `sqrt(x·1)` at `x = −1`), as it already did for the same words at `x = 2`.
@@ -183,11 +183,11 @@ Refused on purpose (the value is right on another route, or would need a sign th
 - A negative infinity with `−0i` (`ln(−∞ − 0·i)`, whose value is `∞ − πi`, and `sqrt(−∞ − 0·i)`), and a cut on a value built on a quotient by `i·∞` (`sqrt(1/(i·∞) − 4)`, whose value is `−2i`): the lower bank is not built for an infinity, so they say "couldn't verify".
 - A finite number over a complex infinity with no recorded direction (`1/ln(−0)`, `1/ln(−sqrt(0))`).
 - A loaded word that divides a finite number by `−∞` or a complex infinity (`1/ln(x)` at `x = 0`).
+- A quotient by an imaginary zero (`1/(i − i)`, `(1 + i)/(i − i)`): `i − i` is imaginary, so the quotient is an infinity on the imaginary axis whose sign this calculator does not follow, on every route. The worker once printed `∞` for it, and `−∞ + ∞i` for `(10^(−100)·i·(10^(−236) + 10^(−236)·i))/(10^(−100)·i − 10^(−100)·i)`.
 - Copying the word of a typed result whose zero sign is only in the typed circuit: the press count shows, the word is not offered. This includes `asin` or `artanh` whose side of the cut at ±1 only the typed result knows (`atanh(cosh(10^(−20)))`).
 
 **Still wrong in exact mode** (found by sweeping known cases; each also in 1.2.2):
 
-- Over the worker route, `1/(i − i)` shows `∞` where the calculator itself refuses.
 
 A word with no field is its gates, and eml's gates take the principal `ln` of an exact value, which has no signed zero. A pasted word that was built on a bank (the word of `sqrt(−4 − 0·i)`) carries that bank in its gates and reads `−2i` when pasted into a fresh session, so this is the definition of the word and not a wrong value. The calculator withholds the word where its gates would read the other bank from the typed circuit.
 
