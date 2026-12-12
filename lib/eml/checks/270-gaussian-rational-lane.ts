@@ -48,15 +48,14 @@ const checkModule: CheckModule = {
     }
     eq("(10^220+i)*(10^220-i)/10^440-1", "1×10^−440");
     eq("(10^400+i)*(10^400-i)/10^800-1", "1×10^−800");
-    // A recorded decimal is in the lane. The power spelling 10^−n is in it only
-    // while the circuit still denotes that decimal; past that it stays refused.
+    // A recorded decimal is in the lane, including 10^(−k) for k ≤ 1000 (check 266).
     eq("(10^160+10^-160*i)/10^160-1", "1×10^−320i");
     eq("(10^200+10^(-200)*i)/10^200-1", "1×10^−400i");
     eq("(10^233+1e-233*i)/10^233-1", "1×10^−466i");
     eq("(10^300+1e-300*i)/10^300-1", "1×10^−600i");
-    eq("(10^233+10^-233*i)/10^233-1", "REFUSED:undecided");
-    eq("(10^300+10^-300*i)/10^300-1", "REFUSED:fail");
-    eq("(10^300+10^(-300)*i)/10^300-1", "REFUSED:fail");
+    eq("(10^233+10^-233*i)/10^233-1", "1×10^−466i");
+    eq("(10^300+10^-300*i)/10^300-1", "1×10^−600i");
+    eq("(10^300+10^(-300)*i)/10^300-1", "1×10^−600i");
 
     // Small Gaussian rationals, and rows the lane must not take over.
     eq("(1+2*i)/(3+4*i)", "0.44 + 0.08i");
@@ -67,20 +66,22 @@ const checkModule: CheckModule = {
     eq("(-2-10^(-20)*i)+(-2+10^(-20)*i)", "−4");
     eq("(10^(-236)+10^(-236)*i)^2", "2×10^−472i");
 
-    // AC-3. sqrt, abs, π, and i written as sqrt(−1) stay off the lane.
+    // AC-3. A square root of a non-rational, and π, stay off the lane.
+    // sqrt(−1) is the imaginary-unit word, so a quotient written with it is the rational.
     eq("sqrt(-1)", "i");
     eq("sqrt((1+i)*(1-i))", "1.414213562373");
     eq("(1+2*i)/(3+4*i)+pi", "3.58159265359 + 0.08i");
     eq("acos(((pi)/(pi)))", "0 to 238 digits");
-    eq("10^233/(10^233+sqrt(-1))-1", "REFUSED:undecided");
+    eq("10^233/(10^233+sqrt(-1))-1", "−1×10^−466 − 1×10^−233i");
 
     // AC-4. An exact 0 is not certified by the lane, and a refusal stays a refusal.
     eq("(1+i)*(1-i)-2", "REFUSED:fail");
     eq("i*0", "0");
     eq("(0+0*i)*i", "REFUSED:structural:unverified");
     eq("6*i+(-6*i)", "0 to 474 digits");
-    eq("((1+10^-500)-1)+i/2", "(0 to 476 digits) + 0.5i");
-    eq("(10^(-600)+i)+i", "(0 to 474 digits) + 2i");
+    // The cancelled real part is the exact decimal. The lane prints it; a bound would hide it.
+    eq("((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i");
+    eq("(10^(-600)+i)+i", "1×10^−600 + 2i");
 
     // AC-7. Past the digit cap, or a literal past DECIMAL_SCALE_MAX with no
     // recorded decimal, the lane stays off and the row is what it was.
