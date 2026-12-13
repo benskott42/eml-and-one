@@ -204,7 +204,7 @@ const checkModule: CheckModule = {
     }
     for (const src of ["(1/(inf*i))^(i*0)", "(i/inf)^(0*i)"]) {
       expect(`typed ${src}`, typed(src), "refused");
-      expectLoaded(src, "refused");
+      expectLoaded(src, ["refused", "no-word"]);
     }
   },
 };

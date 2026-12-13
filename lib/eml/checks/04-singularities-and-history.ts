@@ -79,7 +79,8 @@ const checks: CheckModule[] = [
         ["i*inf", "∞i"],
         ["i*ln(0)", "−∞i"],
         ["sqrt(inf)", "∞"],
-        ["sqrt(ln(0))^2", "−∞"],
+        // sqrt(ln(0)) is +0 + ∞i, and its square has a NaN imaginary part in Annex G: refused (check 284).
+        ["sqrt(ln(0))^2", "unverified"],
         ["(-inf)*i", "−∞i"],
         ["i*(-inf)", "−∞i"],
         ["-(sqrt(ln(0)))", "−∞i"],
@@ -150,7 +151,8 @@ const checks: CheckModule[] = [
         ["i*inf", "∞i"],
         ["i*ln(0)", "−∞i"],
         ["sqrt(inf)", "∞"],
-        ["sqrt(ln(0))^2", "−∞"],
+        // sqrt(ln(0)) is +0 + ∞i, and its square has a NaN imaginary part in Annex G: refused (check 284).
+        ["sqrt(ln(0))^2", "unverified"],
         ["(-inf)*i", "−∞i"],
         ["i*(-inf)", "−∞i"],
         ["-(sqrt(ln(0)))", "−∞i"],

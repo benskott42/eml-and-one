@@ -3484,6 +3484,18 @@ export function engineEnclose(
     // operand is the other bank. An input or a variable keeps the sign it was
     // given. A real minus an imaginary +0 is stamped −0: the ball's +0 is the
     // promotion, not that sign.
+    // G.7: acos of a real is the real function, so its template's Im −0 (the limit of acos(x + 0i))
+    // is the promotion +0 when a later inverse reads it. An explicit complex argument has no such
+    // promotion, and the parser refuses its zero sign before it reaches here.
+    const realAcos = (n: Node): boolean => {
+      const inner = invMeaningsOf(n).find((k) => k.fn === "acos" && k.arg !== n);
+      if (!inner || cutImagOf(n) !== null) return false;
+      const innerArgs = memo.get(inner.arg);
+      return !!innerArgs && cutImagOf(inner.arg) !== -1 && cutImagOf(inner.arg) !== 0 && realPositiveZero(inner.arg, innerArgs);
+    };
+    if (realAcos(m.arg) && (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" || m.fn === "acosh")) {
+      args = args.map((b) => (b.im.exact && b.im.v.isZero() && b.im.v.isNeg() ? { ...b, im: ZERO } : b));
+    }
     if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh") {
       const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
       const stamp = cutImagOf(m.arg);

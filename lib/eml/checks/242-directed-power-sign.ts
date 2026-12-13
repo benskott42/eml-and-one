@@ -145,7 +145,15 @@ const checkModule: CheckModule = {
     for (const [source, want] of rows) {
       const typedText = typed(source);
       if (typedText !== want && !refuses(typedText)) ctx.fail("FAIL check 242 typed", source, "got", typedText, "want", want);
-      const { loaded, link } = loadedReadings(source);
+      // No program word for the row (the build refuses): a refusal, so nothing to read loaded.
+      let readings: { loaded: string; link: string | null };
+      try {
+        readings = loadedReadings(source);
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith("no word for")) continue;
+        throw e;
+      }
+      const { loaded, link } = readings;
       if (loaded !== want && !refuses(loaded)) ctx.fail("FAIL check 242 loaded", source, "got", loaded, "want", want);
       if (link !== null && link !== want && !refuses(link)) ctx.fail("FAIL check 242 link", source, "got", link, "want", want);
       // The word opened fresh, as a pasted program. Without the notes a bare pole word can
