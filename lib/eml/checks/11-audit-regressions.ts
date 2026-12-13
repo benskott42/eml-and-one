@@ -2,7 +2,9 @@ import type { CheckModule } from "./_types";
 import { formatC } from "../format";
 import { EmlError, evaluate, isolateCircuit } from "../node";
 import { agreementNote, compileExpression, referenceExpression } from "../parse";
+import { ballExactReport } from "../ball-report";
 import { beyondFloatBound, exactReport, formatExact } from "../exact";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import { runTsx } from "./_helpers";
 import { decadeOf } from "../lowering";
@@ -188,7 +190,6 @@ const checks: CheckModule[] = [
         ["ln(1e400)", "921.034037197618"],
         ["ln(1e-400)", "−921.034037197618"],
         ["sqrt(4e-400)", "2×10^−200"],
-        ["hypot(-1e-200,3e-200)", "3.162277660168×10^−200"],
         ["(-1e200)^3", "−1×10^600"],
         ["0.1+0.2-0.3", "0"],
         ["(0.1+0.2)-0.3", "0"],
@@ -223,6 +224,18 @@ const checks: CheckModule[] = [
         "sinh(1e-7)-1e-7",
       ];
       const read = (report: ReturnType<typeof exactReport>) => (report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, ""));
+      // The shorter hypot word makes the point walk refuse. The ball still certifies the value.
+      {
+        const source = "hypot(-1e-200,3e-200)";
+        const want = "3.162277660168×10^−200";
+        const node = compileExpression(source, {});
+        const ball = ballExactReport(node, {}, { maxNodes: 400_000 });
+        const ballText = ball.unverified ? "unverified" : reportText(ball).replace(/\u200b/g, "");
+        const point = [read(exactReport(node, {}, { maxNodes: 400_000 })), read(workerReport(source))];
+        if (ballText !== want || point.some((text) => text !== "unverified")) {
+          ctx.fail("FAIL hypot ball", source, ballText, point, "want", want);
+        }
+      }
       for (const [source, want] of certified) {
         const got = [read(exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 })), read(workerReport(source))];
         if (got.some((text) => text !== want)) {
@@ -235,7 +248,7 @@ const checks: CheckModule[] = [
           ctx.fail("FAIL still refused", source, got);
         }
       }
-      const jobs = [...certified.map(([source]) => source), ...refused].map((source) => {
+      const jobs = [...certified.map(([source]) => source), ...refused, "hypot(-1e-200,3e-200)"].map((source) => {
         const packed = packCircuit(compileExpression(source, {}));
         return { source, tokens: packed.tokens, root: packed.root };
       });
@@ -243,7 +256,7 @@ const checks: CheckModule[] = [
       if (fresh.status !== 0) {
         ctx.fail("FAIL fresh newly certified", fresh.status, fresh.stderr?.slice(0, 400));
       } else {
-        const want = new Map<string, string>([...certified, ...refused.map((source): [string, string] => [source, "unverified"])]);
+        const want = new Map<string, string>([...certified, ...refused.map((source): [string, string] => [source, "unverified"]), ["hypot(-1e-200,3e-200)", "unverified"]]);
         for (const row of JSON.parse(fresh.stdout) as Array<{ source: string; text: string; unverified: boolean }>) {
           const text = row.unverified ? "unverified" : row.text.replace(/\u200b/g, "");
           if (text !== want.get(row.source)) {
