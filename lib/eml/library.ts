@@ -4073,10 +4073,76 @@ function exactRationalLog(base: Rational, value: Rational): Rational | null {
   return null;
 }
 
+/**
+ * True when `t` is a certified finite nonzero: not an infinity, not a zero, and
+ * some exact fact or a range puts it off 0. ln of the base of a lower-bank log
+ * has to be this, or the quotient divides by 0.
+ */
+function certifiedNonzeroFinite(t: Node): boolean {
+  if (isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) return false;
+  if (mayBeInfinite(t) || isNonfiniteNode(t) || realInfinitySign(t) !== null || directionOf(t) !== null) return false;
+  if (certifiedZeroSign(t) !== null || isKnownZero(t) || provenInteger(t) === BigInt(0)) return false;
+  if (!provenFinite(t)) return false;
+  if (realDirection(t) === 1 || realDirection(t) === -1 || pureImagDirection(t) !== null) return true;
+  const n = provenInteger(t);
+  if (n !== undefined && n !== BigInt(0)) return true;
+  const q = exactRationalOf(t);
+  if (q && q.n !== BigInt(0)) return true;
+  const imq = factsOf(t).imagRational;
+  if (imq && imq.n !== BigInt(0)) return true;
+  const angle = factsOf(t).angle;
+  if (angle && angle.q.n !== BigInt(0)) return true;
+  const kv = knownValue(t);
+  if (kv && Number.isFinite(kv.re) && Number.isFinite(kv.im) && (kv.re !== 0 || kv.im !== 0)) return true;
+  const range = rangeOf(t);
+  if (range.re && (range.re.lo > 0 || range.re.hi < 0)) return true;
+  if (range.im && (range.im.lo > 0 || range.im.hi < 0)) return true;
+  return false;
+}
+
+/** True when `base` is proved not equal to 1. A base that may be 1 has ln 0. */
+function provedNotOne(base: Node): boolean {
+  const n = provenInteger(base);
+  if (n !== undefined) return n !== BigInt(1);
+  const q = exactRationalOf(base);
+  if (q) return q.n !== q.d;
+  const kv = knownValue(base);
+  if (kv && Number.isFinite(kv.re) && Number.isFinite(kv.im)) return !(kv.re === 1 && imagZero(kv));
+  const range = rangeOf(base);
+  if (range.re && range.im) {
+    if (range.re.hi < 1 || range.re.lo > 1) return true;
+    if (range.im.lo > 0 || range.im.hi < 0) return true;
+  }
+  // A certified negative on the lower bank (−2 − 0i) is not +1.
+  if (lowerBankCut(base) && belowCutMagnitude(base)) return true;
+  return false;
+}
+
+/**
+ * The base of log is unusable when it may be 1 (ln may be 0), or 0, or infinite.
+ * Anything not proved off those is refused: the quotient would divide by 0.
+ */
+function logBaseUnusable(base: Node): boolean {
+  if (isUnverified(base) || isExactUnsure(base) || dependsOnUnverified(base)) return true;
+  if (mayBeInfinite(base) || isNonfiniteNode(base) || realInfinitySign(base) !== null || directionOf(base) !== null) return true;
+  if (certifiedZeroSign(base) !== null || isKnownZero(base) || provenInteger(base) === BigInt(0)) return true;
+  return !provedNotOne(base);
+}
+
 export function tLogBase(base: Node, value: Node): Node {
   const hidden = hiddenBank(base, "negative") ?? hiddenBank(value, "negative");
   if (hidden) return hidden;
-  if (lowerBankCut(base) || lowerBankCut(value)) return markUnverified(applyProgram("log", { x: base, y: value }));
+  // ln of a lower-bank operand is already certified (tLnBuild → belowCutMagnitude).
+  // The log word takes the upper bank, so the quotient of those logarithms is the value.
+  if (lowerBankCut(base) || lowerBankCut(value)) {
+    if (logBaseUnusable(base)) return markUnverified(applyProgram("log", { x: base, y: value }));
+    const lnB = tLn(base);
+    const lnV = tLn(value);
+    if (!certifiedNonzeroFinite(lnB) || isUnverified(lnV) || isExactUnsure(lnV) || dependsOnUnverified(lnV) || mayBeInfinite(lnV)) {
+      return markUnverified(applyProgram("log", { x: base, y: value }));
+    }
+    return tDiv(lnV, lnB);
+  }
   const node = applyProgram("log", { x: base, y: value });
   if (!isUnverified(base) && !isUnverified(value) && !isExactUnsure(base) && !isExactUnsure(value)) {
     const rb = exactRationalOf(base);

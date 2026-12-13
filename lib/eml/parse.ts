@@ -1661,11 +1661,14 @@ function typedHere(ast: Ast, node: Node): Typed {
   // the real −3, and (−0 + 2i)^2 is −4 − 0i.
   // A cube and the higher powers go one factor at a time (z^3 = z·z^2): (−a − 0i)^3 is −0
   // below the axis, where the power word's float has noise and no zero to read.
+  // i^3 is imaginary (−i), not a complex value with an unknown real part: without
+  // that type, i^3·e^800 overflowed and asinh refused the real zero's sign.
   const wholePower = r && r.k === "n" && foldedNodes.get(r) ? provenInteger(foldedNodes.get(r) as Node) : undefined;
   if (wholePower !== undefined && wholePower >= BigInt(2) && wholePower <= BigInt(64) && a.t !== "R") {
     let powered = cancelledZeros(mulTyped(a, a), ast, [a]);
     for (let k = 2; k < Number(wholePower); k += 1) powered = cancelledZeros(mulTyped(powered, a), ast, [a]);
-    if (powered.t === "R" || (powered.t === "C" && (powered.im === "+0" || powered.im === "-0"))) return refineTyped(powered, node);
+    const imagPower = powered.t === "I" && (finiteSigned(powered.im) || zeroSign(powered.im));
+    if (powered.t === "R" || imagPower || (powered.t === "C" && (powered.im === "+0" || powered.im === "-0"))) return refineTyped(powered, node);
   }
   const bounds = base ? realBounds(base) : null;
   const exponent = foldedNodes.get(r);
@@ -1734,8 +1737,9 @@ function asinhArgument(t: Typed, node: Node): Node {
   if (factsOf(node).imaginaryUnit || !mayBePastImaginaryUnit(node)) return node;
   const sign = t.t === "I" ? 1 : t.t === "C" && t.re === "+0" ? 1 : t.t === "C" && t.re === "-0" ? -1 : null;
   // A real part that cancelled, with no range or float: its zero's sign is not known.
-  // Nor is it for an unfollowed real part whose float overflowed (i^3·e^800): the
-  // closed form picked a bank there by rounding, and a sum read it.
+  // Nor is it for an unfollowed real part whose float overflowed (a stack row whose
+  // type is C with re "?", not an I-typed power): the closed form picked a bank
+  // there by rounding, and a sum read it.
   const overflowed = !!v && !float && !Number.isNaN(v.re) && !Number.isNaN(v.im);
   if (sign === null && !float && !re && t.t === "C" && (t.re === "x" || (overflowed && t.re === "?"))) return refusedLeaf();
   return sign === null ? node : noteAxisReal(node, sign);

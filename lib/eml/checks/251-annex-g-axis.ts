@@ -243,7 +243,7 @@ const checkModule: CheckModule = {
       ["literal asinh(-i*exp(800))+1", literal("asinh(-i*exp(800))+1"), "801.69314718056 − 1.570796326795i"],
       ["literal atan(-i*exp(800))+1", literal("atan(-i*exp(800))+1"), "2.570796326795 − 3.667874584178×10^−348i"],
       ["typed asinh(x*i)+1 at -exp(800)", typed("asinh(x*i)+1", "-exp(800)"), "801.69314718056 − 1.570796326795i"],
-      ["literal asinh(i^3*exp(800))+1", literal("asinh(i^3*exp(800))+1"), R],
+      ["literal asinh(i^3*exp(800))+1", literal("asinh(i^3*exp(800))+1"), "801.69314718056 − 1.570796326795i"],
     ];
     // The stack keys: ln of a row i·0 had no pole sign, and x − 0·i folded to x's node.
     const zeroI = () => binary("mul", push("0"), push("i"));
