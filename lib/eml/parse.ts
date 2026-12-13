@@ -1007,7 +1007,8 @@ function guardComplexZero(ast: Ast, out: Node): Node {
     arg0?.type === "input" &&
     (arg0.value.re === 0 || Object.is(arg0.value.re, -0)) &&
     (arg0.value.im === 0 || Object.is(arg0.value.im, -0));
-  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !lnOfPlusZero && !signedLn) return refuse(rawMul(ONE, out));
+  const alias = ast.k === "call" ? (UNARY_ALIAS[ast.name] ?? ast.name) : "";
+  if (ast.k === "call" && !ZERO_SAFE_CALLS.has(ast.name) && !(alias === "arccos" && !outZero) && !lnOfPlusZero && !signedLn) return refuse(rawMul(ONE, out));
   if (outZero) {
     complexZeros.add(ast);
     // A signed complex input already stores Im ±0. The subtraction heuristic
@@ -1488,6 +1489,26 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
     const x = realBounds(argNode);
     if (x && x.lo >= -1 && x.hi < 1) return { t: "C", re: "+0", im: arg.im === "-0" ? "neg" : "pos" };
   }
+  // Inverse trig/hyperbolic functions on finite x ± 0i away from their zeros keep a known imaginary-zero sign (Annex G):
+  // cacos flips the zero sign on [−1, 1); casin, catan, casinh, cacosh (x > 1) and catanh preserve it.
+  if (arg.t === "C" && zeroSign(arg.im) && !mayBeInfinite(argNode)) {
+    const x = realBounds(argNode);
+    if (name === "arccos" && x && x.lo >= -1 && x.hi < 1) {
+      return refineTyped({ t: "C", re: "pos", im: negSign(arg.im) }, node);
+    }
+    if (name === "arcsin" && x && ((x.lo >= -1 && x.hi < 0) || (x.lo > 0 && x.hi <= 1))) {
+      return refineTyped({ t: "C", re: x.lo > 0 ? "pos" : "neg", im: arg.im }, node);
+    }
+    if ((name === "arctan" || name === "arsinh") && x && (x.lo > 0 || x.hi < 0)) {
+      return refineTyped({ t: "C", re: x.lo > 0 ? "pos" : "neg", im: arg.im }, node);
+    }
+    if (name === "arcosh" && x && x.lo > 1) {
+      return refineTyped({ t: "C", re: "pos", im: arg.im }, node);
+    }
+    if (name === "artanh" && x && ((x.lo > -1 && x.hi < 0) || (x.lo > 0 && x.hi < 1))) {
+      return refineTyped({ t: "C", re: x.lo > 0 ? "pos" : "neg", im: arg.im }, node);
+    }
+  }
   // Im f(x + iy) has the sign of y for exp, tan, sinh and tanh (e^x sin y, sinh 2y over a positive, sinh x cos y, sin 2y over a
   // positive for tanh... for |y| below pi/2 near the real axis): a finite x with a signed zero y keeps that zero.
   if (arg.t === "C" && zeroSign(arg.im) && ["exp", "tan", "sinh", "tanh"].includes(name) && !mayBeInfinite(argNode)) {
@@ -1503,7 +1524,7 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   const x = realBounds(argNode);
   // ln 1 is +0 (Annex G), so atan(ln 1) is +0 and 0·i − atan(ln 1) is −0 + 0i.
   if ((name === "ln" || name === "log") && x && x.lo === 1 && x.hi === 1) return refineTyped({ t: "R", re: "+0" }, node);
-  if ((name === "ln" || name === "log" || name === "sqrt") && (arg.re === "pos" || (x && x.lo > 0))) {
+  if ((name === "ln" || name === "log" || name === "sqrt") && (arg.re === "pos" || (x && x.lo > 0) || realInfinitySign(argNode) === 1)) {
     return refineTyped({ t: "R", re: name === "sqrt" ? "pos" : "?" }, node);
   }
   if ((name === "ln" || name === "log") && (arg.re === "+0" || (x && x.lo === 0 && x.hi === 0 && arg.re !== "-0"))) {
@@ -1812,6 +1833,18 @@ function infiniteTyped(ast: Ast, node: Node): Typed | null {
     infParts.set(ast, p);
     return refineTyped(negTyped(kidType(ast.arg)), node);
   }
+  // Real +∞ under sqrt stays real +∞ (C99 G.7): no zero part is introduced.
+  // Complex +∞ + 0i and negative −∞ leave the reals and stay untyped here.
+  if ((ast.k === "pre" && ast.name === "sqrt") || (ast.k === "call" && (UNARY_ALIAS[ast.name] ?? ast.name) === "sqrt" && ast.args.length === 1)) {
+    const arg = ast.k === "pre" ? ast.arg : (ast.args[0] as Ast);
+    const at = kidType(arg);
+    const ap = parts(arg);
+    if (at.t === "R" && at.re === "pos" && ap.re && !ap.im) {
+      infParts.set(ast, { re: true, im: false });
+      return { t: "R", re: "pos" };
+    }
+    return null;
+  }
   if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) {
     const signs = ast.k === "+" ? ast.args.map((a) => kidType(a)) : [kidType((ast as { args: [Ast, Ast] }).args[0]), negTyped(kidType((ast as { args: [Ast, Ast] }).args[1]))];
     const operands = astChildren(ast);
@@ -1926,14 +1959,19 @@ function imaginaryOddCall(a: Ast): boolean {
   return !!t && t.t === "I" && (t.im === "pos" || t.im === "neg");
 }
 
-/** −√(ln 0), √(−∞): a root of an infinity is +0 + ∞i (a zero real part beside an infinite imaginary one), whatever its sign. */
+/** −√(ln 0), √(−∞): a root of an infinity is +0 + ∞i (a zero real part beside an infinite imaginary one), whatever its sign.
+ * Real √(+∞) stays real +∞ (typed R(pos)) and has no zero part. */
 function rootOfInfinityAst(a: Ast): boolean {
   let inner = a;
   while (inner.k === "pre" && inner.name === "neg") inner = inner.arg;
-  if (inner.k === "pre") return inner.name === "sqrt" && astHoldsInfinity(inner.arg);
+  const realPos = (): boolean => {
+    const t = typedOf.get(inner);
+    return !!t && t.t === "R" && t.re === "pos";
+  };
+  if (inner.k === "pre") return inner.name === "sqrt" && !realPos() && astHoldsInfinity(inner.arg);
   if (inner.k !== "call") return false;
   const alias = UNARY_ALIAS[inner.name] ?? inner.name;
-  if (alias === "sqrt") return inner.args.some((x) => astHoldsInfinity(x));
+  if (alias === "sqrt") return !realPos() && inner.args.some((x) => astHoldsInfinity(x));
   // atan(±i) is 0 ± ∞i, the same shape.
   if (alias !== "arctan") return false;
   const held = foldedNodes.get(inner);
@@ -2058,10 +2096,13 @@ function typedHere(ast: Ast, node: Node): Typed {
     };
     if (ast.k === "*" && kids.some((z, k) => zeroRe(z) && kids.some((f, j) => j !== k && holdsInfinity(f)))) infiniteTimesZeroPart = true;
     // sqrt of an infinity is +0 + ∞i or ∞ + 0i (the zero part is real): beside another infinity it meets that zero part as NaN.
+    // Real sqrt(+∞) is typed R(pos) with no zero part.
     const rootOfInfinity = (a: Ast): boolean => {
       let inner = a;
       // −√(ln 0) is −0 − ∞i: negated, it is still a zero part beside an infinite one.
       while (inner.k === "pre" && inner.name === "neg") inner = inner.arg;
+      const it = typedOf.get(inner);
+      if (it && it.t === "R" && it.re === "pos") return false;
       return (inner.k === "call" && (UNARY_ALIAS[inner.name] ?? inner.name) === "sqrt" && inner.args.some(holdsInfinity)) || (inner.k === "pre" && inner.name === "sqrt" && holdsInfinity(inner.arg));
     };
     if (ast.k === "*") {
@@ -2197,9 +2238,31 @@ function typedHere(ast: Ast, node: Node): Typed {
     }
     // A value over a non-real infinity can be a zero whose parts take signs from the quotient.
     if (den && mayBeInfinite(den)) zeroOverInfinity = true;
-    // A number over a root of an infinity (+0 + ∞i) is a zero with both parts signed ((−10^52)/(0 + ∞i) is +0 − 0i): not followed.
-    // (A finite one is the zero, an infinite one is ∞/∞: either way the signs are not worth a value.)
-    if (r && rootOfInfinityAst(r)) infiniteTimesZeroPart = true;
+    // A number over a root of an infinity (+0 + ∞i) is a zero with both parts signed ((−10^52)/(0 + ∞i) is +0 − 0i): not followed,
+    // except where annexInfQuotient already certified both signed zeros from a finite complex numerator whose parts are proved
+    // nonzero and agree with float ((1 + i)/atan(i) = +0 − 0i).
+    if (r && rootOfInfinityAst(r)) {
+      const nv = num ? readingOf(num) : null;
+      const provedComplexNum =
+        a.t === "C" &&
+        finiteSigned(a.re) &&
+        finiteSigned(a.im) &&
+        !!nv &&
+        Number.isFinite(nv.re) &&
+        Number.isFinite(nv.im) &&
+        Math.abs(nv.re) > 1e-8 &&
+        Math.abs(nv.im) > 1e-8 &&
+        (nv.re < 0) === (a.re === "neg") &&
+        (nv.im < 0) === (a.im === "neg");
+      if (provedComplexNum && certifiedInfQuotient(node) && node.type === "input") {
+        return {
+          t: "C",
+          re: Object.is(node.value.re, -0) ? "-0" : "+0",
+          im: Object.is(node.value.im, -0) ? "-0" : "+0",
+        };
+      }
+      infiniteTimesZeroPart = true;
+    }
     // A number over an odd function of an imaginary infinity (tan(i∞) = +0 + i): its zero real part gives the quotient signed parts no type follows.
     if (r && r.k === "call" && r.args.length === 1 && ["sin", "tan", "sinh", "tanh"].includes(UNARY_ALIAS[r.name] ?? r.name)) {
       const argT = typedOf.get(r.args[0] as Ast);
@@ -2551,6 +2614,17 @@ function overflowAsSign(l: Ast | undefined, left: Node, right: Node): Node {
   if (isUnverified(left) || isExactUnsure(left) || factsOf(left).infinity?.kind !== "overflow") return left;
   const t = typedOf.get(l);
   if (!t || t.t !== "R" || !finiteSigned(t.re)) return left;
+  return t.re === "pos" ? ONE : userNeg(ONE);
+}
+
+/** Stack-key counterpart to overflowAsSign: a finite real overflow (exp(800)) over a real ±∞ takes the quotient's zero sign. */
+export function keyDivNumerator(left: Node, right: Node): Node {
+  const direction = recordedDirection(right);
+  if (realInfinitySign(right) === null || (direction && direction.quarter % 2 !== 0) || isUnverified(right) || isExactUnsure(right)) return left;
+  if (complexInfiniteRows.has(right) || lnOfComplexZeroRows.has(right)) return left;
+  if (isUnverified(left) || isExactUnsure(left) || factsOf(left).infinity?.kind !== "overflow") return left;
+  const t = nodeTyped(left);
+  if (t.t !== "R" || !finiteSigned(t.re)) return left;
   return t.re === "pos" ? ONE : userNeg(ONE);
 }
 
