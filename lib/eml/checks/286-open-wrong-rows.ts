@@ -155,7 +155,6 @@ const checkModule: CheckModule = {
       "((1+0*i)*((i-i)^6))^7",
       "((1-0*i)*((i*0)^2))^7",
       "(((0*i)*(0*i))*2)-0",
-      "(0*i)^2",
     ];
     const rows: Array<[string, { app: string; wire: string }, readonly string[]]> = [];
     for (const source of refuse) {
@@ -163,6 +162,10 @@ const checkModule: CheckModule = {
       rows.push([`loaded ${source}`, loaded(source), [R, W]]);
       rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
     }
+    // (0*i)^2 is the real −0 (Annex G). The sign is a refused terminal, so a loaded word is not offered.
+    rows.push(["literal (0*i)^2", literal("(0*i)^2"), ["−0"]]);
+    rows.push(["loaded (0*i)^2", loaded("(0*i)^2"), ["−0", R, W]]);
+    rows.push(["fresh (0*i)^2", loaded("(0*i)^2", true), ["−0", R, W]]);
     // Values that are right and stay right (or refuse).
     const keep: Array<[string, string[]]> = [
       ["(-inf)^(-1)", ["−0", R]],

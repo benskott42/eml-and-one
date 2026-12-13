@@ -80,7 +80,8 @@ const checkModule: CheckModule = {
     const typed = (source: string, want: string) => both(`typed ${source}`, compileExpression(source, {}), want);
     typed("i*0", "0");
     typed("0*i", "0");
-    typed("0/i", "0");
+    // 0/i is +0−0i. The screen is 0 − 0i and the parts are 0/−0.
+    typed("0/i", "0 − 0i");
     typed("i*(-0)", "0 − 0i");
     typed("(-0)*i", "0 − 0i");
     typed("(0+0*i)*i", "refused");

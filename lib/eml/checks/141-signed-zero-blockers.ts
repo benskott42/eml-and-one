@@ -1,13 +1,17 @@
+import { ballExactReport } from "../ball-report";
 import { exactReport, formatExact } from "../exact";
 import { compileExpression } from "../parse";
-import { packCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";
+import { reportText, type ExactReport } from "../report";
+import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
  * Signed zeros from the PR #131 review and the open-items doc. Truth is IEEE:
  * (−1)·0 = −0, and a sign that depends on an untracked imaginary zero is refused.
  * Each row is checked in process and through the worker wire.
+ * 0/i and 0·(1/i) are the tracked imaginary −0: a refused terminal whose ball
+ * screen is 0 − 0i (parts 0/−0).
  */
 const REFUSED = "unverified";
 const rows: Array<[string, string]> = [
@@ -43,7 +47,6 @@ const rows: Array<[string, string]> = [
   // Complex zeros: refused unless every algorithm and grouping agrees.
   // (cos(2)·i)+0 is +0 + ci with c < 0, and +0 times it is +0 whatever its real zero's sign.
   ["((cos(2)*i)+0)*0", "0"],
-  ["0*(1/i)", "0"],
   ["(i*0)*(1/i)", REFUSED],
   ["arcosh(-1)", "3.14159265359i"],
   ["cos(2)*((i*0)/1)", REFUSED],
@@ -55,13 +58,18 @@ const rows: Array<[string, string]> = [
   ["1/(i*0)", REFUSED],
   ["ln(-(i*0))", REFUSED],
   ["i*0", "0"],
-  ["0/i", "0"],
   ["0*(2*i)", "0"],
   ["cos(0)", "1"],
 ];
 
 function shown(report: ReturnType<typeof exactReport>): string {
   return report.unverified ? REFUSED : formatExact(report.value);
+}
+
+function ballScreen(report: ExactReport): { text: string; parts: string } {
+  const parts = report.parts;
+  if (report.unverified || !parts || parts.re.kind === "bound" || parts.im.kind === "bound") return { text: REFUSED, parts: "" };
+  return { text: reportText(report).replace(/\u200b/g, ""), parts: `${parts.re.text}/${parts.im.text}` };
 }
 
 const checkModule: CheckModule = {
@@ -75,6 +83,20 @@ const checkModule: CheckModule = {
       const packed = packCircuit(node);
       const wire = shown(reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report);
       if (wire !== want) ctx.fail("FAIL signed zero wire", source, wire, "want", want);
+    }
+
+    // I(−0) is a refused terminal, so the point report stays unverified. The ball
+    // screen, in process and on the wire, is 0 − 0i with parts 0/−0.
+    for (const source of ["0*(1/i)", "0/i"]) {
+      const node = compileExpression(source, {});
+      const packed = packCircuit(node);
+      const point = shown(exactReport(node, {}, { maxNodes: 80_000 }));
+      const pointWire = shown(reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report);
+      const app = ballScreen(ballExactReport(node, {}, { maxNodes: 80_000 }));
+      const wire = ballScreen(reportUnpacked(packed.tokens, packed.root, 80_000).report);
+      if (point !== REFUSED || pointWire !== REFUSED || app.text !== "0 − 0i" || app.parts !== "0/−0" || wire.text !== "0 − 0i" || wire.parts !== "0/−0") {
+        ctx.fail("FAIL imag zero I(-0)", source, "point", point, pointWire, "ball", app.text, app.parts, "wire", wire.text, wire.parts);
+      }
     }
   },
 };

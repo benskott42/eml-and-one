@@ -22,7 +22,7 @@ import type { CheckModule } from "./_types";
  * number over ln of an imaginary zero ((−1)/ln(−i·0) = +0 − 0i) is a zero whose imaginary sign
  * the row did not carry, so sqrt(−1/ln(−i·0) − 4) read 2i for −2i; the row now refuses, as typed.
  * −(i·0) is −0i, whose real part is +0: it printed −0 (the keys refuse it now). The square of an
- * imaginary zero is left as it was (a −0 leaf stamped for it lost its sign through products).
+ * imaginary zero is the real −0, certified as a refused terminal so the sign is not a live leaf.
  *
  * Each row is read on the typed expression (app and wire), the copied word when one is offered
  * (loaded and a fresh session) and the keys (app and wire), and wants the Annex G value or a refusal.
@@ -138,7 +138,8 @@ const checkModule: CheckModule = {
       ["sqrt(((i*0)^6)*(2-0*i))", U("sqrt", mulB(pw(iZero, "6"), cx("sub", "2"))), [R]],
       ["(((0-0*i)*((0*i)^2))^4)", pw(mulB(B("sub", P("0"), i0), pw(i0, "2")), "4"), [R]],
       ["(((i*0)^2)*(3-0*i))*i", mulB(mulB(pw(iZero, "2"), cx("sub", "3")), P("i")), [R]],
-      ["(0*i)^3", B("pow", iZero, P("3")), ["0", R]],
+      // (0·i)^3 is the imaginary −0: screen 0 − 0i, never the real −0.
+      ["(0*i)^3", B("pow", iZero, P("3")), ["0", "0 − 0i", R]],
       ["(0*i)^4", B("pow", iZero, P("4")), ["0", R]],
       ["(0*i)^2+0", B("add", U("sqr", iZero), P("0")), ["0", R]],
       ["(0*i)^2+1", B("add", U("sqr", iZero), P("1")), ["1", R]],

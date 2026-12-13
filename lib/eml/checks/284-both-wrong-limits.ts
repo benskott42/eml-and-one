@@ -99,17 +99,9 @@ const checkModule: CheckModule = {
       "((1)*(-sqrt(ln(0))))*(tan(i*inf))",
       "((exp(-800))/(i*inf))*(-1-i)",
       "((-i/0)^(-1))^2",
-      "(0*i)^2",
-      // A real-typed (or real) operand times a product of imaginary zeros: the real −0 is not followed, so it never prints 0.
-      "asin(0.5)*((i-i)*(i-i))",
-      "((i-i)*(i-i))*asinh(0.5)",
-      "acos(0.5)*((i-i)*(i*0))",
-      "acosh(2)*((i-i)*(i-i))",
+      // A real times a product of imaginary zeros whose −0 is not followed still refuses, and never prints 0.
       "atanh(0.5)*((i-i)*(i-i))",
-      "0.5*((i-i)*(i-i))",
       "((i-i)*(i-i))*(-3)",
-      "((i-i)*(i-i))/2",
-      "(i-i)*(i-i)",
       "(sqrt(ln(0)))*(inf)",
       "asin(0.5)*((i*0)*(i*0))",
       "asinh(0.5)*((0*i)*(-0*i))",
@@ -127,6 +119,22 @@ const checkModule: CheckModule = {
       rows.push([`literal ${source}`, literal(source), [R]]);
       rows.push([`loaded ${source}`, loaded(source), [R, W]]);
       rows.push([`fresh ${source}`, loaded(source, true), [R, W]]);
+    }
+    // Imaginary zero times imaginary zero is the real −0. The terminal carries the sign, so a loaded word is not offered.
+    const imagSquare = [
+      "(0*i)^2",
+      "asin(0.5)*((i-i)*(i-i))",
+      "((i-i)*(i-i))*asinh(0.5)",
+      "acos(0.5)*((i-i)*(i*0))",
+      "acosh(2)*((i-i)*(i-i))",
+      "0.5*((i-i)*(i-i))",
+      "((i-i)*(i-i))/2",
+      "(i-i)*(i-i)",
+    ];
+    for (const source of imagSquare) {
+      rows.push([`literal ${source}`, literal(source), ["−0"]]);
+      rows.push([`loaded ${source}`, loaded(source), ["−0", R, W]]);
+      rows.push([`fresh ${source}`, loaded(source, true), ["−0", R, W]]);
     }
     // Values that are right and stay right (or refuse).
     const keep: Array<[string, string[]]> = [
