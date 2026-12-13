@@ -176,23 +176,22 @@ const checkModule: CheckModule = {
     const imagInf = binary("mul", push("inf"), push("i"));
     expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0 − 0i");
     expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0 − 0i");
-    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "0");
+    // Multiplying that key's I(−0) by −1 is not a lattice step the press wrote (INV-K), so the key refuses.
+    // Typed folding is I(+0), which prints 0.
+    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "refused");
     expect("typed (1/(inf*i))*(-1)", typed("(1/(inf*i))*(-1)"), "0");
 
-    // Unsigned zeros from finite/(±∞i) and pure-imag/(±∞) must refuse reciprocals
-    // (truth ∓∞i, not real ∞) and never certify real −0 when scaled by a negative or variable.
+    // Reciprocals of these imag zeros must refuse (truth ∓∞i, not real ∞).
+    // Negating first makes a typed I(±0) terminal, so the word is withheld.
     const uZeroInv = unary("inv", imagInf);
     expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "refused");
     expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "refused");
     expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "refused");
-    for (const src of [
-      "1/(-(1/(inf*i)))",
-      "1/((1/(inf*i))*(-1))",
-      "1/((1/(inf*i))*(-2))",
-      "1/(-(i/inf))",
-      "1/((i/inf)*(-2))",
-      "1/((1/(inf*i))/(-2))",
-    ]) {
+    for (const src of ["1/(-(1/(inf*i)))", "1/(-(i/inf))"]) {
+      expect(`typed ${src}`, typed(src), "refused");
+      expectLoaded(src, "no-word");
+    }
+    for (const src of ["1/((1/(inf*i))*(-1))", "1/((1/(inf*i))*(-2))", "1/((i/inf)*(-2))", "1/((1/(inf*i))/(-2))"]) {
       expect(`typed ${src}`, typed(src), "refused");
       expectLoaded(src, "refused");
     }

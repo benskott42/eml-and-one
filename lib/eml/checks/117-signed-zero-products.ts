@@ -1,9 +1,11 @@
+import { ballExactReport } from "../ball-report";
 import { exactReport, formatExact } from "../exact";
 import { formatC } from "../format";
 import { SINGULAR_LN0, V, evaluateReport, type Node } from "../node";
 import { compileExpression } from "../parse";
-import { packCircuit, unpackCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";
+import { reportText, type ExactReport } from "../report";
+import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
@@ -156,6 +158,7 @@ const checkModule: CheckModule = {
 
     // Signs that are proven without a stored range, and +0 times one pure
     // imaginary factor. A refused zero exponent is still x^0 = 1.
+    // 0·(1/i) is I(−0) and is checked on the ball screen below, not in this list.
     const restored: Array<[string, string]> = [
       ["0*(exp(0.5)^2)", "0"],
       // An integer power of a nonzero real records its sign, so these are −0 (they were refused).
@@ -168,7 +171,6 @@ const checkModule: CheckModule = {
       ["-(0*tanh(1))", "−0"],
       ["0*ln(0.1)", "−0"],
       ["(ln(0.1))*0", "−0"],
-      ["0*(1/i)", "0"],
       ["(0*pi)*i", "0"],
       ["(0*sin(1))*i", "0"],
       ["0^((1+i)*0)", "1"],
@@ -189,6 +191,26 @@ const checkModule: CheckModule = {
       const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
       if (app.exact !== want || app.float !== want || wireExactText !== want || wireFloatText !== want) {
         ctx.fail("FAIL restored zero", source, "want", want, "app", app.float, app.exact, "wire", wireFloatText, wireExactText);
+      }
+    }
+
+    // 0·(1/i) is I(−0): a refused terminal, so the point report stays unverified.
+    // The ball screen, in process and on the wire, is 0 − 0i with parts 0/−0.
+    {
+      const source = "0*(1/i)";
+      const node = compileExpression(source, {});
+      const point = show(node);
+      const packed = packCircuit(node);
+      const pointWire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
+      const screen = (report: ExactReport): { text: string; parts: string } => {
+        const parts = report.parts;
+        if (report.unverified || !parts || parts.re.kind === "bound" || parts.im.kind === "bound") return { text: "unverified", parts: "" };
+        return { text: reportText(report).replace(/\u200b/g, ""), parts: `${parts.re.text}/${parts.im.text}` };
+      };
+      const app = screen(ballExactReport(node, {}, { maxNodes: 80_000 }));
+      const wire = screen(reportUnpacked(packed.tokens, packed.root, 80_000).report);
+      if (!point.exactUnverified || !point.floatUnverified || pointWire.unverified !== true || app.text !== "0 − 0i" || app.parts !== "0/−0" || wire.text !== "0 − 0i" || wire.parts !== "0/−0") {
+        ctx.fail("FAIL imag zero I(-0)", source, "point", point.float, point.exact, pointWire.unverified, "ball", app.text, app.parts, "wire", wire.text, wire.parts);
       }
     }
 
