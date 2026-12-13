@@ -1305,6 +1305,7 @@ export type SeriesMeaning = {
     | "arctan"
     | "atanh"
     | "arcsin"
+    | "asinh"
     | "cosm1"
     | "negcosm1"
     | "asinAsym"
@@ -1318,7 +1319,8 @@ export type SeriesMeaning = {
     | "tanh3"
     | "atan3"
     | "atanh3"
-    | "asin3";
+    | "asin3"
+    | "asinh3";
   arg: Node;
   /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
   side?: "U" | "L";

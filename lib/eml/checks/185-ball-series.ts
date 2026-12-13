@@ -51,6 +51,7 @@ const REF: Record<SeriesFn, (x: Decimal) => Decimal> = {
   arctan: (x) => taylor(x, new H(x), (k) => new H(-(2 * k + 1)).div(2 * k + 3)),
   atanh: (x) => taylor(x, new H(x), (k) => new H(2 * k + 1).div(2 * k + 3)),
   arcsin: (x) => taylor(x, new H(x), (k) => new H((2 * k + 1) * (2 * k + 1)).div((2 * k + 2) * (2 * k + 3))),
+  asinh: (x) => taylor(x, new H(x), (k) => new H(-((2 * k + 1) * (2 * k + 1))).div((2 * k + 2) * (2 * k + 3))),
   cosm1: (x) => cosT(x).sub(1),
   negcosm1: (x) => new H(1).sub(cosT(x)),
   coshm1: (x) => coshT(x).sub(1),
@@ -64,6 +65,7 @@ const REF: Record<SeriesFn, (x: Decimal) => Decimal> = {
   atan3: (x) => taylor(x, new H(x), (k) => new H(-(2 * k + 1)).div(2 * k + 3)).sub(x),
   atanh3: (x) => taylor(x, new H(x), (k) => new H(2 * k + 1).div(2 * k + 3)).sub(x),
   asin3: (x) => taylor(x, new H(x), (k) => new H((2 * k + 1) * (2 * k + 1)).div((2 * k + 2) * (2 * k + 3))).sub(x),
+  asinh3: (x) => taylor(x, new H(x), (k) => new H(-((2 * k + 1) * (2 * k + 1))).div((2 * k + 2) * (2 * k + 3))).sub(x),
 };
 
 const checkModule: CheckModule = {
@@ -95,6 +97,9 @@ const checkModule: CheckModule = {
       ["sin3", 3, "-1/6"],
       ["tan3", 3, "2/6"],
       ["asin3", 3, "2/12"],
+      ["asinh", 3, "-2/12"],
+      ["asinh", 5, "6/80"],
+      ["asinh3", 3, "-2/12"],
     ];
     for (const [fn, n, text] of want) if (q(fn, n) !== text) ctx.fail(`FAIL series-coeff ${fn} c${n}: got ${q(fn, n)} want ${text}`);
 
