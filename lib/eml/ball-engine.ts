@@ -8,7 +8,7 @@ import { besideSumOf, cutImagOf, DECIMAL_SCALE_MAX, decadeOf, exactDecimalOf, fa
 import { fitsGaussianDigits, gaussianBothZero, isLaneOp, laneCombine, partContains, partIsZero, perturbRational, realGaussian, realLeafGaussian, roundGaussianPart, type Gaussian, type Rational } from "./gaussian-lane";
 import { guardSharedKey, keyCheckEnabled, KeyCheckTripwire, type KeyProbeBall } from "./key-check";
 import { tMaxReal, tMinReal } from "./library";
-import { EmlLimitError, V, evaluateReport, onCircuitIsolate, precisionNoteOf, type Node } from "./node";
+import { E, EmlLimitError, ONE, V, evaluateReport, onCircuitIsolate, precisionNoteOf, type Node } from "./node";
 
 /**
  * The ball engine's enclosure (docs/design/ball-engine.md). Forked from
@@ -333,6 +333,47 @@ function plainSubOf(n: Node): { a: Node; b: Node; viaExp: boolean } | null {
   const x = lnOf(t1.a);
   if (x && x !== n) return { a: x, b, viaExp: false };
   return { a: t1.a, b, viaExp: true };
+}
+/**
+ * Operands of raw(u, v) = eml(ln u, exp v). subOfExp peels a minuend that is already
+ * an exponential (a mul or div word ends in exp), leaving eml(H, exp v). That peeled
+ * gate is exp(H) − v, so the minuend operand is the exp(H) node.
+ */
+function rawSubOperands(n: Node): { a: Node; b: Node } | null {
+  const naive = matchShape(NAIVE_SUB_TMPL, n);
+  if (naive?.x && naive.y && naive.x !== n && naive.y !== n) return { a: naive.x, b: naive.y };
+  const e = emlOf(n);
+  if (!e) return null;
+  const b = expOf(e.b);
+  if (!b || b === n) return null;
+  const a = E(e.a, ONE);
+  if (a === n) return null;
+  return { a, b };
+}
+/**
+ * rotSub(a, b) = raw(c·raw(a, b), c·raw(b, b)) / c, c the structural +iπ word.
+ * The same c node fills the divisor and both factors, and raw(b, b) uses one b
+ * node twice. A ball near iπ is not this word: recognition is the word's sid.
+ * The outer raw is subOfExp on the real compiler output, because each factor is a mul.
+ */
+export function ipiRotSubShape(n: Node): { a: Node; b: Node } | null {
+  const m = matchNamed(n, "div");
+  if (!m?.y || !isIpiNode(m.y) || m.x === n) return null;
+  const outer = rawSubOperands(m.x);
+  if (!outer || outer.a === n || outer.b === n) return null;
+  const p1 = matchNamed(outer.a, "mul");
+  const p2 = matchNamed(outer.b, "mul");
+  if (!p1?.y || !p2?.y || p1.x !== m.y || p2.x !== m.y) return null;
+  const left = rawSubOperands(p1.y);
+  const right = rawSubOperands(p2.y);
+  if (!left || !right || left.a === n || left.b === n) return null;
+  if (left.b !== right.a || right.a !== right.b) return null;
+  return { a: left.a, b: left.b };
+}
+/** Numerator and divisor of the div word, for the rotSub negative test. */
+export function divWordOf(n: Node): { x: Node; y: Node } | null {
+  const m = matchNamed(n, "div");
+  return m?.y ? { x: m.x, y: m.y } : null;
 }
 /** The K 19 add word, or null. Both holes are bound. */
 function shortAddOf(n: Node): { x: Node; y: Node } | null {
@@ -4121,6 +4162,12 @@ export function engineEnclose(
     if (sub) two("sub", sub.left, sub.right);
     const rot = plainSubOf(n);
     if (rot && !rot.viaExp) two("sub", rot.a, rot.b);
+    // Rule A1. The divisor, the numerator, and both subtraction operands need a finite ball.
+    const turned = ipiRotSubShape(n);
+    const arm = turned ? divWordOf(n) : null;
+    if (turned && arm && nodeBound(n) && nodeBound(arm.x) && nodeBound(arm.y) && nodeBound(turned.a) && nodeBound(turned.b)) {
+      two("sub", turned.a, turned.b);
+    }
     // The two shapes of lowering's subtraction that carry no note on a loaded word.
     // k·rot(a/k, b/k), and the short eml(ln a, exp b), which is a − b only while Im b stays inside (−π, π).
     const scale = matchNamed(n, "mul");
