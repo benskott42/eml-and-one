@@ -117,7 +117,8 @@ const checkModule: CheckModule = {
       ["typed sqrt(-cos(x)) at x=0-0*i", typed("sqrt(-cos(x))", "0-0*i"), ["-i", "refused"]],
       ["typed cos(x) at x=0*(1+i)", typed("cos(x)", "0*(1+i)"), "refused"],
       ["literal cos(0.1+0.2-0.3)", literal("cos(0.1+0.2-0.3)"), "refused"],
-      ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "refused"],
+      // 1−cos(0) is the exact 0, so the product is 0.
+      ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "0"],
       // ln(−4 − 0i) = ln 4 − πi.
       ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "refused"],
       ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "refused"],

@@ -25,6 +25,8 @@ export interface ExactReport {
   digits?: number;
   /** A series shortcut was used. A zero from that shortcut is not certified. */
   sawLead?: boolean;
+  /** A series lead cancelled to 0 under this result. The gates then treat that 0 as exact. */
+  leadCancel?: boolean;
   /** Decades cancelled between a 10^k lift and its drop. */
   liftGap?: number;
   /** Decades of the largest angle turned: that many more decades of absolute noise. */

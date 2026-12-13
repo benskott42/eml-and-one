@@ -10,8 +10,8 @@ import { reportUnpacked } from "../packed-eval";
 import type { CheckModule } from "./_types";
 
 /**
- * The 28 listed refusals of a correct value certify again, and three N3 rows
- * that refuse a wrong value stay refused.
+ * The 28 listed refusals of a correct value certify again. The −i rows at
+ * k = 114 and k = 120 match the 3,000-digit truth as well.
  * (a) holdDustBand / the huge-intermediate refusal, for N3.
  * (b) the dust-band precision jump, for T1 and T3 at ±i·10^(−200) and ±i·10^(−300).
  * (c) proveDustSnap, for the two K10 words, which are +∞ the enclosure never opens.
@@ -28,13 +28,13 @@ const WORDS = ["1111E1111EE1EEEE11EEE", "1111E1EE11111EE1EEEEE"];
 function restores(shape: string, k: string, h: string): boolean {
   if (shape !== "+i" && shape !== "-i") return false;
   if (["20", "50", "105", "110"].includes(k)) return true;
-  return shape === "+i" && (k === "114" || k === "120") && h === "1e-40";
+  if ((k === "114" || k === "120") && h === "1e-40") return true;
+  // −i at k = 114 certifies for both h. The point walk used to refuse it.
+  return shape === "-i" && k === "114";
 }
 
-function staysRefused(shape: string, k: string, h: string): boolean {
-  if (shape !== "-i") return false;
-  if (k === "114") return true;
-  return k === "120" && h === "1e-40";
+function staysRefused(): boolean {
+  return false;
 }
 
 function gOf(shape: string, k: string): [string, string] {
@@ -100,11 +100,11 @@ const checkModule: CheckModule = {
           }
           const [gre, gim] = gOf(shape, k);
           const env = { g: exactParts(gre, gim), h: exactParts(h, "0") };
-          const wires = restores(shape, k, h) || staysRefused(shape, k, h);
+          const wires = restores(shape, k, h) || staysRefused();
           for (const wire of wires ? [false, true] : [false]) {
             const report = evaluate(n3(), env, wire);
             const where = wire ? "wire" : "app";
-            if (staysRefused(shape, k, h)) {
+            if (staysRefused()) {
               if (!report.unverified) ctx.fail(`FAIL needless ${where} ${key}: a wrong value was certified`);
               continue;
             }

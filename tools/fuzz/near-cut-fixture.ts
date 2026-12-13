@@ -1,7 +1,7 @@
 /**
  * Checked-in near-cut table (tools/fuzz/fixtures/near-cut-vectors.json).
  *
- * Each expression is certified with ballExactReport, maxNodes 80000 and a 60s
+ * Each expression is certified with ballExactReport, maxNodes 80000 and a 120s
  * deadline, the screen path the table was measured on. A refusal is not a
  * certificate: an exact-on-cut row (side 0) may refuse, and so may any other
  * row. A digits or exact part has to agree with the table to 1e-6 relative,

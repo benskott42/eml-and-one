@@ -150,7 +150,7 @@ const checks: CheckModule[] = [
     weight: 19,
     run(ctx) {
       // A variable is not the integer 0, so y = 0 at runtime still runs the scaled
-      // circuit. √(b²) is 0 there, k is 1, and both modes are that gate result.
+      // circuit. √(b²) is 0 there, k is c0 = −ln B, and both modes are that gate result.
       const bounds = [
         { x: c(5), y: c(0) },
         { x: c(0), y: c(0) },
@@ -158,7 +158,8 @@ const checks: CheckModule[] = [
       for (const source of ["x-y", "x+y"]) {
         const node = compileExpression(source, { x: V("x"), y: V("y") });
         const length = circuitStats(node).rpnLength;
-        if (node === V("x") || length < BigInt(500)) {
+        const scaledLength = source === "x-y" ? 249 : 263;
+        if (node === V("x") || length !== BigInt(scaledLength)) {
           ctx.fail("FAIL variable zero left the scaled circuit", source, length.toString());
         }
         for (const env of bounds) {

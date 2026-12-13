@@ -107,7 +107,7 @@ const checkModule: CheckModule = {
       ["sqrt(ln(0)-0*i)", B("sub", lnZero, iZero), [R, "−∞i"]],
       ["ln(ln(0)+0*i)", B("add", lnZero, iZero), [R, "∞ + 3.14159265359i"]],
       ["sqrt(ln(0)+0*i)", B("add", lnZero, iZero), [R, "∞i"]],
-      ["ln(0)-0*i", B("sub", lnZero, iZero), [R, "−∞"]],
+      ["ln(0)-0*i", B("sub", lnZero, iZero), [R, "−∞", "−∞ − 0i"]],
       // A finite number over ln of an imaginary zero: the zero's imaginary sign is not carried.
       ["sqrt(-1/ln(-i*0)-4)", B("sub", B("div", P("-1"), U("ln", negIZero)), P("4")), [R, "−2i"]],
       ["sqrt(1/ln(i*0)-4)", B("sub", B("div", P("1"), U("ln", iZero)), P("4")), [R, "−2i"]],
@@ -142,10 +142,10 @@ const checkModule: CheckModule = {
       ["(0*i)^4", B("pow", iZero, P("4")), ["0", R]],
       ["(0*i)^2+0", B("add", U("sqr", iZero), P("0")), ["0", R]],
       ["(0*i)^2+1", B("add", U("sqr", iZero), P("1")), ["1", R]],
-      // −(i·0) is −0i: its real part is +0.
-      ["-(i*0)", U("minus", iZero), ["0", R]],
-      ["-(0*i)", U("minus", B("mul", P("0"), P("i"))), ["0", R]],
-      ["-(2*(i*0))", U("minus", B("mul", P("2"), iZero)), ["0", R]],
+      // −(i·0) is −0i: its real part is +0, which prints 0 − 0i once the imag sign is carried.
+      ["-(i*0)", U("minus", iZero), ["0", "0 − 0i", R]],
+      ["-(0*i)", U("minus", B("mul", P("0"), P("i"))), ["0", "0 − 0i", R]],
+      ["-(2*(i*0))", U("minus", B("mul", P("2"), iZero)), ["0", "0 − 0i", R]],
       ["-(-(i*0))", U("minus", U("minus", iZero)), ["0", R]],
       // An imaginary zero over a complex row is a complex zero: the keys keep the −0 leaf's sign, never stamp +0.
       ["(i-i)/(-1-0*i)", B("div", B("sub", P("i"), P("i")), B("sub", P("-1"), B("mul", P("0"), P("i")))), ["−0", R]],
@@ -154,12 +154,12 @@ const checkModule: CheckModule = {
       // A real −0 minus a complex zero with real part −0 is +0 (−0 − (−0) = +0), not the −0 leaf's sign.
       ["((0*i)^2)-((-0)+0*i)", B("sub", U("sqr", iZero), B("add", P("-0"), B("mul", P("0"), P("i")))), ["0", R]],
       ["((0*i)^2)-(-0+0*i)", B("sub", U("sqr", iZero), B("add", P("-0"), B("mul", P("0"), P("i")))), ["0", R]],
-      ["(-0)-((-0)+0*i)", B("sub", P("-0"), B("add", P("-0"), B("mul", P("0"), P("i")))), ["0", R]],
+      ["(-0)-((-0)+0*i)", B("sub", P("-0"), B("add", P("-0"), B("mul", P("0"), P("i")))), ["0", "0 − 0i", R]],
       ["((0*i)^2)-((-i)*0-0)", B("sub", U("sqr", iZero), B("sub", negIZero, P("0"))), ["0", R]],
       ["((0*i)^2)-((i*0)-0)", B("sub", U("sqr", iZero), B("sub", iZero, P("0"))), ["0", R]],
-      ["-(i-i)", U("minus", B("sub", P("i"), P("i"))), ["0", R]],
+      ["-(i-i)", U("minus", B("sub", P("i"), P("i"))), ["0", "0 − 0i", R]],
       ["-(i*0)-0", B("sub", U("minus", iZero), P("0")), ["−0", R]],
-      ["-(i*0)+0", B("add", U("minus", iZero), P("0")), ["0", R]],
+      ["-(i*0)+0", B("add", U("minus", iZero), P("0")), ["0", "0 − 0i", R]],
       ["sqrt(-4-i*0)", B("sub", P("-4"), iZero), ["−2i", R]],
       ["sqrt(-4+i*0)", B("add", P("-4"), iZero), ["2i", R]],
     ];

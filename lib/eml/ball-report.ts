@@ -69,7 +69,7 @@ function scanCircuit(root: Node): Scan {
     // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
-      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
+      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}:${m.exclusive ? 1 : 0}`);
       if (m.arg !== n) stack.push(m.arg);
     }
     for (const m of invMeaningsOf(n)) {
@@ -409,9 +409,14 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
  * hint or the bound climb, so it changes no row the ladder decides. Decimal's logarithm stops
  * near 1,010 digits, so this is also the last rung. A walk that fails, runs out of its own
  * time, or does not decide leaves the row refused.
+ * The seven long near-cut rows finish this walk in 2.0–2.4s here and inside
+ * 3s on a fast GitHub runner. A runner about 1.8× slower cuts them off at 3s,
+ * so the fact-tripwire snapshot counts six more rows uncertified. 12s is that
+ * slower walk with room to finish. Rows that cannot decide return without
+ * using the whole budget.
  */
 const WIDE_PRECISION = 960;
-const WIDE_MS = 3_000;
+const WIDE_MS = 12_000;
 const WIDE_REASONS: ReadonlySet<string> = new Set(["fail", "loose", "undecided"]);
 
 function wideRead(root: Node, env: Record<string, BallValue>, envText: string, facts: string, maxNodes: number | undefined, deadline: number, ln0: boolean): ExactReport | null {

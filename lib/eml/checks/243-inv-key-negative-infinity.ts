@@ -174,8 +174,8 @@ const checkModule: CheckModule = {
     expectLoaded("(1/(pi*i-pi*i))*(-1)", "∞i");
     expectLoaded("(1/(1/(pi*i-pi*i)))*(-1)", "0");
     const imagInf = binary("mul", push("inf"), push("i"));
-    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0");
-    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0");
+    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0 − 0i");
+    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0 − 0i");
     expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "0");
     expect("typed (1/(inf*i))*(-1)", typed("(1/(inf*i))*(-1)"), "0");
 
@@ -197,7 +197,7 @@ const checkModule: CheckModule = {
       expectLoaded(src, "refused");
     }
     expect("typed (1/(inf*i))/(-2)", typed("(1/(inf*i))/(-2)"), "0");
-    expectLoaded("(1/(inf*i))/(-2)", "0");
+    expectLoaded("(1/(inf*i))/(-2)", ["0", "no-word"]);
     for (const src of ["(1/(inf*i))*x", "(i/inf)*x"]) {
       expect(`typed ${src} x=-1`, typed(src, "-1", "0"), "0");
       expectLoaded(src, "refused", { x: "-1" });

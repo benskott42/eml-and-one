@@ -3,11 +3,12 @@
  *
  * The parent sends a DAG of tokens. This file imports the library itself, so
  * none of the parent's WeakMaps or hash-cons tables are visible. `raw` is
- * eml() on those tokens and never calls evaluate(), so a side table inside
- * evaluate cannot change it.
+ * the gate on those tokens and never calls evaluate(), so a side table inside
+ * evaluate cannot change it. A real subtrahend whose exp rounded to 1 is
+ * restored the same way evaluate restores it.
  */
 import { readFileSync } from "node:fs";
-import { eml } from "../lib/eml/complex";
+import { eml, restoreLostRealSubtrahend } from "../lib/eml/complex";
 import { exactEvaluate } from "../lib/eml/exact";
 import { E, ONE, V, evaluate, input, type Node } from "../lib/eml/node";
 
@@ -59,6 +60,7 @@ function build(tokens: Tok[]): Node {
 }
 
 function rawValue(tokens: Tok[], env: Record<string, { re: number; im: number }>): { re: number; im: number } {
+  const byId = new Map<number, Tok>(tokens.map((tok) => [tok.id, tok]));
   const values = new Map<number, { re: number; im: number }>();
   for (const tok of tokens) {
     if (tok.op === "1") values.set(tok.id, { re: 1, im: 0 });
@@ -71,7 +73,14 @@ function rawValue(tokens: Tok[], env: Record<string, { re: number; im: number }>
       const a = values.get(tok.a);
       const b = values.get(tok.b);
       if (!a || !b) throw new Error(`Missing child of ${tok.id}.`);
-      values.set(tok.id, eml(a, b));
+      let value = eml(a, b);
+      const right = byId.get(tok.b);
+      if (right && right.op === "E" && byId.get(right.b)?.op === "1") {
+        const t = values.get(right.a);
+        const restored = t ? restoreLostRealSubtrahend(a, t) : null;
+        if (restored) value = restored;
+      }
+      values.set(tok.id, value);
     }
   }
   const root = tokens.length ? values.get(tokens[tokens.length - 1]!.id) : undefined;

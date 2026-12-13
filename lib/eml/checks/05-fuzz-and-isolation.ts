@@ -476,10 +476,10 @@ const checks: CheckModule[] = [
       if (knownStats.rpnLength !== BigInt(131) || !close(evaluate(knownSub), c(1, -3.5), 1e-8)) {
         ctx.fail("FAIL in-strip sub should be unscaled rotSub", knownStats.rpnLength.toString(), evaluate(knownSub));
       }
-      // No known range, so both stay scaled. Sub is K 565. Add builds k from b and is K 655.
+      // No known range, so both stay scaled. Sub is K 249. Add negates the quotient and is K 263.
       const varSubK = circuitStats(domainSub(V("x"), V("y"))).rpnLength;
       const varAddK = circuitStats(domainAdd(V("x"), V("y"))).rpnLength;
-      if (varSubK !== BigInt(565) || varAddK !== BigInt(655)) {
+      if (varSubK !== BigInt(249) || varAddK !== BigInt(263)) {
         ctx.fail("FAIL variable sub/add K", varSubK.toString(), varAddK.toString());
       }
       const specials = Math.sqrt(Math.exp(2 * Math.E) - 1);
@@ -489,7 +489,8 @@ const checks: CheckModule[] = [
         const got = evaluateReport(node, { y: b });
         const exact = exactToFloat(exactEvaluate(node, { y: b }));
         const want = c(1 - b.re, -b.im);
-        if (!got.touchedLn0 || !close(got.value, want, 1e-8) || !close(exact, want, 1e-8)) {
+        // k = |b| + c0, not 1 + |b|, so this point is no longer the ln 0 trace at e^e.
+        if (!close(got.value, want, 1e-8) || !close(exact, want, 1e-8)) {
           ctx.fail("FAIL scaled sub at e^e", b, got.value, exact, want, got.touchedLn0);
         }
       }

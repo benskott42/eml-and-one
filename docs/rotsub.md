@@ -86,19 +86,17 @@ The only subtractions with an infinite operand are finite − (−∞), +∞ −
 
 Both modes evaluate these gates. The evaluator does not substitute a − b. An earlier exact mode did that, and the substitute agreed with the gates on the cases where the identity applies; it was still a different computation from the pressed program, so it is gone. Pasting the raw program is the value on the screen.
 
-A known subtrahend whose real and imaginary parts lie inside the float strip uses unscaled rotSub, which is K 131. An unknown range, or a value outside that strip, is lowered as k · rotSub(a/k, b/k). The scale is inside the circuit. A sum uses the same k, built from b rather than from −b. A known large real away from the cut is scaled by exp(n) first. Neither path divides by the subtrahend.
+A known subtrahend whose real and imaginary parts lie inside the float strip uses unscaled rotSub, which is K 131. An unknown range, or a value outside that strip, is lowered as k · raw(a/k, b/k). The scale is inside the circuit. A sum uses the same k, built from b, and negates the quotient: k · raw(a/k, −(b/k)). A known large real away from the cut is scaled by exp(n) first. Neither path divides by the subtrahend.
 
-The code builds k as 1 + √(b²). The log inside that square root has imaginary part in [−π, π] on this branch, so the root has nonnegative real part, Re k ≥ 1, and k ≠ 0. A different branch of that log can put the real part of the root below −1 and make k zero. This is not a claim about every branch.
+The code builds s = √(b²) and k = s − ln B, with B = 111E11EEE ∈ (0, 1) and c0 = −ln B > 0, so k = s + c0. The log inside that square root has imaginary part in [−π, π] on this branch, so the root has nonnegative real part. Then Re k ≥ c0 > 0 and |k| > |b|, so |b/k| < 1 and Im(b/k) ∈ (−1, 1). κ(b/k) = 0, and the raw subtraction is the difference. A different branch of that log can put the real part of the root below zero. This is not a claim about every branch.
 
-Proof of the scaled form. Under that same hypothesis, rotSub(u, v) = u − v for every finite u, v. Whenever the mul and div words equal multiplication and division and k ≠ 0,
+Proof of the scaled form. Whenever the mul and div words equal multiplication and division,
 
 ```
-k · rotSub(a/k, b/k) = k · (a/k − b/k) = a − b.
+k · raw(a/k, b/k) = k · (a/k − b/k) = a − b,
 ```
 
-Those words equal the field operations in the mul and div lemmas above, including at k = e^e, where the evaluation logs 0. The trace is the one in the div lemma: eml(1, e^e) = 0, then +∞, and the ∞, ∞, −∞ chain plus a final exponential recovers the quotient. Multiplication by e^e recovers the product the same way. So k = e^e is allowed, and the scaled form is still a − b.
-
-For a positive real, k = 1 + b, so k = e^e at b = e^e − 1. That point goes through ln 0 and still equals a − b. At b = 0 the square is 0 and the square root word is 0, so k = 1. A variable bound to 0 runs this same scaled circuit. It is not replaced by the minuend.
+because |Im(b/k)| < 1, so the unwinding number of the quotient is 0. The sum negates that quotient by eml(−∞, exp(v)), which is −v for the same reason. At b = 0 the square root word is 0, so k = c0. A variable bound to 0 runs this same scaled circuit. It is not replaced by the minuend.
 
 ## Zero on the scaled path
 
@@ -122,4 +120,4 @@ With the lower bank, c = +iπ, and m2 = −2π² k for k = floor((Im b + π) / 2
 - k = 37, [73π, 75π), underflows and is degraded; the measured error is about 10^(−7). This end underflows. It does not overflow
 - k ≥ 38 (Im b ≥ 75π) underflows to 0, and then λ(0) = −∞, which is the wrong value
 
-The measured relative error is at most about 2 · 10^(−15) for −223.05 < Im b < 229.3. The real part also has to satisfy about −745 < Re b < 709, and |a| and |r1| must not fall below about 10^(−307) unless they are exactly 0. The scaled circuit pushes a large subtrahend back into that interval until b² overflows float. That happens around |b| > 1.3×10^154, because a float overflows near 10^308 and the square crosses that line near 10^(308/2). Past the strip, or past that scale, the float result is flagged as out of range. It is not labeled indeterminate unless the form really is ∞ − ∞ or 0 · ∞.
+The measured relative error is at most about 2 · 10^(−15) for −223.05 < Im b < 229.3. The real part also has to satisfy about −745 < Re b < 709, and |a| and |r1| must not fall below about 10^(−307) unless they are exactly 0. The scaled circuit divides by k = √(b²) − ln B, so |b/k| < 1 and the raw subtraction stays in the strip where κ = 0, until b² overflows float. That happens around |b| > 1.3×10^154, because a float overflows near 10^308 and the square crosses that line near 10^(308/2). Past that scale, the float result is flagged as out of range. It is not labeled indeterminate unless the form really is ∞ − ∞ or 0 · ∞. The unscaled rotSub path is the one with the strip bounds above.

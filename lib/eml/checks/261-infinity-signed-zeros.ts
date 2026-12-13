@@ -76,34 +76,36 @@ const checkModule: CheckModule = {
     const rows: Row[] = [];
     const want = (label: string, got: { app: string; wire: string }, w: string | readonly string[]) => rows.push([label, got, w]);
     // A negative infinity with −0i is on the lower bank: clog(−∞ − 0i) = ∞ − πi and
-    // csqrt(−∞ − 0i) = 0 − ∞i. The gates took the upper bank (∞ + πi, ∞i), so those
-    // are refused; the upper bank (−∞ + 0i, −∞) and a positive infinity are unchanged.
+    // csqrt(−∞ − 0i) = +0 − ∞i. A loaded word of ln(x) at an infinity stays refused:
+    // binding an infinity marks the word exact-unsure before the ball sees the bank.
     const lowerInf = ["ln", "sqrt"] as const;
     for (const f of lowerInf) {
       const upper = f === "ln" ? "∞ + 3.14159265359i" : "∞i";
-      want(`literal ${f}(-inf-0*i)`, literal(`${f}(-inf-0*i)`), [R]);
-      want(`literal ${f}(-inf-i*0)`, literal(`${f}(-inf-i*0)`), [R]);
+      const lower = f === "ln" ? "∞ − 3.14159265359i" : `${LOW}∞i`;
+      want(`literal ${f}(-inf-0*i)`, literal(`${f}(-inf-0*i)`), lower);
+      want(`literal ${f}(-inf-i*0)`, literal(`${f}(-inf-i*0)`), lower);
       want(`literal ${f}(-inf+0*i)`, literal(`${f}(-inf+0*i)`), upper);
       want(`literal ${f}(-inf)`, literal(`${f}(-inf)`), upper);
-      want(`typed ${f}(x) at -inf-0*i`, typed(`${f}(x)`, "-inf-0*i"), [R]);
+      want(`typed ${f}(x) at -inf-0*i`, typed(`${f}(x)`, "-inf-0*i"), lower);
       want(`typed ${f}(x) at -inf`, typed(`${f}(x)`, "-inf"), upper);
-      want(`typed ${f}(x-0*i) at -inf`, typed(`${f}(x-0*i)`, "-inf"), [R]);
+      want(`typed ${f}(x-0*i) at -inf`, typed(`${f}(x-0*i)`, "-inf"), lower);
       want(`loaded ${f}(x) at -inf-0*i`, loaded(`${f}(x)`, "-inf-0*i"), [R]);
       want(`loaded ${f}(x) at -inf`, loaded(`${f}(x)`, "-inf"), [upper, R]);
-      want(`keys ${f}(-inf-0*i)`, keysUnary(f === "ln" ? "ln" : "sqrt", "-inf-0*i"), [R]);
+      want(`keys ${f}(-inf-0*i)`, keysUnary(f === "ln" ? "ln" : "sqrt", "-inf-0*i"), lower);
     }
     // Rows pressed one key at a time: a pole row minus 0·i.
     const zi = (): Entry => binary("mul", push("0"), push("i"));
     for (const f of lowerInf) {
       const upper = f === "ln" ? "∞ + 3.14159265359i" : "∞i";
-      want(`keys ${f}(-inf - 0*i) pressed`, keyed(() => unary(f, binary("sub", push("-inf"), zi()))), [R]);
+      const lower = f === "ln" ? "∞ − 3.14159265359i" : `${LOW}∞i`;
+      want(`keys ${f}(-inf - 0*i) pressed`, keyed(() => unary(f, binary("sub", push("-inf"), zi()))), lower);
       want(`keys ${f}(-inf + 0*i) pressed`, keyed(() => unary(f, binary("add", push("-inf"), zi()))), [upper, R]);
     }
     // A row pressed as 1/(i·∞) keeps the zero's sign too.
     want("keys sqrt(1/(i*inf)-4) pressed", keyed(() => unary("sqrt", binary("sub", binary("div", push("1"), binary("mul", push("i"), push("inf"))), push("4")))), [`${LOW}2i`, R]);
     want("keys sqrt(1/(-i*inf)-4) pressed", keyed(() => unary("sqrt", binary("sub", binary("div", push("1"), binary("mul", unary("minus", push("i")), push("inf"))), push("4")))), ["2i", R]);
-    want("literal ln(inf-0*i)", literal("ln(inf-0*i)"), "∞");
-    want("literal sqrt(inf-0*i)", literal("sqrt(inf-0*i)"), "∞");
+    want("literal ln(inf-0*i)", literal("ln(inf-0*i)"), `∞ ${LOW} 0i`);
+    want("literal sqrt(inf-0*i)", literal("sqrt(inf-0*i)"), `∞ ${LOW} 0i`);
     // A quotient by an imaginary infinity: 1/(i∞) is +0 − 0i, so −4 + it is −4 − 0i.
     want("literal sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), [`${LOW}2i`, R]);
     want("literal sqrt(1/(-i*inf)-4)", literal("sqrt(1/(-i*inf)-4)"), ["2i", R]);
