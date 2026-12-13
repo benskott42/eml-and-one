@@ -18,8 +18,8 @@ import type { CheckModule } from "./_types";
  * cos(2)·(i·0) is the imaginary −0 (screen 0 − 0i) and (0·cos(2))/i is +0i (screen 0).
  * Each is a zero whatever the grouping or the complex algorithm, and the Typed lattice
  * follows it. A zero of that kind is the root answer only. What is built
- * on it still refuses, since its imaginary sign is not followed through a later call or
- * power: (i·0)² is −0 and 1/(i·0) points the other way.
+ * on it still refuses, except an integer power, which the lattice follows:
+ * (i·0)² is −0 and 1/(i·0) points the other way.
  *
  * ln(−0) is −∞ + πi (clog(−0 + 0i)) and ln(0·(−1)) the same, on every route.
  */
@@ -78,16 +78,16 @@ const checkModule: CheckModule = {
       ["-0.5*(i*0)", "0 − 0i"],
     ];
     for (const [source, want] of zero) rows.push([source, typed(source), want]);
-    // Built on such a zero, the result refuses: its imaginary sign is not followed.
+    // An integer power of the imaginary zero is the real −0 (Annex G).
+    for (const source of ["(cos(2)*(i*0))^2", "((0*cos(2))/i)^2"]) rows.push([source, typed(source), "−0"]);
+    // Built on such a zero, a later call still refuses: the imaginary sign is not followed through it.
     for (const source of [
       "cos(2)*(i*0)+1",
       "ln(cos(2)*(i*0))",
-      "(cos(2)*(i*0))^2",
       "1/(cos(2)*(i*0))",
       "sqrt(cos(2)*(i*0)-4)",
       "asin(cos(2)*(i*0)-2)",
       "cos(2)*(i*0)*i",
-      "((0*cos(2))/i)^2",
     ]) {
       rows.push([source, typed(source), "refused"]);
     }

@@ -21,8 +21,8 @@ import type { CheckModule } from "./_types";
  * ln 4 − πi, and treating the field's 0 as the integer 0 certified ln 4 + πi.
  * A typed i·0, 0·i or 0/i builds that same program with no record of which
  * zero it is (0 − 0·i too, and cos(0 − 0i) is 1 + 0i), so cos of one refuses.
- * Products of a literal 0 keep main's folding: 0·(1/i) still prints 0, and
- * the word exported for ln(0·(−i)) is the folded one, which reads −∞. The raw
+ * 0·(1/i) is the imaginary −0 (screen 0 − 0i). The word exported for ln(0·(−i))
+ * is the folded one, which reads −∞. The raw
  * product word read −∞ − iπ/2 there (truth −∞ − 0i).
  * Each row wants the Annex G value or a refusal.
  */
@@ -125,7 +125,8 @@ const checkModule: CheckModule = {
       ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "refused"],
       ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "refused"],
       // Main's folding of a literal 0 times a lower imaginary factor stays.
-      ["literal 0*(1/i)", literal("0*(1/i)"), "0"],
+      // 0·(1/i) is the imaginary −0 (Annex G): screen 0 − 0i, parts 0/−0.
+      ["literal 0*(1/i)", literal("0*(1/i)"), "0 − 0i"],
       ["literal ((cos(2)*i)+0)*0", literal("((cos(2)*i)+0)*0"), ["0", "refused"]],
       // ln(0 − 0i) = −∞ − 0i, read back from the exported word.
       ...["0*(-i)", "(-i)*0", "(1/i)*0", "0*(i^3)", "0*exp(-i*pi/2)", "0.0*(-i)", "(-i)*0.0", "exp(-i*pi/2)*0"].map(
