@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
+import { log1pPowT, type LogDisk } from "./asymptotic";
 import { seriesEnclose } from "./ball-series";
 import { encloseInv, type InvPart } from "./ball-inv";
 import { knownParts, type NodeBound, type PartBound, type Source } from "./zero-part";
@@ -3566,16 +3567,174 @@ export function engineEnclose(
   // A ball read from the inside of an abs word is ±z. Taint follows it. The
   // root's own direct reading is the modulus and is not tainted.
   const absTainted = new WeakSet<Node>();
+  /** A direct rule looked at this node and left it on the ordinary gates. */
+  const directFell = new WeakSet<Node>();
+  const isOneNode = (node: Node): boolean => node.type === "one" || provenInteger(node) === BigInt(1);
+  const tanhArgOf = (node: Node): Node | null => {
+    for (const m of meaningsOf(node)) if (m.fn === "tanh" && m.arg !== node) return m.arg;
+    return null;
+  };
+  /** (1+u)^v or (1−u)^v, from the base's onePlus / oneMinus note or its recorded sum. */
+  const log1pOf = (n: Node): { u: Node; v: Node; neg: boolean } | null => {
+    if (isSeriesShortcut(n) || internal.has(n)) return null;
+    for (const m of meaningsOf(n)) {
+      if (m.fn !== "pow" || !m.y || m.arg === n || m.y === n) continue;
+      const base = m.arg;
+      const built = factsOf(base).builtFrom;
+      if (built?.onePlus && built.onePlus !== n && built.onePlus !== base) return { u: built.onePlus, v: m.y, neg: false };
+      if (built?.oneMinus && built.oneMinus !== n && built.oneMinus !== base) return { u: built.oneMinus, v: m.y, neg: true };
+      const sum = sumOperandsOf(base);
+      if (sum && sum.left !== n && sum.right !== n) {
+        if (isOneNode(sum.left) && sum.right !== base) return { u: sum.right, v: m.y, neg: false };
+        if (isOneNode(sum.right) && sum.left !== base) return { u: sum.left, v: m.y, neg: false };
+      }
+      const sub = subOperandsOf(base);
+      if (sub && isOneNode(sub.left) && sub.right !== n && sub.right !== base) return { u: sub.right, v: m.y, neg: true };
+    }
+    return null;
+  };
+  /** sub(1, tanh t) or add(1, tanh t). The identity is applied only once t's ball is known. */
+  const tanhPairOf = (n: Node): { t: Node; kind: "sub" | "add" } | null => {
+    if (isSeriesShortcut(n) || internal.has(n)) return null;
+    const sub = subOperandsOf(n);
+    if (sub && isOneNode(sub.left) && sub.right !== n) {
+      const t = tanhArgOf(sub.right);
+      if (t && t !== n) return { t, kind: "sub" };
+    }
+    const sum = sumOperandsOf(n);
+    if (sum && sum.left !== n && sum.right !== n) {
+      const other = isOneNode(sum.left) ? sum.right : isOneNode(sum.right) ? sum.left : null;
+      const t = other ? tanhArgOf(other) : null;
+      if (t && t !== n) return { t, kind: "add" };
+    }
+    return null;
+  };
+  const realPos0 = (b: Ball): boolean => isExactZero(b.im) && !b.im.v.isNeg() && b.re.v.isFinite() && b.re.r.isFinite();
+  const diskFrom = (b: Ball, neg: boolean): LogDisk => {
+    const im0 = isExactZero(b.im);
+    return {
+      re: neg ? b.re.v.neg() : b.re.v,
+      im: im0 ? new B(0) : neg ? b.im.v.neg() : b.im.v,
+      reR: b.re.r,
+      imR: im0 ? zeroU : b.im.r,
+    };
+  };
+  /**
+   * v·ln(1+u) by the Taylor disk, then the ordinary exp ball.
+   * An exact 0 summand stays on the 1^v gates. A tiny u the gates would add
+   * away, and whose series cannot be closed, is a refusal rather than 1.
+   */
+  const finishLog1p = (n: Node): "put" | "fall" | "fail" => {
+    const ops = log1pOf(n);
+    if (!ops) return "fall";
+    const ub = memo.get(ops.u);
+    const vb = memo.get(ops.v);
+    if (!ub || !vb || ub.length !== 1 || vb.length !== 1 || !ub[0] || !vb[0] || !finiteBall(ub[0]) || !finiteBall(vb[0])) {
+      const lost =
+        !!ub &&
+        ub.length > 0 &&
+        ub.every((b) => up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r).lte(new DU(10).pow(1 - P)));
+      const nonzero = !!ub && ub.some((b) => !(isExactZero(b.re) && isExactZero(b.im) && b.re.r.isZero() && b.im.r.isZero()));
+      return lost && nonzero ? "fail" : "fall";
+    }
+    const got = log1pPowT(diskFrom(ub[0], ops.neg), diskFrom(vb[0], false), P);
+    if (got.kind === "skip") return "fall";
+    if (got.kind === "refuse") return "fail";
+    const tBall: Ball = {
+      re: { v: new B(got.re), r: new DU(got.reR), exact: false },
+      im: got.real ? ZERO : { v: new B(got.im), r: new DU(got.imR), exact: false },
+    };
+    try {
+      const exp = expBalls(tBall);
+      if (exp.length === 0 || exp.length > MAX_BRANCHES || !exp.every(finiteBall)) return "fail";
+      put(
+        n,
+        got.real ? exp.map((b) => ({ re: { v: b.re.v, r: b.re.r, exact: false }, im: ZERO })) : exp,
+      );
+    } catch (err) {
+      if (err instanceof BallFail) return "fail";
+      throw err;
+    }
+    return "put";
+  };
+  /**
+   * 1 − tanh(t) = 2q/(1+q) for real t > 0, q = exp(−2t), and the mirror
+   * 1 + tanh(t) for t < 0. The whole ball has to lie in (100, 1.036×10^16)
+   * or (−1.036×10^16, −100): closer to 0 the gates are already right, and past
+   * the limit q underflows, which must stay a refusal rather than 0.
+   */
+  const finishTanh = (n: Node): "put" | "fall" | "fail" => {
+    const pair = tanhPairOf(n);
+    if (!pair) return "fall";
+    const bs = memo.get(pair.t);
+    if (!bs || bs.length === 0 || bs.length > MAX_BRANCHES || !bs.every(finiteBall)) return "fall";
+    if (!bs.every(realPos0)) return bs.some((b) => up(b.re.v).gt(100)) ? "fail" : "fall";
+    const outs: Ball[] = [];
+    try {
+      for (const b of bs) {
+        const low = new DD(b.re.v).sub(new DU(b.re.r));
+        const high = new DU(b.re.v).add(new DU(b.re.r));
+        if (!up(b.re.v).add(b.re.r).lt("1.036e16")) return "fail";
+        if (!(pair.kind === "sub" ? low.gt(100) : high.lt(-100))) return "fall";
+        const arg = mulBall(leaf(pair.kind === "sub" ? -2 : 2, 0), b);
+        for (const q of expBalls(arg)) {
+          const quot = divBall(mulBall(leaf(2, 0), q), addBall(leaf(1, 0), q));
+          if (!quot || !finiteBall(quot)) return "fail";
+          outs.push({ re: { v: quot.re.v, r: quot.re.r, exact: false }, im: ZERO });
+          if (outs.length > MAX_BRANCHES) return "fail";
+        }
+      }
+    } catch (err) {
+      if (err instanceof BallFail) return "fail";
+      throw err;
+    }
+    if (outs.length === 0) return "fail";
+    put(n, outs);
+    return "put";
+  };
+  /** tanh of a proved real |t| > 100. Its gates round to ±1; that is not a value. */
+  const largeRealTanh = (n: Node): boolean => {
+    for (const m of meaningsOf(n)) {
+      if (m.fn !== "tanh" || m.arg === n) continue;
+      const bs = memo.get(m.arg);
+      if (!bs || bs.length === 0 || !bs.every(finiteBall)) continue;
+      // Either sign of an exact zero imag is real. The gate walk duplicates the
+      // argument as +0 and −0; refusing only the +0 copy let the −0 copy print ±1.
+      const realEither = (b: Ball): boolean => b.im.exact && b.im.v.isZero() && b.re.v.isFinite();
+      if (bs.some((b) => realEither(b) && new DD(b.re.v).abs().sub(new DU(b.re.r)).gt(100))) return true;
+    }
+    return false;
+  };
   let steps = 0;
   /** Walk `start` into memo. A result means the walk gave up. */
 
   function walk(start: Node): BallEncloseResult | undefined {
-    const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean }[] = [{ n: start, seen: false }];
+    const stack: { n: Node; seen: boolean; args?: boolean; invArgs?: boolean; scaled?: boolean; direct?: "log1p" | "tanh" }[] = [{ n: start, seen: false }];
     while (stack.length) {
       const frame = stack.pop();
       if (!frame) break;
       const n = frame.n;
       if (memo.has(n)) continue;
+      if (!directFell.has(n)) {
+        const kind = frame.direct ?? (log1pOf(n) ? "log1p" : tanhPairOf(n) ? "tanh" : null);
+        if (kind && !frame.direct) {
+          const ops = kind === "log1p" ? log1pOf(n) : null;
+          const pair = kind === "tanh" ? tanhPairOf(n) : null;
+          const need = ops ? [ops.u, ops.v] : pair ? [pair.t] : [];
+          const pendingDirect = need.filter((c) => c !== n && !memo.has(c));
+          if (pendingDirect.length) {
+            stack.push({ n, seen: false, direct: kind });
+            for (const c of pendingDirect) stack.push({ n: c, seen: false });
+            continue;
+          }
+        }
+        if (kind) {
+          const done = kind === "log1p" ? finishLog1p(n) : finishTanh(n);
+          if (done === "fail") fail(kind === "tanh" ? "structural:exact-unsure" : "fail");
+          if (done === "put") continue;
+          directFell.add(n);
+        }
+      }
       // An inverse-trig template is decided directly from its marked argument without
       // walking its gates (or library meanings that are not on the wire), so check it
       // before pulling other meanings.
@@ -3625,6 +3784,7 @@ export function engineEnclose(
         for (const arg of pending) stack.push({ n: arg, seen: false });
         continue;
       }
+      if (largeRealTanh(n)) fail("structural:exact-unsure");
       if (++steps > maxNodes * 2) return { ok: false, reason: "maxNodes" };
       // Running out of time is not "the enclosure could not confirm": a caller that
       // reads ok: false as a refusal would turn a timeout into "could not verify",

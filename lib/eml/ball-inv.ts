@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { InvFn } from "./facts";
+import { installFastMul } from "./fast-mul";
 
 /**
  * Direct enclosures of acos, asin, acosh, atanh, and of atan on its cut.
@@ -12,7 +13,9 @@ import type { InvFn } from "./facts";
  * bank reached from above, and Im −0 is the bank reached from below.
  * acosh still refuses an input with Im exactly −0 on a cut.
  *
- * Point values off a cut are computed at P+24 digits. The charged centre
+ * Point values off a cut are computed at P+24 digits, and atan raises that
+ * precision again. Those products go through the bigint multiplier: the
+ * schoolbook loop does not finish inside the wide-read budget. The charged centre
  * error is 10^(8−P)·(1+|f|), which covers a correctly rounded evaluation
  * whose condition stays below about 10^4. Near a cut or a branch point the
  * Lipschitz or Hölder rule is used instead, so that charge is not the bound.
@@ -154,7 +157,7 @@ const csqrt = (re: Decimal, im: Decimal, W: Decimal.Constructor): C => {
 };
 
 function asinPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
-  const W = Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const W = installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
   const go = (rr: Decimal, ii: Decimal): C => {
     if (ii.gt(0)) {
       const n = go(rr.neg(), ii.neg());
@@ -251,7 +254,7 @@ export function encloseInv(
     const sgn = above ? 1 : -1;
     const gap = above ? new DF(yLo).sub(1) : new DF(yHi.neg()).sub(1);
     if (!gap.gt(0)) return { kind: "fallback" };
-    const y = new (Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }))(y0);
+    const y = new (installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 })))(y0);
     const ratio = y.add(1).div(y.sub(1));
     const halfLn = ratio.ln().div(2);
     const slope = new DU(1).div(new DD(gap).mul(new DD(gap).add(2)));
@@ -368,7 +371,7 @@ function meetsCut(fn: InvFn, x0: Decimal, y0: Decimal, rx: Decimal, ry: Decimal)
 type Side = { v: C; e: Decimal };
 
 function cutValue(fn: InvFn, x0: Decimal, P: number, other = false): Side | null {
-  const W = Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const W = installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
   const x = new W(x0);
   try {
     if (fn === "asin") {
@@ -428,13 +431,13 @@ function applyExact(fn: InvFn, x0: Decimal, v: C, rho: Decimal): InvBall {
 function acosPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
   const a = asinPoint(re, im, P);
   if (!a) return null;
-  const W = Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const W = installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
   const half = W.acos(0);
   return { v: { re: half.sub(a.v.re), im: a.v.im.neg() }, e: a.e.add(charge(P, half, new W(0))) };
 }
 
 function acoshPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
-  const W = Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const W = installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
   try {
     const c: C = { re: new W(re), im: new W(im) };
     const s1 = csqrt(c.re.add(1), c.im, W);
@@ -450,7 +453,7 @@ function acoshPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } |
 }
 
 function atanhPoint(re: Decimal, im: Decimal, P: number): { v: C; e: Decimal } | null {
-  const W = Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const W = installFastMul(Decimal.clone({ precision: P + 24, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
   try {
     const p = clog(new W(1).add(re), im, W);
     const m = clog(new W(1).sub(re), im.neg(), W);

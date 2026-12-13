@@ -547,8 +547,63 @@ export function markExactUnsure(node: Node): Node {
   return learn(node, { refused: { exactUnsure: true } });
 }
 
+/**
+ * 1.036×10^16, strictly below 9×10^15 · ln(10) / 2. Past it, exp(−2|x|) leaves
+ * the ball's exponent range and tanh's distance from ±1 must stay refused.
+ */
+const TANH_ABS_LIMIT = BigInt("10360000000000000");
+
+/** Absolute value of a proved real literal, or null when the sign is not a fact. */
+function provedRealAbs(arg: Node): bigint | null {
+  if (arg.type === "var") return null;
+  const f = factsOf(arg);
+  if (f.refused?.exactUnsure || f.refused?.unverified || f.scale?.seriesShortcut !== undefined) return null;
+  if (arg.type === "one") return BigInt(1);
+  if (f.integer) return f.integer.value < BigInt(0) ? -f.integer.value : f.integer.value;
+  const dec = f.decimal;
+  if (dec && dec.s >= 0 && dec.s < 18) {
+    const n = dec.n < BigInt(0) ? -dec.n : dec.n;
+    return dec.s === 0 ? n : n / BigInt(10) ** BigInt(dec.s);
+  }
+  if (arg.type === "input" && (arg.value.im === 0 || Object.is(arg.value.im, -0)) && Number.isFinite(arg.value.re)) {
+    const mag = Math.abs(arg.value.re);
+    if (Number.isSafeInteger(mag)) return BigInt(mag);
+  }
+  return null;
+}
+
+/**
+ * tanh of a proved real whose absolute value sits in (100, 1.036×10^16).
+ * The quotient (e^{2t}−1)/(e^{2t}+1) rounds to ±1 there, but 2e^{−2|t|}/(1+e^{−2|t|})
+ * still fits in a Decimal, so the mark must not refuse 1−tanh(t) before that ball.
+ * Past the limit the mark stays: an underflow would certify 0.
+ */
+function tanhWithinExp(node: Node): boolean {
+  for (const m of meaningsOf(node)) {
+    if (m.fn !== "tanh") continue;
+    const mag = provedRealAbs(m.arg);
+    if (mag !== null && mag > BigInt(100) && mag < TANH_ABS_LIMIT) return true;
+  }
+  return false;
+}
+
+/**
+ * tanh of a proved real |t| > 100. The gates round to ±1, which is not the value.
+ * The ball engine encloses 1 − tanh only; a bare tanh stays refused, including on
+ * the point engine, where clearing the exact-unsure mark would otherwise print 1.
+ */
+export function saturatedRealTanh(node: Node): boolean {
+  for (const m of meaningsOf(node)) {
+    if (m.fn !== "tanh") continue;
+    const mag = provedRealAbs(m.arg);
+    if (mag !== null && mag > BigInt(100)) return true;
+  }
+  return false;
+}
+
 export function isExactUnsure(node: Node): boolean {
-  return factsOf(node).refused?.exactUnsure === true;
+  if (factsOf(node).refused?.exactUnsure !== true) return false;
+  return !tanhWithinExp(node);
 }
 
 /** The integer a node was built as. `ONE` is always 1. */

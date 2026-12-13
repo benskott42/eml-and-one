@@ -15,7 +15,7 @@ import {
   registerArcoshExact,
   trigArg,
 } from "./node";
-import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger, saturatedRealTanh } from "./facts";
 import { approxValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { engineEnclose } from "./ball-engine";
@@ -2479,7 +2479,9 @@ function exactReportCore(
   // zero once those magnitudes fit is real, unless a series shortcut produced it.
   // A non-zero result stays, so 10^300 and asinh(10^155) keep the digits the
   // rest of the suite compares exactly.
-  if (isUnverified(root) || isExactUnsure(root) || hidesBeside(root)) {
+  // A bare tanh of a proved real |t| > 100 rounds to ±1. That mark is lifted
+  // only so 1 − tanh can be enclosed; the point engine has no such identity.
+  if (isUnverified(root) || isExactUnsure(root) || saturatedRealTanh(root) || hidesBeside(root)) {
     return { value: { re: NAN, im: NAN }, singular: null, touchedLn0: false, unverified: true };
   }
   // The integer is the value. A later retry would rebuild the circuit and round off its units.
