@@ -849,12 +849,62 @@ function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
   return true;
 }
 
+function sameRealDecimal(a: Node, b: Node): boolean {
+  if (a === b) return true;
+  const da = exactDecimalOf(a);
+  const db = exactDecimalOf(b);
+  if (!da || !db || da.n === BigInt(0) || db.n === BigInt(0)) return false;
+  return da.n * BigInt(10) ** BigInt(db.s) === db.n * BigInt(10) ** BigInt(da.s);
+}
+
+/** lead is the exact half of arg, as a written x/2 beside sqrt(1+x)−1. */
+function halfOfDecimal(arg: Node, lead: Node): boolean {
+  const da = exactDecimalOf(arg);
+  const db = exactDecimalOf(lead);
+  if (!da || !db || da.n === BigInt(0) || db.n === BigInt(0)) return false;
+  return da.n * BigInt(10) ** BigInt(db.s) === BigInt(2) * db.n * BigInt(10) ** BigInt(da.s);
+}
+
+/**
+ * An exclusive tail is only the first cancelled term (exp(x)−1 is x). Subtracting
+ * that term again exposes the dropped square, which is not a value: exp(x)−1−x
+ * and sqrt(1+x)−1−x/2 stay refused.
+ */
+function cancelledExclusiveLead(node: Node, lead: Node): boolean {
+  for (const m of seriesMeaningsOf(node)) {
+    if (!m.exclusive) continue;
+    const fn = m.fn;
+    if (
+      fn !== "coshm1" &&
+      fn !== "negcoshm1" &&
+      fn !== "cosm1" &&
+      fn !== "negcosm1" &&
+      fn !== "expm1" &&
+      fn !== "sqrtm1" &&
+      fn !== "sin3" &&
+      fn !== "sinh3" &&
+      fn !== "tan3" &&
+      fn !== "tanh3" &&
+      fn !== "atan3" &&
+      fn !== "atanh3" &&
+      fn !== "asin3"
+    ) {
+      continue;
+    }
+    const head = tailLead(fn, m.arg);
+    if (head === lead || sameRealDecimal(head, lead)) return true;
+    if (fn === "sqrtm1" && halfOfDecimal(m.arg, lead)) return true;
+  }
+  return false;
+}
+
 /**
  * f(z) − L_f(z) for a tiny z: a fresh tail node. The leading 1 or z cancels in the
  * builder, and the ball encloses the tail (ball-series.ts, exclusive). Real cos stays
  * on cosMinusOne. Real exp and sqrt above decade −479 stay on their old circuits.
  */
 function seriesMinusLead(a: Node, b: Node): Node | null {
+  if (cancelledExclusiveLead(a, b) || cancelledExclusiveLead(b, a)) return markExactUnsure(rawMul(freshOne(), ONE));
   const direct = residualOf(a);
   if (direct && leadMatches(direct, b) && admitResidual(direct)) {
     // Every term of the tail is 0. A series node is not a certified zero, and
@@ -2746,12 +2796,17 @@ function annexInfQuotient(a: Node, b: Node): Node | null {
   if (!clear(va.re) || !clear(va.im) || !clear(vb.re) || !clear(vb.im)) return null;
   // A real over a pure imaginary infinity stays on the imaginary-zero word. A signed
   // input there is a complex zero: its reciprocal became a real ∞ and z^0 became 1.
-  const numReal = va.im === 0 && !Object.is(va.im, -0);
+  // A negated real (−3) carries imag −0. It is still a real numerator: the pure-imaginary
+  // infinity case is left to the refusal below, which does not trust the gates' −0.
+  // A complex zero (−0 − 0i) is not a real. Both parts infinite is not one axis.
+  const imagZero = va.im === 0 || Object.is(va.im, -0);
+  const realNonzero = Number.isFinite(va.re) && va.re !== 0 && !Object.is(va.re, -0);
+  const numReal = imagZero && (!Object.is(va.im, -0) || realNonzero);
   const denPureImag = dInf && !cInf && (vb.re === 0 || Object.is(vb.re, -0));
   const denPureReal = cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0);
   // i/(±∞) and 1/(±i∞) stay on the axis word. 0 − i is C(0, −1), not I(−1),
   // so only a pure imaginary factor is skipped, not every zero real part.
-  if ((numReal && denPureImag) || (isUnitImag(a) && denPureReal)) return null;
+  if ((numReal && denPureImag) || (isUnitImag(a) && denPureReal) || (cInf && dInf)) return null;
   const quot = (p: number, u: number): number => ((p < 0 || Object.is(p, -0)) !== (u < 0) ? -0 : 0);
   if (cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0) && !explicitImagOnInf.has(b)) {
     const re = quot(va.re, vb.re);

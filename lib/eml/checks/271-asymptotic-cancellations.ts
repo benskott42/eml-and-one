@@ -80,7 +80,8 @@ const checkModule: CheckModule = {
     eq("(exp(exp(800))+1)-exp(exp(800))", "REFUSED:overflow");
     eq("(exp(5000)+1)-exp(5001)", "−5.099221925887×10^2171");
     eq("(exp(5000)+1)-exp(5000.0000000001)", "−2.967628384172×10^2161");
-    eq("tan(10^(-300))-10^(-300)", "REFUSED:structural:exact-unsure");
+    // The 960-digit series certifies this tail (check 266). It is no longer the exact-unsure refusal.
+    eq("tan(10^(-300))-10^(-300)", "3.333333333333×10^−901");
 
     const inf = loaded("(x+1)-x", "inf");
     if (inf.app !== "REFUSED:structural:exact-unsure" || inf.wire !== "REFUSED:structural:exact-unsure") {

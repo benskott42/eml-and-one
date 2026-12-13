@@ -154,12 +154,26 @@ function cancelled(diff: number, left: number, right: number): number {
   return diff;
 }
 
+/**
+ * An infinite component beside a few ulps of 1 is just that infinity. The
+ * finite component is rounding dust that never overflowed with it. tan(π/2)
+ * is a real pole; left in place the dust makes the other component infinite
+ * too, and 1/tan(π/2) stops being the real 0.
+ */
+function dustBesideInfinity(part: number): number {
+  if (!Number.isFinite(part) || part === 0) return part;
+  if (Math.abs(part) <= 4 * unitUlp(1)) return 0;
+  return part;
+}
+
 export function eml(x: C, y: C): C {
   const a = cexp(x);
   const b = clog(y);
-  const re = cancelled(a.re - b.re, a.re, b.re);
-  const im = cancelled(a.im - b.im, a.im, b.im);
+  let re = cancelled(a.re - b.re, a.re, b.re);
+  let im = cancelled(a.im - b.im, a.im, b.im);
   if (Number.isNaN(re) || Number.isNaN(im)) return { re: NaN, im: NaN };
+  if (!Number.isFinite(re)) im = dustBesideInfinity(im);
+  if (!Number.isFinite(im)) re = dustBesideInfinity(re);
   return { re, im };
 }
 

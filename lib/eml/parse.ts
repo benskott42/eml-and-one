@@ -971,20 +971,6 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // A row's type is read from its operands' rows, which keep less than the parser's own: a −0 real
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
   if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
-  // A zero from an infinity operand whose type no rule followed: its signs print as 0 by chance.
-  if ((typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => !mayBeInfinite(x) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
-    const v = readingOf(kept);
-    if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
-  }
-  if (typed.t === "R" && typed.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
-    const v = readingOf(kept);
-    if (v && Object.is(v.re, 0) && v.im === 0) return refusedForSign(refusedLeaf());
-  }
-  // A zero with a −0 part that no leaf can hold prints 0 ((exp(−800)/(i·∞))·(−1 − i) is −0 + 0i).
-  if (typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept)) {
-    const v = readingOf(kept);
-    if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
-  }
   const pushed = ast.k === "call" ? kept : ownRow(typed, stampLeaving(typed, kept), args);
   if ((name === "ln" || name === "log") && args.length === 1) {
     const zeroArg = args[0] as Node;
@@ -1574,17 +1560,6 @@ function infiniteTyped(ast: Ast, node: Node): Typed | null {
   return null;
 }
 
-/** An infinity anywhere under this subtree (a typed ∞, or a node that may be one). */
-function astHoldsInfinity(root: Ast): boolean {
-  const stack: Ast[] = [root];
-  while (stack.length) {
-    const a = stack.pop() as Ast;
-    if (infParts.has(a) || mayBeInfinite(foldedNodes.get(a) ?? (a.k === "n" ? a.node : ONE))) return true;
-    for (const kid of astChildren(a)) stack.push(kid);
-  }
-  return false;
-}
-
 function typedHere(ast: Ast, node: Node): Typed {
   const kid = (a: Ast | undefined): Typed => (a ? (typedOf.get(a) ?? FREE) : FREE);
   if (ast.k === "n") {
@@ -2152,18 +2127,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   if (printsNegativeForPositiveZero(rootType, node)) return refusedLeaf();
   if (rootType.t === "I" && (rootType.im === "+0" || rootType.im === "-0") && imaginaryZeroOnNegativeLeaf(node)) return markFollowedImagZero(rootType.im);
   const kept = keepComplexZero(root, node);
-  // A zero from an infinity whose type no rule followed ((−i/0)^(−1) / (−1) is +0 − 0i): its signs print as 0 or −0 by chance.
-  if ((rootType.t === "free" || (rootType.t === "C" && (unfollowedPart(rootType.re) || unfollowedPart(rootType.im)))) && (root.k === "*" || (root.k === "bin" && root.name !== "^")) && !isUnverified(kept) && !isExactUnsure(kept) && astHoldsInfinity(root)) {
-    const v = readingOf(kept);
-    if (v && v.re === 0 && v.im === 0) return refusedLeaf();
-  }
   const moved = withNegRealZero(rootType, kept);
-  // A zero from a quotient by an infinity whose parts are signed zeros the printer cannot show ((exp(−800)/(i·∞))·(−1 − i) is
-  // −0 + 0i): a −0 part that withNegRealZero did not move onto a leaf prints as 0.
-  if (moved === kept && astHoldsInfinity(root) && rootType.t === "C" && (rootType.re === "-0" || rootType.im === "-0") && (rootType.re === "+0" || rootType.re === "-0") && (rootType.im === "+0" || rootType.im === "-0")) {
-    const v = readingOf(kept);
-    if (v && v.re === 0 && v.im === 0 && !isUnverified(kept)) return refusedLeaf();
-  }
   // A real −0 that no leaf holds (the product of two imaginary zeros, (i − i)·(i − i)): it would print as 0.
   if (moved === kept && rootType.t === "R" && rootType.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
     const v = readingOf(kept);
