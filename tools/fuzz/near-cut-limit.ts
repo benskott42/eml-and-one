@@ -4,14 +4,21 @@ import { EmlLimitError } from "../../lib/eml/node";
 export const MAX_NODES = 80_000;
 
 /**
- * Deadline for one ballExactReport. Hitting it is a refusal.
- * 120s rather than 60s: seven near-cut rows (nc122, nc127, nc131, nc149,
- * nc154, nc158, nc235) finish in about 3s here and inside 60s on a fast
- * GitHub runner. A slower runner refuses them at 60s, and the fact-tripwire
- * snapshot then counts them uncertified (293 same / 96 uncertified instead
- * of 300 / 89). They are certified when the read finishes.
+ * Deadline for one near-cut ballExactReport. Hitting it is a refusal.
+ * Seven near-cut rows (nc122, nc127, nc131, nc149, nc154, nc158, nc235)
+ * finish in about 3s here and inside 60s on a fast GitHub runner.
  */
 export const FIXTURE_DEADLINE_MS = 120_000;
+
+/**
+ * Deadline for one fact-tripwire row read. A timeout is counted uncertified,
+ * so a slow runner changes the committed snapshot.
+ * Those seven rows finish inside 60s on a fast runner (300 same / 89
+ * uncertified). At 120s, a slower runner still refused six of them
+ * (294 same / 95 uncertified on run 49044575969). They are certified when
+ * the read finishes, so the tripwire budget is 300s.
+ */
+export const TRIPWIRE_DEADLINE_MS = 300_000;
 
 /** Deadline for one engineEnclose. Hitting it is a refusal. */
 export const ENCLOSE_DEADLINE_MS = 20_000;
