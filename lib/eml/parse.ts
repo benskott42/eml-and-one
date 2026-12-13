@@ -2049,6 +2049,8 @@ function zeroQuotientUnfollowed(arg: Ast, argNode: Node, t: Typed): boolean {
   let inner = arg;
   while (inner.k === "pre" && inner.name === "neg") inner = inner.arg;
   if (!(inner.k === "bin" && inner.name === "/")) return false;
+  // A real quotient (0/(−∞)) and a number over a typed infinity (0/(i·∞)) keep their zeros as before.
+  if (infParts.has(inner.args[1] as Ast) || (realAst(inner.args[0] as Ast).real && realAst(inner.args[1] as Ast).real)) return false;
   if (isUnverified(argNode) || isExactUnsure(argNode)) return false;
   const v = readingOf(argNode);
   if (!v || v.re !== 0 || v.im !== 0) return false;
@@ -2270,7 +2272,7 @@ function typedHere(ast: Ast, node: Node): Typed {
     if (den && mayBeInfinite(den)) zeroOverInfinity = true;
     // A number over a root of an infinity (+0 + ∞i) is a zero with both parts signed ((−10^52)/(0 + ∞i) is +0 − 0i): not followed.
     // (A finite one is the zero, an infinite one is ∞/∞: either way the signs are not worth a value.)
-    if (r && (rootOfInfinityAst(r) || (holdsRootOfInfinity(r, true) && (a.t !== "R" || b.t !== "R")))) infiniteTimesZeroPart = true;
+    if (r && (rootOfInfinityAst(r) || (holdsRootOfInfinity(r, true) && !(!!l && realAst(l).real && realAst(r).real)))) infiniteTimesZeroPart = true;
     // A number over an odd function of an imaginary infinity (tan(i∞) = +0 + i): its zero real part gives the quotient signed parts no type follows.
     if (r && r.k === "call" && r.args.length === 1 && ["sin", "tan", "sinh", "tanh"].includes(UNARY_ALIAS[r.name] ?? r.name)) {
       const argT = typedOf.get(r.args[0] as Ast);
@@ -2757,7 +2759,7 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
 
 /** A real or complex zero typed with real part +0 whose node is the −0 leaf. */
 function printsNegativeForPositiveZero(t: Typed, node: Node): boolean {
-  return ((t.t === "R" || t.t === "C") && t.re === "+0" && imaginaryZeroOnNegativeLeaf(node)) || (t.t === "I" && imaginaryZeroOnNegativeLeaf(node));
+  return (t.t === "R" || t.t === "C") && t.re === "+0" && imaginaryZeroOnNegativeLeaf(node);
 }
 
 /** A certified zero that prints −0 (a −0 leaf), for a value whose type says it is imaginary with real part +0. */
