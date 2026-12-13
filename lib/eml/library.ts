@@ -51,7 +51,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, meaningsOf, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
 
 /**
  * Every primitive of a scientific calculator, built only from 1 and eml.
@@ -451,6 +451,7 @@ const SERIES_REL = -479;
 const LEAD_NOTE = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
 const POLY_NOTE = "series shortcut: odd powers kept until the remainder is past the 480-digit cap";
 const SMALL_NOTE = "series shortcut: the leading term z, for a small |z|";
+const TAIL_NOTE = "series shortcut: tail";
 function markSeries(node: Node, note: string): Node {
   return markSeriesShortcut(node, note);
 }
@@ -605,6 +606,158 @@ function sqrtMinusOne(a: Node, b: Node): Node | null {
   if (scale === null) return null;
   const half = tHalfOf(inner);
   return markSeriesError(markSeries(noteDecade(half, scale - 1), "series shortcut: x/2, for |x| < 10^(−478)"), 2 * scale + 2);
+}
+
+type ResidualFn =
+  | "coshm1"
+  | "negcoshm1"
+  | "cosm1"
+  | "negcosm1"
+  | "expm1"
+  | "sqrtm1"
+  | "sin3"
+  | "sinh3"
+  | "tan3"
+  | "tanh3"
+  | "atan3"
+  | "atanh3"
+  | "asin3";
+
+function partAtMost(iv: { lo: number; hi: number } | null | undefined, limit: number): boolean {
+  return !!iv && Number.isFinite(iv.lo) && Number.isFinite(iv.hi) && Math.max(Math.abs(iv.lo), Math.abs(iv.hi)) <= limit;
+}
+
+/** Both parts sit in [−10^(−20), 10^(−20)], or a recorded decade does and no part sticks out. */
+function tinyResidualArg(z: Node): boolean {
+  const range = rangeOf(z);
+  if (partAtMost(range.re, 1e-20) && partAtMost(range.im, 1e-20)) return true;
+  const decade = decadeOf(z);
+  if (decade === undefined || decade > -20) return false;
+  if (range.re && !partAtMost(range.re, 1e-20)) return false;
+  if (range.im && !(range.im.lo === 0 && range.im.hi === 0) && !partAtMost(range.im, 1e-20)) return false;
+  return true;
+}
+
+/** Real exp and sqrt on decades −478..−20 keep the circuit that checks 109 and 266 already certify. */
+function keepRealMidCircuit(z: Node): boolean {
+  const im = rangeOf(z).im;
+  if (im && (im.lo !== 0 || im.hi !== 0)) return false;
+  return tinyScale(z, SERIES_REL) === null;
+}
+
+function overInt(z: Node, den: string): Node {
+  return rawMul(z, tInv(digitsToInteger(1, den)));
+}
+
+function squareOf(z: Node): Node {
+  return rawMul(z, z);
+}
+
+function cubeOf(z: Node): Node {
+  return rawMul(squareOf(z), z);
+}
+
+function negMul(z: Node): Node {
+  return rawMul(tNeg(ONE), z);
+}
+
+/** The first term of the tail, so the float lane is that size and not a folded zero. */
+function tailLead(fn: ResidualFn, z: Node): Node {
+  const halfSquare = tHalfOf(squareOf(z));
+  const cube = cubeOf(z);
+  switch (fn) {
+    case "coshm1":
+    case "negcosm1":
+      return halfSquare;
+    case "negcoshm1":
+    case "cosm1":
+      return negMul(halfSquare);
+    case "expm1":
+      return z;
+    case "sqrtm1":
+      return tHalfOf(z);
+    case "sin3":
+      return negMul(overInt(cube, "6"));
+    case "sinh3":
+    case "asin3":
+      return overInt(cube, "6");
+    case "tan3":
+    case "atanh3":
+      return overInt(cube, "3");
+    case "tanh3":
+    case "atan3":
+      return negMul(overInt(cube, "3"));
+  }
+}
+
+function residualNode(fn: ResidualFn, z: Node): Node {
+  return noteSeriesMeaning(markSeries(rawMul(freshOne(), tailLead(fn, z)), TAIL_NOTE), fn, z, undefined, true);
+}
+
+const ODD_TAIL: Partial<Record<"sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin", ResidualFn>> = {
+  sin: "sin3",
+  sinh: "sinh3",
+  tan: "tan3",
+  tanh: "tanh3",
+  arctan: "atan3",
+  atanh: "atanh3",
+  arcsin: "asin3",
+};
+
+function residualOf(node: Node): { fn: ResidualFn; z: Node } | null {
+  const built = factsOf(node).builtFrom;
+  if (built?.coshArg && built.coshArg !== node) return { fn: "coshm1", z: built.coshArg };
+  if (built?.cosArg && built.cosArg !== node) return { fn: "cosm1", z: built.cosArg };
+  if (built?.expArg && built.expArg !== node) return { fn: "expm1", z: built.expArg };
+  if (built?.sqrtArg && built.sqrtArg !== node) return { fn: "sqrtm1", z: built.sqrtArg };
+  for (const m of seriesMeaningsOf(node)) {
+    if (m.exclusive) continue;
+    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "arctan" || m.fn === "atanh" || m.fn === "arcsin" ? ODD_TAIL[m.fn] : undefined;
+    if (fn && m.arg !== node) return { fn, z: m.arg };
+  }
+  // Complex tiny arguments never take the real series mark. The function note still
+  // names f and z, so tanh(i·10^(−300)) − i·10^(−300) is the same tail.
+  for (const m of meaningsOf(node)) {
+    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "atan" || m.fn === "atanh" || m.fn === "asin" ? ODD_TAIL[m.fn === "atan" ? "arctan" : m.fn === "asin" ? "arcsin" : m.fn] : undefined;
+    if (fn && m.arg !== node) return { fn, z: m.arg };
+  }
+  return null;
+}
+
+function leadMatches(hit: { fn: ResidualFn; z: Node }, lead: Node): boolean {
+  const one = hit.fn === "coshm1" || hit.fn === "cosm1" || hit.fn === "expm1" || hit.fn === "sqrtm1";
+  return one ? isOneNode(lead) : lead === hit.z;
+}
+
+function exactZeroArg(z: Node): boolean {
+  return provenInteger(z) === BigInt(0) || certifiedZeroSign(z) !== null;
+}
+
+function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
+  if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined) return false;
+  if (!tinyResidualArg(hit.z)) return false;
+  if ((hit.fn === "expm1" || hit.fn === "sqrtm1") && keepRealMidCircuit(hit.z)) return false;
+  return true;
+}
+
+/**
+ * f(z) − L_f(z) for a tiny z: a fresh tail node. The leading 1 or z cancels in the
+ * builder, and the ball encloses the tail (ball-series.ts, exclusive). Real cos stays
+ * on cosMinusOne. Real exp and sqrt above decade −479 stay on their old circuits.
+ */
+function seriesMinusLead(a: Node, b: Node): Node | null {
+  const direct = residualOf(a);
+  if (direct && leadMatches(direct, b) && admitResidual(direct)) {
+    // Every term of the tail is 0. A series node is not a certified zero, and
+    // acosh(cos(0)) then marks the radical unverified.
+    return exactZeroArg(direct.z) ? tZero() : residualNode(direct.fn, direct.z);
+  }
+  const flipped = residualOf(b);
+  if (!flipped || !leadMatches(flipped, a) || !admitResidual(flipped)) return null;
+  if (exactZeroArg(flipped.z)) return tZero();
+  if (flipped.fn === "coshm1") return residualNode("negcoshm1", flipped.z);
+  if (flipped.fn === "cosm1") return residualNode("negcosm1", flipped.z);
+  return tNeg(residualNode(flipped.fn, flipped.z));
 }
 
 /**
@@ -762,13 +915,22 @@ export function constantWord(generic: Node): Node {
 }
 
 export function tSub(a: Node, b: Node): Node {
-  return foldSmallInts("sub", a, b, tSubBuild(a, b));
+  return foldSmallInts("sub", a, b, tSubBuild(a, b, true));
 }
 
-function tSubBuild(a: Node, b: Node): Node {
+/**
+ * The subtraction the library uses inside a formula whose later arithmetic needs
+ * the whole exp circuit. The exclusive tail's lead is only the first term, and
+ * (e^{2t}−1)/(e^{2t}+1) turns that missing square into a real part.
+ */
+function subGates(a: Node, b: Node): Node {
+  return foldSmallInts("sub", a, b, tSubBuild(a, b, false));
+}
+
+function tSubBuild(a: Node, b: Node, residual: boolean): Node {
   const zeros = signedZeroSum(a, b, true);
   if (zeros) return zeros;
-  const series = cosMinusOne(a, b) ?? expMinusOne(a, b) ?? sqrtMinusOne(a, b);
+  const series = cosMinusOne(a, b) ?? (residual ? seriesMinusLead(a, b) : null) ?? expMinusOne(a, b) ?? sqrtMinusOne(a, b);
   if (series) return derive("sub", markMaybeInfinite(series, a, b), a, b);
   const node = domainSub(a, b);
   if (isOneNode(a)) noteBuiltFrom(node, { oneMinus: b });
@@ -874,8 +1036,14 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   // An operand passed straight through (a + 0, 0 + a) already carries its own bounds in
   // its gates. Marking its top node would widen it, here and wherever else it is held:
   // asin(10^(−240))^3 + 0 read "0 to 718 digits" instead of 1×10^−720.
+  // An exclusive tail is the function, not a dropped term: the operand's crude bound would
+  // hide the tail (tan(10^(−300)) − 10^(−300) is 10^(−901), under the cubic error mark).
   const passed = node === a || node === b;
-  if (inheritedErr !== undefined && !passed) markSeriesError(node, inheritedErr);
+  const built = factsOf(node).builtFrom;
+  const underNeg = built?.negationOf ?? built?.negOf;
+  const exclusiveTail =
+    seriesMeaningsOf(node).some((m) => m.exclusive) || (!!underNeg && seriesMeaningsOf(underNeg).some((m) => m.exclusive));
+  if (inheritedErr !== undefined && !passed && !exclusiveTail) markSeriesError(node, inheritedErr);
   if (!isUnverified(node) && !isExactUnsure(node)) {
     const exact = exactRationalOf(node);
     const f = factsOf(node);
@@ -2701,23 +2869,24 @@ export function tPow(a: Node, b: Node): Node {
     // A positive real to a real power is a positive real, even where float64 shows 0 or ∞.
     // The float alone read sqrt(2)^2 − 2 as a positive base: the ranges must show it.
     if (provenPositive(a) && provenReal(b)) noteRealSign(node, 1);
+    // 10^(−k) with k a proven integer is exactly the decade −k, the same value the literal
+    // 1e−k stores. Float64 still holds 10^(−300), so this is not only the underflow branch:
+    // the exact decimal lets a residual tail see a point, not a one-ulp ball.
+    const exactTen = ia === BigInt(10) && ib !== undefined && ib < BigInt(0) && ib >= BigInt(-1_000_000);
+    if (exactTen && ib !== undefined) {
+      noteDecade(node, Number(ib));
+      if (ib >= BigInt(-DECIMAL_SCALE_MAX)) noteExactDecimal(node, { n: BigInt(1), s: Number(-ib) });
+    }
     if (Number.isFinite(re) && re !== 0) tagFloat(node, { re, im: 0 }, positivePowerRange(a, b));
-    else if (re === 0) {
+    else if (re === 0 && !exactTen) {
       const log10 = Math.log10(va.re) * vb.re;
       const decade = Math.floor(log10 + 1e-10);
-      // 10^(−k) with k a proven integer is exactly the decade −k, the same value the literal
-      // 1e-k stores: its decade (and, up to the decimal scale cap, its exact decimal) is known
-      // at any depth, so a series shortcut applies to it exactly as it does to 1e-k.
-      // The ball adds the shortcut's remainder, so the answer does not rest on 480 digits.
-      if (ia === BigInt(10) && ib !== undefined && ib < BigInt(0) && ib >= BigInt(-1_000_000)) {
-        noteDecade(node, Number(ib));
-        if (ib >= BigInt(-DECIMAL_SCALE_MAX)) noteExactDecimal(node, { n: BigInt(1), s: Number(-ib) });
-      }
       // Past 480 digits any other power spelling stays unresolved. Inside the cap, the
-      // decade is what lets 1 ± 10^(−k) keep the small term.
-      else if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
+      // decade is what lets 1 ± 10^(−k) keep the small term. The ball adds the shortcut's
+      // remainder, so the answer does not rest on 480 digits.
       // No decade past the cap: a series shortcut must not resolve tan(10^(−5000)).
       // The mark only refuses a later result that collapsed to a confident 0.
+      if (Number.isFinite(decade) && -decade + 48 <= 480) noteDecade(node, decade);
       else if (Number.isFinite(decade)) noteLostTiny(node);
     }
   }
@@ -2872,7 +3041,7 @@ export function tSqrt(t: Node): Node {
     learn(node, { imaginaryUnit: 1 });
   }
   const inner = factsOf(t).builtFrom?.onePlus;
-  if (inner && tinyScale(inner, SERIES_REL) !== null) noteBuiltFrom(node, { sqrtArg: inner });
+  if (inner && tinyResidualArg(inner)) noteBuiltFrom(node, { sqrtArg: inner });
   if (!v) return node;
   if (v.im === 0 && v.re >= 0) {
     // Only the root of a proven integer square is that integer: sqrt(4.0000000000000001e0) is not 2.
@@ -2945,7 +3114,9 @@ export function tSinh(t: Node): Node {
 
 export function tCosh(t: Node): Node {
   const em2 = tExp(tNeg(tAdd(t, t)));
-  return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, tNeg(em2)))), "cosh", t);
+  const node = noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, tNeg(em2)))), "cosh", t);
+  noteBuiltFrom(node, { coshArg: t });
+  return node;
 }
 
 export function tTanh(t: Node): Node {
@@ -2961,7 +3132,7 @@ export function tTanh(t: Node): Node {
       return recognized(m === 1 ? tI() : tNeg(tI()));
     }
   }
-  const small = tinyRealArgument(t);
+  const small = tinyRealArgument(t, "tanh");
   if (small) return small;
   const series = oddSeries(t, TANH_ODD, SERIES_WIDE, "tanh");
   if (series) {
@@ -2969,8 +3140,10 @@ export function tTanh(t: Node): Node {
     return noteFn(series, "tanh", t);
   }
   // (e^{2t} − 1) / (e^{2t} + 1). The +1 is a subtraction of −1, so the huge term is not exponentiated again.
+  // subGates, not tSub: the exclusive expm1 lead drops the square, and the quotient
+  // then certifies a real part of size |t|² for a pure-imaginary t.
   const e2 = tExp(tAdd(t, t));
-  const out = tDiv(tSub(e2, ONE), tSub(e2, tMinusOne()));
+  const out = tDiv(subGates(e2, ONE), subGates(e2, tMinusOne()));
   // Past |Re t| ≈ 100 the distance from ±1, 2e^(−2|t|), is below the working precision
   // and the quotient rounds to an exact ±1. Not certified.
   // A literal 10^20 has no tagged float, and exp(800) overflows one, so the float
@@ -3025,16 +3198,22 @@ export function builtHugeAngle(): boolean {
  * cap, which is |x| ≤ 10^(−241). A larger argument keeps the circuit. The mark
  * stops a later x − f(x) from certifying the shortcut's zero.
  */
-function tinyRealArgument(t: Node): Node | null {
+function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asinh"): Node | null {
   const scale = tinyScale(t, SERIES_ODD);
   if (scale === null) return null;
-  // The dropped tail is under |x|³ < 10^(3d+3) (odd series, coefficients at most 1/3). Record it,
-  // so a fold that removes this node, (sin(10^−300)+1) − (10^−300+1), keeps the bound and is
-  // not an exact 0.
-  const known = seriesErrorExp(t);
+  // A fresh 1·t, not t itself: sub(f(t), t) can see two nodes. The dropped tail is under
+  // |x|³ < 10^(3d+3). The bound stays on this node, so a fold that removes it keeps the error.
   const err = 3 * scale + 3;
-  if (known === undefined || known < err) markSeriesError(t, err);
-  return markSeries(t, LEAD_NOTE);
+  const out = markSeries(rawMul(freshOne(), t), LEAD_NOTE);
+  markSeriesError(out, err);
+  // The fresh product is t, so it keeps t's decade. (tan(atan(10^(−400))))^0 is 1
+  // because that decade says the base is finite; the product alone has no float.
+  const decade = decadeOf(t);
+  if (decade !== undefined) noteDecade(out, decade);
+  // Not t's exact decimal. f(t) is t only up to the dropped tail, and stamping
+  // that decimal made derive treat sin(10^(−400)) and tan(10^(−400)) as the same point.
+  if (fn !== "asinh") noteSeriesMeaning(out, fn, t);
+  return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
 
 type SignedRatio = { num: string; den: string; sign: -1 | 1 };
@@ -3150,7 +3329,7 @@ export function tSin(t: Node): Node {
   if (zero) return zero;
   const special = sinAtPiMultiple(piTwelfths(t));
   if (special) return special;
-  const small = tinyRealArgument(t);
+  const small = tinyRealArgument(t, "sin");
   if (small) return small;
   const series = oddSeries(t, SIN_ODD, SERIES_POLY, "sin");
   if (series) return series;
@@ -3191,7 +3370,7 @@ export function tTan(t: Node): Node {
     if (q === 1) return recognized(tI());
     if (q === 3) return recognized(tNeg(tI()));
   }
-  const small = tinyRealArgument(t);
+  const small = tinyRealArgument(t, "tan");
   if (small) return small;
   const series = oddSeries(t, TAN_ODD, SERIES_WIDE, "tan");
   if (series) return series;
@@ -3413,10 +3592,10 @@ export function tArcsin(t: Node): Node {
   // Below about 10^(−60) the x³/6 term is not kept beside x: not certified.
   const tiny = near ? Math.hypot(near.re, near.im) : Number.NaN;
   if (tiny > 0 && tiny < 1e-60) {
-    const out = markSeries(t, SMALL_NOTE);
-    const err = tiny > 0 ? Math.ceil(3 * Math.log10(tiny)) : tinyTailExp(t);
-    if (err !== null) markSeriesError(out, err);
-    return out;
+    const err = Math.ceil(3 * Math.log10(tiny));
+    const out = noteSeriesMeaning(markSeries(rawMul(freshOne(), t), SMALL_NOTE), "arcsin", t);
+    markSeriesError(out, err);
+    return noteFn(out, "asin", t);
   }
   const base = cutUnwrapped.get(t) ?? t;
   const known = knownValue(base);
@@ -3579,7 +3758,7 @@ function tArctanBuild(t: Node): Node {
   if (infinite === -1) return tNeg(tDiv(tPi(), tTwo()));
   const zero = oddAtZero(t);
   if (zero) return zero;
-  const small = tinyRealArgument(t);
+  const small = tinyRealArgument(t, "arctan");
   if (small) return small;
   const series = oddSeries(t, ARCTAN_ODD, SERIES_WIDE, "arctan");
   if (series) return series;
@@ -3681,7 +3860,7 @@ export function tArsinh(t: Node): Node {
   // arsinh x = x − x³/6 + …: for a real of known decade at or below 10^(−241) the leading term is
   // the shortcut every odd function takes, and the ball adds its remainder. Without it a decade past
   // float range reached arcsin's series with an empty float box and was refused.
-  const small = tinyRealArgument(t);
+  const small = tinyRealArgument(t, "asinh");
   if (small) return small;
   // On the imaginary axis past ±i, arsinh is on its cut, and Annex G takes the
   // bank from the sign of the real zero: casinh(±0 − yi) = ±arcosh(y) − iπ/2 and

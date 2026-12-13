@@ -69,7 +69,7 @@ function scanCircuit(root: Node): Scan {
     // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
-      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
+      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}:${m.exclusive ? 1 : 0}`);
       if (m.arg !== n) stack.push(m.arg);
     }
     for (const m of invMeaningsOf(n)) {

@@ -15,7 +15,7 @@ import {
   registerArcoshExact,
   trigArg,
 } from "./node";
-import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger, saturatedRealTanh } from "./facts";
+import { besideSumOf, decadeOf, dependsOnUnverified, exactGaussianOf, factsOf, inScaledShell, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isProvenReal, isSeriesShortcut, isUnverified, maxSeriesErrorExp, mayBeInfinite, provenInteger, saturatedRealTanh, seriesMeaningsOf } from "./facts";
 import { approxValue } from "./lowering";
 import { evaluate as floatEvaluate, precisionNoteOf } from "./node";
 import { engineEnclose } from "./ball-engine";
@@ -371,6 +371,12 @@ type PassState = {
   /** The first pass's smallest and largest exponents, for the refusals below. */
   firstTinyParts: TinyParts;
   firstBig: number;
+  /**
+   * A series lead cancelled to 0 inside this pass, and that 0 is not the shortcut
+   * node itself. exp of that 0 is 1 in the gates and is not the value
+   * (exp((exp(x)−1)·e^2205 − x·e^2205) for x = 3.5·10^(−479)).
+   */
+  leadCancel: boolean;
 };
 
 function freshPassState(): PassState {
@@ -396,6 +402,7 @@ function freshPassState(): PassState {
     gateHits: [],
     firstTinyParts: { re: 0, im: 0 },
     firstBig: Number.NEGATIVE_INFINITY,
+    leadCancel: false,
   };
 }
 
@@ -419,6 +426,7 @@ function resetWalkTallies(): void {
   passState.tinyRe = fresh.tinyRe;
   passState.tinyIm = fresh.tinyIm;
   passState.biggest = fresh.biggest;
+  passState.leadCancel = false;
 }
 
 /** Decades above 1 of an angle that exp turns. cos(10^300) carries 10^(300 − digits). */
@@ -802,7 +810,7 @@ function componentProd(part: "re" | "im", value: Decimal, hits: CancelHit[]): nu
   return best;
 }
 /** `loss`, `passState.tiniest` and `lead` are the subtree's share of the pass state, restored on a hit. */
-type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; absorb2Exposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean; cancelZero: boolean };
+type Cached = { value: Z; why: string | null; logged: boolean; work: Work; loss: number; surviveLoss: number; tiniest: number; tinyParts: TinyParts; lead: boolean; big: number; absorb: number; absorbRe: number; absorb2: number; absorbReTerm: number; absorbExposed: boolean; absorb2Exposed: boolean; cut: number; rangeLost: boolean; underflowLost: boolean; cutIm: boolean; cancelZero: boolean; ex: boolean; poison: boolean };
 /** Var-free subcircuits, by working precision. A rebuilt circuit is new nodes, so it misses this map. */
 const pureCache = new Map<number, WeakMap<Node, Cached>>();
 const hasVarOf = new WeakMap<Node, boolean>();
@@ -2501,6 +2509,11 @@ function exactReportCore(
   }
   passState.lossGap = 0;
   let report = exactReportOnce(root, env, budget);
+  // An exclusive tail's lead circuit is the first term. Subtracting that term is an exact 0
+  // in the gates, and exp of that 0 is 1: exp((exp(x)−1)·e^2205 − x·e^2205) for
+  // x = 3.5·10^(−479). The 0 is marked while the tail is walked, and a nonzero reading of
+  // it is not the value. A circuit with no exclusive tail (tan(acos(10^(−120)))) is left as is.
+  if (report.leadCancel && !report.unverified && !vanished(report.value)) return certifyZero(report);
   if (pass === 0) {
     passState.firstTinyParts = { re: passState.tinyRe, im: passState.tinyIm };
     passState.firstBig = passState.biggest;
@@ -2961,6 +2974,19 @@ function exactReportOnce(
   const tinyOf = new Map<Node, number>();
   const tinyPartsOf = new Map<Node, TinyParts>();
   const leadOf = new Map<Node, boolean>();
+  const exOf = new Map<Node, boolean>();
+  const poisonOf = new Map<Node, boolean>();
+  // A zero built on an exclusive tail stands for a cancelled lead, not for 0. The mark
+  // follows every ancestor, including through the pure cache, so a later read of exp(0)
+  // still refuses.
+  const noteTail = (n: Node, value: Z, kids: Node[]): void => {
+    const ex = seriesMeaningsOf(n).some((m) => m.exclusive) || kids.some((k) => exOf.get(k) === true);
+    exOf.set(n, ex);
+    const cancelled = zZero(value) && ex && !isSeriesShortcut(n);
+    const poison = cancelled || kids.some((k) => poisonOf.get(k) === true);
+    poisonOf.set(n, poison);
+    if (poison) passState.leadCancel = true;
+  };
   const bigOf = new Map<Node, number>();
   const visiting = new Set<Node>();
   const stack: { n: Node; seen: boolean }[] = [{ n: root, seen: false }];
@@ -3108,6 +3134,7 @@ function exactReportOnce(
       tinyOf.set(n, Math.min(exponentFloor(value), ...kids.map((k) => tinyOf.get(k) ?? exponentFloor(memo.get(k) as Z))));
       tinyPartsOf.set(n, minParts(partsFloor(value), ...kids.map((k) => tinyPartsOf.get(k) ?? partsFloor(memo.get(k) as Z))));
       leadOf.set(n, anyOf(leadOf));
+      noteTail(n, value, kids);
       bigOf.set(n, Math.max(exponentCeil(value), ...kids.map((k) => bigOf.get(k) ?? exponentCeil(memo.get(k) as Z))));
       const kw = kids.map((k) => work.get(k));
       work.set(n, {
@@ -3167,6 +3194,9 @@ function exactReportOnce(
       if (hit.tinyParts.re < passState.tinyRe) passState.tinyRe = hit.tinyParts.re;
       if (hit.tinyParts.im < passState.tinyIm) passState.tinyIm = hit.tinyParts.im;
       if (hit.lead) sawLead = true;
+      exOf.set(n, hit.ex);
+      poisonOf.set(n, hit.poison);
+      if (hit.poison) passState.leadCancel = true;
       if (hit.big > passState.biggest) passState.biggest = hit.big;
       bigOf.set(n, hit.big);
       lossOf.set(n, hit.loss);
@@ -3304,6 +3334,7 @@ function exactReportOnce(
     passState.tiniest = Math.min(outerTiny, gateTiny);
     const subTiny = Math.min(gateTiny, exponentFloor(value), tinyOf.get(n.a) ?? exponentFloor(a), tinyOf.get(n.b) ?? exponentFloor(b));
     const subLead = isSeriesShortcut(n) || leadOf.get(n.a) === true || leadOf.get(n.b) === true;
+    noteTail(n, value, [n.a, n.b]);
     lossOf.set(n, subLoss);
     tinyOf.set(n, subTiny);
     const subTinyParts = minParts(partsFloor(value), tinyPartsOf.get(n.a) ?? partsFloor(a), tinyPartsOf.get(n.b) ?? partsFloor(b));
@@ -3348,7 +3379,7 @@ function exactReportOnce(
     const varA = n.a.type === "var" || hasVarOf.get(n.a) === true;
     const varB = n.b.type === "var" || hasVarOf.get(n.b) === true;
     hasVarOf.set(n, varA || varB);
-    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, absorb2Exposed: subAbsorb2Exposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm, cancelZero: subCancelZero });
+    if (!varA && !varB) cache.set(n, { value, why: singular, logged: childLog, work: nodeWork, loss: subLoss, surviveLoss: subSurviveLoss, tiniest: subTiny, tinyParts: subTinyParts, lead: subLead, big: subBig, absorb: subAbsorb, absorbRe: subAbsorbRe, absorb2: subAbsorb2, absorbReTerm: subAbsorbReTerm, absorbExposed: subAbsorbExposed, absorb2Exposed: subAbsorb2Exposed, cut: subCut, rangeLost: subRangeLost, underflowLost: subUnderflowLost, cutIm: subCutIm, cancelZero: subCancelZero, ex: exOf.get(n) === true, poison: poisonOf.get(n) === true });
   }
 
   const out = memo.get(root);
@@ -3379,6 +3410,7 @@ function exactReportOnce(
     prodIm: componentProd("im", out.im, hits),
     digits: D.precision,
     sawLead,
+    leadCancel: passState.leadCancel,
     absorbIm: passState.absorbIm,
     absorbRe: passState.absorbRe,
     absorb2: passState.absorb2,

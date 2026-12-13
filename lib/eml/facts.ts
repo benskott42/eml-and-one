@@ -86,6 +86,7 @@ export type ScaleFact = {
  */
 export type BuiltFromFact = {
   cosArg?: Node;
+  coshArg?: Node;
   expArg?: Node;
   lnArg?: Node;
   sqrtArg?: Node;
@@ -1296,14 +1297,38 @@ export function exactGaussianOf(node: Node): Gaussian | null {
  * Taylor polynomial of f (library.ts oddSeries, cosMinusOne, arcsinSeries). The ball
  * engine encloses f itself on arg's ball (ball-series.ts). A hash-consed node may also
  * be reached as its plain circuit, or carry two meanings, so every meaning is kept and
- * the ball takes the hull of the circuit and each of them. Not on the wire: there the
- * shortcut stays refused.
+ * the ball takes the hull of the circuit and each of them. An exclusive meaning is the
+ * tail f(z) − L_f(z) itself: the ball uses the Taylor enclosure alone (ball-engine.ts).
+ * `exclusive` crosses the wire as `ex` (wire.ts WIRE_VERSION).
  */
 export type SeriesMeaning = {
-  fn: "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+  fn:
+    | "sin"
+    | "sinh"
+    | "tan"
+    | "tanh"
+    | "arctan"
+    | "atanh"
+    | "arcsin"
+    | "cosm1"
+    | "negcosm1"
+    | "asinAsym"
+    | "coshm1"
+    | "negcoshm1"
+    | "expm1"
+    | "sqrtm1"
+    | "sin3"
+    | "sinh3"
+    | "tan3"
+    | "tanh3"
+    | "atan3"
+    | "atanh3"
+    | "asin3";
   arg: Node;
   /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
   side?: "U" | "L";
+  /** The node is exactly this tail. The ball does not hull it with the lead-term circuit. */
+  exclusive?: boolean;
 };
 const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
 
@@ -1341,7 +1366,7 @@ export function wouldCreateFactCycle(node: Node, target: Node): boolean {
   return false;
 }
 
-export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
+export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L", exclusive?: boolean): Node {
   // Direct self-loops (arg === node) are intentional on single-use series shortcuts;
   // ball-engine, ball-report, and wire handle m.arg === n, while multi-node cycles are forbidden.
   if (arg !== node) {
@@ -1349,7 +1374,9 @@ export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node
     recordFactEdge(node, arg);
   }
   const list = seriesMeanings.get(node) ?? [];
-  if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
+  if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side && !!m.exclusive === !!exclusive)) {
+    list.push({ fn, arg, ...(side ? { side } : {}), ...(exclusive ? { exclusive: true } : {}) });
+  }
   seriesMeanings.set(node, list);
   return node;
 }
@@ -1482,6 +1509,7 @@ export type ObligationKind =
   | "built-real-sum"
   | "built-real-sub"
   | "built-cos-arg"
+  | "built-cosh-arg"
   | "built-exp-arg"
   | "built-ln-arg"
   | "built-sqrt-arg"
@@ -1533,6 +1561,7 @@ export function suspendNodeObligation(node: Node, kind: ObligationKind): { resto
       if (kind === "built-real-sum" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSum");
       else if (kind === "built-real-sub" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSub");
       else if (kind === "built-cos-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "cosArg");
+      else if (kind === "built-cosh-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "coshArg");
       else if (kind === "built-exp-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "expArg");
       else if (kind === "built-ln-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "lnArg");
       else if (kind === "built-sqrt-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "sqrtArg");

@@ -19,15 +19,14 @@ const RESOLVED: ReadonlyArray<readonly [string, string]> = [
   ["acosh((10^(-236)+10^(-236)*i))", "1×10^−236 + 1.570796326795i"],
   // At 480 the other part would print hundreds of digits; it keeps the short 240 form.
   ["((10^(-400))-((-0)-(0.1)))", "0.1"],
-  ["((-5-10^(-300)*i)-(10^(-236)+10^(-236)*i))", "−5 − 1×10^−236i"],
-  ["((10^(-236)+10^(-236)*i)+((-0)-(1)))", "−1 + 1×10^−236i"],
-];
-
-/** At 480 the real part of these is no longer decided, so the 240-digit answer stays. */
-const KEPT: ReadonlyArray<readonly [string, string]> = [
-  ["cos((10^(-236)+10^(-236)*i))", "1 + (0 to 236 digits)i"],
-  ["cosh((10^(-236)+10^(-236)*i))", "1 + (0 to 236 digits)i"],
-  ["exp(10^(-237))-1-10^(-237)", "0 to 237 digits"],
+  // −5 − 10^(−236) and −1 + 10^(−236). The exact decimal is decided at 120 digits,
+  // so the tail is printed instead of the short form the 240-digit bound used to keep.
+  ["((-5-10^(-300)*i)-(10^(-236)+10^(-236)*i))", "−5." + "0".repeat(235) + "1 − 1×10^−236i"],
+  ["((10^(-236)+10^(-236)*i)+((-0)-(1)))", "−0." + "9".repeat(236) + " + 1×10^−236i"],
+  // z²/2 and ±z²/2 for z = 10^(−236)(1+i) and x = 10^(−237).
+  ["cos((10^(-236)+10^(-236)*i))", "1 − 1×10^−472i"],
+  ["cosh((10^(-236)+10^(-236)*i))", "1 + 1×10^−472i"],
+  ["exp(10^(-237))-1-10^(-237)", "5×10^−475"],
 ];
 
 /** Residues of exact 0 (and a real value's imaginary part): still a bound, now from 480 digits. */
@@ -50,7 +49,7 @@ const checkModule: CheckModule = {
       if (JSON.stringify(exactPayload(a)) !== JSON.stringify(exactPayload(w))) ctx.fail(`FAIL bound-climb wire ${source}: app ${shown(a)} wire ${shown(w)}`);
       return a;
     };
-    for (const [source, want] of [...RESOLVED, ...KEPT]) {
+    for (const [source, want] of RESOLVED) {
       const got = shown(both(source));
       if (got !== want) ctx.fail(`FAIL bound-climb ${source}: got ${got} want ${want}`);
     }
@@ -62,7 +61,8 @@ const checkModule: CheckModule = {
 
     // Over budget: a clock that jumps 1.5 s at each reading ends the 480-digit walk, and
     // the 240-digit answer stands. The timeout is not cached, so the next reading climbs.
-    const node = compileExpression("(-7-10^(-300)*i)", {});
+    // 10^(−300) is an exact decimal at 120 digits, so the climb is exp(−700) instead.
+    const node = compileExpression("(-7-exp(-700)*i)", {});
     const real = performance.now.bind(performance);
     let t = 0;
     let held: ExactReport;
@@ -74,7 +74,7 @@ const checkModule: CheckModule = {
     }
     if (held.unverified || held.zeroBound?.im === undefined || held.zeroBound.im >= 240) ctx.fail(`FAIL bound-climb budget: got ${shown(held)} want the 240-digit bound`);
     const after = shown(ballExactReport(node, {}, { maxNodes: 80_000 }));
-    if (after !== "−7 − 1×10^−300i") ctx.fail(`FAIL bound-climb budget: after the timeout got ${after}`);
+    if (after !== "−7 − 9.85967654376×10^−305i") ctx.fail(`FAIL bound-climb budget: after the timeout got ${after}`);
 
     // What the 480-digit answer may replace.
     const d = (text: string): ExactPart => ({ kind: "digits", text });

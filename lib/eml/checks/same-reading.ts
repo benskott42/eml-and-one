@@ -65,7 +65,9 @@ const checkModule: CheckModule = {
       ctx.fail(`FAIL measure.ts did not reject --ball nope (exit ${rejected.status}): ${rejected.stderr}`);
     }
 
-    const node = compileExpression("(-11-10^(-300)*i)", {});
+    // 10^(−300) is an exact decimal at 120 digits, so both readings already agree.
+    // exp(−700) is still a 237-digit bound when the 480-digit climb is cut off.
+    const node = compileExpression("(-11-exp(-700)*i)", {});
     const real = performance.now.bind(performance);
     let t = 0;
     let slow: ExactReport;

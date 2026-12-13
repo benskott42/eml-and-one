@@ -53,6 +53,17 @@ const REF: Record<SeriesFn, (x: Decimal) => Decimal> = {
   arcsin: (x) => taylor(x, new H(x), (k) => new H((2 * k + 1) * (2 * k + 1)).div((2 * k + 2) * (2 * k + 3))),
   cosm1: (x) => cosT(x).sub(1),
   negcosm1: (x) => new H(1).sub(cosT(x)),
+  coshm1: (x) => coshT(x).sub(1),
+  negcoshm1: (x) => new H(1).sub(coshT(x)),
+  expm1: (x) => x.exp().sub(1),
+  sqrtm1: (x) => x.plus(1).sqrt().sub(1),
+  sin3: (x) => sinT(x).sub(x),
+  sinh3: (x) => sinhT(x).sub(x),
+  tan3: (x) => sinT(x).div(cosT(x)).sub(x),
+  tanh3: (x) => sinhT(x).div(coshT(x)).sub(x),
+  atan3: (x) => taylor(x, new H(x), (k) => new H(-(2 * k + 1)).div(2 * k + 3)).sub(x),
+  atanh3: (x) => taylor(x, new H(x), (k) => new H(2 * k + 1).div(2 * k + 3)).sub(x),
+  asin3: (x) => taylor(x, new H(x), (k) => new H((2 * k + 1) * (2 * k + 1)).div((2 * k + 2) * (2 * k + 3))).sub(x),
 };
 
 const checkModule: CheckModule = {
@@ -75,6 +86,15 @@ const checkModule: CheckModule = {
       ["sinh", 3, "1/6"],
       ["atanh", 5, "1/5"],
       ["sin", 4, "0"],
+      ["coshm1", 2, "1/2"],
+      ["negcoshm1", 2, "-1/2"],
+      ["expm1", 1, "1/1"],
+      ["sqrtm1", 1, "1/2"],
+      ["sqrtm1", 2, "-2/16"],
+      ["sin3", 1, "0"],
+      ["sin3", 3, "-1/6"],
+      ["tan3", 3, "2/6"],
+      ["asin3", 3, "2/12"],
     ];
     for (const [fn, n, text] of want) if (q(fn, n) !== text) ctx.fail(`FAIL series-coeff ${fn} c${n}: got ${q(fn, n)} want ${text}`);
 

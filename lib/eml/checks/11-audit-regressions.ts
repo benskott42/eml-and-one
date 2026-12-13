@@ -516,7 +516,7 @@ const checks: CheckModule[] = [
         ["exp(-1e-240) - 1 + 1e-240", "unverified"],
         ["exp(5e-243) - 1 - 5e-243", "unverified"],
         ["ln(cos(1e-242*i))", "unverified"],
-        ["cos(1e-240*i) - 1", "unverified"],
+        ["cos(1e-240*i) - 1", "5×10^−481"],
         ["sqrt(1 + 1e-130) - 1 - 0.5e-130", "−1.25×10^−261"],
       ];
       for (const [source, want] of rows97) {

@@ -474,7 +474,8 @@ const checks: CheckModule[] = [
       closeTo(ctx, "exp(1e-432)-1", "1e-432");
       closeTo(ctx, "tan(1e-5000)", "1e-5000");
       closeTo(ctx, "exp(1e-1000)-1", "1e-1000");
-      for (const source of ["exp(1e-433)-1", "sin(1e-300)-1e-300"]) unresolved(ctx, source);
+      closeTo(ctx, "sin(1e-300)-1e-300", "-1.666666666667e-901");
+      unresolved(ctx, "exp(1e-433)-1");
       const shortcut = seriesShortcutNote(compileExpression("sin(1e-200)", {}));
       if (!shortcut || !shortcut.includes("series shortcut")) {
         ctx.fail("FAIL series note", shortcut);
