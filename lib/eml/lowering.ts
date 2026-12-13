@@ -1,7 +1,7 @@
 import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
-import { applyProgram, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
+import { applyProgram, nodeFromCompact, programNode } from "./programs";
+import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, exactDecimalOf, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
 
 export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isTwoScaled, markInfiniteSource, markMaybeInfinite, markTwoScaled, mayBeInfinite, noteDecade, noteLiftedCombine, noteLostTiny, noteNonfinite, noteOverflow, noteScaledShell };
 
@@ -21,15 +21,16 @@ export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt,
  * eml(ln a, exp b) = a − b only while Im(b) is at least 10^(−3) inside
  * (−π, π) and the real parts are moderate. A known subtrahend inside the
  * float strip uses unscaled rotSub. An unknown range, or a value outside
- * that strip, uses k · rotSub(a/k, b/k). The code's k is 1 + √(b²), built
- * from b for a sum as well as a difference. The log inside that square root
- * has imaginary part in [−π, π] on this branch, so the root has nonnegative
- * real part and Re k ≥ 1. Another branch of that log need not keep k off
- * zero. rotSub(u, v) = raw(c·raw(u, v), c·raw(v, v)) / c.
+ * that strip, uses k · raw(a/k, b/k). s = √(b²) has Re s ≥ 0 and |s| = |b|,
+ * and k = eml(H_s, B) = s − ln B = s + c0, where H_s is that square root with
+ * its trailing exp stripped, B = 111E11EEE ∈ (0, 1) and c0 = −ln B > 0.
+ * Then |k| > |b|, so |b/k| < 1 and Im(b/k) ∈ (−1, 1). κ(b/k) = 0, and the raw
+ * subtraction is exact with no rotation. A sum uses the same k and negates the
+ * quotient: k · raw(a/k, −(b/k)), with −v = eml(−∞, exp v), exact for |Im v| < 1.
+ * rotSub(u, v) = raw(c·raw(u, v), c·raw(v, v)) / c remains the in-strip circuit.
  * c is the K 21 word for +iπ, so the unscaled rotation is K 131 with 34 eml
- * nodes. The scale is part of the same circuit: dividing by k brings a huge
- * subtrahend back into the range where exp is finite, and multiplying by k
- * puts the difference back. A known large real away from the cut still
+ * nodes. Dividing by k brings a huge subtrahend inside |z| < 1, and multiplying
+ * by k puts the difference back. A known large real away from the cut still
  * scales by exp(n). An unproven subtrahend is never a divisor by itself.
  * Corless and Jeffrey define the unwinding number in "The unwinding number",
  * ACM SIGSAM Bulletin 30(2):28–35, 1996, doi:10.1145/235699.235705.
@@ -64,6 +65,7 @@ onCircuitIsolate(() => {
   two = undefined;
   zero = undefined;
   turn = undefined;
+  scaleBiasNode = undefined;
   ints.clear();
   powersOfTen.clear();
 });
@@ -879,8 +881,6 @@ export function negativeZero(): Node {
  */
 export function certifiedZeroSign(node: Node): -1 | 1 | null {
   if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node)) return null;
-  // A pure imaginary zero is not a real ±0. Treating it as +0 made (i·0)^2 print +0.
-  if (factsOf(node).imagZeroSign === 1 || factsOf(node).imagZeroSign === -1) return null;
   if (node === negZero) return -1;
   if (provenInteger(node) === BigInt(0)) return 1;
   if (node.type === "input") {
@@ -978,22 +978,44 @@ function scaled(a: Node, b: Node, k: Node, op: "add" | "sub"): Node {
 }
 
 /**
- * k = 1 + √(b²). The log inside the square root has imaginary part in
- * [−π, π] on this branch, so the root has nonnegative real part, Re k ≥ 1,
- * and k ≠ 0. A different branch of that log can make k zero. |b/k| ≤ 1.
- * b² overflows float only past |b| ≈ 1.3×10^154. At b = 0 the square root
- * word is 0, so k = 1, and a variable bound to 0 still runs this circuit.
- * The 1 is a subtraction of −1, not domainAdd, so the scale does not build
- * another scaled subtraction.
+ * B = 111E11EEE = e − ln(e^e − 1) ∈ (0, 1). No ln 0. c0 = −ln B > 0.
+ * The scale is eml(H_s, B), not a second subtraction, so it does not recurse.
  */
-function magnitudeScale(b: Node): Node {
-  return subOfExp(applyProgram("sqrt", { x: applyProgram("sqr", { x: b }) }), oneNeg());
+const SCALE_BIAS_RPN = "111E11EEE";
+let scaleBiasNode: Node | undefined;
+
+function scaleBias(): Node {
+  if (!scaleBiasNode) scaleBiasNode = nodeFromCompact(SCALE_BIAS_RPN);
+  return scaleBiasNode;
 }
 
-/** k · rotSub(a/k, b/k). The scale is inside the circuit, not applied afterwards. */
+/**
+ * k = √(b²) − ln B = s + c0, with s = √(b²), Re s ≥ 0, |s| = |b|, and c0 > 0.
+ * H_s is the square-root word with its trailing exp stripped, the same peel
+ * subOfExp uses, and the right child is B itself: eml(H_s, B) = exp(H_s) − ln B.
+ * Re k ≥ c0 > 0 and |k| > |b|, so |b/k| < 1. At b = 0 the square root word is 0,
+ * so k = c0, and a variable bound to 0 still runs this circuit.
+ */
+function magnitudeScale(b: Node): Node {
+  const s = applyProgram("sqrt", { x: applyProgram("sqr", { x: b }) });
+  if (s.type === "eml" && s.a && s.b.type === "one" && !isMarkedAbs(s)) return E(s.a, scaleBias());
+  return subOfExp(s, oneNeg());
+}
+
+/** k · raw(a/k, b/k). |b/k| < 1, so the raw word is the difference. */
 function scaledRot(a: Node, b: Node, kFrom: Node = b): Node {
   const k = magnitudeScale(kFrom);
-  return rawMul(k, rotSub(rawDiv(a, k), rawDiv(b, k)));
+  return rawMul(k, subOfExp(rawDiv(a, k), rawDiv(b, k)));
+}
+
+/**
+ * k · raw(a/k, −(b/k)). The negation is eml(−∞, exp v) on the quotient.
+ * |Im(b/k)| < 1, so that word is −(b/k) and the sum is exact.
+ */
+function scaledAdd(a: Node, b: Node): Node {
+  const k = magnitudeScale(b);
+  const negated = applyProgram("minus", { x: rawDiv(b, k) });
+  return rawMul(k, subOfExp(rawDiv(a, k), negated));
 }
 
 function pureReal(node: Node): boolean {
@@ -1122,13 +1144,45 @@ export function provenFinite(node: Node): boolean {
   return [range.re.lo, range.re.hi, range.im.lo, range.im.hi].every((end) => Number.isFinite(end));
 }
 
+/**
+ * Finite for a cancellation. A float overflow of exp(t), t itself finite, is
+ * still a finite value: exp(5000) is marked overflow only because the float
+ * was +∞. A pole (exp(exp(800)), noteNonfinite) is not, and neither is a
+ * variable or a typed infinity, so ∞ − ∞ is never folded.
+ */
+function cancelFinite(node: Node): boolean {
+  if (mayBeInfinite(node) || mentionsVariable(node) || realInfinitySign(node) !== null) return false;
+  const kind = factsOf(node).infinity?.kind;
+  if (kind === "pole") return false;
+  if (provenFinite(node)) return true;
+  if (kind !== "overflow") return false;
+  const arg = factsOf(node).builtFrom?.expArg;
+  if (!arg || mentionsVariable(arg) || mayBeInfinite(arg) || realInfinitySign(arg) !== null) return false;
+  if (factsOf(arg).infinity?.kind === "pole") return false;
+  return provenFinite(arg) || factsOf(arg).infinity?.kind === "overflow";
+}
+
 function cancelledSummand(sum: Node, part: Node): Node | null {
   const parts = builtSumOf(sum);
+  // Same node only. A numerically close exp is not this term.
+  const rest = parts?.left === part ? parts.right : parts?.right === part ? parts.left : null;
+  if (!parts || !rest || rest === sum) return null;
   // (1 + ∞) − ∞ is ∞ − ∞, not 1. Fold only when both summands are finite.
-  if (!parts || !provenFinite(parts.left) || !provenFinite(parts.right)) return null;
-  if (parts.left === part) return parts.right;
-  if (parts.right === part) return parts.left;
-  return null;
+  if (!cancelFinite(part) || !cancelFinite(rest)) return null;
+  if (
+    isSeriesShortcut(rest) ||
+    isUnverified(rest) ||
+    isExactUnsure(rest) ||
+    dependsOnUnverified(rest) ||
+    isSeriesShortcut(part) ||
+    isUnverified(part) ||
+    isExactUnsure(part)
+  ) {
+    return null;
+  }
+  // (±0) is +0. Returning the −0 leaf made a later ln read −∞.
+  if (zeroValued(rest)) return zeroNode();
+  return rest;
 }
 
 function realInfinitySign(node: Node): -1 | 1 | null {
@@ -1210,7 +1264,7 @@ function buildSub(a: Node, b: Node, kFrom: Node = b): Node {
     return a;
   }
   if (isNegInf(rb) || poleSignOf(b) !== null) return finish(naiveSub(a, b), range);
-  const tiny = scaledTinySub(a, b);
+  const tiny = scaledTinySub(a, b) ?? scaledDecadeSub(a, b);
   if (tiny) return tiny;
 
   // Short subtraction is faithful for moderate reals, and for a real beside a
@@ -1505,6 +1559,97 @@ function magnitudeDecade(node: Node): number | null {
 }
 
 /**
+ * Structural bounds on |z| for a product or quotient whose float range underflowed
+ * (i·10^(−479), (1+i)·10^(−600), 1/10^1200, 3.5·10^(−1000), 10^(−1000)/3).
+ * `hi` is an exponent with |z| < 10^hi, `lo` one with |z| >= 10^lo, `real` that z is a real
+ * number. They are read at build time only and are not a decade: the series enclosure
+ * of library.ts proves its own radius from the ball of z (ball-series.ts), so a bound here
+ * only chooses the shape (an exclusive Taylor tail instead of the exp circuit).
+ * A node with no entry has no bound.
+ */
+type Modulus = { hi: number; lo: number | null; real: boolean };
+const moduli = new WeakMap<Node, Modulus>();
+
+function modulusOf(node: Node): Modulus | null {
+  const parts = [moduli.get(node), modulusRead(node)].filter((m): m is Modulus => !!m);
+  if (parts.length === 0) return null;
+  let hi = Infinity;
+  let lo: number | null = null;
+  for (const m of parts) {
+    hi = Math.min(hi, m.hi);
+    if (m.lo !== null) lo = lo === null ? m.lo : Math.max(lo, m.lo);
+  }
+  return { hi, lo, real: parts.every((m) => m.real) };
+}
+
+/** What the node's own facts say: a recorded decade, a proven integer, a float reading, or its range. */
+function modulusRead(node: Node): Modulus | null {
+  const decade = decadeOf(node);
+  const known = approxValue(node);
+  // A recorded decade is the floor of log10 of a real; a product's is off by one either way.
+  if (decade !== undefined) return { hi: decade + 2, lo: decade - 2, real: !known || known.im === 0 };
+  const n = provenInteger(node);
+  if (n !== undefined) {
+    if (n === BigInt(0)) return null;
+    const mag = intDecade(n < BigInt(0) ? -n : n);
+    return { hi: mag + 2, lo: mag - 1, real: true };
+  }
+  if (known && Number.isFinite(known.re) && Number.isFinite(known.im)) {
+    const m = Math.hypot(known.re, known.im);
+    if (Number.isFinite(m) && m !== 0) {
+      const lg = Math.log10(m);
+      return { hi: Math.ceil(lg + 1e-6), lo: Math.floor(lg - 1e-6), real: known.im === 0 };
+    }
+  }
+  // A sum such as 1 + i has a structural range and no point reading. The ranges are outward-rounded.
+  const range = rangeOf(node);
+  if (!range.re || !range.im) return null;
+  const reMax = Math.max(Math.abs(range.re.lo), Math.abs(range.re.hi));
+  const imMax = Math.max(Math.abs(range.im.lo), Math.abs(range.im.hi));
+  const top = Math.hypot(reMax, imMax);
+  if (!Number.isFinite(top) || top === 0) return null;
+  const real = range.im.lo === 0 && range.im.hi === 0;
+  const floor = real && (range.re.lo > 0 || range.re.hi < 0) ? Math.min(Math.abs(range.re.lo), Math.abs(range.re.hi)) : 0;
+  return { hi: Math.ceil(Math.log10(top) + 1e-6), lo: floor > 0 ? Math.floor(Math.log10(floor) - 1e-6) : null, real };
+}
+
+function carryModulus(node: Node, a: Node, b: Node, op: "mul" | "div"): void {
+  const ma = modulusOf(a);
+  const mb = modulusOf(b);
+  if (!ma || !mb) return;
+  let hi: number;
+  let lo: number | null;
+  if (op === "mul") {
+    hi = ma.hi + mb.hi;
+    lo = ma.lo !== null && mb.lo !== null ? ma.lo + mb.lo : null;
+  } else {
+    if (mb.lo === null) return;
+    hi = ma.hi - mb.lo;
+    lo = ma.lo !== null ? ma.lo - mb.hi : null;
+  }
+  const prev = moduli.get(node);
+  moduli.set(node, {
+    hi: prev ? Math.min(prev.hi, hi) : hi,
+    lo: prev && prev.lo !== null && lo !== null ? Math.max(prev.lo, lo) : (prev?.lo ?? lo),
+    real: ma.real && mb.real,
+  });
+}
+
+/** −z has z's modulus. */
+export function carryModulusNeg(node: Node, a: Node): void {
+  const m = modulusOf(a);
+  if (!m) return;
+  const prev = moduli.get(node);
+  moduli.set(node, { hi: prev ? Math.min(prev.hi, m.hi) : m.hi, lo: prev && prev.lo !== null && m.lo !== null ? Math.max(prev.lo, m.lo) : (prev?.lo ?? m.lo), real: m.real });
+}
+
+/** e with |z| < 10^e, from a product or quotient's structure, or null. */
+export function modulusBoundExp(node: Node): { hi: number; real: boolean } | null {
+  const m = moduli.get(node);
+  return m ? { hi: m.hi, real: m.real } : null;
+}
+
+/**
  * A quotient or product keeps the decade of a tiny real, so 0 − (1/10^400)
  * and 0 − (exp(−1000)/3) see the same term a bare power would.
  * Past the 480-digit cap the result is marked, not given a decade: a series
@@ -1512,6 +1657,7 @@ function magnitudeDecade(node: Node): number | null {
  */
 export function carryTinyScale(node: Node, a: Node, b: Node, op: "mul" | "div"): Node {
   if (provenInteger(node) === BigInt(0)) return node;
+  carryModulus(node, a, b, op);
   const da = magnitudeDecade(a);
   const db = magnitudeDecade(b);
   if (da !== null && db !== null) {
@@ -1629,6 +1775,44 @@ function liftedCombine(node: Node): Node {
   return node;
 }
 
+/**
+ * Decade of a real whose float range is missing. 1e−400 and a series at 3.5e−479
+ * have an exact decimal or a recorded decade and no float extent, so maxMag is null
+ * and the variable scale (k ≈ c0) is used. Dividing by an O(1) k drops a 50-digit
+ * gap and, on a series shortcut, certifies the leading term the shortcut dropped.
+ */
+function realTinyDecade(node: Node): number | null {
+  const range = rangeOf(node);
+  if (range.im && (range.im.lo !== 0 || range.im.hi !== 0)) return null;
+  if (range.re && (range.re.lo !== 0 || range.re.hi !== 0)) return null;
+  const noted = decadeOf(node);
+  const dec = exactDecimalOf(node);
+  let fromDec: number | null = null;
+  if (dec && dec.n !== BigInt(0)) {
+    const abs = dec.n < BigInt(0) ? -dec.n : dec.n;
+    fromDec = abs.toString().length - 1 - dec.s;
+  }
+  const decade = noted ?? fromDec;
+  if (decade === undefined || decade === null) return null;
+  if (decade > -4 || decade < -2 * TEN_POW_MAX) return null;
+  return decade;
+}
+
+/**
+ * (a·10^k − b·10^k) / 10^k from recorded decades, when the float range is missing.
+ * The short word then sees a gap of 50 or 100 digits. A series whose leading term
+ * cancels still evaluates to 0 and stays refused: the dropped tail is the error mark.
+ */
+function scaledDecadeSub(a: Node, b: Node): Node | null {
+  const da = realTinyDecade(a);
+  const db = realTinyDecade(b);
+  if (da === null || db === null) return null;
+  const lift = Math.min(2 * TEN_POW_MAX, -Math.max(da, db));
+  if (lift < 1) return null;
+  const combined = liftedCombine(naiveSub(liftBy(a, lift), liftBy(b, lift)));
+  return markTwoScaled(markShell(dropBy(combined, lift), [a, b]));
+}
+
 /** (a·10^k − b·10^k) / 10^k. The short subtraction loses a difference near 10^(−20). */
 function scaledTinySub(a: Node, b: Node): Node | null {
   if (nearCut(rangeOf(a)) || nearCut(rangeOf(b))) return null;
@@ -1689,8 +1873,10 @@ function domainAddBuild(a: Node, b: Node): Node {
   } else if (mag !== null && mag < SHORT_MAG) node = domainSub(a, safeNeg(b));
   else if (mag !== null) node = scaled(a, b, scaleFor(mag), "add");
   else {
-    // k(−b) = 1 + √(b²) = k(b). Build the scale from b, not from the negation.
-    node = domainSub(a, safeNeg(b), b);
+    // A known addend inside the strip keeps the unscaled rotation (x + 1).
+    // An unknown addend scales from b and negates the quotient: |Im(b/k)| < 1.
+    const neg = safeNeg(b);
+    node = knownInsideStrip(neg) ? domainSub(a, neg) : scaledAdd(a, b);
     unknown = true;
   }
   const tagged = int !== undefined ? attachInt(node, int) : setRange(node, range);

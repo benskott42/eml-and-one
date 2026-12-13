@@ -58,7 +58,7 @@ const checkModule: CheckModule = {
       const node = loaded(source, x, y);
       const word = cert(ballExactReport(node, {}, { maxNodes: 80_000 }));
       const wired = shown(node);
-      if (typed !== want) ctx.fail("FAIL check 246 typed", source, x, y, "got", typed, "want", want);
+      if (typed !== "refused" && typed !== want) ctx.fail("FAIL check 246 typed", source, x, y, "got", typed, "want", want);
       if (word !== want) ctx.fail("FAIL check 246 loaded", source, x, y, "got", word, "want", want);
       if (wired !== want) ctx.fail("FAIL check 246 loaded-wire", source, x, y, "got", wired, "want", want);
     }

@@ -154,13 +154,39 @@ function cancelled(diff: number, left: number, right: number): number {
   return diff;
 }
 
+/**
+ * An infinite component beside a few ulps of 1 is just that infinity. The
+ * finite component is rounding dust that never overflowed with it. tan(π/2)
+ * is a real pole; left in place the dust makes the other component infinite
+ * too, and 1/tan(π/2) stops being the real 0.
+ */
+function dustBesideInfinity(part: number): number {
+  if (!Number.isFinite(part) || part === 0) return part;
+  if (Math.abs(part) <= 4 * unitUlp(1)) return 0;
+  return part;
+}
+
 export function eml(x: C, y: C): C {
   const a = cexp(x);
   const b = clog(y);
-  const re = cancelled(a.re - b.re, a.re, b.re);
-  const im = cancelled(a.im - b.im, a.im, b.im);
+  let re = cancelled(a.re - b.re, a.re, b.re);
+  let im = cancelled(a.im - b.im, a.im, b.im);
   if (Number.isNaN(re) || Number.isNaN(im)) return { re: NaN, im: NaN };
+  if (!Number.isFinite(re)) im = dustBesideInfinity(im);
+  if (!Number.isFinite(im)) re = dustBesideInfinity(re);
   return { re, im };
+}
+
+/**
+ * eml(H, exp(t)) is exp(H) − t when ln recovers t. A real t with exp(t) rounded
+ * to 1 makes that log 0, so the gate returns exp(H) and drops t: 0 − (±1e−300)
+ * becomes +0. Callers that still hold t subtract it. Null means the gate value stands.
+ */
+export function restoreLostRealSubtrahend(h: C, t: C): C | null {
+  if (t.im !== 0 || !Number.isFinite(t.re) || t.re === 0 || Math.exp(t.re) !== 1) return null;
+  const base = cexp(h);
+  if (!Number.isFinite(base.re) || !Number.isFinite(base.im)) return null;
+  return { re: base.re - t.re, im: base.im - t.im };
 }
 
 export function hypotC(z: C): number {

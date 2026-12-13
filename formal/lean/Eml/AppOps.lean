@@ -3,7 +3,7 @@
 
   With variable operands the compiler emits (`lib/eml/lowering.ts`, `library.ts`):
 
-    x + y   the `x − y` circuit with operand `(−1)·y` and scale from `y` (655 tokens)
+    x + y   `k · raw(x/k, −(y/k))` with `k = √(y²) − ln B` taken from `y` (263 tokens)
     x · y   the stored `mul` word                 `dirEmlMul x y`
     x / y   the stored `div` word                 `dirEmlDiv x y`
     −x      `(−1)·x`                              `dirEmlMul dirCNegOne x`
@@ -30,8 +30,10 @@
   `valueOf` reads a one-value stack as a complex number, with `−0` as `0`.
 
   `*_correct_toC'` (`Eml.ToCClean`, `Eml.ToCAdd`, `Eml.ToCSqrt`) is the form
-  `Tok.subst` needs: the operand is whatever `toC` reads. The only `≠ −0`
-  hypotheses left are the exact forms of `twoMul` and `divTwo`
+  `Tok.subst` needs: the operand is whatever `toC` reads. Scaled `x − y` and
+  `x + y` keep `≠ −0` on both operands: a `−0` minuend (or left addend) and a
+  zero partner return `−0`, which is not `.finite 0`. The other `≠ −0`
+  hypotheses are the exact forms of `twoMul` and `divTwo`
   (`twoMul_negZero`, `divTwo_negZero`) and the infinite-output cases
   (`ln`, `inv`, division by `0`, `pow` at `0`). `exp` accepts `−0`
   (`dirExp .negZero = .finite 1`). `sinh_correct'` and `cosh_correct'` hold for
@@ -218,8 +220,11 @@ theorem dirEmlSqrt_all (a : ℂ) : dirEmlSqrt (.finite a) = .finite (a ^ ((1 : �
 
 /-! ### Addition -/
 
-/-- The compiled `x + y`: the scaled rotation of `x − ((−1)·y)`, scale from `y`. -/
-noncomputable def appAdd (x y : EmlDir) : EmlDir := appSubGen x y (dirEmlMul dirCNegOne y)
+/-- The compiled `x + y`: `k · raw(x/k, −(y/k))`, scale `k` from `y`. -/
+noncomputable def appAdd (x y : EmlDir) : EmlDir :=
+  let k := appScale y
+  dirEmlMul k (shortSub (divBody x k)
+    (dirEml dirStripNegInf (dirEmlExp (dirEmlDiv y k))))
 
 theorem dirRawSub_negZero (w : ℂ) : dirRawSub (.finite w) .negZero = .finite w := by
   unfold dirRawSub
@@ -271,52 +276,63 @@ theorem dirEmlMul_ipi_negZero : dirEmlMul (.finite (Real.pi * Complex.I)) .negZe
   rw [dirEml_finite hc_ne, dirEmlLn_finite_ne_zero hce]
   simp [dirEmlExp_eq, dirEml, dirExp, dirLowerLog, dirSub, exp_one_im, him, one_not_neg]
 
-/-- `x + 0`: the operand `(−1)·0` is `−0`, and the circuit still returns `a`. -/
-theorem appSubGen_negZero (a : ℂ) : appSubGen (.finite a) (.finite 0) .negZero = .finite a := by
-  set c : ℂ := Real.pi * Complex.I with hc
-  have hc_re : c.re = 0 := by simp [c]
-  have hc_ne : c ≠ 0 := by simp [c, Real.pi_ne_zero, Complex.I_ne_zero]
-  have hk1 : shortSub (sqrtBody (dirEmlSqr (.finite 0))) dirCNegOne = .finite 1 := by
-    have hs0 : dirEmlSqrt (dirEmlSqr (.finite 0)) = .finite 0 := by
-      unfold dirEmlSqr; rw [dirEmlMul_zero_zero, dirEmlSqrt_zero]
-    have hH : dirExp (sqrtBody (dirEmlSqr (.finite 0))) = .finite 0 := by
-      rw [← dirEmlExp_eq]; exact hs0
-    rw [shortSub_eq hH, dirEmlExp_eq, hH, dirCNegOne_eq_negOne, dirRawSub_eq,
-      lowerUnwind_of_im_zero (by simp)]
-    congr 1
-    push_cast
-    ring
-  unfold appSubGen
-  dsimp only
-  rw [hk1, dirCIpi_eq, dirEmlDiv_negZero_one]
-  have hx : dirExp (divBody (.finite a) (.finite 1)) = .finite (a / 1) := by
-    rw [← dirEmlExp_eq]; exact dirEmlDiv_eq a one_ne_zero (by norm_num)
-  have hdx : dirEmlExp (divBody (.finite a) (.finite 1)) = .finite (a / 1) :=
-    dirEmlDiv_eq a one_ne_zero (by norm_num)
-  have hy : dirExp (divBody .negZero (.finite 1)) = .negZero := by
-    rw [← dirEmlExp_eq]; exact dirEmlDiv_negZero_one
-  rw [shortSub_eq hx, hdx, dirRawSub_negZero, shortSub_negZero hy, dirEmlMul_ipi_negZero]
-  have hm : dirExp (mulBody (.finite c) (.finite (a / 1))) = .finite (c * (a / 1)) := by
-    rw [← dirEmlExp_eq]; exact dirEmlMul_eq hc_ne (le_of_eq hc_re.symm) (a / 1)
-  have hdm : dirEmlExp (mulBody (.finite c) (.finite (a / 1))) = .finite (c * (a / 1)) :=
-    dirEmlMul_eq hc_ne (le_of_eq hc_re.symm) (a / 1)
-  rw [shortSub_eq hm, hdm, dirRawSub_eq, lowerUnwind_of_im_zero (by simp),
-    dirEmlDiv_eq _ hc_ne (le_of_eq hc_re.symm), dirEmlMul_eq one_ne_zero (by norm_num)]
-  congr 1
-  field_simp
-  push_cast
-  ring
-
 /-- The compiled `x + y` is exactly `a + b`, for all `a b : ℂ`. -/
 theorem appAdd_finite (a b : ℂ) : appAdd (.finite a) (.finite b) = .finite (a + b) := by
+  obtain ⟨s, hs_re, hs_abs, hk0⟩ := appScale_finite b
+  set c : ℝ := -Real.log biasReal
+  have hc : 0 < c := by
+    unfold c
+    linarith [log_bias_neg]
+  set κ : ℂ := s + (c : ℂ)
+  have hk_eq : s - (Real.log biasReal : ℂ) = κ := by
+    simp only [κ, c]
+    push_cast
+    ring
+  have hk : appScale (.finite b) = .finite κ := by rw [hk0, hk_eq]
+  have hk_re : 0 < κ.re := by
+    simp only [κ, Complex.add_re, Complex.ofReal_re]
+    linarith
+  have hk_ne : κ ≠ 0 := by
+    intro h
+    have := congrArg Complex.re h
+    simp only [Complex.zero_re] at this
+    linarith
+  have hns : Complex.normSq κ = Complex.normSq s + 2 * c * s.re + c ^ 2 := by
+    simp only [κ, Complex.normSq_apply, Complex.add_re, Complex.add_im,
+      Complex.ofReal_re, Complex.ofReal_im]
+    ring
+  have hs_ns : Complex.normSq s = Complex.normSq b := by
+    rw [Complex.normSq_eq_norm_sq, Complex.normSq_eq_norm_sq, hs_abs]
+  have hlt : Complex.normSq b < Complex.normSq κ := by
+    rw [hns, hs_ns]
+    have hpos : 0 < 2 * c * s.re + c ^ 2 := by nlinarith [hs_re, hc]
+    linarith
+  have hnorm : ‖b / κ‖ < 1 := by
+    have hsq : ‖b‖ ^ 2 < ‖κ‖ ^ 2 := by
+      simpa [Complex.normSq_eq_norm_sq, pow_two] using hlt
+    have hbk : ‖b‖ < ‖κ‖ := (sq_lt_sq₀ (norm_nonneg b) (norm_nonneg κ)).mp hsq
+    rw [norm_div, div_lt_one (norm_pos_iff.mpr hk_ne)]
+    exact hbk
+  have hstrip := strip_of_abs_lt_one hnorm
+  have hnegstrip := strip_of_abs_lt_one (by rw [norm_neg]; exact hnorm)
   unfold appAdd
-  rw [dirCNegOne_eq_negOne]
-  by_cases hb : b = 0
-  · subst hb
-    rw [dirEmlMul_negOne_zero, appSubGen_negZero, add_zero]
-  rw [dirEmlMul_eq_of_ne_zero (by norm_num) hb, appSubGen_finite]
+  dsimp only
+  rw [hk]
+  have hx : dirExp (divBody (.finite a) (.finite κ)) = .finite (a / κ) := by
+    rw [← dirEmlExp_eq]
+    exact dirEmlDiv_eq a hk_ne (le_of_lt hk_re)
+  have hy : dirEmlDiv (.finite b) (.finite κ) = .finite (b / κ) :=
+    dirEmlDiv_eq b hk_ne (le_of_lt hk_re)
+  have hneg : dirEml dirStripNegInf (dirEmlExp (dirEmlDiv (.finite b) (.finite κ)))
+      = .finite (-(b / κ)) := by
+    rw [hy]
+    exact stripNeg_exp hstrip.1 hstrip.2
+  rw [hneg, shortSub_eq hx, dirEmlExp_eq, hx, dirRawSub_eq,
+    lowerUnwind_of_strip hnegstrip.1 hnegstrip.2]
+  simp only [Int.cast_zero, mul_zero, add_zero, sub_neg_eq_add]
+  rw [dirEmlMul_eq hk_ne (le_of_lt hk_re)]
   congr 1
-  ring
+  rw [mul_add, mul_div_cancel₀ _ hk_ne, mul_div_cancel₀ _ hk_ne]
 
 /-! ### `x − c` for a constant `c`: the unscaled rotation -/
 
@@ -433,63 +449,31 @@ theorem three_ne_exp_exp : (3 : ℝ) ≠ Real.exp (Real.exp 1) := by
 
 /-! ### The compiled words, token for token -/
 
-/-- `x+y` (655 tokens): `1111111111111EEE1EE11EE1EEEE…EE1E1EEE1EE1E1EEE1EE1EE1EE1E`. -/
+/-- `x+y` (263 tokens): `k · raw(x/k, −(y/k))` with `k = √(y²) − ln B`. -/
 def addToks : List Tok :=
-  [.one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
+  [
+    .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
     .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .gate, .gate, .one,
     .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one,
     .one, .one, .y, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate,
     .gate, .one, .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
+    .gate, .one, .one, .one, .gate, .one, .one, .gate, .gate, .gate, .gate, .gate,
+    .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one, .one,
+    .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one,
+    .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one,
+    .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate, .gate, .y,
+    .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .gate, .one,
+    .gate, .gate, .one, .gate, .one, .one, .one, .gate, .one, .one, .gate, .gate,
+    .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .x, .gate, .one, .gate,
     .gate, .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate,
-    .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .one, .one, .one, .one, .one, .one, .one, .gate, .one, .gate,
-    .gate, .gate, .gate, .one, .one, .gate, .one, .gate, .one, .gate, .gate, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one, .one,
-    .gate, .one, .gate, .one, .gate, .gate, .gate, .gate, .gate, .one, .gate, .gate,
     .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
     .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .gate, .gate, .one, .gate,
     .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one,
     .one, .y, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate, .gate,
     .one, .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .gate,
-    .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one,
-    .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .x, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .one, .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate, .gate,
-    .y, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .gate,
-    .one, .gate, .gate, .one, .gate, .one, .one, .one, .one, .one, .gate, .one,
-    .gate, .gate, .gate, .gate, .one, .one, .gate, .gate, .one, .gate, .gate, .gate,
-    .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one, .one, .gate, .gate,
-    .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate, .gate, .one, .gate,
-    .gate, .one, .gate, .gate, .one, .gate, .one, .gate, .gate, .gate, .one, .gate,
-    .gate, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .gate,
-    .one, .gate, .gate, .gate, .gate, .one, .one, .gate, .one, .gate, .one, .gate,
-    .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate,
-    .gate, .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate,
-    .gate, .one, .one, .one, .one, .one, .one, .one, .y, .gate, .gate, .one,
-    .gate, .gate, .y, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .gate, .one, .one, .one, .one, .one,
-    .gate, .one, .gate, .gate, .gate, .gate, .one, .one, .gate, .gate, .one, .gate,
-    .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one, .one,
-    .gate, .gate, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate, .gate,
-    .one, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate,
-    .gate, .y, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate,
-    .gate, .one, .gate, .gate, .one, .gate, .one, .one, .one, .one, .one, .gate,
-    .one, .gate, .gate, .gate, .gate, .one, .one, .gate, .gate, .one, .gate, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one, .one, .gate,
-    .gate, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate, .gate, .one,
-    .gate, .gate, .one, .gate, .gate, .one, .gate, .one, .gate, .gate, .gate, .one,
-    .gate, .gate, .one, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .gate, .gate, .one, .gate, .gate, .one, .gate]
+    .one, .one, .one, .gate, .one, .one, .gate, .gate, .gate, .gate, .gate, .gate,
+    .one, .gate, .gate, .one, .y, .gate, .one, .gate, .gate, .one, .gate, .one,
+    .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .gate]
 
 set_option maxRecDepth 100000 in
 theorem addToks_eval (x y : EmlDir) :

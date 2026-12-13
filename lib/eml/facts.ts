@@ -86,6 +86,7 @@ export type ScaleFact = {
  */
 export type BuiltFromFact = {
   cosArg?: Node;
+  coshArg?: Node;
   expArg?: Node;
   lnArg?: Node;
   sqrtArg?: Node;
@@ -150,13 +151,6 @@ export type Facts = {
    * Crosses the wire as `iz`.
    */
   cutImag?: -1 | 0 | 1;
-  /**
-   * A pure imaginary zero the Annex G types followed (parse.ts markFollowedImagZero).
-   * 1 is +0i and −1 is −0i. The node stays a real 0 for the circuit; the report
-   * prints 0 and reads this sign. Distinct from cutImag, which types as complex
-   * and would promote (+0)+(−0) to +0.
-   */
-  imagZeroSign?: -1 | 1;
 };
 
 export type WireFacts = {
@@ -183,8 +177,6 @@ export type WireFacts = {
   cz?: 1;
   tz?: -1 | 1;
   iz?: -1 | 0 | 1;
-  /** Pure imaginary zero followed by the Annex G types (Facts.imagZeroSign). */
-  zs?: -1 | 1;
 };
 
 export type Op = "add" | "sub" | "mul" | "div" | "neg";
@@ -317,7 +309,6 @@ export function learn(node: Node, facts: Facts): Node {
   if (facts.complexZero) next.complexZero = true;
   if (facts.terminalZero) next.terminalZero = facts.terminalZero;
   if (facts.cutImag === -1 || facts.cutImag === 0 || facts.cutImag === 1) next.cutImag = facts.cutImag;
-  if (facts.imagZeroSign === -1 || facts.imagZeroSign === 1) next.imagZeroSign = facts.imagZeroSign;
   if (
     next.angle ||
     next.imaginaryUnit ||
@@ -334,8 +325,7 @@ export function learn(node: Node, facts: Facts): Node {
     next.real ||
     next.complexZero ||
     next.terminalZero ||
-    next.cutImag !== undefined ||
-    next.imagZeroSign !== undefined
+    next.cutImag !== undefined
   ) {
     table.set(node, next);
   }
@@ -558,8 +548,63 @@ export function markExactUnsure(node: Node): Node {
   return learn(node, { refused: { exactUnsure: true } });
 }
 
+/**
+ * 1.036×10^16, strictly below 9×10^15 · ln(10) / 2. Past it, exp(−2|x|) leaves
+ * the ball's exponent range and tanh's distance from ±1 must stay refused.
+ */
+const TANH_ABS_LIMIT = BigInt("10360000000000000");
+
+/** Absolute value of a proved real literal, or null when the sign is not a fact. */
+function provedRealAbs(arg: Node): bigint | null {
+  if (arg.type === "var") return null;
+  const f = factsOf(arg);
+  if (f.refused?.exactUnsure || f.refused?.unverified || f.scale?.seriesShortcut !== undefined) return null;
+  if (arg.type === "one") return BigInt(1);
+  if (f.integer) return f.integer.value < BigInt(0) ? -f.integer.value : f.integer.value;
+  const dec = f.decimal;
+  if (dec && dec.s >= 0 && dec.s < 18) {
+    const n = dec.n < BigInt(0) ? -dec.n : dec.n;
+    return dec.s === 0 ? n : n / BigInt(10) ** BigInt(dec.s);
+  }
+  if (arg.type === "input" && (arg.value.im === 0 || Object.is(arg.value.im, -0)) && Number.isFinite(arg.value.re)) {
+    const mag = Math.abs(arg.value.re);
+    if (Number.isSafeInteger(mag)) return BigInt(mag);
+  }
+  return null;
+}
+
+/**
+ * tanh of a proved real whose absolute value sits in (100, 1.036×10^16).
+ * The quotient (e^{2t}−1)/(e^{2t}+1) rounds to ±1 there, but 2e^{−2|t|}/(1+e^{−2|t|})
+ * still fits in a Decimal, so the mark must not refuse 1−tanh(t) before that ball.
+ * Past the limit the mark stays: an underflow would certify 0.
+ */
+function tanhWithinExp(node: Node): boolean {
+  for (const m of meaningsOf(node)) {
+    if (m.fn !== "tanh") continue;
+    const mag = provedRealAbs(m.arg);
+    if (mag !== null && mag > BigInt(100) && mag < TANH_ABS_LIMIT) return true;
+  }
+  return false;
+}
+
+/**
+ * tanh of a proved real |t| > 100. The gates round to ±1, which is not the value.
+ * The ball engine encloses 1 − tanh only; a bare tanh stays refused, including on
+ * the point engine, where clearing the exact-unsure mark would otherwise print 1.
+ */
+export function saturatedRealTanh(node: Node): boolean {
+  for (const m of meaningsOf(node)) {
+    if (m.fn !== "tanh") continue;
+    const mag = provedRealAbs(m.arg);
+    if (mag !== null && mag > BigInt(100)) return true;
+  }
+  return false;
+}
+
 export function isExactUnsure(node: Node): boolean {
-  return factsOf(node).refused?.exactUnsure === true;
+  if (factsOf(node).refused?.exactUnsure !== true) return false;
+  return !tanhWithinExp(node);
 }
 
 /** The integer a node was built as. `ONE` is always 1. */
@@ -638,7 +683,6 @@ export function packFacts(node: Node, target: WireFacts): void {
   if (f.complexZero) target.cz = 1;
   if (f.terminalZero) target.tz = f.terminalZero;
   if (f.cutImag === -1 || f.cutImag === 0 || f.cutImag === 1) target.iz = f.cutImag;
-  if (f.imagZeroSign === -1 || f.imagZeroSign === 1) target.zs = f.imagZeroSign;
   const s = f.scale;
   if (s) {
     if (node.type === "eml") {
@@ -687,7 +731,6 @@ export function unpackFacts(node: Node, source: WireFacts): void {
   if (source.cz) markComplexZero(node);
   if (source.tz) markTerminalZero(node, source.tz);
   if (source.iz === -1 || source.iz === 0 || source.iz === 1) learn(node, { cutImag: source.iz });
-  if (source.zs === -1 || source.zs === 1) learn(node, { imagZeroSign: source.zs });
 }
 
 /** Record that the node is a zero whose signed parts are not tracked (see Facts.complexZero). */
@@ -709,12 +752,7 @@ export function terminalZeroSign(node: Node): -1 | 1 | null {
   return factsOf(node).terminalZero ?? null;
 }
 
-/** Pure imaginary zero followed by the Annex G types, or null. */
-export function imagZeroSignOf(node: Node): -1 | 1 | null {
-  const sign = factsOf(node).imagZeroSign;
-  return sign === -1 || sign === 1 ? sign : null;
-}
-
+/** Imaginary-zero sign the parser stamped (Facts.cutImag), or null for no stamp. */
 export function cutImagOf(node: Node): -1 | 0 | 1 | null {
   const sign = factsOf(node).cutImag;
   return sign === -1 || sign === 0 || sign === 1 ? sign : null;
@@ -867,14 +905,9 @@ function unitOf(op: Op, a: Node, b: Node | undefined): 1 | -1 | undefined {
   const ub = factsOf(b).imaginaryUnit;
   const ia = integerOf(a);
   const ib = integerOf(b);
-  if (op === "add") {
-    if (ua && ib === BigInt(0)) return ua;
-    if (ub && ia === BigInt(0)) return ub;
-    return undefined;
-  }
-  if (op === "sub") {
-    if (ua && ib === BigInt(0)) return ua;
-    if (ub && ia === BigInt(0)) return ub === 1 ? -1 : 1;
+  if (op === "add" || op === "sub") {
+    // R(0) ± I(y) is C(0, ±y), not a pure imaginary. Calling it I(±y) dropped the
+    // real zero, and (0 − (−i))/0 certified ∞i. Annex G is C(NaN, +∞).
     return undefined;
   }
   if (op === "mul") {
@@ -1259,14 +1292,40 @@ export function exactGaussianOf(node: Node): Gaussian | null {
  * Taylor polynomial of f (library.ts oddSeries, cosMinusOne, arcsinSeries). The ball
  * engine encloses f itself on arg's ball (ball-series.ts). A hash-consed node may also
  * be reached as its plain circuit, or carry two meanings, so every meaning is kept and
- * the ball takes the hull of the circuit and each of them. Not on the wire: there the
- * shortcut stays refused.
+ * the ball takes the hull of the circuit and each of them. An exclusive meaning is the
+ * tail f(z) − L_f(z) itself: the ball uses the Taylor enclosure alone (ball-engine.ts).
+ * `exclusive` crosses the wire as `ex` (wire.ts WIRE_VERSION).
  */
 export type SeriesMeaning = {
-  fn: "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1" | "asinAsym";
+  fn:
+    | "sin"
+    | "sinh"
+    | "tan"
+    | "tanh"
+    | "arctan"
+    | "atanh"
+    | "arcsin"
+    | "asinh"
+    | "cosm1"
+    | "negcosm1"
+    | "asinAsym"
+    | "coshm1"
+    | "negcoshm1"
+    | "expm1"
+    | "sqrtm1"
+    | "sin3"
+    | "sinh3"
+    | "tan3"
+    | "tanh3"
+    | "atan3"
+    | "atanh3"
+    | "asin3"
+    | "asinh3";
   arg: Node;
   /** Theorem A side, re-checked on the ball. U is Im < 0 or the positive real axis; L is the other. */
   side?: "U" | "L";
+  /** The node is exactly this tail. The ball does not hull it with the lead-term circuit. */
+  exclusive?: boolean;
 };
 const seriesMeanings = new WeakMap<Node, SeriesMeaning[]>();
 
@@ -1304,7 +1363,7 @@ export function wouldCreateFactCycle(node: Node, target: Node): boolean {
   return false;
 }
 
-export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L"): Node {
+export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node, side?: "U" | "L", exclusive?: boolean): Node {
   // Direct self-loops (arg === node) are intentional on single-use series shortcuts;
   // ball-engine, ball-report, and wire handle m.arg === n, while multi-node cycles are forbidden.
   if (arg !== node) {
@@ -1312,7 +1371,9 @@ export function noteSeriesMeaning(node: Node, fn: SeriesMeaning["fn"], arg: Node
     recordFactEdge(node, arg);
   }
   const list = seriesMeanings.get(node) ?? [];
-  if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side)) list.push({ fn, arg, ...(side ? { side } : {}) });
+  if (!list.some((m) => m.fn === fn && m.arg === arg && m.side === side && !!m.exclusive === !!exclusive)) {
+    list.push({ fn, arg, ...(side ? { side } : {}), ...(exclusive ? { exclusive: true } : {}) });
+  }
   seriesMeanings.set(node, list);
   return node;
 }
@@ -1445,6 +1506,7 @@ export type ObligationKind =
   | "built-real-sum"
   | "built-real-sub"
   | "built-cos-arg"
+  | "built-cosh-arg"
   | "built-exp-arg"
   | "built-ln-arg"
   | "built-sqrt-arg"
@@ -1496,6 +1558,7 @@ export function suspendNodeObligation(node: Node, kind: ObligationKind): { resto
       if (kind === "built-real-sum" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSum");
       else if (kind === "built-real-sub" && next.builtFrom) stripped = dropKey(next.builtFrom, "realSub");
       else if (kind === "built-cos-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "cosArg");
+      else if (kind === "built-cosh-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "coshArg");
       else if (kind === "built-exp-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "expArg");
       else if (kind === "built-ln-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "lnArg");
       else if (kind === "built-sqrt-arg" && next.builtFrom) stripped = dropKey(next.builtFrom, "sqrtArg");

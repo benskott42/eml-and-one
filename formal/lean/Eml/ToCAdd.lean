@@ -56,83 +56,43 @@ theorem mul_ipi_of_toC {T : EmlDir} {t : ℂ} (hT : toC T = some t) :
   · exact dirEmlMul_eq hc_ne (le_of_eq hc_re.symm) t
   · rw [dirEmlMul_ipi_negZero, mul_zero]
 
-/-- **The general rotation `appSubGen` is exactly `a − b` for operands read by `toC`** (any of them may be `−0`). -/
-theorem appSubGen_of_toC {x yk yb : EmlDir} {a bk b : ℂ}
-    (hx : toC x = some a) (hk : toC yk = some bk) (hb : toC yb = some b) :
-    appSubGen x yk yb = .finite (a - b) := by
-  rw [← appSubGen_finite a bk b]
-  unfold appSubGen
-  dsimp only
-  have hK : shortSub (sqrtBody (dirEmlSqr yk)) dirCNegOne =
-      shortSub (sqrtBody (dirEmlSqr (.finite bk))) dirCNegOne := by
-    apply shortSub_congr _ rfl
-    rw [← dirEmlExp_eq, ← dirEmlExp_eq]
-    show dirEmlSqrt _ = dirEmlSqrt _
-    unfold dirEmlSqr
-    rw [sqrt_of_toC (toC_mul_of_toC hk hk), sqrt_of_toC (toC_mul_of_toC rfl rfl)]
-  obtain ⟨s, hs_re, hK'⟩ := appScale_finite bk
-  have hκ : s + 1 ≠ 0 := by
-    intro h
-    have := congrArg Complex.re h
-    simp only [Complex.add_re, Complex.one_re, Complex.zero_re] at this
-    linarith
-  rw [hK, hK', dirCIpi_eq]
-  have hb1 : toC (dirEmlDiv yb (.finite (s + 1))) = some (b / (s + 1)) := toC_div_of_toC hb hκ
-  have hb1' : toC (dirEmlDiv (.finite b) (.finite (s + 1))) = some (b / (s + 1)) := toC_div_of_toC rfl hκ
-  have hTx : toC (shortSub (divBody x (.finite (s + 1))) (dirEmlDiv yb (.finite (s + 1)))) =
-      some (a / (s + 1) - lowerLog (Complex.exp (b / (s + 1)))) :=
-    toC_shortSub (by rw [← dirEmlExp_eq]; exact toC_div_of_toC hx hκ) hb1
-  have hTx' : toC (shortSub (divBody (.finite a) (.finite (s + 1))) (dirEmlDiv (.finite b) (.finite (s + 1)))) =
-      some (a / (s + 1) - lowerLog (Complex.exp (b / (s + 1)))) :=
-    toC_shortSub (by rw [← dirEmlExp_eq]; exact toC_div_of_toC rfl hκ) hb1'
-  have hTy : toC (shortSub (divBody yb (.finite (s + 1))) (dirEmlDiv yb (.finite (s + 1)))) =
-      some (b / (s + 1) - lowerLog (Complex.exp (b / (s + 1)))) :=
-    toC_shortSub (by rw [← dirEmlExp_eq]; exact hb1) hb1
-  have hTy' : toC (shortSub (divBody (.finite b) (.finite (s + 1))) (dirEmlDiv (.finite b) (.finite (s + 1)))) =
-      some (b / (s + 1) - lowerLog (Complex.exp (b / (s + 1)))) :=
-    toC_shortSub (by rw [← dirEmlExp_eq]; exact hb1') hb1'
-  have hmid : shortSub (mulBody (.finite (Real.pi * Complex.I))
-        (shortSub (divBody x (.finite (s + 1))) (dirEmlDiv yb (.finite (s + 1)))))
-        (dirEmlMul (.finite (Real.pi * Complex.I))
-          (shortSub (divBody yb (.finite (s + 1))) (dirEmlDiv yb (.finite (s + 1))))) =
-      shortSub (mulBody (.finite (Real.pi * Complex.I))
-        (shortSub (divBody (.finite a) (.finite (s + 1))) (dirEmlDiv (.finite b) (.finite (s + 1)))))
-        (dirEmlMul (.finite (Real.pi * Complex.I))
-          (shortSub (divBody (.finite b) (.finite (s + 1))) (dirEmlDiv (.finite b) (.finite (s + 1))))) := by
-    apply shortSub_congr
-    · rw [← dirEmlExp_eq, ← dirEmlExp_eq]
-      show dirEmlMul _ _ = dirEmlMul _ _
-      rw [mul_ipi_of_toC hTx, mul_ipi_of_toC hTx']
-    · rw [mul_ipi_of_toC hTy, mul_ipi_of_toC hTy']
-  rw [hmid]
+/-- Scaled `x − y` is `a − b` when neither operand is `−0`.
+A `−0` minuend and a zero subtrahend return `−0`, not `.finite 0`. -/
+theorem appSub_of_toC {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
+    appSub v w = .finite (a - b) := by
+  rw [toC_finite hv hv0, toC_finite hw hw0, appSub_finite]
 
-theorem appSub_of_toC {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
-    appSub v w = .finite (a - b) :=
-  appSubGen_of_toC hv hw hw
-
-theorem appAdd_of_toC {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
+/-- Scaled `x + y` is `a + b` when neither operand is `−0`.
+A `−0` left addend and a zero right addend return `−0`, not `.finite 0`. -/
+theorem appAdd_of_toC {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
     appAdd v w = .finite (a + b) := by
-  unfold appAdd
-  rw [dirCNegOne_eq_negOne, appSubGen_of_toC hv hw (toC_mul_of_toC rfl hw)]
-  congr 1; ring
+  rw [toC_finite hv hv0, toC_finite hw hw0, appAdd_finite]
 
-/-- `sub_correct_toC` without `hv0`, `hw0` (exact form, as landed). -/
-theorem sub_correct_toC' {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
+theorem sub_correct_toC' {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
     evalTok (.finite 1) v w dirEml appSubToks [] = some [.finite (a - b)] := by
-  rw [appSubToks_eval, appSub_of_toC hv hw]
+  rw [appSubToks_eval, appSub_of_toC hv hw hv0 hw0]
 
-/-- `add_correct_toC` without `hv0`, `hw0` (exact form, as landed). -/
-theorem add_correct_toC' {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
+theorem add_correct_toC' {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
     evalTok (.finite 1) v w dirEml addToks [] = some [.finite (a + b)] := by
-  rw [addToks_eval, appAdd_of_toC hv hw]
+  rw [addToks_eval, appAdd_of_toC hv hw hv0 hw0]
 
-
-
-theorem sub_correct_toC {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
+theorem sub_correct_toC {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
     evalTok (.finite 1) v w dirEml appSubToks [] = some [.finite (a - b)] :=
-  sub_correct_toC' hv hw
+  sub_correct_toC' hv hw hv0 hw0
 
-theorem add_correct_toC {v w : EmlDir} {a b : ℂ} (hv : toC v = some a) (hw : toC w = some b) :
+theorem add_correct_toC {v w : EmlDir} {a b : ℂ}
+    (hv : toC v = some a) (hw : toC w = some b)
+    (hv0 : v ≠ .negZero) (hw0 : w ≠ .negZero) :
     evalTok (.finite 1) v w dirEml addToks [] = some [.finite (a + b)] :=
-  add_correct_toC' hv hw
+  add_correct_toC' hv hw hv0 hw0
 end Eml

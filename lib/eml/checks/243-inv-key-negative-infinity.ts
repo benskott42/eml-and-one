@@ -174,32 +174,34 @@ const checkModule: CheckModule = {
     expectLoaded("(1/(pi*i-pi*i))*(-1)", "∞i");
     expectLoaded("(1/(1/(pi*i-pi*i)))*(-1)", "0");
     const imagInf = binary("mul", push("inf"), push("i"));
-    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0");
-    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0");
-    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "0");
+    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0 − 0i");
+    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0 − 0i");
+    // Multiplying that key's I(−0) by −1 is not a lattice step the press wrote (INV-K), so the key refuses.
+    // Typed folding is I(+0), which prints 0.
+    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "refused");
     expect("typed (1/(inf*i))*(-1)", typed("(1/(inf*i))*(-1)"), "0");
 
-    // Finite/(±∞i) and pure-imag/(±∞) reciprocals are ∓∞i, never a real infinity.
+    // Reciprocals of these imag zeros follow Annex G (∓∞i, never real ∞).
     const uZeroInv = unary("inv", imagInf);
-    expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "−∞i");
-    expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "−∞i");
-    expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "−∞i");
-    for (const [src, screen] of [
+    expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "refused");
+    expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "refused");
+    expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "refused");
+    for (const [src, want] of [
       ["1/(-(1/(inf*i)))", "−∞i"],
+      ["1/(-(i/inf))", "∞i"],
       ["1/((1/(inf*i))*(-1))", "−∞i"],
       ["1/((1/(inf*i))*(-2))", "−∞i"],
-      ["1/(-(i/inf))", "∞i"],
       ["1/((i/inf)*(-2))", "∞i"],
       ["1/((1/(inf*i))/(-2))", "−∞i"],
     ] as const) {
-      expect(`typed ${src}`, typed(src), screen);
-      expectLoaded(src, [screen, "no-word"]);
+      expect(`typed ${src}`, typed(src), want);
+      expectLoaded(src, [want, "no-word", "refused"]);
     }
     expect("typed (1/(inf*i))/(-2)", typed("(1/(inf*i))/(-2)"), "0");
     expectLoaded("(1/(inf*i))/(-2)", ["0", "no-word"]);
     for (const src of ["(1/(inf*i))*x", "(i/inf)*x"]) {
       expect(`typed ${src} x=-1`, typed(src, "-1", "0"), "0");
-      expectLoaded(src, ["refused", "no-word"], { x: "-1" });
+      expectLoaded(src, "refused", { x: "-1" });
     }
     for (const src of ["(1/(inf*i))^(i*0)", "(i/inf)^(0*i)"]) {
       expect(`typed ${src}`, typed(src), "refused");

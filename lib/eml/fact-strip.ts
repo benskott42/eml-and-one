@@ -68,6 +68,7 @@ export const OBLIGATION_KINDS: readonly NamedKind[] = [
   { id: "built-real-sum", fact: "built real sum" },
   { id: "built-real-sub", fact: "built real sub" },
   { id: "built-cos-arg", fact: "built cos arg" },
+  { id: "built-cosh-arg", fact: "built cosh arg" },
   { id: "built-exp-arg", fact: "built exp arg" },
   { id: "built-ln-arg", fact: "built ln arg" },
   { id: "built-sqrt-arg", fact: "built sqrt arg" },
@@ -162,7 +163,7 @@ function pushLinked(node: Node, stack: Node[]): void {
   for (const meaning of invMeaningsOf(node)) if (meaning.arg !== node) stack.push(meaning.arg);
   const built = factsOf(node).builtFrom;
   if (built) {
-    for (const key of ["cosArg", "expArg", "lnArg", "sqrtArg", "onePlus", "oneMinus", "negationOf", "negOf"] as const) {
+    for (const key of ["cosArg", "coshArg", "expArg", "lnArg", "sqrtArg", "onePlus", "oneMinus", "negationOf", "negOf"] as const) {
       const linked = built[key];
       if (linked && linked !== node) stack.push(linked);
     }

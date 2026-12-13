@@ -2,12 +2,18 @@ import { besideSumOf, subOperandsOf, sumOperandsOf, invMeaningsOf, isMarkedExact
 import { approxValue, noteApprox } from "./lowering";
 import { E, ONE, V, freshInput, freshOne, input, notePrecision, precisionNoteOf, type Node } from "./node";
 
+/**
+ * Packed-token schema. 2 carries `ex` on a series meaning (facts.ts SeriesMeaning.exclusive)
+ * and a fourth slot on `sers`. An older token leaves exclusive unset.
+ */
+export const WIRE_VERSION = 2;
+
 /** A circuit sent to the exact worker. PostMessage keeps signed zeros. */
 export type Wire =
   /** `own`: a 1 of its own (node.ts freshOne). The worker must not merge it, or the gates above it, with another. */
   | { i: number; k: "1"; own?: 1 }
   | { i: number; k: "v"; n: string }
-  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; nzr?: 1; nzi?: 1; inf?: 1; cz?: 1; tz?: -1 | 1; iz?: -1 | 0 | 1; zs?: -1 | 1 }
+  | { i: number; k: "in"; re: number; im: number; label: string; int?: string; unver?: 1; xu?: 1; lead?: 1 | string; se?: number; cap?: 1; dec?: number; nfr?: -1 | 1; nfi?: -1 | 1; nzr?: 1; nzi?: 1; inf?: 1; cz?: 1; tz?: -1 | 1; iz?: -1 | 0 | 1 }
   | {
       i: number;
       k: "E";
@@ -78,8 +84,10 @@ export type Wire =
       serA?: number;
       /** Theorem A side when ser is asinAsym. 1 is U, −1 is L. */
       asym?: 1 | -1;
-      /** Additional series shortcuts when a hash-consed node carries more than one. */
-      sers?: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1]>;
+      /** The primary series meaning is an exclusive tail (ball uses the Taylor ball alone). */
+      ex?: 1;
+      /** Additional series shortcuts when a hash-consed node carries more than one. A 4th slot of 1 is exclusive. */
+      sers?: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1 | 0] | [SeriesMeaning["fn"], number, 1 | -1 | 0, 1]>;
     };
 
 /** The two operands of each sum or difference recorded on a gate: its add note, built sum, built difference. */
@@ -219,12 +227,17 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       token.ser = series.fn;
       token.serA = seriesArg;
       if (series.side) token.asym = series.side === "U" ? 1 : -1;
+      if (series.exclusive) token.ex = 1;
       if (seriesList.length > 1) {
-        const extra: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1]> = [];
+        const extra: Array<[SeriesMeaning["fn"], number] | [SeriesMeaning["fn"], number, 1 | -1 | 0] | [SeriesMeaning["fn"], number, 1 | -1 | 0, 1]> = [];
         for (let k = 1; k < seriesList.length; k += 1) {
           const m = seriesList[k] as SeriesMeaning;
           const mArg = idOf.get(m.arg);
-          if (mArg !== undefined) extra.push(m.side ? [m.fn, mArg, m.side === "U" ? 1 : -1] : [m.fn, mArg]);
+          if (mArg === undefined) continue;
+          const side = m.side === "U" ? 1 : m.side === "L" ? -1 : 0;
+          if (m.exclusive) extra.push([m.fn, mArg, side, 1]);
+          else if (m.side) extra.push([m.fn, mArg, side]);
+          else extra.push([m.fn, mArg]);
         }
         if (extra.length > 0) token.sers = extra;
       }
@@ -277,7 +290,7 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       const im = tok.nzi === 1 ? -0 : tok.nfi === 1 ? Infinity : tok.nfi === -1 ? -Infinity : tok.im;
       // A finite input leaf is shared by its value. A signless or refused mark, or a
       // signed terminal zero, must not reach every other 0.
-      const node = tok.cz || tok.unver || tok.xu || tok.tz || tok.iz !== undefined || tok.zs !== undefined ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
+      const node = tok.cz || tok.unver || tok.xu || tok.tz || tok.iz !== undefined ? freshInput({ re, im }, tok.label) : input({ re, im }, tok.label);
       unpackFacts(node, tok);
       nodes[tok.i] = node;
     }
@@ -307,11 +320,15 @@ export function unpackCircuit(tokens: Wire[], root: number): Node {
       }
       unpackFacts(node, tok);
       if (tok.inv && tok.invA !== undefined && nodes[tok.invA]) noteInvMeaning(node, tok.inv, nodes[tok.invA] as Node);
-      if (tok.ser && tok.serA !== undefined && nodes[tok.serA]) noteSeriesMeaning(node, tok.ser, nodes[tok.serA] as Node, tok.asym === 1 ? "U" : tok.asym === -1 ? "L" : undefined);
+      if (tok.ser && tok.serA !== undefined && nodes[tok.serA]) {
+        noteSeriesMeaning(node, tok.ser, nodes[tok.serA] as Node, tok.asym === 1 ? "U" : tok.asym === -1 ? "L" : undefined, tok.ex === 1);
+      }
       if (tok.sers) {
         for (const entry of tok.sers) {
           const arg = nodes[entry[1]];
-          if (arg) noteSeriesMeaning(node, entry[0], arg, entry[2] === 1 ? "U" : entry[2] === -1 ? "L" : undefined);
+          if (!arg) continue;
+          const side = entry[2] === 1 ? "U" : entry[2] === -1 ? "L" : undefined;
+          noteSeriesMeaning(node, entry[0], arg, side, entry[3] === 1);
         }
       }
     }

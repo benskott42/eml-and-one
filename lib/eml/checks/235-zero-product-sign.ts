@@ -93,13 +93,7 @@ const checkModule: CheckModule = {
       if (got.ball !== want || got.wire !== want) ctx.fail("FAIL check 235", source, "want", want, "ball", got.ball, "wire", got.wire);
     }
 
-    const refused = ["(sqrt(2)^2-2)*0", "0*exp(1000)", "(1+i)*0"];
-    // (−1±i)·(+0) is the real −0. The unprinted imag sign is the other part.
-    const signed = ["(-1-i)*0", "(-1+i)*0"];
-    for (const source of signed) {
-      const got = typed(source);
-      if (got.ball !== "−0" || got.wire !== "−0") ctx.fail("FAIL check 235 signed", source, got.ball, got.wire);
-    }
+    const refused = ["(sqrt(2)^2-2)*0", "0*exp(1000)", "(1+i)*0", "(-1-i)*0", "(-1+i)*0"];
     for (const source of refused) {
       const got = typed(source);
       if (got.ball !== "refused" || got.wire !== "refused") ctx.fail("FAIL check 235 refused", source, got.ball, got.wire);
@@ -167,19 +161,11 @@ const checkModule: CheckModule = {
       }
     }
 
-    // Adding 0 to a terminal −0 is +0: (−0)+(+0) = +0. Subtracting +0 keeps −0.
-    // Refusal is still allowed. Inheriting −0 onto the sum is not.
-    const outer: Array<[string, string]> = [
-      ["(-0*10^400)+0", "0"],
-      ["((3*pi/2)*(-sin(0)))+0", "0"],
-      ["(-0*10^400)-0", "−0"],
-      ["(0*10^400)/1", "0"],
-      ["(-0*10^400)^1", "−0"],
-    ];
-    for (const [src, screen] of outer) {
+    // Adding 0 to a terminalZero must stay refused (or +0), never inherit −0: (−0)+(+0) = +0.
+    // A complex zero (0·i) times a huge integer must also stay refused, not print real −0.
+    for (const src of ["(-0*10^400)+0", "((3*pi/2)*(-sin(0)))+0", "(-0*10^400)-0", "(0*10^400)/1", "(-0*10^400)^1"]) {
       const got = typed(src);
-      const ok = (value: string) => value === "refused" || value === screen;
-      if (!ok(got.ball) || !ok(got.wire)) ctx.fail("FAIL check 235 terminalZero outer", src, got.ball, got.wire);
+      if (got.ball !== "refused" || got.wire !== "refused") ctx.fail("FAIL check 235 terminalZero outer", src, got.ball, got.wire);
     }
   },
 };

@@ -40,11 +40,11 @@ const ROWS: Array<[string, string]> = [
 ];
 
 const WORDS: Array<[(z: Node) => Node, string, number, string]> = [
-  [tArcsin, "asin", 24503, "73f4875fc0107aa2595fe7e52e9aec9a804295e60570c8f1849c34c403e72364"],
-  [tArccos, "acos", 319227, "a20a0edd1bb46ee2dcb48f96d2887477dfe2bc06bde1912d7628b47c6e522d8b"],
-  [tArctan, "atan", 3283, "c6091707e13caaf51b41a7caf137cf8e9ed8ac8eb33247374445edd3992ae8df"],
-  [tArcosh, "acosh", 5887, "04b644af6b643107cd2e311724daa2ca727c9a4b7e63bf2c9d7f140c7f770571"],
-  [tArtanh, "atanh", 1325, "2de2d941264c6bb9d9eb7ccfc672d63694f9357e50e1a0432219348847b819ee"],
+  [tArcsin, "asin", 14871, "8d000299308628b74aab9429aec5ce7f270aeb410e2307b86183a8070540d6b6"],
+  [tArccos, "acos", 104475, "3fe2631f613a815c6ec23092a06dd3df1205d1d1446ce5c808e0f6231c68231a"],
+  [tArctan, "atan", 1711, "8cb52f04a96779bbaa1dda5f8016719f3a3e6dedffc32a73f13569b144bb87b7"],
+  [tArcosh, "acosh", 3083, "0966ddc370fe98cf31a5fbc1f860fd647b7d65633da600e37c4d050f1cf864f8"],
+  [tArtanh, "atanh", 617, "bc2e9edcbedac9a65bf3721ba0f54c79bc5aaa1746de8dd9953b42f07a0b0bea"],
 ];
 
 function walk(n: Node, seen: Set<Node>, out: Node[]): void {

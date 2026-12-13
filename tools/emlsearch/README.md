@@ -29,3 +29,32 @@ python firstpass.py mitm-ln0.txt mitm-strict.txt   # shortest word per target th
 ```
 
 The first run of this found −iπ (lower cut) without ln 0 at K 47: `11111E1E1EEEE11111111E1E1EEEE1E1E1EEE1EE11E1EEE`. The record had been K 55. Most float hits are impostors. The tolerance is 1e-11 and nothing is filtered by "best so far", because an early impostor must not hide a genuine longer word.
+
+A component with absolute value ≤ 1e-12 shares one coarse bucket. A query that sits on that cut (its uncollapsed bit-bucket is the first nonzero tiny bucket, or a neighbor of it) also probes the other side, so a value just below 1e-12 still meets a value just above it. Queries deep in the zero bucket stay on bucket 0.
+
+## Backward spine (`SPINE=1`)
+
+After the pool is built, each target is expanded best-first along a spine of gates. The off-spine sibling is a stored word with K ≤ `SPINE_SIB_K` (default 13). `SPINE_DEPTH` (default 3) is how many gates may be peeled. `SPINE_KMAX` (default 63) is the longest word kept, `SPINE_TOL` (default 1e-11) the float check after the word is evaluated again with `eml`. `SPINE_CAP` (default 300) is the most hits kept per target per length.
+
+Three goals walk the spine, on the lower cut (argument in [−π, π)), with ln 0 = −∞:
+
+| goal | meaning | one step |
+| --- | --- | --- |
+| `VAL(V)` | the subword equals V | `eml(C, s)` → `EXP(V + ln s)` when s is finite and nonzero; s = 0 is ln 0 = −∞ and does not yield a finite exp goal. `eml(s, C)` → `VAL(exp(exp(s) − V))` when the log of C lies in [−π, π). |
+| `EXP(W)` | `exp` of the subword is W ≠ 0 | `eml(C, s)` → `EXPEXP(W · s)`. `eml(s, C)` → `VAL(exp(exp(s)) / W)` with no branch loss. Also `VAL(Log W + 2πik)` for k ∈ {−1, 0, 1}. |
+| `EXPEXP(Z)` | `exp(exp(subword))` is Z ≠ 0 | `EXP(Log Z + 2πik)` for k ∈ {−1, 0, 1}. |
+
+`VAL` is looked up in the pool. `EXP` is looked up in a table of `exp` of every pool value, so a branch `2πik` past the three neighbors is not dropped. A sibling of −∞ (ln 0) has `exp(−∞) = 0`, so `eml(−∞, C)` is `VAL(exp(−V))`; `strict=1` drops that sibling. Visited goals are deduplicated (a handful of equal-cost paths are kept). Every hit is a `CAND` line in the same shape as the bottom-up search. `strict=1` refuses ln 0.
+
+```bash
+# small pool, rediscover -2 (K 25), -3 (K 35), -iπ (K 45); strict=1 uses a K 27 pool for -iπ at K 47
+./target/release/emlsearch spine-selftest          # strict 0, 12 leaves
+./target/release/emlsearch spine-selftest 1        # strict 1, 14 leaves
+
+# hunt below the open records. store_leaves 16 is K ≤ 31, enough for a depth-3 spine to reach them
+SPINE=1 SPINE_DEPTH=3 SPINE_SIB_K=13 SPINE_KMAX=47 SLOTS=3 \
+  ./target/release/emlsearch 16 0 /tmp/open6.tsv 16 > spine-ln0.txt
+SPINE=1 SPINE_DEPTH=3 SPINE_SIB_K=13 SPINE_KMAX=47 SLOTS=3 \
+  ./target/release/emlsearch 16 1 /tmp/open6.tsv 16 > spine-strict.txt
+python firstpass.py spine-ln0.txt spine-strict.txt
+```

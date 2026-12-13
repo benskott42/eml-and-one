@@ -48,8 +48,38 @@ import Decimal from "decimal.js";
  * are purely imaginary, f(iy) = i·Σ c_n (−1)^{(n−1)/2} yⁿ, and cos − 1 is real.
  * All bound arithmetic runs on positive numbers with ROUND_UP (upper bounds) and
  * ROUND_DOWN for the one lower bound, 1 − ρ, so every bound rounds outward.
+ *
+ * Tails (exclusive residuals, library.ts seriesMinusLead) use the same disc and a
+ * proved remainder, and they stop one term further: T ≤ 10^{−(P+8)} |c_{m+2}| (ρ0/2)^{m+2},
+ * so a part that vanishes at order m (Re cosh((1+i)x) − 1) still forces the next term.
+ * Working precision is W = min(6000, P + 20 + 2⌈−log10 ρ0⌉). An exact short Gaussian
+ * decimal center is powered in BigInt, so a cancelled part is not rounding noise.
+ * A power that would underflow the exponent floor is never rounded to 0: the radius
+ * becomes |centre|·10^{−(P+8)}, or the enclosure is refused.
  */
-export type SeriesFn = "sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "cosm1" | "negcosm1";
+export type SeriesFn =
+  | "sin"
+  | "sinh"
+  | "tan"
+  | "tanh"
+  | "arctan"
+  | "atanh"
+  | "arcsin"
+  | "asinh"
+  | "cosm1"
+  | "negcosm1"
+  | "coshm1"
+  | "negcoshm1"
+  | "expm1"
+  | "sqrtm1"
+  | "sin3"
+  | "sinh3"
+  | "tan3"
+  | "tanh3"
+  | "atan3"
+  | "atanh3"
+  | "asin3"
+  | "asinh3";
 
 export type SeriesPart = { v: Decimal; r: Decimal };
 export type SeriesBall = {
@@ -61,10 +91,13 @@ export type SeriesBall = {
   reZero: boolean;
 };
 
-const DU = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_UP, minE: -9e15, maxE: 9e15 });
-const DD = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_DOWN, minE: -9e15, maxE: 9e15 });
+const MIN_E = -9e15;
+const DU = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_UP, minE: MIN_E, maxE: 9e15 });
+const DD = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_DOWN, minE: MIN_E, maxE: 9e15 });
 const up = (w: Decimal.Value): Decimal => new DU(w).abs().add(0);
 const MAX_TERMS = 4000;
+/** tan(1) rounded up. |tan| on |w| = 1 is at most this, and every Taylor coefficient is smaller. */
+const TAN_T1 = "1.5574077246549023";
 /** wⁿ by repeated products in w's clone: each product rounds in that clone's direction, so ROUND_UP stays an upper bound. */
 function powDir(w: Decimal, n: number): Decimal {
   let out = w.mul(1);
@@ -75,6 +108,7 @@ function powDir(w: Decimal, n: number): Decimal {
 type Ratio = { n: bigint; d: bigint };
 const B0 = BigInt(0);
 const B1 = BigInt(1);
+const B10 = BigInt(10);
 
 const factorials: bigint[] = [B1];
 function factorial(n: number): bigint {
@@ -103,13 +137,29 @@ function binom2k(k: number): bigint {
   return factorial(2 * k) / (factorial(k) * factorial(k));
 }
 
-/** The exact coefficient of zⁿ, or null when it is 0 (the wrong parity). */
+/** The exact coefficient of zⁿ, or null when it is 0 (the wrong parity, or below a residual's first term). */
 export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
-  if (fn === "cosm1" || fn === "negcosm1") {
+  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") {
+    if (n < 3) return null;
+    const base = fn === "sin3" ? "sin" : fn === "sinh3" ? "sinh" : fn === "tan3" ? "tan" : fn === "tanh3" ? "tanh" : fn === "atan3" ? "arctan" : fn === "atanh3" ? "atanh" : fn === "asinh3" ? "asinh" : "arcsin";
+    return seriesCoefficient(base, n);
+  }
+  if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1") {
     if (n < 2 || n % 2 !== 0) return null;
     const k = n / 2;
-    const neg = (k % 2 === 1) !== (fn === "negcosm1");
+    const cosNeg = (k % 2 === 1) !== (fn === "negcosm1");
+    const neg = fn === "coshm1" ? false : fn === "negcoshm1" ? true : cosNeg;
     return { n: neg ? -B1 : B1, d: factorial(n) };
+  }
+  if (fn === "expm1") {
+    if (n < 1) return null;
+    return { n: B1, d: factorial(n) };
+  }
+  if (fn === "sqrtm1") {
+    if (n < 1) return null;
+    // binom(1/2, n) = (−1)^{n−1} (2n−2)! / (2^{2n−1} (n−1)! n!).
+    const sign = (n - 1) % 2 === 0 ? B1 : -B1;
+    return { n: sign * factorial(2 * n - 2), d: (B1 << BigInt(2 * n - 1)) * factorial(n - 1) * factorial(n) };
   }
   if (n < 1 || n % 2 !== 1) return null;
   const k = (n - 1) / 2;
@@ -125,16 +175,207 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
       return { n: B1, d: BigInt(n) };
     case "arcsin":
       return { n: binom2k(k), d: BigInt(4) ** BigInt(k) * BigInt(n) };
+    case "asinh":
+      return { n: alt ? -binom2k(k) : binom2k(k), d: BigInt(4) ** BigInt(k) * BigInt(n) };
     case "tan":
     case "tanh": {
       const t = tangentNumber(k + 1);
       return { n: fn === "tanh" && alt ? -t : t, d: factorial(n) };
     }
+    default:
+      return null;
   }
 }
 
 function lowestDegree(fn: SeriesFn): number {
-  return fn === "cosm1" || fn === "negcosm1" ? 2 : 1;
+  if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1") return 2;
+  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") return 3;
+  return 1;
+}
+
+/** Real argument ⇒ imag part exact 0. Pure imag: even ⇒ real, odd ⇒ imag, exp/sqrt ⇒ both parts. */
+function parityOf(fn: SeriesFn): "even" | "odd" | "full" {
+  if (fn === "expm1" || fn === "sqrtm1") return "full";
+  return lowestDegree(fn) === 2 ? "even" : "odd";
+}
+
+function stepOf(fn: SeriesFn): number {
+  return fn === "expm1" || fn === "sqrtm1" ? 1 : 2;
+}
+
+type Family = "exp" | "cos" | "sin" | "atan" | "asin" | "sqrt" | "tan";
+function familyOf(fn: SeriesFn): Family {
+  switch (fn) {
+    case "expm1":
+      return "exp";
+    case "sqrtm1":
+      return "sqrt";
+    case "cosm1":
+    case "negcosm1":
+    case "coshm1":
+    case "negcoshm1":
+      return "cos";
+    case "sin":
+    case "sinh":
+    case "sin3":
+    case "sinh3":
+      return "sin";
+    case "arctan":
+    case "atanh":
+    case "atan3":
+    case "atanh3":
+      return "atan";
+    case "arcsin":
+    case "asin3":
+    case "asinh":
+    case "asinh3":
+      return "asin";
+    case "tan":
+    case "tanh":
+    case "tan3":
+    case "tanh3":
+      return "tan";
+  }
+}
+
+/** ρⁿ rounded up, or "under" when a positive power falls through the exponent floor. */
+function powUp(base: Decimal, n: number): Decimal | "under" {
+  if (n === 0) return new DU(1);
+  if (base.isZero()) return new DU(0);
+  if (!base.isFinite() || !Number.isFinite(base.e)) return "under";
+  const exp = base.e * n;
+  if (!Number.isFinite(exp) || exp < MIN_E) return "under";
+  const out = powDir(new DU(base), n);
+  if (!out.isFinite() || (out.isZero() && !base.isZero())) return "under";
+  return out;
+}
+
+function absCoeff(fn: SeriesFn, n: number): Decimal | null {
+  const c = seriesCoefficient(fn, n);
+  if (!c || c.n === B0) return null;
+  const mag = c.n < B0 ? -c.n : c.n;
+  const v = new DD(mag.toString()).div(c.d.toString());
+  return v.isFinite() && !v.isZero() ? v : null;
+}
+
+/** Proved remainder after degree N on |z| ≤ ρ ≤ 1/2. "under" when that bound itself underflows. */
+function provedTail(fn: SeriesFn, N: number, rho: Decimal): Decimal | "under" {
+  const fam = familyOf(fn);
+  const rhoU = new DU(rho);
+  const finish = (t: Decimal): Decimal | "under" => (t.isFinite() && !t.isZero() ? t : "under");
+  if (fam === "exp") {
+    const pow = powUp(rhoU, N + 1);
+    if (pow === "under") return "under";
+    const gap = new DD(1).sub(new DD(rho).div(N + 2));
+    if (!gap.gt(0)) return "under";
+    return finish(new DU(pow).div(factorial(N + 1).toString()).div(gap));
+  }
+  if (fam === "sqrt") {
+    const c = seriesCoefficient("sqrtm1", N + 1);
+    if (!c) return "under";
+    const pow = powUp(rhoU, N + 1);
+    if (pow === "under") return "under";
+    const gap = new DD(1).sub(new DD(rho));
+    if (!gap.gt(0)) return "under";
+    const mag = new DU((c.n < B0 ? -c.n : c.n).toString()).div(c.d.toString());
+    return finish(mag.mul(pow).div(gap));
+  }
+  const oneMinusRho2 = new DD(1).sub(new DD(rho).mul(rho));
+  if (!oneMinusRho2.gt(0)) return "under";
+  if (fam === "atan" || fam === "asin" || fam === "tan") {
+    const pow = powUp(rhoU, N + 2);
+    if (pow === "under") return "under";
+    if (fam === "asin") return finish(new DU(pow).div(oneMinusRho2));
+    if (fam === "tan") return finish(new DU(TAN_T1).mul(pow).div(oneMinusRho2));
+    return finish(new DU(pow).div(N + 2).div(oneMinusRho2));
+  }
+  const pow = powUp(rhoU, N + 2);
+  if (pow === "under") return "under";
+  const gap = new DD(1).sub(new DD(rho).mul(rho).div((N + 3) * (N + 4)));
+  if (!gap.gt(0)) return "under";
+  return finish(new DU(pow).div(factorial(N + 2).toString()).div(gap));
+}
+
+type C10 = { re: bigint; im: bigint; e: number };
+
+function shortExact(d: Decimal): { m: bigint; e: number } | null {
+  if (!d.isFinite()) return null;
+  if (d.isZero()) return { m: B0, e: 0 };
+  const chunks = d.d;
+  if (!chunks || chunks.length === 0 || chunks.length > 8) return null;
+  let digits = "";
+  for (let i = 0; i < chunks.length; i += 1) {
+    const s = String(chunks[i]);
+    digits += i === 0 ? s : s.padStart(7, "0");
+  }
+  digits = digits.replace(/0+$/, "");
+  if (digits.length === 0 || digits.length > 48) return null;
+  const e = d.e - digits.length + 1;
+  if (!Number.isSafeInteger(e)) return null;
+  return { m: BigInt((d.s < 0 ? "-" : "") + digits), e };
+}
+
+function norm10(c: C10): C10 | "over" {
+  let { re, im, e } = c;
+  if (re === B0 && im === B0) return { re: B0, im: B0, e: 0 };
+  while (re % B10 === B0 && im % B10 === B0) {
+    re /= B10;
+    im /= B10;
+    if (!Number.isSafeInteger(e + 1)) return "over";
+    e += 1;
+  }
+  return { re, im, e };
+}
+
+function align10(re: { m: bigint; e: number }, im: { m: bigint; e: number }): C10 | "over" {
+  if (re.m === B0 && im.m === B0) return { re: B0, im: B0, e: 0 };
+  const e = re.m === B0 ? im.e : im.m === B0 ? re.e : Math.min(re.e, im.e);
+  const shift = (m: bigint, from: number): bigint | "over" => {
+    if (m === B0) return B0;
+    const k = from - e;
+    if (k < 0 || k > 8000 || !Number.isSafeInteger(k)) return "over";
+    return m * B10 ** BigInt(k);
+  };
+  const reM = shift(re.m, re.e);
+  const imM = shift(im.m, im.e);
+  if (reM === "over" || imM === "over") return "over";
+  return norm10({ re: reM, im: imM, e });
+}
+
+function mul10(a: C10, b: C10): C10 | "over" {
+  if (!Number.isSafeInteger(a.e + b.e)) return "over";
+  return norm10({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re, e: a.e + b.e });
+}
+
+function msd10(c: C10): number {
+  const one = (m: bigint) => (m === B0 ? MIN_E : c.e + m.toString().replace("-", "").length - 1);
+  return Math.max(one(c.re), one(c.im));
+}
+
+/** (mant · num / den) · 10^e at `extra` guard digits. "under" when the term falls through the exponent floor. */
+function termDec(mant: bigint, e: number, num: bigint, den: bigint, Wc: Decimal.Constructor, extra: number): Decimal | "under" {
+  if (mant === B0 || num === B0) return new Wc(0);
+  let signed = mant * num;
+  let d = den;
+  if (d < B0) {
+    signed = -signed;
+    d = -d;
+  }
+  const neg = signed < B0;
+  const mag0 = neg ? -signed : signed;
+  const est = e + mag0.toString().length - d.toString().length;
+  if (est < MIN_E) return "under";
+  const mag = mag0 * B10 ** BigInt(extra);
+  const q = mag / d;
+  if (q === B0) return "under";
+  const digits = q.toString();
+  const exp = e - extra;
+  const msd = exp + digits.length - 1;
+  if (msd < MIN_E) return "under";
+  const body = digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits[0];
+  const out = new Wc(`${neg ? "-" : ""}${body}e${msd}`);
+  if (!out.isFinite() || out.isZero()) return "under";
+  return out;
 }
 
 /**
@@ -142,74 +383,200 @@ function lowestDegree(fn: SeriesFn): number {
  * rectangle reaches past |z| = 1/2 or the terms do not converge within MAX_TERMS.
  */
 export function seriesEnclose(fn: SeriesFn, re: SeriesPart, im: SeriesPart, P: number): SeriesBall | null {
-  const W = P + 20;
-  const Wc = Decimal.clone({ precision: W, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
-  const Bc = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
   if (!re.v.isFinite() || !im.v.isFinite() || !re.r.isFinite() || !im.r.isFinite()) return null;
-  const x0 = new Wc(re.v);
-  const y0 = new Wc(im.v);
-  const realLine = y0.isZero() && im.r.isZero();
-  const imagLine = x0.isZero() && re.r.isZero();
-  const even = lowestDegree(fn) === 2;
+  const xIn = new DU(re.v);
+  const yIn = new DU(im.v);
+  const realLine = im.v.isZero() && im.r.isZero();
+  const imagLine = re.v.isZero() && re.r.isZero();
+  const parity = parityOf(fn);
   const m = lowestDegree(fn);
+  const step = stepOf(fn);
   const delta = up(re.r).add(up(im.r));
-  const rho0 = up(x0).add(up(y0));
+  const rho0 = up(xIn).add(up(yIn));
   const rho = rho0.add(delta);
   if (rho.gt("0.5")) return null;
+  if (rho0.isZero() && delta.isZero()) {
+    const z = { v: new DU(0), r: new DU(0) };
+    return { re: z, im: z, imZero: true, reZero: true };
+  }
   const oneMinusRho = new DD(1).sub(new DD(rho));
   if (!oneMinusRho.gt(0)) return null;
   const inv1mr = new DU(1).div(oneMinusRho);
+  const L = rho0.isZero() ? 0 : Math.max(0, -rho0.e);
+  const W = Math.min(6000, P + 20 + 2 * L);
+  const Wc = Decimal.clone({ precision: W, rounding: Decimal.ROUND_HALF_UP, minE: MIN_E, maxE: 9e15 });
+  const Bc = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: MIN_E, maxE: 9e15 });
 
-  // (D) propagation.
-  const rhoM1 = m === 1 ? new DU(1) : powDir(new DU(rho), m - 1);
-  const prop = delta.mul(rhoM1).mul(m + 1).mul(inv1mr).mul(inv1mr);
+  let prop = new DU(0);
+  if (!delta.isZero()) {
+    const rhoM1 = m === 1 ? new DU(1) : powUp(new DU(rho), m - 1);
+    if (rhoM1 === "under") return null;
+    prop = delta.mul(rhoM1).mul(m + 1).mul(inv1mr).mul(inv1mr);
+    if (!prop.isFinite() || prop.isZero()) return null;
+  }
 
+  let N = m;
+  let tail: Decimal | "under" = new DU(0);
+  if (!rho.isZero()) {
+    const marginCoeff = absCoeff(fn, m + 2);
+    const halfPow = rho0.isZero() ? new DD(0) : powUp(new DD(rho0).div(2), m + 2);
+    const floor =
+      marginCoeff && halfPow !== "under" ? new DD(marginCoeff).mul(halfPow).mul(new DD(`1e${-(P + 8)}`)) : new DD(0);
+    tail = provedTail(fn, N, rho);
+    const alive = (t: Decimal | "under"): t is Decimal => t !== "under" && t.gt(floor);
+    while (alive(tail)) {
+      N += step;
+      if (N > MAX_TERMS) return null;
+      tail = provedTail(fn, N, rho);
+    }
+  }
+
+  const x0 = new Wc(re.v);
+  const y0 = new Wc(im.v);
   let sumRe = new Wc(0);
   let sumIm = new Wc(0);
-  let N = m;
-  let trunc = new DU(0);
-  let roundErr = new DU(0);
-  if (!rho0.isZero()) {
-    // Stop once (T) is below 10^(−(P+8)) of the smallest the lead term can be, |c_m|(ρ0/2)^m, or of (D).
-    const lead = powDir(new DD(rho0).div(2), m).div(even ? 2 : 1);
-    const floor = Decimal.max(lead, new DD(prop)).mul(new DD(`1e${-(P + 8)}`));
-    let tailPow = powDir(new DU(rho), m + 1); // ρ^{N+1}
-    const step = 2;
-    while (tailPow.mul(inv1mr).gt(floor)) {
-      N += step;
-      tailPow = tailPow.mul(rho).mul(rho);
-      if (N > MAX_TERMS) return null;
+  let exactPath = false;
+  let included = N;
+
+  const cmul = (aRe: Decimal, aIm: Decimal, bRe: Decimal, bIm: Decimal): { re: Decimal; im: Decimal } | "under" => {
+    const aExp = Math.max(aRe.isZero() ? Number.NEGATIVE_INFINITY : aRe.e, aIm.isZero() ? Number.NEGATIVE_INFINITY : aIm.e);
+    const bExp = Math.max(bRe.isZero() ? Number.NEGATIVE_INFINITY : bRe.e, bIm.isZero() ? Number.NEGATIVE_INFINITY : bIm.e);
+    if (Number.isFinite(aExp) && Number.isFinite(bExp) && aExp + bExp < MIN_E) return "under";
+    const pr = aRe.mul(bRe).sub(aIm.mul(bIm));
+    const pi = aRe.mul(bIm).add(aIm.mul(bRe));
+    if (Number.isFinite(aExp) && Number.isFinite(bExp) && pr.isZero() && pi.isZero()) return "under";
+    if (!pr.isFinite() || !pi.isFinite()) return "under";
+    return { re: pr, im: pi };
+  };
+
+  const exactSum = (): { re: Decimal; im: Decimal; last: number } | "fallback" | "fail" => {
+    if (N > 60) return "fallback";
+    const reE = shortExact(x0);
+    const imE = shortExact(y0);
+    if (!reE || !imE) return "fallback";
+    const z0 = align10(reE, imE);
+    if (z0 === "over") return "fallback";
+    if (z0.re === B0 && z0.im === B0) return { re: new Wc(0), im: new Wc(0), last: N };
+    let p: C10 = z0;
+    for (let i = 1; i < m; i += 1) {
+      const next = mul10(p, z0);
+      if (next === "over") return "fallback";
+      p = next;
     }
-    trunc = tailPow.mul(inv1mr);
-    // p_N(z0), term by term.
-    const z2re = x0.mul(x0).sub(y0.mul(y0));
-    const z2im = x0.mul(y0).mul(2);
-    let pRe = even ? z2re : x0;
-    let pIm = even ? z2im : y0;
+    if (msd10(p) < MIN_E) return "fail";
+    let accRe = new Wc(0);
+    let accIm = new Wc(0);
+    let last = m - step;
     for (let n = m; n <= N; n += step) {
+      if (msd10(p) < MIN_E) break;
       const c = seriesCoefficient(fn, n);
       if (c) {
-        const cw = new Wc(c.n.toString()).div(c.d.toString());
-        sumRe = sumRe.add(pRe.mul(cw));
-        sumIm = sumIm.add(pIm.mul(cw));
+        // Guard digits match the conversion radius below (min(W, 240)): a shorter
+        // division truncates the cubic of sin(0.004) by ~10^(−41), under that radius.
+        const extra = Math.max(Math.min(W, 240), Math.min(240, c.d.toString().length + 8));
+        const reT = termDec(p.re, p.e, c.n, c.d, Wc, extra);
+        const imT = termDec(p.im, p.e, c.n, c.d, Wc, extra);
+        if (n === m && reT === "under" && imT === "under") return "fail";
+        if (reT === "under" || imT === "under") break;
+        accRe = accRe.add(reT);
+        accIm = accIm.add(imT);
+        last = n;
       }
-      const nRe = pRe.mul(z2re).sub(pIm.mul(z2im));
-      const nIm = pRe.mul(z2im).add(pIm.mul(z2re));
-      pRe = nRe;
-      pIm = nIm;
+      if (n + step > N) break;
+      let next: C10 | "over" = p;
+      for (let s = 0; s < step; s += 1) {
+        next = next === "over" ? "over" : mul10(next, z0);
+      }
+      if (next === "over") return "fallback";
+      p = next;
     }
-    // (R) rounding.
-    const M = powDir(new DU(rho), m).mul(inv1mr);
+    return { re: accRe, im: accIm, last };
+  };
+
+  if (!rho0.isZero()) {
+    const exact = exactSum();
+    if (exact === "fail") return null;
+    if (exact !== "fallback") {
+      sumRe = exact.re;
+      sumIm = exact.im;
+      included = exact.last;
+      exactPath = true;
+      if (included < N) tail = provedTail(fn, included, rho);
+    } else {
+      const z2 = cmul(x0, y0, x0, y0);
+      let pRe: Decimal;
+      let pIm: Decimal;
+      if (m === 1) {
+        pRe = x0;
+        pIm = y0;
+      } else if (z2 === "under") return null;
+      else if (m === 2) {
+        pRe = z2.re;
+        pIm = z2.im;
+      } else {
+        const z3 = cmul(z2.re, z2.im, x0, y0);
+        if (z3 === "under") return null;
+        pRe = z3.re;
+        pIm = z3.im;
+      }
+      const stepBy = step === 1 ? { re: x0, im: y0 } : z2;
+      if (stepBy === "under") return null;
+      for (let n = m; n <= N; n += step) {
+        const c = seriesCoefficient(fn, n);
+        if (c) {
+          const cw = new Wc(c.n.toString()).div(c.d.toString());
+          if (!cw.isFinite()) return null;
+          const tRe = pRe.mul(cw);
+          const tIm = pIm.mul(cw);
+          if ((n === m && tRe.isZero() && tIm.isZero() && (!pRe.isZero() || !pIm.isZero())) || !tRe.isFinite() || !tIm.isFinite()) return null;
+          sumRe = sumRe.add(tRe);
+          sumIm = sumIm.add(tIm);
+        }
+        if (n + step > N) break;
+        const nxt = cmul(pRe, pIm, stepBy.re, stepBy.im);
+        if (nxt === "under") {
+          included = n;
+          tail = provedTail(fn, n, rho);
+          break;
+        }
+        pRe = nxt.re;
+        pIm = nxt.im;
+      }
+    }
+  }
+
+  let trunc = new DU(0);
+  if (tail === "under") {
+    const mag = up(sumRe).add(up(sumIm));
+    if (mag.isZero()) return null;
+    const rel = mag.mul(new DU(`1e${-(P + 8)}`));
+    if (!rel.isFinite() || rel.isZero()) return null;
+    trunc = rel;
+  } else if (!rho.isZero()) trunc = tail;
+
+  let roundErr = new DU(0);
+  if (!exactPath && !rho0.isZero()) {
+    const leadPow = powUp(new DU(rho), m);
+    if (leadPow === "under") return null;
+    const M = leadPow.mul(inv1mr);
     roundErr = new DU(10 * N + 20).mul(new DU(`1e${1 - W}`)).mul(M);
+    if (!roundErr.isFinite()) return null;
   }
   const E = trunc.add(roundErr).add(prop);
-  const imZero = realLine || (imagLine && even);
-  const reZero = imagLine && !even;
-  const part = (s: Decimal, zero: boolean): SeriesPart => {
+  if (!E.isFinite()) return null;
+  const imZero = realLine || (imagLine && parity === "even");
+  const reZero = imagLine && parity === "odd";
+  const part = (s: Decimal, zero: boolean): SeriesPart | null => {
     if (zero) return { v: new Bc(0), r: new DU(0) };
     const v = new Bc(s).add(0);
-    // (B) one ulp at P digits, plus E.
-    return { v, r: up(v).mul(new DU(`1e${1 - P}`)).add(E) };
+    if (!v.isFinite()) return null;
+    let r = up(v).mul(new DU(`1e${1 - P}`)).add(E);
+    if (exactPath) r = r.add(up(s).mul(new DU(`1e${1 - Math.min(W, 240)}`)).mul(8));
+    if (!r.isFinite() || r.isZero()) return null;
+    return { v, r };
   };
-  return { re: part(sumRe, reZero), im: part(sumIm, imZero), imZero, reZero };
+  const reP = part(sumRe, reZero);
+  const imP = part(sumIm, imZero);
+  if (!reP || !imP) return null;
+  return { re: reP, im: imP, imZero, reZero };
 }

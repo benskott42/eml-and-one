@@ -54,7 +54,7 @@ const checkModule: CheckModule = {
       if (got.link === null) ctx.fail("FAIL check 221 no link", keys.join(","));
     }
     const zero = entry(readScalar("0", "x"), "0", "exact");
-    same("x=-i 0 x × ln", unary("ln", binary("mul", zero, load("-i"))), "-i", "−∞");
+    same("x=-i 0 x × ln", unary("ln", binary("mul", zero, load("-i"))), "-i", "unverified");
     same("x=ln(0) sqrt sqr", unary("sqr", unary("sqrt", load("ln(0)"))), "ln(0)");
     // An ordinary key result still gets a link.
     if (same("x=2 exp", unary("exp", load("2")), "2").link === null) ctx.fail("FAIL check 221 no link", "exp");

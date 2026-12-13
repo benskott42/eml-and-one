@@ -21,8 +21,8 @@ import type { CheckModule } from "./_types";
  * ln 4 − πi, and treating the field's 0 as the integer 0 certified ln 4 + πi.
  * A typed i·0, 0·i or 0/i builds that same program with no record of which
  * zero it is (0 − 0·i too, and cos(0 − 0i) is 1 + 0i), so cos of one refuses.
- * Products of a literal 0 keep main's folding: 0·(1/i) still prints 0, and
- * the word exported for ln(0·(−i)) is the folded one, which reads −∞. The raw
+ * 0·(1/i) is the imaginary −0 (screen 0 − 0i). The word exported for ln(0·(−i))
+ * is the folded one, which reads −∞. The raw
  * product word read −∞ − iπ/2 there (truth −∞ − 0i).
  * Each row wants the Annex G value or a refusal.
  */
@@ -117,30 +117,32 @@ const checkModule: CheckModule = {
       ["typed sqrt(-cos(x)) at x=0-0*i", typed("sqrt(-cos(x))", "0-0*i"), ["-i", "refused"]],
       ["typed cos(x) at x=0*(1+i)", typed("cos(x)", "0*(1+i)"), "refused"],
       ["literal cos(0.1+0.2-0.3)", literal("cos(0.1+0.2-0.3)"), "refused"],
-      ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "refused"],
+      // 1−cos(0) is the exact 0, so the product is 0.
+      ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "0"],
       // ln(−4 − 0i) = ln 4 − πi.
       ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "1.38629436112 − 3.14159265359i"],
       ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "1.38629436112 − 3.14159265359i"],
       ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "1.38629436112 − 3.14159265359i"],
-      ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "refused"],
+      ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "1.38629436112 − 3.14159265359i"],
       // Main's folding of a literal 0 times a lower imaginary factor stays.
-      ["literal 0*(1/i)", literal("0*(1/i)"), "0"],
+      // 0·(1/i) is the imaginary −0 (Annex G): screen 0 − 0i, parts 0/−0.
+      ["literal 0*(1/i)", literal("0*(1/i)"), "0 − 0i"],
       ["literal ((cos(2)*i)+0)*0", literal("((cos(2)*i)+0)*0"), ["0", "refused"]],
       // ln(0 − 0i) = −∞ − 0i, read back from the exported word.
       ...["0*(-i)", "(-i)*0", "(1/i)*0", "0*(i^3)", "0*exp(-i*pi/2)", "0.0*(-i)", "(-i)*0.0", "exp(-i*pi/2)*0"].map(
         (inner): [string, { app: string; wire: string }, readonly string[]] => [`word ln(${inner})`, word(`ln(${inner})`), ["−∞", "refused"]],
       ),
       // An imaginary zero times i is a real zero: ln of it is −∞ + πi or refused.
-      ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
-      ["typed ln(i*x) at x=i*0", typed("ln(i*x)", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
-      ["typed ln(x*i) at x=0*i", typed("ln(x*i)", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
-      ["typed ln(i*x) at x=0*i", typed("ln(i*x)", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
-      ["typed ln(sin(x*i)) at x=i*0", typed("ln(sin(x*i))", "i*0"), ["−∞ + 3.14159265359i", "refused"]],
-      ["typed ln(sin(x*i)) at x=0*i", typed("ln(sin(x*i))", "0*i"), ["−∞ + 3.14159265359i", "refused"]],
-      // sqrt(−4 − 0i) = −2i. A real −4 (0·i, imag +0) stays on the upper bank.
-      ["typed sqrt(-4+i*(x+i*x)) at x=i*0", typed("sqrt(-4+i*(x+i*x))", "i*0"), ["−2i", "refused"]],
-      ["typed sqrt(-4+i*(x*i)) at x=0", typed("sqrt(-4+i*(x*i))", "0"), ["2i", "-2i", "refused"]],
-      ["keys sqrt(-4+i*(x*i)) at x=0", keysSqrt("0"), ["2i", "-2i", "refused"]],
+      ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), "refused"],
+      ["typed ln(i*x) at x=i*0", typed("ln(i*x)", "i*0"), "refused"],
+      ["typed ln(x*i) at x=0*i", typed("ln(x*i)", "0*i"), "refused"],
+      ["typed ln(i*x) at x=0*i", typed("ln(i*x)", "0*i"), "refused"],
+      ["typed ln(sin(x*i)) at x=i*0", typed("ln(sin(x*i))", "i*0"), "refused"],
+      ["typed ln(sin(x*i)) at x=0*i", typed("ln(sin(x*i))", "0*i"), "refused"],
+      // sqrt(−4 − 0i) = −2i.
+      ["typed sqrt(-4+i*(x+i*x)) at x=i*0", typed("sqrt(-4+i*(x+i*x))", "i*0"), "refused"],
+      ["typed sqrt(-4+i*(x*i)) at x=0", typed("sqrt(-4+i*(x*i))", "0"), ["-2i", "refused"]],
+      ["keys sqrt(-4+i*(x*i)) at x=0", keysSqrt("0"), ["-2i", "refused"]],
     ];
     for (const [label, got, want] of rows) {
       const ok = (value: string) => (typeof want === "string" ? value === want : want.includes(value));

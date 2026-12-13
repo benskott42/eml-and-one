@@ -85,8 +85,8 @@
     "-1/3": "K 41, shortest known, not proven minimal. Does not use ln 0. The stored word is -1/3. A shorter float hit is not this value.",
     "-3": "K 35, shortest known, not proven minimal. Does not use ln 0. The stored word is -3.",
     "1/3": "K 35, shortest known, not proven minimal. Depends on ln 0 = −∞. The stored word is 1/3. Without ln 0, K 37 is shortest known: 1/3-strict.",
-    "scaled-sub": "K 565, shortest known construction of scaled variable subtraction. Depends on ln 0 = −∞. Not proven minimal.",
-    "scaled-add": "K 655, shortest known construction of scaled variable addition. Depends on ln 0 = −∞. Not proven minimal."
+    "scaled-sub": "K 249, shortest known construction of scaled variable subtraction. Depends on ln 0 = −∞. Not proven minimal.",
+    "scaled-add": "K 263, shortest known construction of scaled variable addition. Depends on ln 0 = −∞. Not proven minimal."
   },
   "minimality": [
     { "value": "0", "k": 7, "label": "proven minimal", "note": "all programs with K ≤ 5 are excluded; towers included; with or without ln 0 = −∞" },
@@ -117,7 +117,7 @@
     { "value": "−3", "k": 35, "label": "shortest known", "note": "not proven minimal; does not use ln 0" },
     { "value": "1/3", "k": 35, "label": "shortest known", "note": "not proven minimal; depends on ln 0 = −∞" },
     { "value": "1/3", "k": 37, "label": "shortest known", "note": "not proven minimal; without ln 0" },
-    { "value": "scaled sub", "k": 565, "label": "shortest known", "note": "construction of variable subtraction; depends on ln 0 = −∞; not proven minimal" },
-    { "value": "scaled add", "k": 655, "label": "shortest known", "note": "construction of variable addition; depends on ln 0 = −∞; not proven minimal" }
+    { "value": "scaled sub", "k": 249, "label": "shortest known", "note": "construction of variable subtraction; depends on ln 0 = −∞; not proven minimal" },
+    { "value": "scaled add", "k": 263, "label": "shortest known", "note": "construction of variable addition; depends on ln 0 = −∞; not proven minimal" }
   ]
 }

@@ -18,7 +18,7 @@ import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
 import type { ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
-import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, imagZeroSignOf, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
+import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, freshInput, type EvalBudget, type Node } from "./node";
 
 export const BALL_LADDER = [120, 240, 480] as const;
@@ -69,7 +69,7 @@ function scanCircuit(root: Node): Scan {
     // A shortcut that recorded f(arg) is the hull of its circuit and f's Taylor enclosure (ball-series.ts).
     const meanings = seriesMeaningsOf(n);
     for (const m of meanings) {
-      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}`);
+      facts.push(`F${n.id}:${m.fn}:${m.side ?? ""}:${m.arg.id}:${m.exclusive ? 1 : 0}`);
       if (m.arg !== n) stack.push(m.arg);
     }
     for (const m of invMeaningsOf(n)) {
@@ -268,14 +268,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // A refused zero product whose sign is certain (library.ts terminalZero), read as the
   // root itself: 0·10^400 is +0. Anything built on it stays refused.
   const zeroSign = terminalZeroSign(root);
-  if (zeroSign !== null) {
-    // A fresh leaf: the interned 0 can itself carry terminalZero after a wire unpack,
-    // and rewriting onto that leaf recurses.
-    const imag = imagZeroSignOf(root);
-    const imNeg = imag === -1 || (imag === null && cutImagOf(root) === -1);
-    const reNeg = imag === null && zeroSign === -1;
-    return ballExactReport(freshInput({ re: reNeg ? -0 : 0, im: imNeg ? -0 : 0 }, reNeg ? "-0" : "0"), env, budget);
-  }
+  if (zeroSign !== null) return ballExactReport(freshInput({ re: zeroSign === 1 ? 0 : -0, im: cutImagOf(root) === -1 ? -0 : 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
   const scan = scanCircuit(root);
   if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
@@ -416,9 +409,14 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
  * hint or the bound climb, so it changes no row the ladder decides. Decimal's logarithm stops
  * near 1,010 digits, so this is also the last rung. A walk that fails, runs out of its own
  * time, or does not decide leaves the row refused.
+ * The seven long near-cut rows finish this walk in 2.0–2.4s here and inside
+ * 3s on a fast GitHub runner. A runner about 1.8× slower cuts them off at 3s,
+ * so the fact-tripwire snapshot counts six more rows uncertified. 12s is that
+ * slower walk with room to finish. Rows that cannot decide return without
+ * using the whole budget.
  */
 const WIDE_PRECISION = 960;
-const WIDE_MS = 3_000;
+const WIDE_MS = 12_000;
 const WIDE_REASONS: ReadonlySet<string> = new Set(["fail", "loose", "undecided"]);
 
 function wideRead(root: Node, env: Record<string, BallValue>, envText: string, facts: string, maxNodes: number | undefined, deadline: number, ln0: boolean): ExactReport | null {

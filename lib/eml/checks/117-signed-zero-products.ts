@@ -1,9 +1,11 @@
+import { ballExactReport } from "../ball-report";
 import { exactReport, formatExact } from "../exact";
 import { formatC } from "../format";
 import { SINGULAR_LN0, V, evaluateReport, type Node } from "../node";
 import { compileExpression } from "../parse";
-import { packCircuit, unpackCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";
+import { reportText, type ExactReport } from "../report";
+import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
@@ -110,12 +112,15 @@ const checkModule: CheckModule = {
       ctx.fail("FAIL uncertified sign", refused.float, refused.floatUnverified, refused.exact, refused.exactUnverified);
     }
 
-    // A followed imaginary zero (check 277) prints 0. App and the worker wire agree.
-    const imagZeroProduct = [
-      "((-2/3)*0)*(-1+i)",
-      "(-1+i)*((-2/3)*0)",
+    // A factor whose sign is not certified stays unverified even when it is
+    // not proven finite. A signed zero times a non-real factor stays unverified
+    // on both operand orders. App and the worker wire must agree.
+    const uncertified = [
       "(0*cos(2))*i",
       "i*(0*cos(2))",
+      "((-2/3)*0)*(-1+i)",
+      "(-1+i)*((-2/3)*0)",
+      // Every grouping of a zero and a product that contains a non-real factor.
       "(cos(2)*i)*0",
       "cos(2)*i*0",
       "cos(2)*(i*0)",
@@ -128,22 +133,32 @@ const checkModule: CheckModule = {
       "((-1)*0)*i",
       "i*((-1)*0)",
     ];
-    for (const source of imagZeroProduct) {
+    for (const source of uncertified) {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
       const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
-      const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
-      const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
-      if (app.floatUnverified || app.exactUnverified || app.float !== "0" || app.exact !== "0" || wireFloatText !== "0" || wireExactText !== "0") {
-        ctx.fail("FAIL imag zero product", source, app.float, app.exact, wireFloatText, wireExactText);
+      if (!app.floatUnverified || !app.exactUnverified || wireFloat.unverified !== true || wireExact.unverified !== true) {
+        ctx.fail(
+          "FAIL uncertified product",
+          source,
+          "app",
+          app.float,
+          app.floatUnverified,
+          app.exact,
+          app.exactUnverified,
+          "wire",
+          wireFloat.unverified,
+          wireExact.unverified ? "unverified" : formatExact(wireExact.value),
+        );
       }
     }
 
     // Signs that are proven without a stored range, and +0 times one pure
     // imaginary factor. A refused zero exponent is still x^0 = 1.
+    // 0·(1/i) is I(−0) and is checked on the ball screen below, not in this list.
     const restored: Array<[string, string]> = [
       ["0*(exp(0.5)^2)", "0"],
       // An integer power of a nonzero real records its sign, so these are −0 (they were refused).
@@ -156,7 +171,6 @@ const checkModule: CheckModule = {
       ["-(0*tanh(1))", "−0"],
       ["0*ln(0.1)", "−0"],
       ["(ln(0.1))*0", "−0"],
-      ["0*(1/i)", "0"],
       ["(0*pi)*i", "0"],
       ["(0*sin(1))*i", "0"],
       ["0^((1+i)*0)", "1"],
@@ -164,10 +178,13 @@ const checkModule: CheckModule = {
       ["0^(0*(1+i))", "1"],
       ["2^((1-i)*0)", "1"],
     ];
-    // 0^(±0i) is unspecified. These exponents are imaginary zeros, so the power stays refused.
+    // 0^(±0·i) is Annex G cpow(0, ±0i) = NaN; must refuse rather than certify 1.
     for (const source of ["0^((-0)*(2*i))", "0^(0*(cos(2)*i))"]) {
-      const got = show(compileExpression(source, {}));
-      if (!got.exactUnverified || !got.floatUnverified) ctx.fail("FAIL imag zero power", source, got.float, got.exact);
+      const node = compileExpression(source, {});
+      const app = ballExactReport(node, {}, { maxNodes: 80_000 });
+      const packed = packCircuit(node);
+      const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
+      if (!app.unverified || !wire.unverified) ctx.fail("FAIL refused imag-zero pow", source, app.unverified, wire.unverified);
     }
     for (const [source, want] of restored) {
       const node = compileExpression(source, {});
@@ -180,6 +197,26 @@ const checkModule: CheckModule = {
       const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
       if (app.exact !== want || app.float !== want || wireExactText !== want || wireFloatText !== want) {
         ctx.fail("FAIL restored zero", source, "want", want, "app", app.float, app.exact, "wire", wireFloatText, wireExactText);
+      }
+    }
+
+    // 0·(1/i) is I(−0): a refused terminal, so the point report stays unverified.
+    // The ball screen, in process and on the wire, is 0 − 0i with parts 0/−0.
+    {
+      const source = "0*(1/i)";
+      const node = compileExpression(source, {});
+      const point = show(node);
+      const packed = packCircuit(node);
+      const pointWire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
+      const screen = (report: ExactReport): { text: string; parts: string } => {
+        const parts = report.parts;
+        if (report.unverified || !parts || parts.re.kind === "bound" || parts.im.kind === "bound") return { text: "unverified", parts: "" };
+        return { text: reportText(report).replace(/\u200b/g, ""), parts: `${parts.re.text}/${parts.im.text}` };
+      };
+      const app = screen(ballExactReport(node, {}, { maxNodes: 80_000 }));
+      const wire = screen(reportUnpacked(packed.tokens, packed.root, 80_000).report);
+      if (!point.exactUnverified || !point.floatUnverified || pointWire.unverified !== true || app.text !== "0 − 0i" || app.parts !== "0/−0" || wire.text !== "0 − 0i" || wire.parts !== "0/−0") {
+        ctx.fail("FAIL imag zero I(-0)", source, "point", point.float, point.exact, pointWire.unverified, "ball", app.text, app.parts, "wire", wire.text, wire.parts);
       }
     }
 

@@ -51,7 +51,7 @@ const PARSED: [string, string][] = [
   ["arccos(-2)", "3.14159265359 − 1.316957896925i"],
   ["arcsin(1)", "1.570796326795"],
   ["arcsin(-1)", "−1.570796326795"],
-  ["arccos(1)", "0"],
+  ["arccos(1)", "0 − 0i"],
   ["arccos(-1)", "3.14159265359"],
   ["arcsin(1+2^(-52))", "1.570796326795 + 2.107342425545×10^−8i"],
   ["arccos(1+2^(-52))", "−2.107342425545×10^−8i"],
@@ -97,7 +97,7 @@ const PARSED: [string, string][] = [
 const BUILT: [string, number, number, string, string][] = [
   ["arcsin", 1, 0, "1.570796326795", "exact:0"],
   ["arcsin", 1, -0, "1.570796326795", "exact:−0"],
-  ["arccos", 1, 0, "0", "exact:−0"],
+  ["arccos", 1, 0, "0 − 0i", "exact:−0"],
   ["arccos", 1, -0, "0", "exact:0"],
   ["arcsin", -1, 0, "−1.570796326795", "exact:0"],
   ["arcsin", -1, -0, "−1.570796326795", "exact:−0"],
@@ -178,11 +178,11 @@ const ROUTES: [string, string, string, string, Keys | null][] = [
   ["artanh(-x)", "-2+0*i", "0", "0.549306144334 − 1.570796326795i", ["artanh", ["minus", "x"]]],
   ["arcsin(1+10^(-30))", "0", "0", "1.570796326795 + 1.414213562373×10^−15i", null],
   ["arcsin(-1-10^(-30)-0*i)", "0", "0", "−1.570796326795 − 1.414213562373×10^−15i", null],
-  // Negated real-valued complex inverses (-asinh(2), -acosh(3)) carry Im -0 on all routes including loaded.
-  ["arcsin(-asinh(2))", "0", "0", "−1.570796326795 − 0.910203733965i", null],
-  ["artanh(-asinh(2))", "0", "0", "−0.853119467441 − 1.570796326795i", null],
-  ["arcsin(-acosh(3))", "0", "0", "−1.570796326795 − 1.167638751208i", null],
-  ["artanh(-acosh(3))", "0", "0", "−0.643527098981 − 1.570796326795i", null],
+  // asinh(2) and acosh(3) are real-typed (C99 G.7): their negation is a plain negative real, which promotes with +0i (upper bank).
+  ["arcsin(-asinh(2))", "0", "0", "−1.570796326795 + 0.910203733965i", null],
+  ["artanh(-asinh(2))", "0", "0", "−0.853119467441 + 1.570796326795i", null],
+  ["arcsin(-acosh(3))", "0", "0", "−1.570796326795 + 1.167638751208i", null],
+  ["artanh(-acosh(3))", "0", "0", "−0.643527098981 + 1.570796326795i", null],
 ];
 
 function routeCert(report: ExactReport): string {

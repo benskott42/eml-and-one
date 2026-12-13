@@ -43,6 +43,11 @@ export function partsText({ re, im }: ExactParts): string {
   const real = re.kind === "bound" ? `(${boundLabel(re.n)})` : re.text;
   if (im.kind !== "bound" && isZeroText(im)) {
     if (re.kind === "bound") return real;
+    // Imaginary −0 beside a real +0 is +0 − 0i. A bare −0 would claim the real part
+    // is negative (acos(1) and 1/(i·∞) are both real +0). ±∞ − 0i keeps the zero visible.
+    if (im.text === "−0" && re.text === "0") return "0 − 0i";
+    if (im.text === "−0" && re.text === "−0") return "−0";
+    if (im.text === "−0" && (re.text === "∞" || re.text === "−∞")) return `${re.text} − 0i`;
     return re.text === "−0" && im.text === "0" ? "−0" : re.text;
   }
   const ii = imag(im);

@@ -250,14 +250,14 @@ const checkModule: CheckModule = {
     rows.push(
       // First: after i·0 is pressed, the shared zero node leaves this row unread (known limitation).
       ["keys ln((-0+2*i)^2) by x²", keyed(() => unary("ln", unary("sqr", binary("add", push("-0"), binary("mul", push("2"), push("i")))))), ["1.38629436112 − 3.14159265359i", R]],
-      ["keys 1/ln(i*0)", overLn("1", imagZeroKey), ["−0", R]],
-      ["keys -1/ln(i*0)", overLn("-1", imagZeroKey), ["0", R]],
+      ["keys 1/ln(i*0)", overLn("1", imagZeroKey), ["−0", "refused"]],
+      ["keys -1/ln(i*0)", overLn("-1", imagZeroKey), ["0", "refused"]],
       ["keys 1/(2*ln(i*0))", keyed(() => binary("div", push("1"), binary("mul", push("2"), unary("ln", imagZeroKey())))), ["−0", R]],
       ["keys 1/(ln(i*0)/2)", keyed(() => binary("div", push("1"), binary("div", unary("ln", imagZeroKey()), push("2")))), ["−0", R]],
       ["literal 1/(ln(0)/2)", literal("1/(ln(0)/2)"), ["−0", R]],
-      ["literal ln(-0+0*i)", literal("ln(-0+0*i)"), ["−∞ + 3.14159265359i", R]],
-      ["literal ln(i*0-0)", literal("ln(i*0-0)"), ["−∞ + 3.14159265359i", R]],
-      ["keys ln(i*0-0)", keyed(() => unary("ln", binary("sub", imagZeroKey(), push("0")))), R],
+      ["literal ln(-0+0*i)", literal("ln(-0+0*i)"), "−∞ + 3.14159265359i"],
+      ["literal ln(i*0-0)", literal("ln(i*0-0)"), "−∞ + 3.14159265359i"],
+      ["keys ln(i*0-0)", keyed(() => unary("ln", binary("sub", imagZeroKey(), push("0")))), ["−∞ + 3.14159265359i", R]],
       ["keys acosh((pi-10^(-30))/pi-0*i)+1", keyed(() => binary("add", unary("arcosh", binary("sub", nearOne("sub"), zeroI())), push("1"))), ["1 − 7.978845608029×10^−16i", R]],
       ["keys asin((pi+10^(-30))/pi-0*i)", keyed(() => unary("arcsin", binary("sub", nearOne("add"), zeroI()))), ["1.570796326795 − 7.978845608029×10^−16i", R]],
       ["keys acos((pi+10^(-30))/pi-0*i)", keyed(() => unary("arccos", binary("sub", nearOne("add"), zeroI()))), ["7.978845608029×10^−16i", R]],
@@ -268,11 +268,11 @@ const checkModule: CheckModule = {
     const target = (item: Entry): { app: string; wire: string } => routes(item.target ?? item.node);
     rows.push(
       ["pressed sqrt(x-4) at 0-0*i", target(unary("sqrt", binary("sub", field("0-0*i"), push("4")))), ["−2i", R]],
-      ["pressed ln(x) at -0+0*i", target(unary("ln", field("-0+0*i"))), ["−∞ + 3.14159265359i", R]],
+      ["pressed ln(x) at -0+0*i", target(unary("ln", field("-0+0*i"))), "−∞ + 3.14159265359i"],
       // The quotient over a complex divisor with a zero imaginary part keeps its sign.
       ["literal sqrt(1/(-0.25+0*i))", literal("sqrt(1/(-0.25+0*i))"), ["−2i", R]],
       ["literal (i-i)*(-1)", literal("(i-i)*(-1)"), ["0", R]],
-      ["literal ln(-(i-i))", literal("ln(-(i-i))"), ["−∞", R]],
+      ["literal ln(-(i-i))", literal("ln(-(i-i))"), ["−∞ − 0i", "−∞", R]],
       ["literal asin((0*i)-0)", literal("asin((0*i)-0)"), ["−0", R]],
       // The x² and 1/x keys follow the zero sign as the typed x^2 and 1/x do.
       ["keys sqrt(1/(-4+0*i))", keyed(() => unary("sqrt", unary("inv", binary("add", push("-4"), zeroI())))), ["−0.5i", R]],
