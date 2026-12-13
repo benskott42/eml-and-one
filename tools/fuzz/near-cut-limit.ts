@@ -13,12 +13,17 @@ export const FIXTURE_DEADLINE_MS = 120_000;
 /**
  * Deadline for one fact-tripwire row read. A timeout is counted uncertified,
  * so a slow runner changes the committed snapshot.
- * Those seven rows finish inside 60s on a fast runner (300 same / 89
- * uncertified). At 120s, a slower runner still refused six of them
- * (294 same / 95 uncertified on run 49044575969). They are certified when
- * the read finishes, so the tripwire budget is 300s.
  */
 export const TRIPWIRE_DEADLINE_MS = 300_000;
+
+/**
+ * Budget for the one 960-digit walk inside a fact-tripwire read.
+ * The engine caps that walk at 3s. Run 49049213330 still refused six of the
+ * seven slow near-cut rows at that cap, with a 300s row deadline, and the
+ * job took the same time as the 120s run (294 same / 95 uncertified).
+ * Those rows certify when the walk finishes (300 / 89).
+ */
+export const TRIPWIRE_WIDE_MS = 60_000;
 
 /** Deadline for one engineEnclose. Hitting it is a refusal. */
 export const ENCLOSE_DEADLINE_MS = 20_000;

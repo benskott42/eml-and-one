@@ -396,7 +396,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   if (!absBlocked && !signBlocked && !minmaxBlocked && !absGate && !zeroUnknown && WIDE_REASONS.has(reason)) {
-    const wide = wideRead(root, env, envText, scan.facts, budget.maxNodes, deadline, ln0);
+    const wide = wideRead(root, env, envText, scan.facts, budget.maxNodes, deadline, ln0, budget.wideMs);
     if (wide) return wide;
   }
   return refused(ln0, reason);
@@ -414,8 +414,8 @@ const WIDE_PRECISION = 960;
 const WIDE_MS = 3_000;
 const WIDE_REASONS: ReadonlySet<string> = new Set(["fail", "loose", "undecided"]);
 
-function wideRead(root: Node, env: Record<string, BallValue>, envText: string, facts: string, maxNodes: number | undefined, deadline: number, ln0: boolean): ExactReport | null {
-  const until = Math.min(deadline, performance.now() + WIDE_MS);
+function wideRead(root: Node, env: Record<string, BallValue>, envText: string, facts: string, maxNodes: number | undefined, deadline: number, ln0: boolean, wideMs: number | undefined): ExactReport | null {
+  const until = Math.min(deadline, performance.now() + (wideMs ?? WIDE_MS));
   for (const words of [true, false]) {
     let enc: BallEncloseResult;
     try {

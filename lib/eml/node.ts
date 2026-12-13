@@ -150,6 +150,8 @@ export class EmlLimitError extends EmlError {}
 export type EvalBudget = {
   maxNodes?: number;
   deadline?: number;
+  /** Overrides the 3s cap on the one 960-digit walk. The caller's deadline still bounds it. */
+  wideMs?: number;
 };
 
 const DEFAULT_MAX_NODES = 200_000;

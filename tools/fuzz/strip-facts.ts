@@ -34,7 +34,7 @@ import { engineReport } from "../../lib/eml/packed-eval";
 import { compileExpression } from "../../lib/eml/parse";
 import { reportText, type ExactReport } from "../../lib/eml/report";
 import { generateFuzzCases, generateSumNoteCases } from "./generate";
-import { TRIPWIRE_DEADLINE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
+import { TRIPWIRE_DEADLINE_MS, TRIPWIRE_WIDE_MS, MAX_NODES, namedLimitRefusal } from "./near-cut-limit";
 import { FILED_ON, filedGap } from "./filed-exact";
 import { certified, stripVerdict, type StripVerdict } from "./strip-rule";
 
@@ -87,7 +87,7 @@ export function plantStripRows(): StripRow[] {
 
 function readReport(node: Node): ExactReport {
   try {
-    return engineReport(node, {}, { maxNodes: MAX_NODES, deadline: performance.now() + TRIPWIRE_DEADLINE_MS });
+    return engineReport(node, {}, { maxNodes: MAX_NODES, deadline: performance.now() + TRIPWIRE_DEADLINE_MS, wideMs: TRIPWIRE_WIDE_MS });
   } catch (err) {
     if (namedLimitRefusal(err)) return REFUSED;
     throw err;

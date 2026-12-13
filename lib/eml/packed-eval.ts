@@ -6,7 +6,7 @@
 import type { C } from "./complex";
 import { ballExactReport } from "./ball-report";
 import type { ExactReport, Z } from "./report";
-import { isolateCircuit, substituteFields, type Node } from "./node";
+import { isolateCircuit, substituteFields, type EvalBudget, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
 /** Explicit engine argument for tests and tools (docs/design/ball-engine.md). Shipped callers leave the default. */
@@ -29,7 +29,7 @@ export function registerPointReport(fn: PointReport): void {
 }
 
 /** The report from the chosen engine. */
-export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
+export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: EvalBudget = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
   if (engine === "ball") return ballExactReport(target, env, budget);
   if (!pointReport) throw new Error("point engine is not loaded");
   return pointReport(target, env, budget);
