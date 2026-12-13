@@ -51,7 +51,7 @@ const PARSED: [string, string][] = [
   ["arccos(-2)", "3.14159265359 − 1.316957896925i"],
   ["arcsin(1)", "1.570796326795"],
   ["arcsin(-1)", "−1.570796326795"],
-  ["arccos(1)", "0"],
+  ["arccos(1)", "0 − 0i"],
   ["arccos(-1)", "3.14159265359"],
   ["arcsin(1+2^(-52))", "1.570796326795 + 2.107342425545×10^−8i"],
   ["arccos(1+2^(-52))", "−2.107342425545×10^−8i"],
@@ -97,7 +97,7 @@ const PARSED: [string, string][] = [
 const BUILT: [string, number, number, string, string][] = [
   ["arcsin", 1, 0, "1.570796326795", "exact:0"],
   ["arcsin", 1, -0, "1.570796326795", "exact:−0"],
-  ["arccos", 1, 0, "0", "exact:−0"],
+  ["arccos", 1, 0, "0 − 0i", "exact:−0"],
   ["arccos", 1, -0, "0", "exact:0"],
   ["arcsin", -1, 0, "−1.570796326795", "exact:0"],
   ["arcsin", -1, -0, "−1.570796326795", "exact:−0"],

@@ -255,9 +255,9 @@ const checkModule: CheckModule = {
       ["keys 1/(2*ln(i*0))", keyed(() => binary("div", push("1"), binary("mul", push("2"), unary("ln", imagZeroKey())))), ["−0", R]],
       ["keys 1/(ln(i*0)/2)", keyed(() => binary("div", push("1"), binary("div", unary("ln", imagZeroKey()), push("2")))), ["−0", R]],
       ["literal 1/(ln(0)/2)", literal("1/(ln(0)/2)"), ["−0", R]],
-      ["literal ln(-0+0*i)", literal("ln(-0+0*i)"), R],
-      ["literal ln(i*0-0)", literal("ln(i*0-0)"), R],
-      ["keys ln(i*0-0)", keyed(() => unary("ln", binary("sub", imagZeroKey(), push("0")))), R],
+      ["literal ln(-0+0*i)", literal("ln(-0+0*i)"), "−∞ + 3.14159265359i"],
+      ["literal ln(i*0-0)", literal("ln(i*0-0)"), "−∞ + 3.14159265359i"],
+      ["keys ln(i*0-0)", keyed(() => unary("ln", binary("sub", imagZeroKey(), push("0")))), "−∞ + 3.14159265359i"],
       ["keys acosh((pi-10^(-30))/pi-0*i)+1", keyed(() => binary("add", unary("arcosh", binary("sub", nearOne("sub"), zeroI())), push("1"))), ["1 − 7.978845608029×10^−16i", R]],
       ["keys asin((pi+10^(-30))/pi-0*i)", keyed(() => unary("arcsin", binary("sub", nearOne("add"), zeroI()))), ["1.570796326795 − 7.978845608029×10^−16i", R]],
       ["keys acos((pi+10^(-30))/pi-0*i)", keyed(() => unary("arccos", binary("sub", nearOne("add"), zeroI()))), ["7.978845608029×10^−16i", R]],
@@ -268,7 +268,7 @@ const checkModule: CheckModule = {
     const target = (item: Entry): { app: string; wire: string } => routes(item.target ?? item.node);
     rows.push(
       ["pressed sqrt(x-4) at 0-0*i", target(unary("sqrt", binary("sub", field("0-0*i"), push("4")))), ["−2i", R]],
-      ["pressed ln(x) at -0+0*i", target(unary("ln", field("-0+0*i"))), R],
+      ["pressed ln(x) at -0+0*i", target(unary("ln", field("-0+0*i"))), "−∞ + 3.14159265359i"],
       // The quotient over a complex divisor with a zero imaginary part keeps its sign.
       ["literal sqrt(1/(-0.25+0*i))", literal("sqrt(1/(-0.25+0*i))"), ["−2i", R]],
       ["literal (i-i)*(-1)", literal("(i-i)*(-1)"), ["0", R]],

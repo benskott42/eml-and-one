@@ -42,7 +42,7 @@
   "text": "0"
  },
  "cos(2)*((i*0)/1)": {
-  "text": "0"
+  "text": "0 − 0i"
  },
  "(0*cos(2))/i": {
   "text": "0"
@@ -93,7 +93,7 @@
   "text": "(0 to 436 digits) + 1×10^20i"
  },
  "1/tan(pi/2)": {
-  "refused": true
+  "text": "0"
  },
  "tan(pi/2)*0": {
   "refused": true

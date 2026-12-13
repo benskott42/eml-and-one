@@ -10,11 +10,11 @@
       "id": "beside-sum",
       "fact": "beside sum",
       "counts": {
-        "same": 292,
+        "same": 298,
         "weaker": 0,
         "refined": 0,
         "refused": 2,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 2
@@ -26,11 +26,11 @@
       "id": "built-real-sum",
       "fact": "built real sum",
       "counts": {
-        "same": 293,
+        "same": 299,
         "weaker": 1,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 347
@@ -42,14 +42,14 @@
       "id": "built-real-sub",
       "fact": "built real sub",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 264
+        "strippedRows": 269
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -58,11 +58,11 @@
       "id": "built-cos-arg",
       "fact": "built cos arg",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 2
@@ -71,30 +71,14 @@
       "class": "not-load-bearing"
     },
     {
-      "id": "built-cosh-arg",
-      "fact": "built cosh arg",
-      "counts": {
-        "same": 294,
-        "weaker": 0,
-        "refined": 0,
-        "refused": 0,
-        "uncertified": 95,
-        "different": 0,
-        "error": 0,
-        "strippedRows": 1
-      },
-      "fixtures": [],
-      "class": "not-load-bearing"
-    },
-    {
       "id": "built-exp-arg",
       "fact": "built exp arg",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 286
@@ -106,14 +90,14 @@
       "id": "built-ln-arg",
       "fact": "built ln arg",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 203
+        "strippedRows": 204
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -122,30 +106,30 @@
       "id": "built-sqrt-arg",
       "fact": "built sqrt arg",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 4
+        "strippedRows": 0
       },
       "fixtures": [],
-      "class": "not-load-bearing"
+      "class": "not-exercised"
     },
     {
       "id": "built-one-plus",
       "fact": "built one plus",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 333
+        "strippedRows": 334
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -154,14 +138,14 @@
       "id": "built-one-minus",
       "fact": "built one minus",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 53
+        "strippedRows": 54
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -170,11 +154,11 @@
       "id": "built-negation-of",
       "fact": "built negation",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 146
@@ -186,11 +170,11 @@
       "id": "built-neg-of",
       "fact": "built neg",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 346
@@ -202,14 +186,14 @@
       "id": "unverified",
       "fact": "unverified mark",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 59
+        "strippedRows": 66
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -218,11 +202,11 @@
       "id": "exact-unsure",
       "fact": "exact-unsure mark",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 21
@@ -234,14 +218,14 @@
       "id": "depends-unverified",
       "fact": "depends-unverified mark",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 59
+        "strippedRows": 66
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -250,27 +234,27 @@
       "id": "complex-zero",
       "fact": "complex-zero mark",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 0
+        "strippedRows": 1
       },
       "fixtures": [],
-      "class": "not-exercised"
+      "class": "not-load-bearing"
     },
     {
       "id": "proven-real",
       "fact": "proven real",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 2
@@ -282,14 +266,14 @@
       "id": "series-shortcut",
       "fact": "series shortcut",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 62
+        "strippedRows": 61
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -298,11 +282,11 @@
       "id": "series-error",
       "fact": "series error",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 57
@@ -314,11 +298,11 @@
       "id": "lost-tiny",
       "fact": "lost tiny",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 276
@@ -330,11 +314,11 @@
       "id": "two-scaled",
       "fact": "two scaled",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 15
@@ -346,11 +330,11 @@
       "id": "scaled-shell",
       "fact": "scaled shell",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 16
@@ -362,11 +346,11 @@
       "id": "lifted-combine",
       "fact": "lifted combine",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 15
@@ -378,11 +362,11 @@
       "id": "infinity",
       "fact": "infinity",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 21
@@ -394,14 +378,14 @@
       "id": "imag-rational",
       "fact": "imaginary rational",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 117
+        "strippedRows": 116
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -410,11 +394,11 @@
       "id": "real-sign",
       "fact": "real sign",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 299
@@ -426,11 +410,11 @@
       "id": "pole-sign",
       "fact": "pole sign",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
         "strippedRows": 5
@@ -442,14 +426,14 @@
       "id": "div-operands",
       "fact": "quotient operands",
       "counts": {
-        "same": 294,
+        "same": 300,
         "weaker": 0,
         "refined": 0,
         "refused": 0,
-        "uncertified": 95,
+        "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 182
+        "strippedRows": 183
       },
       "fixtures": [],
       "class": "not-load-bearing"
