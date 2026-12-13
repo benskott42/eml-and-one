@@ -65,6 +65,7 @@ export type SeriesFn =
   | "arctan"
   | "atanh"
   | "arcsin"
+  | "asinh"
   | "cosm1"
   | "negcosm1"
   | "coshm1"
@@ -77,7 +78,8 @@ export type SeriesFn =
   | "tanh3"
   | "atan3"
   | "atanh3"
-  | "asin3";
+  | "asin3"
+  | "asinh3";
 
 export type SeriesPart = { v: Decimal; r: Decimal };
 export type SeriesBall = {
@@ -137,9 +139,9 @@ function binom2k(k: number): bigint {
 
 /** The exact coefficient of zⁿ, or null when it is 0 (the wrong parity, or below a residual's first term). */
 export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
-  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3") {
+  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") {
     if (n < 3) return null;
-    const base = fn === "sin3" ? "sin" : fn === "sinh3" ? "sinh" : fn === "tan3" ? "tan" : fn === "tanh3" ? "tanh" : fn === "atan3" ? "arctan" : fn === "atanh3" ? "atanh" : "arcsin";
+    const base = fn === "sin3" ? "sin" : fn === "sinh3" ? "sinh" : fn === "tan3" ? "tan" : fn === "tanh3" ? "tanh" : fn === "atan3" ? "arctan" : fn === "atanh3" ? "atanh" : fn === "asinh3" ? "asinh" : "arcsin";
     return seriesCoefficient(base, n);
   }
   if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1") {
@@ -173,6 +175,8 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
       return { n: B1, d: BigInt(n) };
     case "arcsin":
       return { n: binom2k(k), d: BigInt(4) ** BigInt(k) * BigInt(n) };
+    case "asinh":
+      return { n: alt ? -binom2k(k) : binom2k(k), d: BigInt(4) ** BigInt(k) * BigInt(n) };
     case "tan":
     case "tanh": {
       const t = tangentNumber(k + 1);
@@ -185,7 +189,7 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
 
 function lowestDegree(fn: SeriesFn): number {
   if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1") return 2;
-  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3") return 3;
+  if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") return 3;
   return 1;
 }
 
@@ -223,6 +227,8 @@ function familyOf(fn: SeriesFn): Family {
       return "atan";
     case "arcsin":
     case "asin3":
+    case "asinh":
+    case "asinh3":
       return "asin";
     case "tan":
     case "tanh":
