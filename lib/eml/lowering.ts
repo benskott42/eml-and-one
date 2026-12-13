@@ -1559,6 +1559,97 @@ function magnitudeDecade(node: Node): number | null {
 }
 
 /**
+ * Structural bounds on |z| for a product or quotient whose float range underflowed
+ * (i·10^(−479), (1+i)·10^(−600), 1/10^1200, 3.5·10^(−1000), 10^(−1000)/3).
+ * `hi` is an exponent with |z| < 10^hi, `lo` one with |z| >= 10^lo, `real` that z is a real
+ * number. They are read at build time only and are not a decade: the series enclosure
+ * of library.ts proves its own radius from the ball of z (ball-series.ts), so a bound here
+ * only chooses the shape (an exclusive Taylor tail instead of the exp circuit).
+ * A node with no entry has no bound.
+ */
+type Modulus = { hi: number; lo: number | null; real: boolean };
+const moduli = new WeakMap<Node, Modulus>();
+
+function modulusOf(node: Node): Modulus | null {
+  const parts = [moduli.get(node), modulusRead(node)].filter((m): m is Modulus => !!m);
+  if (parts.length === 0) return null;
+  let hi = Infinity;
+  let lo: number | null = null;
+  for (const m of parts) {
+    hi = Math.min(hi, m.hi);
+    if (m.lo !== null) lo = lo === null ? m.lo : Math.max(lo, m.lo);
+  }
+  return { hi, lo, real: parts.every((m) => m.real) };
+}
+
+/** What the node's own facts say: a recorded decade, a proven integer, a float reading, or its range. */
+function modulusRead(node: Node): Modulus | null {
+  const decade = decadeOf(node);
+  const known = approxValue(node);
+  // A recorded decade is the floor of log10 of a real; a product's is off by one either way.
+  if (decade !== undefined) return { hi: decade + 2, lo: decade - 2, real: !known || known.im === 0 };
+  const n = provenInteger(node);
+  if (n !== undefined) {
+    if (n === BigInt(0)) return null;
+    const mag = intDecade(n < BigInt(0) ? -n : n);
+    return { hi: mag + 2, lo: mag - 1, real: true };
+  }
+  if (known && Number.isFinite(known.re) && Number.isFinite(known.im)) {
+    const m = Math.hypot(known.re, known.im);
+    if (Number.isFinite(m) && m !== 0) {
+      const lg = Math.log10(m);
+      return { hi: Math.ceil(lg + 1e-6), lo: Math.floor(lg - 1e-6), real: known.im === 0 };
+    }
+  }
+  // A sum such as 1 + i has a structural range and no point reading. The ranges are outward-rounded.
+  const range = rangeOf(node);
+  if (!range.re || !range.im) return null;
+  const reMax = Math.max(Math.abs(range.re.lo), Math.abs(range.re.hi));
+  const imMax = Math.max(Math.abs(range.im.lo), Math.abs(range.im.hi));
+  const top = Math.hypot(reMax, imMax);
+  if (!Number.isFinite(top) || top === 0) return null;
+  const real = range.im.lo === 0 && range.im.hi === 0;
+  const floor = real && (range.re.lo > 0 || range.re.hi < 0) ? Math.min(Math.abs(range.re.lo), Math.abs(range.re.hi)) : 0;
+  return { hi: Math.ceil(Math.log10(top) + 1e-6), lo: floor > 0 ? Math.floor(Math.log10(floor) - 1e-6) : null, real };
+}
+
+function carryModulus(node: Node, a: Node, b: Node, op: "mul" | "div"): void {
+  const ma = modulusOf(a);
+  const mb = modulusOf(b);
+  if (!ma || !mb) return;
+  let hi: number;
+  let lo: number | null;
+  if (op === "mul") {
+    hi = ma.hi + mb.hi;
+    lo = ma.lo !== null && mb.lo !== null ? ma.lo + mb.lo : null;
+  } else {
+    if (mb.lo === null) return;
+    hi = ma.hi - mb.lo;
+    lo = ma.lo !== null ? ma.lo - mb.hi : null;
+  }
+  const prev = moduli.get(node);
+  moduli.set(node, {
+    hi: prev ? Math.min(prev.hi, hi) : hi,
+    lo: prev && prev.lo !== null && lo !== null ? Math.max(prev.lo, lo) : (prev?.lo ?? lo),
+    real: ma.real && mb.real,
+  });
+}
+
+/** −z has z's modulus. */
+export function carryModulusNeg(node: Node, a: Node): void {
+  const m = modulusOf(a);
+  if (!m) return;
+  const prev = moduli.get(node);
+  moduli.set(node, { hi: prev ? Math.min(prev.hi, m.hi) : m.hi, lo: prev && prev.lo !== null && m.lo !== null ? Math.max(prev.lo, m.lo) : (prev?.lo ?? m.lo), real: m.real });
+}
+
+/** e with |z| < 10^e, from a product or quotient's structure, or null. */
+export function modulusBoundExp(node: Node): { hi: number; real: boolean } | null {
+  const m = moduli.get(node);
+  return m ? { hi: m.hi, real: m.real } : null;
+}
+
+/**
  * A quotient or product keeps the decade of a tiny real, so 0 − (1/10^400)
  * and 0 − (exp(−1000)/3) see the same term a bare power would.
  * Past the 480-digit cap the result is marked, not given a decade: a series
@@ -1566,6 +1657,7 @@ function magnitudeDecade(node: Node): number | null {
  */
 export function carryTinyScale(node: Node, a: Node, b: Node, op: "mul" | "div"): Node {
   if (provenInteger(node) === BigInt(0)) return node;
+  carryModulus(node, a, b, op);
   const da = magnitudeDecade(a);
   const db = magnitudeDecade(b);
   if (da !== null && db !== null) {

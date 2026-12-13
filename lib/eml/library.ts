@@ -3,6 +3,8 @@ import {
   beginInteger,
   buildingInteger,
   carryTinyScale,
+  modulusBoundExp,
+  carryModulusNeg,
   domainAdd,
   domainNeg,
   domainSub,
@@ -736,8 +738,18 @@ function partAtMost(iv: { lo: number; hi: number } | null | undefined, limit: nu
   return !!iv && Number.isFinite(iv.lo) && Number.isFinite(iv.hi) && Math.max(Math.abs(iv.lo), Math.abs(iv.hi)) <= limit;
 }
 
+/**
+ * |z| < 10^limit from a product or quotient's structure (lowering.ts modulusBoundExp), for a
+ * z whose float range underflowed. Only a shape choice: the tail's own ball proves its radius.
+ */
+function structurallyTiny(z: Node, limit: number): boolean {
+  const b = modulusBoundExp(z);
+  return b !== null && b.hi <= limit;
+}
+
 /** Both parts sit in [−10^(−20), 10^(−20)], or a recorded decade does and no part sticks out. */
 function tinyResidualArg(z: Node): boolean {
+  if (structurallyTiny(z, SERIES_WIDE)) return true;
   const range = rangeOf(z);
   if (partAtMost(range.re, 1e-20) && partAtMost(range.im, 1e-20)) return true;
   const decade = decadeOf(z);
@@ -749,6 +761,7 @@ function tinyResidualArg(z: Node): boolean {
 
 /** Real exp and sqrt on decades −478..−20 keep the circuit that checks 109 and 266 already certify. */
 function keepRealMidCircuit(z: Node): boolean {
+  if (structurallyTiny(z, SERIES_REL - 1)) return false;
   const im = rangeOf(z).im;
   if (im && (im.lo !== 0 || im.hi !== 0)) return false;
   return tinyScale(z, SERIES_REL) === null;
@@ -843,7 +856,7 @@ function exactZeroArg(z: Node): boolean {
 }
 
 function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
-  if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined) return false;
+  if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined && !structurallyTiny(hit.z, SERIES_WIDE)) return false;
   if (!tinyResidualArg(hit.z)) return false;
   if ((hit.fn === "expm1" || hit.fn === "sqrtm1") && keepRealMidCircuit(hit.z)) return false;
   return true;
@@ -1104,6 +1117,12 @@ function tSubBuild(a: Node, b: Node, residual: boolean): Node {
 }
 
 export function tNeg(b: Node): Node {
+  const out = tNegCore(b);
+  if (out !== b) carryModulusNeg(out, b);
+  return out;
+}
+
+function tNegCore(b: Node): Node {
   if (imagAxisZeros.has(b)) return imagAxisZero(complexImagSign(b) !== -1);
   if (unsignedZeros.has(b)) return b;
   const dir = directionOf(b);
@@ -3618,16 +3637,20 @@ export function builtHugeAngle(): boolean {
  */
 function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asinh"): Node | null {
   const scale = tinyScale(t, SERIES_ODD);
-  if (scale === null) return null;
+  // A quotient or product whose float underflowed (1/10^1200, 3·10^(−1000)/7) has no decade.
+  // Its structural bound |x| < 10^hi gives the same dropped tail, under |x|³.
+  const bound = scale === null ? modulusBoundExp(t) : null;
+  if (scale === null && (!bound || bound.hi > SERIES_ODD)) return null;
   // A fresh 1·t, not t itself: sub(f(t), t) can see two nodes. The dropped tail is under
   // |x|³ < 10^(3d+3). The bound stays on this node, so a fold that removes it keeps the error.
-  const err = 3 * scale + 3;
+  const err = scale !== null ? 3 * scale + 3 : 3 * (bound as { hi: number }).hi;
   const out = markSeries(rawMul(freshOne(), t), LEAD_NOTE);
   markSeriesError(out, err);
   // The fresh product is t, so it keeps t's decade. (tan(atan(10^(−400))))^0 is 1
   // because that decade says the base is finite; the product alone has no float.
   const decade = decadeOf(t);
   if (decade !== undefined) noteDecade(out, decade);
+  else if (isLostTiny(t)) noteLostTiny(out);
   // Not t's exact decimal. f(t) is t only up to the dropped tail, and stamping
   // that decimal made derive treat sin(10^(−400)) and tan(10^(−400)) as the same point.
   if (fn !== "asinh") noteSeriesMeaning(out, fn, t);
