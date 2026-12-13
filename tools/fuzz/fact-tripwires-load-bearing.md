@@ -30,7 +30,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | built-ln-arg | built ln arg | 300 | 0 | 0 | 0 | 89 | 203 |
 | built-sqrt-arg | built sqrt arg | 300 | 0 | 0 | 0 | 89 | 5 |
 | built-one-plus | built one plus | 300 | 0 | 0 | 0 | 89 | 334 |
-| built-one-minus | built one minus | 300 | 0 | 0 | 0 | 89 | 53 |
+| built-one-minus | built one minus | 300 | 0 | 0 | 0 | 89 | 52 |
 | built-negation-of | built negation | 300 | 0 | 0 | 0 | 89 | 146 |
 | built-neg-of | built neg | 300 | 0 | 0 | 0 | 89 | 346 |
 | unverified | unverified mark | 300 | 0 | 0 | 0 | 89 | 59 |
@@ -38,8 +38,8 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 59 |
 | complex-zero | complex-zero mark | 300 | 0 | 0 | 0 | 89 | 1 |
 | proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 2 |
-| series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 62 |
-| series-error | series error | 300 | 0 | 0 | 0 | 89 | 57 |
+| series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 63 |
+| series-error | series error | 300 | 0 | 0 | 0 | 89 | 58 |
 | lost-tiny | lost tiny | 300 | 0 | 0 | 0 | 89 | 276 |
 | two-scaled | two scaled | 300 | 0 | 0 | 0 | 89 | 15 |
 | scaled-shell | scaled shell | 300 | 0 | 0 | 0 | 89 | 16 |

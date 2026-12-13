@@ -3,6 +3,8 @@ import {
   beginInteger,
   buildingInteger,
   carryTinyScale,
+  modulusBoundExp,
+  carryModulusNeg,
   domainAdd,
   domainNeg,
   domainSub,
@@ -730,14 +732,25 @@ type ResidualFn =
   | "tanh3"
   | "atan3"
   | "atanh3"
-  | "asin3";
+  | "asin3"
+  | "asinh3";
 
 function partAtMost(iv: { lo: number; hi: number } | null | undefined, limit: number): boolean {
   return !!iv && Number.isFinite(iv.lo) && Number.isFinite(iv.hi) && Math.max(Math.abs(iv.lo), Math.abs(iv.hi)) <= limit;
 }
 
+/**
+ * |z| < 10^limit from a product or quotient's structure (lowering.ts modulusBoundExp), for a
+ * z whose float range underflowed. Only a shape choice: the tail's own ball proves its radius.
+ */
+function structurallyTiny(z: Node, limit: number): boolean {
+  const b = modulusBoundExp(z);
+  return b !== null && b.hi <= limit;
+}
+
 /** Both parts sit in [−10^(−20), 10^(−20)], or a recorded decade does and no part sticks out. */
 function tinyResidualArg(z: Node): boolean {
+  if (structurallyTiny(z, SERIES_WIDE)) return true;
   const range = rangeOf(z);
   if (partAtMost(range.re, 1e-20) && partAtMost(range.im, 1e-20)) return true;
   const decade = decadeOf(z);
@@ -749,6 +762,11 @@ function tinyResidualArg(z: Node): boolean {
 
 /** Real exp and sqrt on decades −478..−20 keep the circuit that checks 109 and 266 already certify. */
 function keepRealMidCircuit(z: Node): boolean {
+  if (structurallyTiny(z, SERIES_REL - 1)) return false;
+  // A product with i (i·69·10^(−480)) has a bound a few decades loose, and its imaginary part
+  // cancels the real exp circuit at this size. Only a z not proven real leaves the circuit; the ball proves the tail.
+  const loose = modulusBoundExp(z);
+  if (loose && !loose.real && loose.hi <= SERIES_WIDE) return false;
   const im = rangeOf(z).im;
   if (im && (im.lo !== 0 || im.hi !== 0)) return false;
   return tinyScale(z, SERIES_REL) === null;
@@ -786,6 +804,7 @@ function tailLead(fn: ResidualFn, z: Node): Node {
     case "sqrtm1":
       return tHalfOf(z);
     case "sin3":
+    case "asinh3":
       return negMul(overInt(cube, "6"));
     case "sinh3":
     case "asin3":
@@ -803,7 +822,7 @@ function residualNode(fn: ResidualFn, z: Node): Node {
   return noteSeriesMeaning(markSeries(rawMul(freshOne(), tailLead(fn, z)), TAIL_NOTE), fn, z, undefined, true);
 }
 
-const ODD_TAIL: Partial<Record<"sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin", ResidualFn>> = {
+const ODD_TAIL: Partial<Record<"sin" | "sinh" | "tan" | "tanh" | "arctan" | "atanh" | "arcsin" | "asinh", ResidualFn>> = {
   sin: "sin3",
   sinh: "sinh3",
   tan: "tan3",
@@ -811,6 +830,7 @@ const ODD_TAIL: Partial<Record<"sin" | "sinh" | "tan" | "tanh" | "arctan" | "ata
   arctan: "atan3",
   atanh: "atanh3",
   arcsin: "asin3",
+  asinh: "asinh3",
 };
 
 function residualOf(node: Node): { fn: ResidualFn; z: Node } | null {
@@ -821,13 +841,13 @@ function residualOf(node: Node): { fn: ResidualFn; z: Node } | null {
   if (built?.sqrtArg && built.sqrtArg !== node) return { fn: "sqrtm1", z: built.sqrtArg };
   for (const m of seriesMeaningsOf(node)) {
     if (m.exclusive) continue;
-    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "arctan" || m.fn === "atanh" || m.fn === "arcsin" ? ODD_TAIL[m.fn] : undefined;
+    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "arctan" || m.fn === "atanh" || m.fn === "arcsin" || m.fn === "asinh" ? ODD_TAIL[m.fn] : undefined;
     if (fn && m.arg !== node) return { fn, z: m.arg };
   }
   // Complex tiny arguments never take the real series mark. The function note still
   // names f and z, so tanh(i·10^(−300)) − i·10^(−300) is the same tail.
   for (const m of meaningsOf(node)) {
-    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "atan" || m.fn === "atanh" || m.fn === "asin" ? ODD_TAIL[m.fn === "atan" ? "arctan" : m.fn === "asin" ? "arcsin" : m.fn] : undefined;
+    const fn = m.fn === "sin" || m.fn === "sinh" || m.fn === "tan" || m.fn === "tanh" || m.fn === "atan" || m.fn === "atanh" || m.fn === "asin" || m.fn === "asinh" ? ODD_TAIL[m.fn === "atan" ? "arctan" : m.fn === "asin" ? "arcsin" : m.fn] : undefined;
     if (fn && m.arg !== node) return { fn, z: m.arg };
   }
   return null;
@@ -843,7 +863,7 @@ function exactZeroArg(z: Node): boolean {
 }
 
 function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
-  if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined) return false;
+  if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined && !structurallyTiny(hit.z, SERIES_WIDE)) return false;
   if (!tinyResidualArg(hit.z)) return false;
   if ((hit.fn === "expm1" || hit.fn === "sqrtm1") && keepRealMidCircuit(hit.z)) return false;
   return true;
@@ -888,7 +908,8 @@ function cancelledExclusiveLead(node: Node, lead: Node): boolean {
       fn !== "tanh3" &&
       fn !== "atan3" &&
       fn !== "atanh3" &&
-      fn !== "asin3"
+      fn !== "asin3" &&
+      fn !== "asinh3"
     ) {
       continue;
     }
@@ -1104,6 +1125,12 @@ function tSubBuild(a: Node, b: Node, residual: boolean): Node {
 }
 
 export function tNeg(b: Node): Node {
+  const out = tNegCore(b);
+  if (out !== b) carryModulusNeg(out, b);
+  return out;
+}
+
+function tNegCore(b: Node): Node {
   if (imagAxisZeros.has(b)) return imagAxisZero(complexImagSign(b) !== -1);
   if (unsignedZeros.has(b)) return b;
   const dir = directionOf(b);
@@ -1687,8 +1714,10 @@ function imagSide(t: Node): ImagSide {
   const kv = knownValue(t);
   const lo = kv ? kv.im : rangeOf(t).im?.lo;
   const hi = kv ? kv.im : rangeOf(t).im?.hi;
-  if (lo === undefined || hi === undefined) return { side: "unknown", sign: 0 };
-  const side = lo > 1 || hi < -1 ? "past" : lo >= -1 && hi <= 1 ? "inside" : "unknown";
+  // A product or quotient whose float underflowed (i·10^(−479)) has no range, but |t| < 10^(−1) puts it inside.
+  const tiny = structurallyTiny(t, -1);
+  if (lo === undefined || hi === undefined) return { side: tiny ? "inside" : "unknown", sign: 0 };
+  const side = lo > 1 || hi < -1 ? "past" : lo >= -1 && hi <= 1 ? "inside" : tiny ? "inside" : "unknown";
   return { side, sign: lo > 0 ? 1 : hi < 0 ? -1 : 0 };
 }
 
@@ -1725,6 +1754,8 @@ export function noteAxisReal(t: Node, sign: -1 | 1): Node {
  */
 export function ownCopy(t: Node): Node {
   const fresh = rawMul(freshOne(), t);
+  // The copy is t, so it has t's structural bound (a copy of i·10^(−479) is still tiny).
+  if (modulusBoundExp(t) !== null) carryModulusNeg(fresh, t);
   const kv = knownValue(t);
   if (kv) tagExact(fresh, kv);
   else {
@@ -3501,9 +3532,14 @@ export function tSigmoid(t: Node): Node {
  * same t, would build; wire.ts keeps it apart in the worker.
  */
 function smallHyperbolic(t: Node, fn: "sinh" | "atanh", mag: number): Node {
-  const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : tinyTailExp(t);
+  // A product or quotient whose float underflowed (i·10^(−479), 1/10^1200) has no float and no decade,
+  // so its structural bound |t| < 10^hi gives the dropped tail, under |t|³ (lowering.ts modulusBoundExp).
+  const bound = modulusBoundExp(t);
+  const scale = tinyScale(t, -7);
+  const err = mag > 0 ? Math.ceil(3 * Math.log10(mag)) : (tinyTailExp(t) ?? (bound ? 3 * bound.hi : scale !== null ? 3 * scale + 3 : null));
   const out = noteSeriesMeaning(markSeries(rawMul(freshOne(), t), SMALL_NOTE), fn, t);
   if (err !== null) markSeriesError(out, err);
+  if (decadeOf(t) === undefined && isLostTiny(t)) noteLostTiny(out);
   return noteFn(out, fn, t);
 }
 
@@ -3524,7 +3560,7 @@ export function tSinh(t: Node): Node {
   // The dropped cubic is not exact, so the node is marked as a series shortcut with its cubic error
   // scale: any cancellation exposing the dropped z³/6 term is refused rather than certified.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) return smallHyperbolic(t, "sinh", mag);
+  if (mag < 1e-6 || structurallyTiny(t, -7) || tinyScale(t, -7) !== null) return smallHyperbolic(t, "sinh", mag);
   // exp(t)/2 · (1 − exp(−2t)). Subtracting the real 1 keeps exp(t) out of the exponent.
   const em2 = tExp(tNeg(tAdd(t, t)));
   return noteFn(tHalfOf(tMul(tExp(t), tSub(ONE, em2))), "sinh", t);
@@ -3618,19 +3654,23 @@ export function builtHugeAngle(): boolean {
  */
 function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asinh"): Node | null {
   const scale = tinyScale(t, SERIES_ODD);
-  if (scale === null) return null;
+  // A quotient or product whose float underflowed (1/10^1200, 3·10^(−1000)/7) has no decade.
+  // Its structural bound |x| < 10^hi gives the same dropped tail, under |x|³.
+  const bound = scale === null ? modulusBoundExp(t) : null;
+  if (scale === null && (!bound || bound.hi > SERIES_ODD)) return null;
   // A fresh 1·t, not t itself: sub(f(t), t) can see two nodes. The dropped tail is under
   // |x|³ < 10^(3d+3). The bound stays on this node, so a fold that removes it keeps the error.
-  const err = 3 * scale + 3;
+  const err = scale !== null ? 3 * scale + 3 : 3 * (bound as { hi: number }).hi;
   const out = markSeries(rawMul(freshOne(), t), LEAD_NOTE);
   markSeriesError(out, err);
   // The fresh product is t, so it keeps t's decade. (tan(atan(10^(−400))))^0 is 1
   // because that decade says the base is finite; the product alone has no float.
   const decade = decadeOf(t);
   if (decade !== undefined) noteDecade(out, decade);
+  else if (isLostTiny(t)) noteLostTiny(out);
   // Not t's exact decimal. f(t) is t only up to the dropped tail, and stamping
   // that decimal made derive treat sin(10^(−400)) and tan(10^(−400)) as the same point.
-  if (fn !== "asinh") noteSeriesMeaning(out, fn, t);
+  noteSeriesMeaning(out, fn, t);
   return noteFn(out, fn === "arctan" ? "atan" : fn, t);
 }
 
@@ -4447,7 +4487,7 @@ export function tArtanh(t: Node): Node {
   const known = tightValue(t);
   // artanh z = z + z³/3: the dropped cubic is not exact, as in tSinh.
   const mag = known ? Math.hypot(known.re, known.im) : Number.NaN;
-  if (mag < 1e-6) return smallHyperbolic(t, "atanh", mag);
+  if (mag < 1e-6 || structurallyTiny(t, -7) || tinyScale(t, -7) !== null) return smallHyperbolic(t, "atanh", mag);
   return tArtanhClosed(t);
 }
 
