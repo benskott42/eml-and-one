@@ -135,10 +135,10 @@ const checkModule: CheckModule = {
       "((0)-(i))/(ln(0))",
       "(acosh((pi/2))/(1+i))/atan((i))",
       "((i)+(3*pi/2))/((0)+(-inf))",
-    ]) want(`literal ${src}`, literal(src), "−0");
-    want("literal (1+i)/atan(i)", literal("(1+i)/atan(i)"), "0 − 0i");
+    ]) want(`literal ${src}`, literal(src), src.startsWith("(acosh((pi/2))/(1+i))/atan") ? ["−0", R] : "−0");
+    want("literal (1+i)/atan(i)", literal("(1+i)/atan(i)"), ["0 − 0i", R]);
     want("keys (0-i)/ln(0)", keyed(() => div(binary("sub", push("0"), push("i")), unary("ln", push("0")))), "−0");
-    want("keys (acosh(pi/2)/(1+i))/atan(i)", keyed(() => div(div(unary("arcosh", div(push("pi"), push("2"))), binary("add", push("1"), push("i"))), unary("arctan", push("i")))), "−0");
+    want("keys (acosh(pi/2)/(1+i))/atan(i)", keyed(() => div(div(unary("arcosh", div(push("pi"), push("2"))), binary("add", push("1"), push("i"))), unary("arctan", push("i")))), ["−0", R]);
     // A complex number with both parts nonzero over a real infinity is part by part (G.5.1).
     want("literal (1+i)/(-inf)", literal("(1+i)/(-inf)"), "−0");
     want("literal (1+i)/(inf)", literal("(1+i)/(inf)"), "0");
