@@ -937,6 +937,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   // Annex G's complex quotient (0/ln(i − i) is +0 − 0i), which the typed expression refuses and a row does not carry.
   const denominatorRow = name === "div" ? (args[1] as Node) : name === "inv" ? (args[0] as Node) : undefined;
   if (denominatorRow && !isUnverified(denominatorRow) && (lnOfComplexZeroRows.has(denominatorRow) || complexInfiniteRows.has(denominatorRow))) return refusedForSign(refusedLeaf());
+  // A quotient by a row built on an infinity that is not itself a real or directed infinity (atan(−∞) = −π/2, tan(i∞) = +0 + i): the
+  // numerator's zero imaginary part or real sign meets a zero part the row does not carry (ln((2 + 0i)/atan(−∞)) has im −π), so the
+  // quotient's signed parts are not followed. The typed expression refuses these.
+  if ((name === "div" || name === "inv") && !isUnverified(out) && (args[args.length - 1] as Node) && !isUnverified(args[args.length - 1] as Node) && infiniteOrigin.has(args[args.length - 1] as Node) && realInfinitySign(args[args.length - 1] as Node) === null && infiniteLeaf(args[args.length - 1] as Node) === null && !mayBeInfinite(args[args.length - 1] as Node) && !(nodeTyped(args[args.length - 1] as Node).t === "R" && (name === "inv" || nodeTyped(args[0] as Node).t === "R"))) return refusedForSign(refusedLeaf());
   // exp of the ln of a −0 or a complex zero (−∞ + πi) is a zero with signed parts the row does not carry (exp(−∞ + πi) = −0 + 0i).
   if ((UNARY_ALIAS[name] ?? name) === "exp" && args.length === 1 && negativeLnRows.has(args[0] as Node)) return refusedForSign(refusedLeaf());
   // A reciprocal or quotient of a trig zero (1/sin(π)): its sign is not followed (holdsTrigZero).
@@ -1886,6 +1890,11 @@ function typedHere(ast: Ast, node: Node): Typed {
     // A number over a root of an infinity (+0 + ∞i) is a zero with both parts signed ((−10^52)/(0 + ∞i) is +0 − 0i): not followed.
     // (A finite one is the zero, an infinite one is ∞/∞: either way the signs are not worth a value.)
     if (r && rootOfInfinityAst(r)) infiniteTimesZeroPart = true;
+    // A number over an odd function of an imaginary infinity (tan(i∞) = +0 + i): its zero real part gives the quotient signed parts no type follows.
+    if (r && r.k === "call" && r.args.length === 1 && ["sin", "tan", "sinh", "tanh"].includes(UNARY_ALIAS[r.name] ?? r.name)) {
+      const argT = typedOf.get(r.args[0] as Ast);
+      if (argT && (argT.t === "I" || (argT.t === "C" && zeroSign(argT.re))) && astHoldsInfinity(r.args[0] as Ast)) infiniteTimesZeroPart = true;
+    }
     if (r && den && certifiedZeroSign(den) !== null && holdsTrigZero(r)) infiniteTimesZeroPart = true;
     const quotient = refineTyped(cancelledZeros(divTyped(a, b), ast, [a, b]), node);
     // A finite non-real number over any other infinity (a recorded direction, i·∞): a zero whose parts

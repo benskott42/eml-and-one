@@ -95,6 +95,11 @@ const checkModule: CheckModule = {
       "(ln(0*i))*((1/0)^6)",
       "exp((1)*(ln(-0)))",
       "(atanh(-i))*inf",
+      "ln((2+0*i)/atan(-inf))",
+      "sqrt((exp(800)+(0*i))/atan(-inf))",
+      "atan((exp(800)+exp(800))/tan(i*inf))",
+      "atan((exp(800)+(0*i))/tan(i*inf))",
+      "asinh((-exp(800)+(0*i))/tan(-i*inf))",
       "(atanh(-i))*((pi/2)*(inf))",
       "((10^(-400))-(1/0))*((1+0*i)*(exp(800)))",
     ];
@@ -133,10 +138,24 @@ const checkModule: CheckModule = {
     // a negation, square or difference after it must refuse as the typed expression does.
     const z = (): Entry => press2("mul", push("0"), push("i"));
     const imagZero = (): Entry => press2("sub", push("i"), push("i"));
-    const tanInf = (): Entry => press1("tan", press2("mul", push("i"), push("inf")));
     const atanInf = (): Entry => press1("arctan", push("inf"));
     const imagLn = (name: string, zero: () => Entry): Entry => press1(name, zero());
+    const tanInf = (): Entry => press1("tan", press2("mul", push("i"), push("inf")));
+    // A quotient by a row built on an infinity that is not a real infinity (atan(-inf), tan(i*inf)) has signed zero parts no row carries.
+    const withZeroIm = (num: () => Entry): Entry => press2("add", num(), z());
+    const atanNegInf = (): Entry => press1("arctan", push("-inf"));
     const infZero: Array<[string, () => Entry]> = [
+      ["ln((2+0*i)/atan(-inf))", () => press1("ln", press2("div", withZeroIm(() => push("2")), atanNegInf()))],
+      ["sqrt((2+0*i)/atan(-inf))", () => press1("sqrt", press2("div", withZeroIm(() => push("2")), atanNegInf()))],
+      ["ln((exp(800)+0*i)/atan(-inf))", () => press1("ln", press2("div", withZeroIm(() => press1("exp", push("800"))), atanNegInf()))],
+      ["sqrt((exp(800)+0*i)/atan(-inf))", () => press1("sqrt", press2("div", withZeroIm(() => press1("exp", push("800"))), atanNegInf()))],
+      ["ln((exp(-800)+0*i)/atan(-inf))", () => press1("ln", press2("div", withZeroIm(() => press1("exp", push("-800"))), atanNegInf()))],
+      ["ln((10^400+0*i)/atan(-inf))", () => press1("ln", press2("div", withZeroIm(() => push("10^400")), atanNegInf()))],
+      ["ln((2+0*i)/(-atan(inf)))", () => press1("ln", press2("div", withZeroIm(() => push("2")), press1("minus", press1("arctan", push("inf")))))],
+      ["ln((2+0*i)/atan(inf))", () => press1("ln", press2("div", withZeroIm(() => push("2")), press1("arctan", push("inf"))))],
+      ["atan((exp(800)+0*i)/tan(i*inf))", () => press1("arctan", press2("div", withZeroIm(() => press1("exp", push("800"))), tanInf()))],
+      ["atan((exp(800)+exp(800))/tan(i*inf))", () => press1("arctan", press2("div", press2("add", press1("exp", push("800")), press1("exp", push("800"))), tanInf()))],
+      ["asinh((-exp(800)+0*i)/tan(-i*inf))", () => press1("arsinh", press2("div", withZeroIm(() => press1("minus", press1("exp", push("800")))), press1("tan", press1("minus", press2("mul", push("i"), push("inf"))))))],
       ["0/ln(i-i)", () => press2("div", push("0"), imagLn("ln", imagZero))],
       ["0/ln(0*i)", () => press2("div", push("0"), imagLn("ln", z))],
       ["0/ln(i*0)", () => press2("div", push("0"), imagLn("ln", () => press2("mul", push("i"), push("0"))))],
