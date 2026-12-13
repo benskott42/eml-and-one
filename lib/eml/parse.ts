@@ -933,6 +933,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   };
   const builtOnInfinity = (x: Node): boolean => !isUnverified(x) && (mayBeInfinite(x) || infiniteRows.has(x) || infiniteOrigin.has(x) || infiniteLeaf(x) !== null);
   if (!isUnverified(out) && args.length === 2 && ((name === "mul" && (builtOnInfinity(args[0] as Node) && zeroPartRow(args[1] as Node) || builtOnInfinity(args[1] as Node) && zeroPartRow(args[0] as Node))) || (name === "div" && builtOnInfinity(args[0] as Node) && zeroPartRow(args[1] as Node)))) return refusedForSign(refusedLeaf());
+  // A quotient by the ln of a complex zero (−∞ ± 0i or −∞ ± πi): a finite number over it is a zero whose parts take their signs from
+  // Annex G's complex quotient (0/ln(i − i) is +0 − 0i), which the typed expression refuses and a row does not carry.
+  const denominatorRow = name === "div" ? (args[1] as Node) : name === "inv" ? (args[0] as Node) : undefined;
+  if (denominatorRow && !isUnverified(denominatorRow) && (lnOfComplexZeroRows.has(denominatorRow) || complexInfiniteRows.has(denominatorRow))) return refusedForSign(refusedLeaf());
   // exp of the ln of a −0 or a complex zero (−∞ + πi) is a zero with signed parts the row does not carry (exp(−∞ + πi) = −0 + 0i).
   if ((UNARY_ALIAS[name] ?? name) === "exp" && args.length === 1 && negativeLnRows.has(args[0] as Node)) return refusedForSign(refusedLeaf());
   // A reciprocal or quotient of a trig zero (1/sin(π)): its sign is not followed (holdsTrigZero).

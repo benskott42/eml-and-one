@@ -135,7 +135,14 @@ const checkModule: CheckModule = {
     const imagZero = (): Entry => press2("sub", push("i"), push("i"));
     const tanInf = (): Entry => press1("tan", press2("mul", push("i"), push("inf")));
     const atanInf = (): Entry => press1("arctan", push("inf"));
+    const imagLn = (name: string, zero: () => Entry): Entry => press1(name, zero());
     const infZero: Array<[string, () => Entry]> = [
+      ["0/ln(i-i)", () => press2("div", push("0"), imagLn("ln", imagZero))],
+      ["0/ln(0*i)", () => press2("div", push("0"), imagLn("ln", z))],
+      ["0/ln(i*0)", () => press2("div", push("0"), imagLn("ln", () => press2("mul", push("i"), push("0"))))],
+      ["0/(ln(i-i)*2)", () => press2("div", push("0"), press2("mul", imagLn("ln", imagZero), push("2")))],
+      ["-(0/ln(i-i))", () => press1("minus", press2("div", push("0"), imagLn("ln", imagZero)))],
+      ["1/ln(i-i)", () => press2("div", push("1"), imagLn("ln", imagZero))],
       ["exp(1*ln(-0))", () => press1("exp", press2("mul", push("1"), press1("ln", push("-0"))))],
       ["atanh(-i)*inf", () => press2("mul", press1("artanh", press1("minus", push("i"))), push("inf"))],
       ["ln(0*i)*(1/0)^6", () => press2("mul", press1("ln", z()), press2("pow", press2("div", push("1"), push("0")), push("6")))],
