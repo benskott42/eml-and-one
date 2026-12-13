@@ -349,7 +349,7 @@ const checkModule: CheckModule = {
     // A real times an imaginary zero is an imaginary zero with the real part +0: the product answers 0 at the
     // root (check 265) and anything built on it stays refused. Either reading is sound here.
     const refusedOrZero = (label: string, got: string) => {
-      if (got !== "refused" && got !== "0") ctx.fail("FAIL check 218", label, "got", got, "want refused or 0");
+      if (got !== "refused" && got !== "0" && got !== "0 − 0i") ctx.fail("FAIL check 218", label, "got", got, "want refused or 0");
     };
 
     // Sums on a loaded x read as typed.

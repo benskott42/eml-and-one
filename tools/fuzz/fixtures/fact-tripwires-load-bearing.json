@@ -49,7 +49,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 268
+        "strippedRows": 265
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -66,6 +66,22 @@
         "different": 0,
         "error": 0,
         "strippedRows": 2
+      },
+      "fixtures": [],
+      "class": "not-load-bearing"
+    },
+    {
+      "id": "built-cosh-arg",
+      "fact": "built cosh arg",
+      "counts": {
+        "same": 300,
+        "weaker": 0,
+        "refined": 0,
+        "refused": 0,
+        "uncertified": 89,
+        "different": 0,
+        "error": 0,
+        "strippedRows": 1
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -97,7 +113,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 204
+        "strippedRows": 203
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -113,10 +129,10 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 0
+        "strippedRows": 5
       },
       "fixtures": [],
-      "class": "not-exercised"
+      "class": "not-load-bearing"
     },
     {
       "id": "built-one-plus",
@@ -129,7 +145,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 333
+        "strippedRows": 334
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -145,7 +161,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 54
+        "strippedRows": 53
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -193,7 +209,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 66
+        "strippedRows": 59
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -225,7 +241,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 66
+        "strippedRows": 59
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -241,10 +257,10 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 0
+        "strippedRows": 1
       },
       "fixtures": [],
-      "class": "not-exercised"
+      "class": "not-load-bearing"
     },
     {
       "id": "proven-real",
@@ -273,7 +289,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 61
+        "strippedRows": 62
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -385,7 +401,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 116
+        "strippedRows": 117
       },
       "fixtures": [],
       "class": "not-load-bearing"
@@ -433,7 +449,7 @@
         "uncertified": 89,
         "different": 0,
         "error": 0,
-        "strippedRows": 183
+        "strippedRows": 182
       },
       "fixtures": [],
       "class": "not-load-bearing"

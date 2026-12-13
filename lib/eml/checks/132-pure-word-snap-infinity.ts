@@ -267,7 +267,7 @@ const checkModule: CheckModule = {
       }
     }
     const unopened = probeWords("unopened-inf.txt");
-    if (unopened.length !== 7) ctx.fail("FAIL unopened size", unopened.length);
+    if (unopened.length !== 5) ctx.fail("FAIL unopened size", unopened.length);
     for (const source of unopened) {
       const { app, wire } = bothExpr(source);
       for (const [name, report] of [

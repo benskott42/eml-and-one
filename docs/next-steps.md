@@ -17,4 +17,4 @@ Every engineering item in [architecture-plan.md](architecture-plan.md) is done:
 
 ## Mathematical / Search Open Problems (No Code Fix Expected)
 - **`−2` without `ln 0` at K 27:** Only two K 25 programs remain (`exp(exp(exp(T4/z)))` and `exp(exp(T5/z))`). As documented in [minimality.md](minimality.md), numerical enclosure requires ~10^1656519–10^1656521 bits and standard unconditional transcendence theorems do not apply; both are excluded conditionally under Schanuel's conjecture. Settling this unconditionally requires a new transcendence result.
-- **Shorter records past K 41:** `−iπ` (K 45 / K 47 without `ln 0`), `4` (K 39), `2/3` (K 39), `−1/3` (K 41), `−3` (K 35), `1/3` (K 35 / K 37), and scaled subtraction/addition (K 565 / K 655) remain shortest known, not proved minimal.
+- **Shorter records past K 41:** `−iπ` (K 45 / K 47 without `ln 0`), `4` (K 39), `2/3` (K 39), `−1/3` (K 41), `−3` (K 35), `1/3` (K 35 / K 37), and scaled subtraction/addition (K 249 / K 263) remain shortest known, not proved minimal.

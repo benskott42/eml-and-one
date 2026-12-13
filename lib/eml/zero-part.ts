@@ -9,8 +9,10 @@
  * The statements used are about what the circuit stands for: an exact point the walk
  * already holds, a Lean-proved operation word (ball-engine.ts OP_WORDS), a built sum or
  * difference, exp of a node, and a library meaning f(arg) with the identity of f on the
- * real or imaginary axis. A rule that needs a sign or a size reads it from a ball that
- * keeps away from the boundary.
+ * real or imaginary axis. A quotient part that is a rational multiple of a non-rational
+ * modulus is that rational when the divisor's ball excludes 0, which is what makes
+ * 2/(e^{iθ}+1) have real part 1. A rule that needs a sign or a size reads it from a ball
+ * that keeps away from the boundary.
  *
  * The answer never changes a ball, so no gate reads a zero from here.
  */
@@ -76,6 +78,29 @@ function value(p: Poly | null): Rat | null {
   if (!p || p.size > 1) return null;
   if (p.size === 0) return { n: B0, d: B1 };
   return p.get("") ?? null;
+}
+
+/**
+ * The rational c with p − c·m reducing to the empty polynomial, or null.
+ * c is p[μ] / m[μ] for one monomial μ of m. m is already non-rational.
+ * Multiplication and addition apply the sin² reduction.
+ */
+function rationalMultiple(p: Poly, m: Poly): Rat | null {
+  if (m.size === 0 || value(m)) return null;
+  let mu = "";
+  let mc: Rat | null = null;
+  for (const [mon, coeff] of m) {
+    mu = mon;
+    mc = coeff;
+    break;
+  }
+  if (!mc || mc.n === B0) return null;
+  const pc = p.get(mu);
+  if (!pc) return null;
+  const c = rat(pc.n * mc.d, pc.d * mc.n);
+  if (!c) return null;
+  const diff = add(p, neg(mul(constant(c), m)));
+  return diff && isZero(diff) ? c : null;
 }
 
 function add(a: Poly | null, b: Poly | null): Poly | null {
@@ -159,13 +184,28 @@ class Atoms {
     const negated = (p.get(keys[0] as string) as Rat).n < B0;
     return { text: keys.map((m) => `${m}:${negated ? -(p.get(m) as Rat).n : (p.get(m) as Rat).n}/${(p.get(m) as Rat).d}`).join(";"), negated };
   }
-  /** x / y for a finite quotient: a part of x·conj(y) that is 0 stays 0 over |y|². */
-  quotient(x: Known, y: Known): Known {
+  /**
+   * x / y for a finite quotient: a part of x·conj(y) that is 0 stays 0 over |y|².
+   * A non-rational modulus that divides a part exactly, p = c·|y|² with c rational,
+   * is that constant. The identity needs y ≠ 0, so it is used only when `divisor`'s
+   * ball excludes 0 (one part's sign is settled). A finite ball that still contains 0
+   * keeps the opaque reciprocal.
+   */
+  quotient(x: Known, y: Known, divisor?: NodeBound | null): Known {
     const num = product(x, { re: y.re, im: neg(y.im) });
     const m = add(mul(y.re, y.re), mul(y.im, y.im));
     const r = value(m);
     const inverse = !m || m.size === 0 ? null : r ? constant({ n: r.d, d: r.n }) : this.atom(`inv ${this.canon(m).text}`);
-    const over = (p: Poly | null): Poly | null => (isZero(p) ? ZERO : mul(p, inverse));
+    const excludesZero = !!divisor && (divisor.re.sign !== 0 || divisor.im.sign !== 0);
+    const over = (p: Poly | null): Poly | null => {
+      if (isZero(p)) return ZERO;
+      if (!p || !m || m.size === 0) return null;
+      if (!r && excludesZero) {
+        const scale = rationalMultiple(p, m);
+        if (scale) return constant(scale);
+      }
+      return mul(p, inverse);
+    };
     return { re: over(num.re), im: over(num.im) };
   }
   /** e^(a + bi) = e^a·cos b + i·e^a·sin b, with cos even and sin odd. */
@@ -194,7 +234,7 @@ class Atoms {
           if (k & B1) out = product(out, base);
           if (k > B1) base = product(base, base);
         }
-        const got = e.n < B0 ? this.quotient(real(ONE), out) : out;
+        const got = e.n < B0 ? this.quotient(real(ONE), out, bx) : out;
         if (got.re || got.im) return got;
       }
       if (isZero(x.im)) return real(null);
@@ -303,7 +343,7 @@ export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, source
           got = product(x, y);
           break;
         case "div":
-          got = atoms.quotient(x, y);
+          got = atoms.quotient(x, y, second !== undefined ? bound(second) : null);
           break;
         case "neg":
           got = { re: neg(x.re), im: neg(x.im) };
@@ -318,7 +358,7 @@ export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, source
           got = product(x, real(constant({ n: B1, d: B2 })));
           break;
         case "inv":
-          got = atoms.quotient(real(ONE), x);
+          got = atoms.quotient(real(ONE), x, bx);
           break;
         case "pow":
           got = atoms.power(x, bx, y);
@@ -353,4 +393,42 @@ export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, source
     return out;
   };
   return walk(root, 0);
+}
+
+const signPart = (sign: -1 | 0 | 1): PartBound => ({
+  exact: null,
+  sign,
+  mayBeZero: sign === 0,
+  leOne: false,
+  ltOne: false,
+  gtOne: false,
+});
+
+/**
+ * Direct reading of Atoms.quotient for check 272.
+ * `plain`: 2/(1+e^{iθ}) has real part 1 when the divisor ball excludes 0.
+ * `scaled`: 2/(1+e^{iθ}·e^ε) does not, the extra exp atom stays in the modulus.
+ * `contained`: the same unit-circle quotient with a ball that contains 0 does not cancel.
+ */
+export function quotientRealPartOne(): { plain: boolean; scaled: boolean; contained: boolean } {
+  pythagoras = new Map();
+  const atoms = new Atoms();
+  const theta = atoms.atom("theta");
+  const unit = atoms.exp({ re: ZERO, im: theta });
+  const two = real(constant({ n: B2, d: B1 }));
+  const y = { re: add(ONE, unit.re), im: unit.im };
+  const offZero = { re: signPart(1), im: signPart(0) };
+  const plainQ = atoms.quotient(two, y, offZero);
+  const eps = atoms.atom("eps");
+  const mag = atoms.exp({ re: eps, im: ZERO });
+  const grown = product(real(mag.re), unit);
+  const yScaled = { re: add(ONE, grown.re), im: grown.im };
+  const scaledQ = atoms.quotient(two, yScaled, offZero);
+  const containedQ = atoms.quotient(two, y, { re: signPart(0), im: signPart(0) });
+  const one = (p: Poly | null) => {
+    const v = value(p);
+    return !!v && v.n === B1 && v.d === B1;
+  };
+  pythagoras = new Map();
+  return { plain: one(plainQ.re), scaled: one(scaledQ.re), contained: one(containedQ.re) };
 }

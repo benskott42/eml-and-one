@@ -2,23 +2,22 @@
   The calculator's own `x − y` circuit, proved correct.
 
   For general operands the compiler lowers `x − y` (`lib/eml/lowering.ts`:
-  `buildSub` → `scaledRot`) to a 565-token circuit,
+  `buildSub` → `scaledRot`) to a 249-token circuit,
 
-    k · rotSub(x/k, y/k),   k = √(y²) − (−1),   rotSub(a, b) = (c·(a − b) − c·(b − b)) / c,
+    k · raw(x/k, y/k),   k = √(y²) − ln B,   B = 111E11EEE ∈ (0, 1),
 
-  with the rotation constant `c = iπ` (the K 21 word `111111E1EEEE11E1E1EEE`), each
-  inner `−` the raw subtraction word, and the `subOfExp` shortcut `eml(H, exp v)`
-  wherever the left operand is a word `exp H`. Its `mul`, `div`, `sqrt`, `sqr`, `sub`
-  and `−1` words are token for token `dirEmlMul`, `dirEmlDiv`, `dirEmlSqrt`,
-  `dirEmlSqr`, `dirRawSub` and `dirCNegOne`.
+  with `s = √(y²)` (`Re s ≥ 0`, `|s| = |y|`) and `k = s − ln B`. Then `|k| > |y|`,
+  so `|y/k| < 1` and `Im(y/k) ∈ (−1, 1)`. `κ(y/k) = 0`, and the raw subtraction
+  `eml(ln(x/k), exp(y/k))` is `x/k − y/k` with no rotation. The inner `−` is the
+  `subOfExp` shortcut `eml(H, exp v)`. `mul`, `div`, `sqrt` and `sqr` are token for
+  token `dirEmlMul`, `dirEmlDiv`, `dirEmlSqrt` and `dirEmlSqr`.
 
   * `appSubToks_eval`: the token list evaluates (by unfolding alone) to `appSub x y`.
-  * `shortSub_eq`: the shortcut is the raw subtraction whenever `exp H` is finite. It is
-    not true for every `EmlDir` value (an infinity at an arbitrary angle does not come
-    back from `exp ∘ ln`), but all four uses in this circuit have `exp H` finite.
-  * `dirCIpi_eq`: the K 21 word is `iπ` in `EmlDir`.
+  * `shortSub_eq`: the shortcut is the raw subtraction whenever `exp H` is finite.
+  * `dirCIpi_eq`: the K 21 word is `iπ` in `EmlDir`. The unscaled in-strip rotation
+    still uses it; this scaled circuit does not.
   * `appSub_correct`: for all `a b : ℂ`, `b = 0` included, the circuit evaluates to
-    `a − b` in `EmlDir` (directed infinities and signed zero).
+    `a − b` in `EmlDir` (directed infinities and signed zero, operands `.finite`).
   * `Tok.subst` and `evalTok_subst`: replacing the `x` and `y` slots of a word by
     sub-words evaluates as that word on the sub-words' results. The trigonometric
     words are built this way, rather than by unfolding a token list with `rfl`.
@@ -139,65 +138,31 @@ theorem evalTok_subst {α : Type} (one x y : α) (op : α → α → α) (X Y T 
           simp only [Tok.subst, evalTok]
           exact ih (op a b :: st2)
 
-/-- What the calculator compiles `x − y` to: 565 tokens, `1`, `x`, `y` and `E` (gate),
-    `APP_SUB_WORD` in `lib/eml/export.ts`. The bridge checks this list against the compiler.
-    1111111111111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEE
-    E1EE111111111E1EEEE11E1E1EEEEE1EE11111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1
-    EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1xE1EE1111111
-    11111EEE1EE11EE1EEEE1EE1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1
-    EE1E1EEE1EE1111111111E1EEEE11E1E1EEEEE1EE111111111111EEE1EE11EE1EEEE1EE1111111yE
-    E1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE111111111111EEE1EE11EE1EEEE1EE
-    1111111yEE1EEyE1EE1EE1EEE1EE1E11111E1EEEE11EE1EEEE1EE1yE1EE1E1EEE1EE1E1EEE1EE1EE
-    1EE1E -/
+/-- What the calculator compiles `x − y` to: 249 tokens, `1`, `x`, `y` and `E` (gate),
+    `APP_SUB_WORD` in `lib/eml/export.ts`. The bridge checks this list against the compiler. -/
 def appSubToks : List Tok :=
-  [.one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
+  [
+    .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
     .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .gate, .gate, .one,
     .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one,
     .one, .one, .y, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate,
     .gate, .one, .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .gate, .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate,
-    .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .one, .one, .one, .one, .one, .one, .one, .gate, .one, .gate,
-    .gate, .gate, .gate, .one, .one, .gate, .one, .gate, .one, .gate, .gate, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one, .one,
-    .gate, .one, .gate, .one, .gate, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
-    .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .gate, .gate, .one, .gate,
-    .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one,
-    .one, .y, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate, .gate,
-    .one, .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .gate,
-    .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one,
-    .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .x, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .one, .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate, .gate,
-    .y, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .gate,
-    .one, .gate, .gate, .one, .gate, .one, .one, .one, .one, .one, .gate, .one,
-    .gate, .gate, .gate, .gate, .one, .one, .gate, .gate, .one, .gate, .gate, .gate,
-    .gate, .one, .gate, .gate, .one, .y, .gate, .one, .gate, .gate, .one, .gate,
-    .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate, .one,
-    .one, .gate, .one, .gate, .one, .gate, .gate, .gate, .gate, .gate, .one, .gate,
+    .gate, .one, .one, .one, .gate, .one, .one, .gate, .gate, .gate, .gate, .gate,
+    .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one, .one, .one,
+    .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one,
+    .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one,
+    .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate, .gate, .y,
+    .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .gate, .one,
+    .gate, .gate, .one, .gate, .one, .one, .one, .gate, .one, .one, .gate, .gate,
+    .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .x, .gate, .one, .gate,
     .gate, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one, .one,
     .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .gate, .gate, .one,
     .gate, .gate, .gate, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one,
     .one, .one, .y, .gate, .gate, .one, .gate, .gate, .y, .gate, .one, .gate,
     .gate, .one, .gate, .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one,
-    .gate, .one, .one, .one, .one, .one, .gate, .one, .gate, .gate, .gate, .gate,
-    .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .y, .gate, .one, .gate, .gate, .one, .one, .one, .one, .one, .one,
-    .one, .one, .one, .one, .one, .one, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .gate, .gate, .one, .gate, .gate, .gate, .gate, .one, .gate, .gate,
-    .one, .one, .one, .one, .one, .one, .one, .y, .gate, .gate, .one, .gate,
-    .gate, .y, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate,
-    .gate, .one, .gate, .gate, .one, .gate, .one, .one, .one, .one, .one, .gate,
-    .one, .gate, .gate, .gate, .gate, .one, .one, .gate, .gate, .one, .gate, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .y, .gate, .one, .gate, .gate, .one,
-    .gate, .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .gate, .one, .gate,
-    .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .one, .gate, .gate, .one,
-    .gate]
+    .gate, .one, .one, .one, .gate, .one, .one, .gate, .gate, .gate, .gate, .gate,
+    .gate, .one, .gate, .gate, .one, .y, .gate, .one, .gate, .gate, .one, .gate,
+    .one, .gate, .gate, .gate, .one, .gate, .gate, .one, .gate]
 
 
 /-! ### The circuit, piece by piece -/
@@ -225,20 +190,112 @@ noncomputable def dirCIpi : EmlDir :=
       (dirEml (.finite 1) (dirEml (dirEml (.finite 1) (.finite 1)) (.finite 1)))))
       (dirEml (dirEml (dirEml (.finite 1) (.finite 1)) (.finite 1)) (.finite 1)))
 
-/-- The compiled scaled rotation `x − yb`, in the order `lowering.ts` builds it, with the
-    scale `k = √(yk²) − (−1)` taken from `yk` (`scaledRot`'s `kFrom`). The compiler's
-    `x − y` is `appSubGen x y y`, and its `x + y` is `appSubGen x y ((−1)·y)`. -/
-noncomputable def appSubGen (x yk yb : EmlDir) : EmlDir :=
-  let k := shortSub (sqrtBody (dirEmlSqr yk)) dirCNegOne
-  let b1 := dirEmlDiv yb k
-  dirEmlMul k
-    (dirEmlDiv
-      (shortSub (mulBody dirCIpi (shortSub (divBody x k) b1))
-        (dirEmlMul dirCIpi (shortSub (divBody yb k) b1)))
-      dirCIpi)
+/-- `B = 111E11EEE = e − ln(e^e − 1) ∈ (0, 1)`. No `ln 0`. -/
+noncomputable def dirCBias : EmlDir :=
+  dirEml (.finite 1)
+    (dirEml (dirEml (.finite 1) (.finite 1)) (dirEml (.finite 1) (.finite 1)))
 
-/-- The compiled `x − y`. -/
-noncomputable def appSub (x y : EmlDir) : EmlDir := appSubGen x y y
+/-- The real value of `B`. -/
+noncomputable def biasReal : ℝ :=
+  Real.exp 1 - Real.log (Real.exp (Real.exp 1) - 1)
+
+/-- `e^e − 1 > 0`, so `B` is defined. -/
+theorem exp_exp_sub_one_pos : (0 : ℝ) < Real.exp (Real.exp 1) - 1 := by
+  have h : (1 : ℝ) < Real.exp (Real.exp 1) := by
+    calc (1 : ℝ) = Real.exp 0 := Real.exp_zero.symm
+      _ < Real.exp (Real.exp 1) := (Real.exp_lt_exp).2 (Real.exp_pos 1)
+  linarith [h]
+
+theorem biasReal_pos : 0 < biasReal := by
+  unfold biasReal
+  have hlt : Real.exp (Real.exp 1) - 1 < Real.exp (Real.exp 1) := by linarith
+  have hlog := Real.log_lt_log exp_exp_sub_one_pos hlt
+  rw [Real.log_exp (Real.exp 1)] at hlog
+  linarith [hlog]
+
+theorem biasReal_lt_one : biasReal < 1 := by
+  unfold biasReal
+  have he : (1 : ℝ) < Real.exp 1 - 1 := by linarith [Real.exp_one_gt_d9]
+  have hexp : (1 : ℝ) < Real.exp (Real.exp 1 - 1) := by
+    calc (1 : ℝ) = Real.exp 0 := Real.exp_zero.symm
+      _ < Real.exp (Real.exp 1 - 1) := (Real.exp_lt_exp).2 (by linarith [he])
+  have hmul : Real.exp (Real.exp 1 - 1) * Real.exp 1 = Real.exp (Real.exp 1) := by
+    rw [← Real.exp_add]
+    congr 1
+    ring
+  have hprod : (1 : ℝ) < Real.exp (Real.exp 1 - 1) * (Real.exp 1 - 1) := by
+    calc (1 : ℝ) < Real.exp (Real.exp 1 - 1) * 1 := by nlinarith [hexp]
+      _ < Real.exp (Real.exp 1 - 1) * (Real.exp 1 - 1) :=
+        mul_lt_mul_of_pos_left he (Real.exp_pos _)
+  have hdist : Real.exp (Real.exp 1 - 1) * (Real.exp 1 - 1)
+      = Real.exp (Real.exp 1) - Real.exp (Real.exp 1 - 1) := by
+    rw [mul_sub, hmul, mul_one]
+  have hstep : Real.exp (Real.exp 1 - 1) < Real.exp (Real.exp 1) - 1 := by
+    linarith [hprod, hdist]
+  have hlog : Real.exp 1 - 1 < Real.log (Real.exp (Real.exp 1) - 1) := by
+    have h := Real.log_lt_log (Real.exp_pos _) hstep
+    rwa [Real.log_exp (Real.exp 1 - 1)] at h
+  linarith [hlog]
+
+theorem log_bias_neg : Real.log biasReal < 0 := by
+  rw [← Real.log_one]
+  exact Real.log_lt_log biasReal_pos biasReal_lt_one
+
+theorem dirCBias_eq : dirCBias = .finite (biasReal : ℂ) := by
+  have he : dirEml (.finite 1) (.finite 1) = .finite (Complex.exp 1) := by
+    rw [dirEml_finite one_ne_zero]
+    congr 1
+    exact cE_eq_exp_one
+  have hpair : dirEml (.finite (Complex.exp 1)) (.finite (Complex.exp 1))
+      = .finite (Complex.exp (Complex.exp 1) - 1) := by
+    rw [dirEml_finite (Complex.exp_ne_zero _)]
+    congr 1
+    unfold eml
+    rw [lowerLog_exp_of_im_zero (by simp : (1 : ℂ).im = 0)]
+  unfold dirCBias
+  rw [he, hpair]
+  have hcast : Complex.exp (Complex.exp (1 : ℂ)) - 1
+      = ((Real.exp (Real.exp 1) - 1 : ℝ) : ℂ) := by
+    rw [← Complex.ofReal_one, ← Complex.ofReal_exp, ← Complex.ofReal_exp]
+    push_cast
+    ring
+  have hne : Complex.exp (Complex.exp (1 : ℂ)) - 1 ≠ 0 := by
+    rw [hcast]
+    exact Complex.ofReal_ne_zero.mpr (ne_of_gt exp_exp_sub_one_pos)
+  rw [dirEml_finite hne]
+  congr 1
+  unfold eml biasReal
+  rw [hcast, lowerLog_ofReal_pos exp_exp_sub_one_pos]
+  rw [← Complex.ofReal_one, ← Complex.ofReal_exp]
+  push_cast
+  ring
+
+/-- The minus word's `−∞`, `11111E1EEEE`. -/
+noncomputable def dirStripNegInf : EmlDir :=
+  dirEml (.finite 1) (dirEml (.finite 1) (dirEml (.finite 1)
+    (dirEml (dirEml (.finite 1) (.finite 1)) (.finite 1))))
+
+theorem dirStripNegInf_eq : dirStripNegInf = .negInf 0 := by
+  have he1_im : (Complex.exp (1 : ℂ)).im = 0 := by rw [Complex.exp_im]; simp
+  have h0 : dirEml (.finite 1) (dirEml (dirEml (.finite 1) (.finite 1)) (.finite 1))
+      = .finite 0 := by
+    rw [dirEml_finite one_ne_zero, dirEml_finite one_ne_zero,
+      dirEml_finite (by rw [eml, lowerLog_one, sub_zero]; exact Complex.exp_ne_zero _)]
+    congr 1
+    exact cZero_eq_zero
+  have hnegInf : dirEml (.finite 1) (dirEml (.finite 1) (.finite 0)) = .negInf 0 := by
+    simp [dirEml, dirExp, dirLowerLog, dirSub, he1_im]
+  unfold dirStripNegInf
+  rw [h0, hnegInf]
+
+/-- `k = √(y²) − ln B = s + c0`, with `c0 = −ln B > 0`. -/
+noncomputable def appScale (y : EmlDir) : EmlDir :=
+  dirEml (sqrtBody (dirEmlSqr y)) dirCBias
+
+/-- The compiled `x − y`: `k · raw(x/k, y/k)`. `|y/k| < 1`, so no rotation. -/
+noncomputable def appSub (x y : EmlDir) : EmlDir :=
+  let k := appScale y
+  dirEmlMul k (shortSub (divBody x k) (dirEmlDiv y k))
 
 set_option maxRecDepth 100000 in
 /-- The token list is that circuit, by unfolding alone. -/
@@ -299,72 +356,119 @@ theorem dirCIpi_eq : dirCIpi = .finite (Real.pi * Complex.I) := by
   rw [← Complex.ofReal_one, ← Complex.ofReal_exp]
   ring
 
-/-! ### The compiled `x − y` is `x − y` -/
+/-! ### `|z| < 1` sits in the strip, and the scale is strictly larger than `|y|` -/
 
-/-- The scale `√(yk²) − (−1)` is `s + 1` with `0 ≤ Re s` (`s = 0` at `yk = 0`, through `−0` and
-    directed infinities). -/
-theorem appScale_finite (bk : ℂ) : ∃ s : ℂ, 0 ≤ s.re ∧
-    shortSub (sqrtBody (dirEmlSqr (.finite bk))) dirCNegOne = .finite (s + 1) := by
-  obtain ⟨s, hs, hs_re⟩ : ∃ s : ℂ, dirEmlSqrt (dirEmlSqr (.finite bk)) = .finite s ∧ 0 ≤ s.re := by
-    by_cases hb : bk = 0
-    · subst hb
-      exact ⟨0, by unfold dirEmlSqr; rw [dirEmlMul_zero_zero, dirEmlSqrt_zero], le_refl _⟩
-    · refine ⟨(bk * bk) ^ ((1 : ℂ) / 2), ?_, re_cpow_half_nonneg (bk * bk)⟩
+theorem abs_cpow_half {w : ℂ} (hw : w ≠ 0) :
+    ‖w ^ ((1 : ℂ) / 2)‖ = Real.sqrt ‖w‖ := by
+  rw [Complex.cpow_def_of_ne_zero hw, Complex.norm_exp]
+  have hre : (Complex.log w * ((1 : ℂ) / 2)).re = Real.log ‖w‖ / 2 := by
+    simp [Complex.log_re, div_eq_mul_inv]
+  have hpos : 0 < ‖w‖ := norm_pos_iff.mpr hw
+  rw [hre, ← Real.log_sqrt (le_of_lt hpos), Real.exp_log (Real.sqrt_pos.mpr hpos)]
+
+theorem strip_of_abs_lt_one {z : ℂ} (h : ‖z‖ < 1) :
+    -Real.pi ≤ z.im ∧ z.im < Real.pi := by
+  have him : |z.im| < 1 := lt_of_le_of_lt (Complex.abs_im_le_norm z) h
+  rcases abs_lt.mp him with ⟨lo, hi⟩
+  constructor
+  · linarith [Real.pi_gt_three]
+  · linarith [Real.pi_gt_three]
+
+/-- `eml(−∞, exp v) = −v` while `v` is inside the strip (`κ(v) = 0`). -/
+theorem stripNeg_exp {v : ℂ} (h1 : -Real.pi ≤ v.im) (h2 : v.im < Real.pi) :
+    dirEml dirStripNegInf (dirEmlExp (.finite v)) = .finite (-v) := by
+  have hExp : dirExp (.negInf (0 : ℝ)) = .finite 0 := by
+    simp only [dirExp, if_neg (show ¬ Real.cos (0 : ℝ) < 0 by simp)]
+  have hlog : dirLowerLog (.finite (Complex.exp v)) = .finite (lowerLog (Complex.exp v)) := by
+    simp only [dirLowerLog, if_neg (Complex.exp_ne_zero v)]
+  unfold dirEml
+  rw [dirStripNegInf_eq, hExp, dirEmlExp_eq]
+  rw [show dirExp (.finite v) = .finite (Complex.exp v) from rfl, hlog]
+  simp only [dirSub]
+  rw [lowerLog_exp_eq_sub_unwind, lowerUnwind_of_strip h1 h2]
+  simp
+
+theorem appScale_of_sqrt {bk s : ℂ} (hs : dirEmlSqrt (dirEmlSqr (.finite bk)) = .finite s) :
+    appScale (.finite bk) = .finite (s - (Real.log biasReal : ℂ)) := by
+  have hexp : dirExp (sqrtBody (dirEmlSqr (.finite bk))) = .finite s := by
+    rw [← dirEmlExp_eq]
+    exact hs
+  unfold appScale dirEml
+  rw [hexp, dirCBias_eq]
+  have hbne : (biasReal : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (ne_of_gt biasReal_pos)
+  have hlog : dirLowerLog (.finite (biasReal : ℂ)) = .finite (Real.log biasReal : ℂ) := by
+    simp only [dirLowerLog, if_neg hbne, lowerLog_ofReal_pos biasReal_pos]
+  rw [hlog]
+  simp only [dirSub]
+
+/-- The scale `√(bk²) − ln B` is `s − ln B` with `0 ≤ Re s` and `|s| = |bk|`. -/
+theorem appScale_finite (bk : ℂ) : ∃ s : ℂ, 0 ≤ s.re ∧ ‖s‖ = ‖bk‖ ∧
+    appScale (.finite bk) = .finite (s - (Real.log biasReal : ℂ)) := by
+  by_cases hb : bk = 0
+  · subst hb
+    refine ⟨0, le_refl _, by simp, ?_⟩
+    apply appScale_of_sqrt
+    unfold dirEmlSqr
+    rw [dirEmlMul_zero_zero, dirEmlSqrt_zero]
+  · refine ⟨(bk * bk) ^ ((1 : ℂ) / 2), re_cpow_half_nonneg (bk * bk), ?_, ?_⟩
+    · rw [abs_cpow_half (mul_ne_zero hb hb), norm_mul]
+      rw [show ‖bk‖ * ‖bk‖ = ‖bk‖ ^ 2 by ring, Real.sqrt_sq (norm_nonneg bk)]
+    · apply appScale_of_sqrt
       unfold dirEmlSqr
       rw [dirEmlMul_eq_of_ne_zero hb hb, dirEmlSqrt_finite (mul_ne_zero hb hb)]
-  refine ⟨s, hs_re, ?_⟩
-  have hH : dirExp (sqrtBody (dirEmlSqr (.finite bk))) = .finite s := by
-    rw [← dirEmlExp_eq]; exact hs
-  rw [shortSub_eq hH, dirEmlExp_eq, hH, dirCNegOne_eq_negOne, dirRawSub_eq,
-    lowerUnwind_of_im_zero (by simp)]
-  congr 1
-  push_cast
-  ring
 
-/-- With a finite scale source `bk` and finite operands, the compiled rotation is `a − b`. -/
-theorem appSubGen_finite (a bk b : ℂ) :
-    appSubGen (.finite a) (.finite bk) (.finite b) = .finite (a - b) := by
-  set c : ℂ := Real.pi * Complex.I with hc
-  have hc_re : c.re = 0 := by simp [c]
-  have hc_ne : c ≠ 0 := by simp [c, Real.pi_ne_zero, Complex.I_ne_zero]
-  obtain ⟨s, hs_re, hk⟩ := appScale_finite bk
-  have hk_re : 0 ≤ (s + 1).re := by simp only [Complex.add_re, Complex.one_re]; linarith
-  have hk_ne : s + 1 ≠ 0 := by
+/-- With a finite scale, `k · raw(a/k, b/k) = a − b`. -/
+theorem appSub_finite (a b : ℂ) : appSub (.finite a) (.finite b) = .finite (a - b) := by
+  obtain ⟨s, hs_re, hs_abs, hk0⟩ := appScale_finite b
+  set c : ℝ := -Real.log biasReal
+  have hc : 0 < c := by
+    unfold c
+    linarith [log_bias_neg]
+  set κ : ℂ := s + (c : ℂ)
+  have hk_eq : s - (Real.log biasReal : ℂ) = κ := by
+    simp only [κ, c]
+    push_cast
+    ring
+  have hk : appScale (.finite b) = .finite κ := by rw [hk0, hk_eq]
+  have hk_re : 0 < κ.re := by
+    simp only [κ, Complex.add_re, Complex.ofReal_re]
+    linarith
+  have hk_ne : κ ≠ 0 := by
     intro h
     have := congrArg Complex.re h
-    simp only [Complex.add_re, Complex.one_re, Complex.zero_re] at this
+    simp only [Complex.zero_re] at this
     linarith
-  unfold appSubGen
+  have hns : Complex.normSq κ = Complex.normSq s + 2 * c * s.re + c ^ 2 := by
+    simp only [κ, Complex.normSq_apply, Complex.add_re, Complex.add_im,
+      Complex.ofReal_re, Complex.ofReal_im]
+    ring
+  have hs_ns : Complex.normSq s = Complex.normSq b := by
+    rw [Complex.normSq_eq_norm_sq, Complex.normSq_eq_norm_sq, hs_abs]
+  have hlt : Complex.normSq b < Complex.normSq κ := by
+    rw [hns, hs_ns]
+    have hpos : 0 < 2 * c * s.re + c ^ 2 := by nlinarith [hs_re, hc]
+    linarith
+  have hnorm : ‖b / κ‖ < 1 := by
+    have hsq : ‖b‖ ^ 2 < ‖κ‖ ^ 2 := by
+      simpa [Complex.normSq_eq_norm_sq, pow_two] using hlt
+    have hbk : ‖b‖ < ‖κ‖ := (sq_lt_sq₀ (norm_nonneg b) (norm_nonneg κ)).mp hsq
+    rw [norm_div, div_lt_one (norm_pos_iff.mpr hk_ne)]
+    exact hbk
+  have hstrip := strip_of_abs_lt_one hnorm
+  unfold appSub
   dsimp only
-  rw [hk, dirCIpi_eq]
-  -- The two inner shortcuts: x/k and y/k are finite.
-  have hx : dirExp (divBody (.finite a) (.finite (s + 1))) = .finite (a / (s + 1)) := by
-    rw [← dirEmlExp_eq]; exact dirEmlDiv_eq a hk_ne hk_re
-  have hy : dirExp (divBody (.finite b) (.finite (s + 1))) = .finite (b / (s + 1)) := by
-    rw [← dirEmlExp_eq]; exact dirEmlDiv_eq b hk_ne hk_re
-  rw [shortSub_eq hx, shortSub_eq hy]
-  -- The outer shortcut: c · (x/k − y/k) is finite.
-  have hm : dirExp (mulBody (.finite c)
-      (dirRawSub (dirEmlExp (divBody (.finite a) (.finite (s + 1))))
-        (dirEmlDiv (.finite b) (.finite (s + 1))))) =
-      .finite (c * (a / (s + 1) - b / (s + 1) +
-        2 * Real.pi * Complex.I * (lowerUnwind (b / (s + 1)) : ℂ))) := by
+  rw [hk]
+  have hx : dirExp (divBody (.finite a) (.finite κ)) = .finite (a / κ) := by
     rw [← dirEmlExp_eq]
-    show dirEmlMul (.finite c) (dirRawSub (dirEmlDiv (.finite a) (.finite (s + 1)))
-      (dirEmlDiv (.finite b) (.finite (s + 1)))) = _
-    rw [dirEmlDiv_eq a hk_ne hk_re, dirEmlDiv_eq b hk_ne hk_re, dirRawSub_eq,
-      dirEmlMul_eq hc_ne (le_of_eq hc_re.symm)]
-  rw [shortSub_eq hm]
-  -- What is left is Lean's scaled rotated subtraction with this scale.
-  show dirEmlMul (.finite (s + 1)) (dirRotSub (.finite c) (dirEmlDiv (.finite a) (.finite (s + 1)))
-    (dirEmlDiv (.finite b) (.finite (s + 1)))) = _
-  rw [dirEmlDiv_eq a hk_ne hk_re, dirEmlDiv_eq b hk_ne hk_re, dirRotSub_eq_sub hc_re hc_ne,
-    dirEmlMul_eq hk_ne hk_re]
+    exact dirEmlDiv_eq a hk_ne (le_of_lt hk_re)
+  have hy : dirEmlDiv (.finite b) (.finite κ) = .finite (b / κ) :=
+    dirEmlDiv_eq b hk_ne (le_of_lt hk_re)
+  rw [shortSub_eq hx, dirEmlExp_eq, hx, hy, dirRawSub_eq,
+    lowerUnwind_of_strip hstrip.1 hstrip.2]
+  simp only [Int.cast_zero, mul_zero, add_zero]
+  rw [dirEmlMul_eq hk_ne (le_of_lt hk_re)]
   congr 1
   rw [mul_sub, mul_div_cancel₀ _ hk_ne, mul_div_cancel₀ _ hk_ne]
-
-theorem appSub_finite (a b : ℂ) : appSub (.finite a) (.finite b) = .finite (a - b) :=
-  appSubGen_finite a b b
 
 /-- **The calculator's `x − y` circuit computes `a − b`** for every `a b : ℂ`, in `EmlDir`. -/
 theorem appSub_correct (a b : ℂ) :

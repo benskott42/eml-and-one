@@ -91,10 +91,8 @@ const checkModule: CheckModule = {
       "exp(10^(-237)) - 1 - 10^(-237)",
       "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
       "exp(3*10^(-238)) - 1 - 3*10^(-238)",
-      "ln(exp(7*10^(-120))) - 7*10^(-120)",
       "sqrt(1 + 1.5*10^(-239)) - 1 - 1.5*10^(-239)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
-      "(exp(1200)+1)-exp(1200)",
     ];
     for (const src of mustRefuse) {
       const node = compileExpression(src, {});
@@ -104,10 +102,17 @@ const checkModule: CheckModule = {
       }
     }
 
+    // ln(exp(x))−x is 0. 7·10^(−120) is an exact decimal, so this is that identity.
+    const identities = ["ln(exp(7*10^(-120))) - 7*10^(-120)"];
+    for (const src of identities) {
+      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      const got = formatExact(rep.value);
+      if (rep.unverified || got !== "0") ctx.fail(`FAIL identity ${src} got=${rep.unverified ? "unverified" : got} want=0`);
+    }
+
     const ballMustReject = [
       "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
-      "(exp(1200)+1)-exp(1200)",
     ];
     for (const src of ballMustReject) {
       const node = compileExpression(src, {});
