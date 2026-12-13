@@ -6,11 +6,10 @@ export const MAX_NODES = 80_000;
 /**
  * Deadline for one ballExactReport. Hitting it is a refusal.
  * Seven near-cut rows (nc122, nc127, nc131, nc149, nc154, nc158, nc235)
- * finish in about 3s here and just under 30s on a fast GitHub runner.
- * 30s refused them on a runner about 1.7× slower. 60s still refused six of
- * them when the fact-tripwire job ran about 1.8× slower than the run that
- * fit in 60s: the snapshot's uncertified count moved from 89 to 95, and no
- * certified value changed. 120s leaves that slower read room to finish.
+ * finish in about 3s here. 30s refused them on a runner about 1.7× slower
+ * than a fast GitHub runner, where they finish in just under 30s. 120s leaves
+ * a slower runner room for the ladder. The 3s cap that still cut off the
+ * 960-digit walk on that runner lives in ball-report.ts (WIDE_MS).
  * They are certified when the read finishes.
  */
 export const FIXTURE_DEADLINE_MS = 120_000;
