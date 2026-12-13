@@ -868,7 +868,8 @@ function halfOfDecimal(arg: Node, lead: Node): boolean {
 /**
  * An exclusive tail is only the first cancelled term (exp(x)−1 is x). Subtracting
  * that term again exposes the dropped square, which is not a value: exp(x)−1−x
- * and sqrt(1+x)−1−x/2 stay refused.
+ * and sqrt(1+x)−1−x/2 stay refused. The refusal keeps the tail in the circuit so
+ * the gates, which load as 0, are not offered as a word.
  */
 function cancelledExclusiveLead(node: Node, lead: Node): boolean {
   for (const m of seriesMeaningsOf(node)) {
@@ -898,13 +899,19 @@ function cancelledExclusiveLead(node: Node, lead: Node): boolean {
   return false;
 }
 
+/** Not a value, and not a word: the gates are the cancelled lead, which loads as 0. */
+function withheldTail(tail: Node): Node {
+  return markExactUnsure(rawMul(freshOne(), tail));
+}
+
 /**
  * f(z) − L_f(z) for a tiny z: a fresh tail node. The leading 1 or z cancels in the
  * builder, and the ball encloses the tail (ball-series.ts, exclusive). Real cos stays
  * on cosMinusOne. Real exp and sqrt above decade −479 stay on their old circuits.
  */
 function seriesMinusLead(a: Node, b: Node): Node | null {
-  if (cancelledExclusiveLead(a, b) || cancelledExclusiveLead(b, a)) return markExactUnsure(rawMul(freshOne(), ONE));
+  if (cancelledExclusiveLead(a, b)) return withheldTail(a);
+  if (cancelledExclusiveLead(b, a)) return withheldTail(b);
   const direct = residualOf(a);
   if (direct && leadMatches(direct, b) && admitResidual(direct)) {
     // Every term of the tail is 0. A series node is not a certified zero, and
