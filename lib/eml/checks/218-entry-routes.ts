@@ -368,9 +368,11 @@ const checkModule: CheckModule = {
     expect("rebuilt x+pi x=1/0", shown(again), "∞");
 
     // A zero with untracked signed parts refuses on every route that reads its sign.
+    // cos(2) is negative, so cos(2)·I(−0) is I(+0). ln of that is −∞ with an unprinted
+    // imag +0 (Annex G), the same screen as ln(+0). ln(C(−0,−0)) is the −∞ − πi screen.
     for (const x of ["i*0", "0*i", "-(i*0)", "(i*0)^1", "0/i"]) {
       refusedOrZero(`literal cos(2)*${x}`, typed(`cos(2)*(${x})`, "1"));
-      expect(`typed ln(cos(2)*x) x=${x}`, typed("ln(cos(2)*x)", x), "refused");
+      expect(`typed ln(cos(2)*x) x=${x}`, typed("ln(cos(2)*x)", x), x === "-(i*0)" ? "−∞" : "refused");
       refusedOrZero(`typed cos(2)*x x=${x}`, typed("cos(2)*x", x));
       refusedOrZero(`keys push cos(2)*${x}`, shown(key("mul", push("cos(2)"), push(x))));
       refusedOrZero(`keys load cos(2)*x x=${x}`, shown(key("mul", push("cos(2)"), load("x", x))));
