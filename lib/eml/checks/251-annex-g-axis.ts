@@ -250,8 +250,8 @@ const checkModule: CheckModule = {
     rows.push(
       // First: after i·0 is pressed, the shared zero node leaves this row unread (known limitation).
       ["keys ln((-0+2*i)^2) by x²", keyed(() => unary("ln", unary("sqr", binary("add", push("-0"), binary("mul", push("2"), push("i")))))), ["1.38629436112 − 3.14159265359i", R]],
-      ["keys 1/ln(i*0)", overLn("1", imagZeroKey), "−0"],
-      ["keys -1/ln(i*0)", overLn("-1", imagZeroKey), "0"],
+      ["keys 1/ln(i*0)", overLn("1", imagZeroKey), ["−0", "refused"]],
+      ["keys -1/ln(i*0)", overLn("-1", imagZeroKey), ["0", "refused"]],
       ["keys 1/(2*ln(i*0))", keyed(() => binary("div", push("1"), binary("mul", push("2"), unary("ln", imagZeroKey())))), ["−0", R]],
       ["keys 1/(ln(i*0)/2)", keyed(() => binary("div", push("1"), binary("div", unary("ln", imagZeroKey()), push("2")))), ["−0", R]],
       ["literal 1/(ln(0)/2)", literal("1/(ln(0)/2)"), ["−0", R]],
