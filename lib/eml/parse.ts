@@ -1397,7 +1397,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     if ((name === "sqrt" || name === "mul") && args.some((x) => trigZeroRows.has(x)) && !isUnverified(pushed) && certifiedZeroSign(pushed) !== null) trigZeroRows.add(pushed);
     const argType = typedOf.get(first);
     if ((ast.k === "call" && args.length === 1 && ["sin", "cos", "cosh"].includes(alias) && argType?.t === "C" && zeroSign(argType.im)) || (["minus", "add", "sub", "mul", "div"].includes(name) && args.some((x) => unfollowedImagRows.has(x)))) unfollowedImagRows.add(pushed);
-    if (name === "div" && infiniteLeaf(args[0] as Node) !== null && infiniteLeaf(args[1] as Node) === null && ["C", "I"].includes(typedOf.get(second)?.t ?? "")) directedQuotientRows.add(pushed);
+    if (name === "div" && infiniteLeaf(args[0] as Node) !== null && infiniteLeaf(args[1] as Node) === null && ["C", "I"].includes(typedOf.get(second)?.t ?? "") && !(typedOf.get(second)?.t === "I" && recordedDirection(pushed) !== null)) directedQuotientRows.add(pushed);
   }
   if (!args.includes(pushed) && pushed.type === "eml" && args.some((x) => !isUnverified(x) && (mayBeInfinite(x) || infiniteRows.has(x) || infiniteOrigin.has(x) || infiniteLeaf(x) !== null))) infiniteOrigin.add(pushed);
   // atan of a finite number whose float overflowed is ±π/2 with a signed zero part, as atan(±∞) is: it is treated as built on one.
@@ -2378,8 +2378,8 @@ function typedHere(ast: Ast, node: Node): Typed {
     // leaf, (10^400)/ln(i − i) has parts of no type): the call reads the leaf's sign, not the quotient's, so it is refused.
     if (zeroQuotientUnfollowed(arg, argNode, kid(arg))) infiniteTimesZeroPart = true;
     // A call on an infinity over a non-real number ((∞ + 0i)/(1 + 2i) has the direction −63°): the quotient's type is not followed, and a
-    // call on it would read it as the real infinity (ln drops the −π/4).
-    if (arg.k === "bin" && arg.name === "/" && infParts.has(arg.args[0] as Ast) && !infParts.has(arg.args[1] as Ast) && ["C", "I"].includes(kid(arg.args[1]).t)) infiniteTimesZeroPart = true;
+    // call on it would read it as the real infinity (ln drops the −π/4). A directed pure-axis quotient (±∞/±i) keeps its direction.
+    if (arg.k === "bin" && arg.name === "/" && infParts.has(arg.args[0] as Ast) && !infParts.has(arg.args[1] as Ast) && ["C", "I"].includes(kid(arg.args[1]).t) && !(kid(arg.args[1]).t === "I" && recordedDirection(argNode) !== null)) infiniteTimesZeroPart = true;
     return callTyped(UNARY_ALIAS[ast.name] ?? ast.name, kid(arg), node, argNode);
   }
   const [l, r] = ast.args;
