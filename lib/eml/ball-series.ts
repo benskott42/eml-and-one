@@ -81,6 +81,9 @@ export type SeriesFn =
   | "asin3"
   | "asinh3";
 
+export type ResidualSeriesFn = "expm2" | "sqrtm2";
+export type AnySeriesFn = SeriesFn | ResidualSeriesFn;
+
 export type SeriesPart = { v: Decimal; r: Decimal };
 export type SeriesBall = {
   re: SeriesPart;
@@ -138,7 +141,7 @@ function binom2k(k: number): bigint {
 }
 
 /** The exact coefficient of zⁿ, or null when it is 0 (the wrong parity, or below a residual's first term). */
-export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
+export function seriesCoefficient(fn: AnySeriesFn, n: number): Ratio | null {
   if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") {
     if (n < 3) return null;
     const base = fn === "sin3" ? "sin" : fn === "sinh3" ? "sinh" : fn === "tan3" ? "tan" : fn === "tanh3" ? "tanh" : fn === "atan3" ? "arctan" : fn === "atanh3" ? "atanh" : fn === "asinh3" ? "asinh" : "arcsin";
@@ -151,12 +154,12 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
     const neg = fn === "coshm1" ? false : fn === "negcoshm1" ? true : cosNeg;
     return { n: neg ? -B1 : B1, d: factorial(n) };
   }
-  if (fn === "expm1") {
-    if (n < 1) return null;
+  if (fn === "expm1" || fn === "expm2") {
+    if (n < (fn === "expm2" ? 2 : 1)) return null;
     return { n: B1, d: factorial(n) };
   }
-  if (fn === "sqrtm1") {
-    if (n < 1) return null;
+  if (fn === "sqrtm1" || fn === "sqrtm2") {
+    if (n < (fn === "sqrtm2" ? 2 : 1)) return null;
     // binom(1/2, n) = (−1)^{n−1} (2n−2)! / (2^{2n−1} (n−1)! n!).
     const sign = (n - 1) % 2 === 0 ? B1 : -B1;
     return { n: sign * factorial(2 * n - 2), d: (B1 << BigInt(2 * n - 1)) * factorial(n - 1) * factorial(n) };
@@ -187,28 +190,30 @@ export function seriesCoefficient(fn: SeriesFn, n: number): Ratio | null {
   }
 }
 
-function lowestDegree(fn: SeriesFn): number {
-  if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1") return 2;
+function lowestDegree(fn: AnySeriesFn): number {
+  if (fn === "cosm1" || fn === "negcosm1" || fn === "coshm1" || fn === "negcoshm1" || fn === "expm2" || fn === "sqrtm2") return 2;
   if (fn === "sin3" || fn === "sinh3" || fn === "tan3" || fn === "tanh3" || fn === "atan3" || fn === "atanh3" || fn === "asin3" || fn === "asinh3") return 3;
   return 1;
 }
 
 /** Real argument ⇒ imag part exact 0. Pure imag: even ⇒ real, odd ⇒ imag, exp/sqrt ⇒ both parts. */
-function parityOf(fn: SeriesFn): "even" | "odd" | "full" {
-  if (fn === "expm1" || fn === "sqrtm1") return "full";
+function parityOf(fn: AnySeriesFn): "even" | "odd" | "full" {
+  if (fn === "expm1" || fn === "expm2" || fn === "sqrtm1" || fn === "sqrtm2") return "full";
   return lowestDegree(fn) === 2 ? "even" : "odd";
 }
 
-function stepOf(fn: SeriesFn): number {
-  return fn === "expm1" || fn === "sqrtm1" ? 1 : 2;
+function stepOf(fn: AnySeriesFn): number {
+  return fn === "expm1" || fn === "expm2" || fn === "sqrtm1" || fn === "sqrtm2" ? 1 : 2;
 }
 
 type Family = "exp" | "cos" | "sin" | "atan" | "asin" | "sqrt" | "tan";
-function familyOf(fn: SeriesFn): Family {
+function familyOf(fn: AnySeriesFn): Family {
   switch (fn) {
     case "expm1":
+    case "expm2":
       return "exp";
     case "sqrtm1":
+    case "sqrtm2":
       return "sqrt";
     case "cosm1":
     case "negcosm1":
@@ -250,7 +255,7 @@ function powUp(base: Decimal, n: number): Decimal | "under" {
   return out;
 }
 
-function absCoeff(fn: SeriesFn, n: number): Decimal | null {
+function absCoeff(fn: AnySeriesFn, n: number): Decimal | null {
   const c = seriesCoefficient(fn, n);
   if (!c || c.n === B0) return null;
   const mag = c.n < B0 ? -c.n : c.n;
@@ -259,7 +264,7 @@ function absCoeff(fn: SeriesFn, n: number): Decimal | null {
 }
 
 /** Proved remainder after degree N on |z| ≤ ρ ≤ 1/2. "under" when that bound itself underflows. */
-function provedTail(fn: SeriesFn, N: number, rho: Decimal): Decimal | "under" {
+function provedTail(fn: AnySeriesFn, N: number, rho: Decimal): Decimal | "under" {
   const fam = familyOf(fn);
   const rhoU = new DU(rho);
   const finish = (t: Decimal): Decimal | "under" => (t.isFinite() && !t.isZero() ? t : "under");
@@ -382,7 +387,7 @@ function termDec(mant: bigint, e: number, num: bigint, den: bigint, Wc: Decimal.
  * f on the rectangle [re.v ± re.r] + i[im.v ± im.r], as a ball at P digits. Null when the
  * rectangle reaches past |z| = 1/2 or the terms do not converge within MAX_TERMS.
  */
-export function seriesEnclose(fn: SeriesFn, re: SeriesPart, im: SeriesPart, P: number): SeriesBall | null {
+export function seriesEnclose(fn: AnySeriesFn, re: SeriesPart, im: SeriesPart, P: number): SeriesBall | null {
   if (!re.v.isFinite() || !im.v.isFinite() || !re.r.isFinite() || !im.r.isFinite()) return null;
   const xIn = new DU(re.v);
   const yIn = new DU(im.v);
@@ -407,13 +412,23 @@ export function seriesEnclose(fn: SeriesFn, re: SeriesPart, im: SeriesPart, P: n
   const Wc = Decimal.clone({ precision: W, rounding: Decimal.ROUND_HALF_UP, minE: MIN_E, maxE: 9e15 });
   const Bc = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: MIN_E, maxE: 9e15 });
 
-  let prop = new DU(0);
-  if (!delta.isZero()) {
-    const rhoM1 = m === 1 ? new DU(1) : powUp(new DU(rho), m - 1);
+  // On the imaginary axis (x0 = rx = 0), a full series with real coefficients splits into an
+  // even real part (starting at degree 2) and an odd imaginary part (starting at degree 1 or 3),
+  // so propagation and rounding stay decoupled across parts instead of letting Im(z)'s radius
+  // swamp Re f(iy) = O(y²).
+  const splitImag = imagLine && parity === "full";
+  const mRe = splitImag ? 2 : m;
+  const mIm = splitImag ? (m % 2 === 1 ? m : m + 1) : m;
+  const propOf = (deg: number): Decimal | null => {
+    if (delta.isZero()) return new DU(0);
+    const rhoM1 = deg === 1 ? new DU(1) : powUp(new DU(rho), deg - 1);
     if (rhoM1 === "under") return null;
-    prop = delta.mul(rhoM1).mul(m + 1).mul(inv1mr).mul(inv1mr);
-    if (!prop.isFinite() || prop.isZero()) return null;
-  }
+    const out = delta.mul(rhoM1).mul(deg + 1).mul(inv1mr).mul(inv1mr);
+    return out.isFinite() && !out.isZero() ? out : null;
+  };
+  const propRe = propOf(mRe);
+  const propIm = splitImag ? propOf(mIm) : propRe;
+  if (!propRe || !propIm) return null;
 
   let N = m;
   let tail: Decimal | "under" = new DU(0);
@@ -554,19 +569,23 @@ export function seriesEnclose(fn: SeriesFn, re: SeriesPart, im: SeriesPart, P: n
     trunc = rel;
   } else if (!rho.isZero()) trunc = tail;
 
-  let roundErr = new DU(0);
-  if (!exactPath && !rho0.isZero()) {
-    const leadPow = powUp(new DU(rho), m);
+  const roundOf = (deg: number): Decimal | null => {
+    if (exactPath || rho0.isZero()) return new DU(0);
+    const leadPow = powUp(new DU(rho), deg);
     if (leadPow === "under") return null;
     const M = leadPow.mul(inv1mr);
-    roundErr = new DU(10 * N + 20).mul(new DU(`1e${1 - W}`)).mul(M);
-    if (!roundErr.isFinite()) return null;
-  }
-  const E = trunc.add(roundErr).add(prop);
-  if (!E.isFinite()) return null;
+    const out = new DU(10 * N + 20).mul(new DU(`1e${1 - W}`)).mul(M);
+    return out.isFinite() ? out : null;
+  };
+  const roundRe = roundOf(mRe);
+  const roundIm = splitImag ? roundOf(mIm) : roundRe;
+  if (!roundRe || !roundIm) return null;
+  const ERe = trunc.add(roundRe).add(propRe);
+  const EIm = splitImag ? trunc.add(roundIm).add(propIm) : ERe;
+  if (!ERe.isFinite() || !EIm.isFinite()) return null;
   const imZero = realLine || (imagLine && parity === "even");
   const reZero = imagLine && parity === "odd";
-  const part = (s: Decimal, zero: boolean): SeriesPart | null => {
+  const part = (s: Decimal, zero: boolean, E: Decimal): SeriesPart | null => {
     if (zero) return { v: new Bc(0), r: new DU(0) };
     const v = new Bc(s).add(0);
     if (!v.isFinite()) return null;
@@ -575,8 +594,8 @@ export function seriesEnclose(fn: SeriesFn, re: SeriesPart, im: SeriesPart, P: n
     if (!r.isFinite() || r.isZero()) return null;
     return { v, r };
   };
-  const reP = part(sumRe, reZero);
-  const imP = part(sumIm, imZero);
+  const reP = part(sumRe, reZero, ERe);
+  const imP = part(sumIm, imZero, EIm);
   if (!reP || !imP) return null;
   return { re: reP, im: imP, imZero, reZero };
 }
