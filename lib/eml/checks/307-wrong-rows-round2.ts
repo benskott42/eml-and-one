@@ -81,7 +81,7 @@ const REFUSE: [string, Build | null, string?, string?, string?][] = [
   ["ln((i-i)/(-2+0*i))", ln(div(imi, m2))],
   ["ln(0.5/ln(i-i))", ln(div(P("0.5"), ln(imi)))],
   ["ln(exp(-800)/ln(i-i))", ln(div(em800, ln(imi)))],
-  ["ln(sin((-2+0*i)))", ln(U("sin", m2))],
+  // ln(sin((-2+0*i))) is now certified on the exact lower bank (−0.095083036095 − 3.14159265359i) by check 311.
   ["ln(inf/(1+2*i))", ln(div(P("inf"), add(P("1"), mul(P("2"), i))))],
 ];
 

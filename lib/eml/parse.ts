@@ -1396,7 +1396,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     // A square root or product of a trig zero (sqrt(exp(−800)·sin π)) is a zero of a sign no row follows too.
     if ((name === "sqrt" || name === "mul") && args.some((x) => trigZeroRows.has(x)) && !isUnverified(pushed) && certifiedZeroSign(pushed) !== null) trigZeroRows.add(pushed);
     const argType = typedOf.get(first);
-    if ((ast.k === "call" && args.length === 1 && ["sin", "cos", "cosh"].includes(alias) && argType?.t === "C" && zeroSign(argType.im)) || (["minus", "add", "sub", "mul", "div"].includes(name) && args.some((x) => unfollowedImagRows.has(x)))) unfollowedImagRows.add(pushed);
+    if ((ast.k === "call" && args.length === 1 && ["sin", "cos", "cosh"].includes(alias) && argType?.t === "C" && zeroSign(argType.im) && !(typed.t === "C" && zeroSign(typed.im))) || (["minus", "add", "sub", "mul", "div"].includes(name) && args.some((x) => unfollowedImagRows.has(x)))) unfollowedImagRows.add(pushed);
     if (name === "div" && infiniteLeaf(args[0] as Node) !== null && infiniteLeaf(args[1] as Node) === null && ["C", "I"].includes(typedOf.get(second)?.t ?? "") && !(typedOf.get(second)?.t === "I" && recordedDirection(pushed) !== null)) directedQuotientRows.add(pushed);
   }
   if (!args.includes(pushed) && pushed.type === "eml" && args.some((x) => !isUnverified(x) && (mayBeInfinite(x) || infiniteRows.has(x) || infiniteOrigin.has(x) || infiniteLeaf(x) !== null))) infiniteOrigin.add(pushed);

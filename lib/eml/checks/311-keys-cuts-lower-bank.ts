@@ -104,7 +104,8 @@ const checkModule: CheckModule = {
     // Unknown imaginary-zero sign on negative real axis: keys must refuse (never certify upper bank).
     checkExact("ln(sin(3*pi/2+0*i))", "ln(sin(3*pi/2+0*i))", U("ln", U("sin", cx("add", B("div", B("mul", P("3"), P("pi")), P("2"))))), R);
     checkExact("ln(cos(pi+0*i))", "ln(cos(pi+0*i))", U("ln", U("cos", cx("add", P("pi")))), R);
-    checkExact("ln(acos(0+0*i)-5)", "ln(acos(0+0*i)-5)", U("ln", B("sub", U("arccos", cx("add", P("0"))), P("5"))), R);
+    // acos(0+0*i) = π/2 − 0i (check 310), so ln(acos(0+0*i)-5) takes the exact lower bank.
+    checkExact("ln(acos(0+0*i)-5)", "ln(acos(0+0*i)-5)", U("ln", B("sub", U("arccos", cx("add", P("0"))), P("5"))), "1.232328068977 − 3.14159265359i");
 
     // Lower-bank infinities and i*inf quotients: strictly certified on typed, wire, keys, and keys-wire.
     const negInfMinus0 = cx("sub", P("-inf"));
