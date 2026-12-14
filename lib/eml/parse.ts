@@ -77,7 +77,7 @@ import {
   refusedForSign,
   signStamped,
 } from "./library";
-import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, rangeOf, rawDiv, rawMul } from "./lowering";
+import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, negativeZero, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, freshOne, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
 import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isNonfiniteNode, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markRecognized, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
@@ -654,15 +654,58 @@ function imagPowerTyped(sign: "+0" | "-0", n: bigint): Typed {
 
 const axisPart = (s: PartSign): boolean => s === "+0" || s === "-0";
 
+/** True when `ast` is a sum/difference cancellation (e.g. `i - i`), not a typed-zero product. */
+function touchesCancellation(ast: Ast | undefined): boolean {
+  if (!ast) return false;
+  if (ast.k === "pre" && ast.name === "neg") return touchesCancellation(ast.arg);
+  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) return true;
+  return false;
+}
+
+/** True when an exponent operand is a non-real zero (I(±0) or C(±0, ±0) or complex zero). */
+function isNonRealZeroOperand(ast: Ast | undefined, node: Node | undefined): boolean {
+  const tz = node ? typedZeroOf.get(node) : undefined;
+  if (tz && tz.t === "I" && axisPart(tz.im)) return true;
+  if (tz && tz.t === "C" && axisPart(tz.re) && axisPart(tz.im)) return true;
+  const t = keyGuardDepth > 0 ? (node ? keyTypes.get(node) : undefined) : operandTyped(ast, node);
+  if (t && t !== "conflict") {
+    if (t.t === "I" && axisPart(t.im)) return true;
+    if (t.t === "C" && axisPart(t.re) && axisPart(t.im)) return true;
+  }
+  if (node && (isComplexZero(node) || isNegImagComplexZero(node))) return true;
+  if (ast && complexZeros.has(ast)) return true;
+  return false;
+}
+
+/** True when a power base is a zero (any axis) or non-finite/unverified. */
+function isZeroOrBadBase(ast: Ast | undefined, node: Node | undefined): boolean {
+  if (!node) return true;
+  if (typedZeroOf.has(node) || certifiedZeroSign(node) !== null || isComplexZero(node) || isNegImagComplexZero(node)) return true;
+  if (isUnverified(node) || isExactUnsure(node) || dependsOnUnverified(node) || mayBeInfinite(node) || realInfinitySign(node) !== null || recordedDirection(node) !== null) return true;
+  const t = keyGuardDepth > 0 ? keyPressedType(node) : operandTyped(ast, node);
+  if (t && ((t.t === "R" && axisPart(t.re)) || (t.t === "I" && axisPart(t.im)) || (t.t === "C" && axisPart(t.re) && axisPart(t.im)))) return true;
+  const v = readingOf(node);
+  return !!v && v.re === 0 && v.im === 0;
+}
+
 /**
- * Replace a power, negation, product, or quotient of a typed zero with the
- * lattice result. Null leaves the IEEE node to the rest of the guard.
+ * Replace a power, negation, sum/difference, unary call, product, or quotient of
+ * a typed zero with the Annex G lattice result. Null leaves the IEEE node to the
+ * rest of the guard.
  */
 function settleTypedAxis(ast: Ast, args: Ast[], parts: Node[], out: Node): Node | null {
   if (ast.k === "bin" && ast.name === "^") return settleImagPower(ast, args, parts, out);
   if (ast.k === "pre" && ast.name === "neg") return settleAxisNeg(ast, args, parts);
+  if (ast.k === "+" || (ast.k === "bin" && ast.name === "-")) return settleTypedAddSub(ast, args, parts);
+  if ((ast.k === "call" && args.length === 1) || (ast.k === "pre" && ast.name === "sqrt")) return settleTypedUnary(ast, args, parts);
   if (ast.k === "*" && keyGuardDepth === 0) return settleTypedProduct(args, parts);
-  if (ast.k === "bin" && ast.name === "/" && parts[1] && typedZeroOf.has(parts[1])) return settleDivByTypedZero(args, parts);
+  if (ast.k === "bin" && ast.name === "/" && parts[1]) {
+    const den = parts[1];
+    const denT = keyGuardDepth > 0 ? keyPressedType(den) : operandTyped(args[1], den);
+    if (typedZeroOf.has(den) || (denT && denT.t === "I" && axisPart(denT.im) && !touchesCancellation(args[1]))) {
+      return settleDivByTypedZero(args, parts);
+    }
+  }
   return null;
 }
 
@@ -672,6 +715,8 @@ function settleImagPower(ast: Ast, args: Ast[], parts: Node[], out: Node): Node 
   const baseNode = parts[0];
   const expNode = parts[1];
   if (!baseAst || !expAst || !baseNode || !expNode) return null;
+  // C99 Annex G: cpow(0, ±0i) and cpow(±0i, ±0i) are NaN, never 1.
+  if (isNonRealZeroOperand(expAst, expNode) && isZeroOrBadBase(baseAst, baseNode)) return refusedForSign(refusedLeaf());
   const baseType = keyGuardDepth > 0 ? keyPressedType(baseNode) : operandTyped(baseAst, baseNode);
   const bothZero = !!baseType && baseType.t === "C" && axisPart(baseType.re) && axisPart(baseType.im);
   const imagZero = !!baseType && baseType.t === "I" && axisPart(baseType.im);
@@ -717,6 +762,59 @@ function settleAxisNeg(ast: Ast, args: Ast[], parts: Node[]): Node | null {
   return markTypedZero(negated);
 }
 
+/**
+ * A finite real added to or subtracted from a typed imaginary zero I(±0).
+ * Annex G: R(x) + I(s) = C(x, s), R(x) - I(s) = C(x, -s), I(s) - R(x) = C(-x, s).
+ */
+function settleTypedAddSub(ast: Ast, args: Ast[], parts: Node[]): Node | null {
+  if (args.length !== 2 || parts.length !== 2) return null;
+  const sub = ast.k === "bin" && ast.name === "-";
+  const a = parts[0] as Node;
+  const b = parts[1] as Node;
+  const ta = keyGuardDepth > 0 ? keyPressedType(a) : operandTyped(args[0], a);
+  const tb = keyGuardDepth > 0 ? keyPressedType(b) : operandTyped(args[1], b);
+  const aImag = !!ta && ta.t === "I" && axisPart(ta.im) && (typedZeroOf.has(a) || (keyGuardDepth === 0 && !isUnverified(a)));
+  const bImag = !!tb && tb.t === "I" && axisPart(tb.im) && (typedZeroOf.has(b) || (keyGuardDepth === 0 && !isUnverified(b)));
+  if (aImag === bImag) return null;
+  const imagNode = aImag ? a : b;
+  const otherNode = aImag ? b : a;
+  const imagType = (aImag ? ta : tb) as { t: "I"; im: "+0" | "-0" };
+  const otherAst = (aImag ? args[1] : args[0]) as Ast;
+  // Intercept only when a typedZero terminal is present so live `1 - i*0` keeps its word.
+  if (!typedZeroOf.has(imagNode)) return null;
+  if (!finiteOperand(otherNode) || typedZeroOf.has(otherNode)) return null;
+  if (keyGuardDepth > 0 && (isComplexZero(otherNode) || isNegImagComplexZero(otherNode) || keyTypes.get(otherNode) === "conflict")) return null;
+  const otherType = keyGuardDepth > 0 ? (keyPressedType(otherNode) ?? nodeTyped(otherNode)) : operandTyped(otherAst, otherNode);
+  if (!otherType || otherType.t !== "R") return null;
+  const imNeg = sub && bImag ? imagType.im === "+0" : imagType.im === "-0";
+  if (otherType.re === "+0" || otherType.re === "-0") {
+    const realNeg = otherType.re === "-0";
+    return signedComplexZero(sub && aImag ? !realNeg : realNeg, imNeg);
+  }
+  if (otherType.re !== "pos" && otherType.re !== "neg") return null;
+  const realVal = sub && aImag ? userNeg(otherNode) : otherNode;
+  if (isUnverified(realVal) || isExactUnsure(realVal)) return null;
+  return noteCutImag(realVal, imNeg ? -1 : 1);
+}
+
+/** ln, exp, and sqrt of a typed imaginary zero I(±0), Annex G G.6.3 / G.6.4. */
+function settleTypedUnary(ast: Ast, args: Ast[], parts: Node[]): Node | null {
+  const fn = ast.k === "pre" ? "sqrt" : ast.k === "call" ? (UNARY_ALIAS[ast.name] ?? ast.name) : "";
+  if (fn !== "ln" && fn !== "exp" && fn !== "sqrt") return null;
+  const argNode = parts[0];
+  if (!argNode || !typedZeroOf.has(argNode)) return null;
+  const argType = keyGuardDepth > 0 ? keyPressedType(argNode) : operandTyped(args[0], argNode);
+  if (!argType || argType.t !== "I" || !axisPart(argType.im)) return null;
+  const imNeg = argType.im === "-0";
+  if (fn === "ln") {
+    const res = realInfinityImag(tLn(tZero()), imNeg);
+    lnOfComplexZeroRows.add(res);
+    return res;
+  }
+  if (fn === "exp") return noteCutImag(freshOne(), imNeg ? -1 : 1);
+  return signedComplexZero(false, imNeg);
+}
+
 /** A typed real or imaginary zero times a signed real, from the lattice alone. */
 function settleTypedProduct(args: Ast[], parts: Node[]): Node | null {
   if (args.length !== 2 || parts.length !== 2) return null;
@@ -735,13 +833,32 @@ function settleTypedProduct(args: Ast[], parts: Node[]): Node | null {
   return markTypedZero(product);
 }
 
-/** A quotient by a typed zero is an axis zero or an infinity. An infinity is not printed. */
+/**
+ * A quotient by a typed zero. Pure real or pure imaginary nonzero over I(±0) is
+ * an exact axis infinity (Annex G G.5.1); complex numerators and 0/0 stay refused.
+ */
 function settleDivByTypedZero(args: Ast[], parts: Node[]): Node | null {
-  const numType = operandTyped(args[0], parts[0]);
-  const denType = operandTyped(args[1], parts[1]);
   const numNode = parts[0];
-  if (!numType || !denType || !numNode || !finiteOperand(numNode)) return refusedForSign(refusedLeaf());
+  const denNode = parts[1];
+  if (!numNode || !denNode || !finiteOperand(numNode)) return refusedForSign(refusedLeaf());
+  const denType = keyGuardDepth > 0 ? keyPressedType(denNode) : operandTyped(args[1], denNode);
+  const numType =
+    keyGuardDepth > 0
+      ? (keyPressedType(numNode) ?? (isComplexZero(numNode) || isNegImagComplexZero(numNode) || keyTypes.get(numNode) === "conflict" ? null : nodeTyped(numNode)))
+      : operandTyped(args[0], numNode);
+  if (!numType || !denType) return refusedForSign(refusedLeaf());
   if (numType.t === "free" || denType.t === "free") return refusedForSign(refusedLeaf());
+  if (denType.t === "I" && axisPart(denType.im)) {
+    const denNeg = denType.im === "-0";
+    if (numType.t === "R" && (numType.re === "pos" || numType.re === "neg")) {
+      const posInf = (numType.re === "pos") === denNeg;
+      return posInf ? tDiv(tI(), tZero()) : tDiv(tI(), negativeZero());
+    }
+    if (numType.t === "I" && (numType.im === "pos" || numType.im === "neg")) {
+      const posInf = (numType.im === "pos") !== denNeg;
+      return posInf ? tDiv(ONE, tZero()) : tDiv(ONE, negativeZero());
+    }
+  }
   const quotient = divTyped(numType, denType);
   const axis =
     (quotient.t === "I" && axisPart(quotient.im)) || (quotient.t === "R" && axisPart(quotient.re));
@@ -2156,8 +2273,14 @@ function typedHere(ast: Ast, node: Node): Typed {
   const b = kid(r);
   if (ast.name === "-") return refineTyped(cancelledZeros(addTyped(a, negTyped(b)), ast, [a, b]), node);
   if (ast.name === "/") {
-    // A quotient by an imaginary zero ((10^400·i − 10^400·i) or i·0) is an infinity on the imaginary axis; its sign is not followed.
-    if (b.t === "I" && (b.im === "+0" || b.im === "-0") && a.t !== "free") infiniteTimesZeroPart = true;
+    // A quotient by an imaginary zero ((10^400·i − 10^400·i) or i−i) is an infinity on the imaginary axis;
+    // when settleDivByTypedZero did not settle it to an exact axis infinity, refuse.
+    const settledAxisInf =
+      !touchesCancellation(r) &&
+      ((a.t === "R" && (a.re === "pos" || a.re === "neg")) || (a.t === "I" && (a.im === "pos" || a.im === "neg"))) &&
+      !isUnverified(node) &&
+      !isExactUnsure(node);
+    if (b.t === "I" && (b.im === "+0" || b.im === "-0") && a.t !== "free" && !settledAxisInf) infiniteTimesZeroPart = true;
     // A complex number whose real part is 0 (sqrt(−4), tan(−i·∞)) over a real zero: the real part is 0/0, NaN in Annex G,
     // where an imaginary type (i/0) is just the infinity on the axis.
     {
@@ -2519,6 +2642,10 @@ function foldAstBuild(ast: Ast): Node {
   if (ast.name === "/") {
     noteNumeratorSign(ast.args[0], left, right);
     return refuseFrom(pair, tDiv(overflowAsSign(ast.args[0], left, right), right));
+  }
+  // C99 Annex G: cpow(0, ±0i) and cpow(±0i, ±0i) are NaN, never 1.
+  if (isNonRealZeroOperand(ast.args[1], right) && isZeroOrBadBase(ast.args[0], left)) {
+    return refusedForSign(refusedLeaf());
   }
   // x^0 is 1 even when the exponent's sign was refused. refuseFrom would drop that 1.
   const powered = tPow(lowerBankArgument(ast.args[0] ? typedOf.get(ast.args[0]) : undefined, left), right);

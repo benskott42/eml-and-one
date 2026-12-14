@@ -120,10 +120,10 @@ const checkModule: CheckModule = {
       // 1−cos(0) is the exact 0, so the product is 0.
       ["literal 0*(1-cos(0))", literal("0*(1-cos(0))"), "0"],
       // ln(−4 − 0i) = ln 4 − πi.
-      ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "refused"],
-      ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "refused"],
-      ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "refused"],
-      ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "refused"],
+      ["typed ln(-4+x*(-i)) at x=0", typed("ln(-4+x*(-i))", "0"), "1.38629436112 − 3.14159265359i"],
+      ["typed ln(-4+x*(-i)) at x=0.0", typed("ln(-4+x*(-i))", "0.0"), "1.38629436112 − 3.14159265359i"],
+      ["typed ln(-4+x*(-i)) at x=1-1", typed("ln(-4+x*(-i))", "1-1"), "1.38629436112 − 3.14159265359i"],
+      ["typed ln(-4+x*(-i)) at x=pi-pi", typed("ln(-4+x*(-i))", "pi-pi"), "1.38629436112 − 3.14159265359i"],
       // Main's folding of a literal 0 times a lower imaginary factor stays.
       // 0·(1/i) is the imaginary −0 (Annex G): screen 0 − 0i, parts 0/−0.
       ["literal 0*(1/i)", literal("0*(1/i)"), "0 − 0i"],

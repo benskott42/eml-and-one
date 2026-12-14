@@ -253,8 +253,6 @@ const checkModule: CheckModule = {
       "1/(ln(-0)-ln(-0))",
       "1/(0*(1+i))",
       "1/(i-i)",
-      "1/(0*i)",
-      "1/(-0*i)",
       "(((0)-(-i))/(0))",
       "0/0",
     ];
@@ -262,6 +260,11 @@ const checkModule: CheckModule = {
       text(source, literal(source), R);
       text(`typed ${source}`, typed(source, "0"), R);
     }
+    // 1/(0*i) = −∞i and 1/(-0*i) = ∞i by Annex G (Out 1); never real ∞.
+    text("1/(0*i)", literal("1/(0*i)"), `${LOW}∞i`);
+    text("typed 1/(0*i)", typed("1/(0*i)", "0"), `${LOW}∞i`);
+    text("1/(-0*i)", literal("1/(-0*i)"), "∞i");
+    text("typed 1/(-0*i)", typed("1/(-0*i)", "0"), "∞i");
     refuse("loaded (((x)-(-i))/(0))", loaded("(((x)-(-i))/(0))", "0"));
     refuse("loaded (i*x)*0", loaded("(i*x)*0", "inf"));
     text(

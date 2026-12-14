@@ -55,8 +55,10 @@ const rows: Array<[string, string]> = [
   ["(0*cos(2))/i", REFUSED],
   ["((cos(2)*i)/1)*0", REFUSED],
   ["0/(-i)", REFUSED],
-  ["1/(i*0)", REFUSED],
-  ["ln(-(i*0))", REFUSED],
+  // Followed imaginary zeros. 1/(+0i) is −∞i. ln(−0i) is −∞ with imag −0, and
+  // formatExact prints that imag zero as −∞. The ball screen keeps the −0 (check 277).
+  ["1/(i*0)", "−∞i"],
+  ["ln(-(i*0))", "−∞"],
   ["i*0", "0"],
   ["0*(2*i)", "0"],
   ["cos(0)", "1"],

@@ -272,7 +272,7 @@ const checkModule: CheckModule = {
       // The quotient over a complex divisor with a zero imaginary part keeps its sign.
       ["literal sqrt(1/(-0.25+0*i))", literal("sqrt(1/(-0.25+0*i))"), ["−2i", R]],
       ["literal (i-i)*(-1)", literal("(i-i)*(-1)"), ["0", R]],
-      ["literal ln(-(i-i))", literal("ln(-(i-i))"), ["−∞", R]],
+      ["literal ln(-(i-i))", literal("ln(-(i-i))"), ["−∞ − 0i", "−∞", R]],
       ["literal asin((0*i)-0)", literal("asin((0*i)-0)"), ["−0", R]],
       // The x² and 1/x keys follow the zero sign as the typed x^2 and 1/x do.
       ["keys sqrt(1/(-4+0*i))", keyed(() => unary("sqrt", unary("inv", binary("add", push("-4"), zeroI())))), ["−0.5i", R]],

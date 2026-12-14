@@ -181,19 +181,21 @@ const checkModule: CheckModule = {
     expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "refused");
     expect("typed (1/(inf*i))*(-1)", typed("(1/(inf*i))*(-1)"), "0");
 
-    // Reciprocals of these imag zeros must refuse (truth ∓∞i, not real ∞).
-    // Negating first makes a typed I(±0) terminal, so the word is withheld.
+    // Reciprocals of these imag zeros follow Annex G (∓∞i, never real ∞).
     const uZeroInv = unary("inv", imagInf);
     expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "refused");
     expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "refused");
     expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "refused");
-    for (const src of ["1/(-(1/(inf*i)))", "1/(-(i/inf))"]) {
-      expect(`typed ${src}`, typed(src), "refused");
-      expectLoaded(src, "no-word");
-    }
-    for (const src of ["1/((1/(inf*i))*(-1))", "1/((1/(inf*i))*(-2))", "1/((i/inf)*(-2))", "1/((1/(inf*i))/(-2))"]) {
-      expect(`typed ${src}`, typed(src), "refused");
-      expectLoaded(src, "refused");
+    for (const [src, want] of [
+      ["1/(-(1/(inf*i)))", "−∞i"],
+      ["1/(-(i/inf))", "∞i"],
+      ["1/((1/(inf*i))*(-1))", "−∞i"],
+      ["1/((1/(inf*i))*(-2))", "−∞i"],
+      ["1/((i/inf)*(-2))", "∞i"],
+      ["1/((1/(inf*i))/(-2))", "−∞i"],
+    ] as const) {
+      expect(`typed ${src}`, typed(src), want);
+      expectLoaded(src, [want, "no-word", "refused"]);
     }
     expect("typed (1/(inf*i))/(-2)", typed("(1/(inf*i))/(-2)"), "0");
     expectLoaded("(1/(inf*i))/(-2)", ["0", "no-word"]);

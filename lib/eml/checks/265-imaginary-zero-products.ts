@@ -80,17 +80,16 @@ const checkModule: CheckModule = {
     for (const [source, want] of zero) rows.push([source, typed(source), want]);
     // An integer power of the imaginary zero is the real −0 (Annex G).
     for (const source of ["(cos(2)*(i*0))^2", "((0*cos(2))/i)^2"]) rows.push([source, typed(source), "−0"]);
-    // Built on such a zero, a later call still refuses: the imaginary sign is not followed through it.
-    for (const source of [
-      "cos(2)*(i*0)+1",
-      "ln(cos(2)*(i*0))",
-      "1/(cos(2)*(i*0))",
-      "sqrt(cos(2)*(i*0)-4)",
-      "asin(cos(2)*(i*0)-2)",
-      "cos(2)*(i*0)*i",
-    ]) {
-      rows.push([source, typed(source), "refused"]);
-    }
+    // Built on a typed imaginary zero, Annex G follows sums, ln, reciprocal, and lower-bank cuts.
+    const followed: Array<[string, string]> = [
+      ["cos(2)*(i*0)+1", "1"],
+      ["ln(cos(2)*(i*0))", "−∞ − 0i"],
+      ["1/(cos(2)*(i*0))", "∞i"],
+      ["sqrt(cos(2)*(i*0)-4)", "−2i"],
+      ["asin(cos(2)*(i*0)-2)", "−1.570796326795 − 1.316957896925i"],
+      ["cos(2)*(i*0)*i", "refused"],
+    ];
+    for (const [source, want] of followed) rows.push([source, typed(source), want]);
     // A real zero, positive or negative, is a real: ln of it is on the cut with Im +π, and the rest are unchanged.
     for (const source of ["ln(-0)", "ln((-0))", "ln(0*(-1))"]) rows.push([source, typed(source), "−∞ + 3.14159265359i"]);
     for (const source of ["(ln(0)*i)^3", "((i*(-inf)))^3"]) rows.push([source, typed(source), "∞i"]);

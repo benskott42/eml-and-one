@@ -175,11 +175,17 @@ const checkModule: CheckModule = {
       ["(0*sin(1))*i", "0"],
       ["0^((1+i)*0)", "1"],
       ["0^((1-i)*0)", "1"],
-      ["0^((-0)*(2*i))", "1"],
       ["0^(0*(1+i))", "1"],
       ["2^((1-i)*0)", "1"],
-      ["0^(0*(cos(2)*i))", "1"],
     ];
+    // 0^(±0·i) is Annex G cpow(0, ±0i) = NaN; must refuse rather than certify 1.
+    for (const source of ["0^((-0)*(2*i))", "0^(0*(cos(2)*i))"]) {
+      const node = compileExpression(source, {});
+      const app = ballExactReport(node, {}, { maxNodes: 80_000 });
+      const packed = packCircuit(node);
+      const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
+      if (!app.unverified || !wire.unverified) ctx.fail("FAIL refused imag-zero pow", source, app.unverified, wire.unverified);
+    }
     for (const [source, want] of restored) {
       const node = compileExpression(source, {});
       const app = show(node);
