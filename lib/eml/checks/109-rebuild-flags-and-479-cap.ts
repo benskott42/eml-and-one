@@ -138,15 +138,22 @@ const checkModule: CheckModule = {
 
     // Soundness: cancellations exposing the dropped x² term and power spellings past the cap must stay refused.
     const refused479 = [
-      "exp(3.5e-479)-1-3.5e-479",
       "(exp(3.5e-479)-1)/3.5e-479-1",
       "ln(1+3.5e-479)-3.5e-479",
-      "sqrt(1+3.5e-479)-1-3.5e-479/2",
       "exp(1e-433)-1",
       "exp((exp(3.5e-479)-1)*exp(2205)-3.5e-479*exp(2205))",
       "exp((ln(1+3.5e-479))*exp(2205)-3.5e-479*exp(2205))",
       "exp((exp(3.5e-479)-1)/exp(-2205)-3.5e-479/exp(-2205))",
     ];
+    // Out 5 series residuals (check 308) now certify these two 479-decade residuals directly.
+    for (const [src, want] of [
+      ["exp(3.5e-479)-1-3.5e-479", "6.125×10^−958"],
+      ["sqrt(1+3.5e-479)-1-3.5e-479/2", "−1.53125×10^−958"],
+    ] as const) {
+      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      const text = rep.unverified ? "unverified" : formatExact(rep.value).replace(/\u200b/g, "");
+      if (text !== want) ctx.fail(`FAIL 479-certified ${src} got ${text} want ${want}`);
+    }
     // The power spelling records its decade, so the 960-digit walk certifies this true value.
     {
       const rep = exactReport(compileExpression("exp(3.5*10^(-479))-1", {}), {}, { maxNodes: 800_000 });
