@@ -4150,6 +4150,9 @@ export function tArccos(t: Node): Node {
   if (exact && imagZero(exact) && exact.re === -1) {
     return negZeroIm ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
   }
+  if (exact && imagZero(exact) && exact.re === 0) {
+    return noteFn(noteInvMeaning(tHalfOf(tPi()), "acos", t), "acos", t);
+  }
   // Near +1 the range midpoint cannot tell 1 from 1 + 10^(−16): returning 0 printed
   // 0 for arccos(1 + 10^(−16)), which is 1.414×10^(−8) i. π/2 − arcsin cancels to a
   // zero exact mode cannot certify at 2/2, so the value is −i·Log(z + i·S).

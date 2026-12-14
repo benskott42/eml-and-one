@@ -2,7 +2,7 @@
 import { type C } from "@/lib/eml/complex";
 import { applyBinaryNode, applyUnaryNode } from "@/lib/eml/library";
 import { E, type Node, input as inputNode, isolateCircuit, substituteFields } from "@/lib/eml/node";
-import { guardKey, keyArgument, refusedKey } from "@/lib/eml/parse";
+import { guardKey, keyArgument, keyDivNumerator, refusedKey } from "@/lib/eml/parse";
 import { type Entry } from "@/components/calculator/entry";
 
 function usedVars(root: Node): Set<string> {
@@ -124,7 +124,7 @@ function press(name: string, args: Node[]): Node {
     const built =
       name === "eml" ? E(a, b)
       : args.length === 1 ? applyUnaryNode(name, read)
-      : applyBinaryNode(name, name === "pow" || name === "log" ? lower(a) : a, name === "log" ? lower(b) : b);
+      : applyBinaryNode(name, name === "pow" || name === "log" ? lower(a) : name === "div" ? keyDivNumerator(a, b) : a, name === "log" ? lower(b) : b);
     return guardKey(name, args, built);
   });
 }
