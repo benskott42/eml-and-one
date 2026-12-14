@@ -53,7 +53,7 @@ import {
 } from "./lowering";
 import { E, EmlError, ONE, circuitStats, evaluateReport, freshInput, freshOne, isolateCircuit, onCircuitIsolate, substitute, type Node, V, input, notePrecision } from "./node";
 import { SHORT_PROGRAMS, applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, meaningsOf, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, DECIMAL_SCALE_MAX, type MeaningFn, type Rational, cutImagOf, derive, dependsOnUnverified, isRecognized, derivePow, exactDecimalOf, exactGaussianOf, exactNthRoot, exactRationalOf, factsOf, intPowerFits, isComplexZero, isExactUnsure, isUnverified, learn, markComplexZero, markExactUnsure, markRecognized, markSeriesError, markSeriesShortcut, markTerminalZero, markUnverified, noteInvMeaning, noteMeaning, noteSeriesMeaning, maxSeriesErrorExp, seriesErrorExp, noteBuiltFrom, noteExactDecimal, provenInteger, recognizedNoteFrom, recordedDirection, isSeriesShortcut, seriesMeaningsOf, seriesShortcutNoteFrom, meaningsOf, subOperandsOf, sumOperandsOf, wouldCreateFactCycle } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero } from "./field-sign";
 
 /**
@@ -725,7 +725,9 @@ type ResidualFn =
   | "cosm1"
   | "negcosm1"
   | "expm1"
+  | "expm2"
   | "sqrtm1"
+  | "sqrtm2"
   | "sin3"
   | "sinh3"
   | "tan3"
@@ -801,8 +803,12 @@ function tailLead(fn: ResidualFn, z: Node): Node {
       return negMul(halfSquare);
     case "expm1":
       return z;
+    case "expm2":
+      return halfSquare;
     case "sqrtm1":
       return tHalfOf(z);
+    case "sqrtm2":
+      return negMul(overInt(squareOf(z), "8"));
     case "sin3":
     case "asinh3":
       return negMul(overInt(cube, "6"));
@@ -855,7 +861,7 @@ function residualOf(node: Node): { fn: ResidualFn; z: Node } | null {
 
 function leadMatches(hit: { fn: ResidualFn; z: Node }, lead: Node): boolean {
   const one = hit.fn === "coshm1" || hit.fn === "cosm1" || hit.fn === "expm1" || hit.fn === "sqrtm1";
-  return one ? isOneNode(lead) : lead === hit.z;
+  return one ? isOneNode(lead) : sameExactArg(hit.z, lead);
 }
 
 function exactZeroArg(z: Node): boolean {
@@ -877,6 +883,56 @@ function sameRealDecimal(a: Node, b: Node): boolean {
   return da.n * BigInt(10) ** BigInt(db.s) === db.n * BigInt(10) ** BigInt(da.s);
 }
 
+function intQuotientOf(node: Node): { n: bigint; d: bigint } | null {
+  if (isSeriesShortcut(node) || isUnverified(node) || isExactUnsure(node)) return null;
+  const ops = divOperands.get(node);
+  if (!ops) return null;
+  const n = provenInteger(ops.num);
+  const d = provenInteger(ops.den);
+  if (n === undefined || d === undefined || n === BigInt(0) || d === BigInt(0)) return null;
+  return { n, d };
+}
+
+function sameExactArg(a: Node, b: Node): boolean {
+  if (a === b) return true;
+  if (sameRealDecimal(a, b)) return true;
+  const ga = exactGaussianOf(a);
+  const gb = exactGaussianOf(b);
+  if (ga && gb && (ga.re.n !== BigInt(0) || ga.im.n !== BigInt(0))) {
+    return ga.re.n === gb.re.n && ga.re.d === gb.re.d && ga.im.n === gb.im.n && ga.im.d === gb.im.d;
+  }
+  const qa = intQuotientOf(a);
+  const qb = intQuotientOf(b);
+  if (qa && qb) return qa.n * qb.d === qb.n * qa.d;
+  return false;
+}
+
+function negSourceOf(n: Node): Node | undefined {
+  const built = factsOf(n).builtFrom;
+  return built?.negOf ?? built?.negationOf;
+}
+
+function oppositeExactArg(a: Node, b: Node): boolean {
+  const na = negSourceOf(a);
+  if (na && !exactZeroArg(a) && !exactZeroArg(b) && sameExactArg(na, b)) return true;
+  const nb = negSourceOf(b);
+  if (nb && !exactZeroArg(a) && !exactZeroArg(b) && sameExactArg(a, nb)) return true;
+  const da = exactDecimalOf(a);
+  const db = exactDecimalOf(b);
+  if (da && db && da.n !== BigInt(0) && db.n !== BigInt(0)) {
+    return da.n * BigInt(10) ** BigInt(db.s) === -db.n * BigInt(10) ** BigInt(da.s);
+  }
+  const ga = exactGaussianOf(a);
+  const gb = exactGaussianOf(b);
+  if (ga && gb && (ga.re.n !== BigInt(0) || ga.im.n !== BigInt(0))) {
+    return ga.re.n === -gb.re.n && ga.re.d === gb.re.d && ga.im.n === -gb.im.n && ga.im.d === gb.im.d;
+  }
+  const qa = intQuotientOf(a);
+  const qb = intQuotientOf(b);
+  if (qa && qb) return qa.n * qb.d === -qb.n * qa.d;
+  return false;
+}
+
 /** lead is the exact half of arg, as a written x/2 beside sqrt(1+x)−1. */
 function halfOfDecimal(arg: Node, lead: Node): boolean {
   const da = exactDecimalOf(arg);
@@ -885,13 +941,87 @@ function halfOfDecimal(arg: Node, lead: Node): boolean {
   return da.n * BigInt(10) ** BigInt(db.s) === BigInt(2) * db.n * BigInt(10) ** BigInt(da.s);
 }
 
+function isHalfOfArg(arg: Node, lead: Node): boolean {
+  if (halfOfDecimal(arg, lead)) return true;
+  const div = divOperands.get(lead);
+  if (div && provenInteger(div.den) === BigInt(2) && sameExactArg(div.num, arg)) return true;
+  const ga = exactGaussianOf(arg);
+  const gb = exactGaussianOf(lead);
+  if (ga && gb && (ga.re.n !== BigInt(0) || ga.im.n !== BigInt(0))) {
+    const two = BigInt(2);
+    return ga.re.n * gb.re.d === two * gb.re.n * ga.re.d && ga.im.n * gb.im.d === two * gb.im.n * ga.im.d;
+  }
+  const qa = intQuotientOf(arg);
+  const qb = intQuotientOf(lead);
+  if (qa && qb) return qa.n * qb.d === BigInt(2) * qb.n * qa.d;
+  return false;
+}
+
+function isNegHalfOfArg(arg: Node, lead: Node): boolean {
+  const negA = negSourceOf(arg);
+  if (negA && isHalfOfArg(negA, lead)) return true;
+  const negL = negSourceOf(lead);
+  if (negL && isHalfOfArg(arg, negL)) return true;
+  const div = divOperands.get(lead);
+  if (div && provenInteger(div.den) === BigInt(2) && oppositeExactArg(div.num, arg)) return true;
+  const da = exactDecimalOf(arg);
+  const db = exactDecimalOf(lead);
+  if (da && db && da.n !== BigInt(0) && db.n !== BigInt(0)) {
+    return da.n * BigInt(10) ** BigInt(db.s) === BigInt(-2) * db.n * BigInt(10) ** BigInt(da.s);
+  }
+  const ga = exactGaussianOf(arg);
+  const gb = exactGaussianOf(lead);
+  if (ga && gb && (ga.re.n !== BigInt(0) || ga.im.n !== BigInt(0))) {
+    const m2 = BigInt(-2);
+    return ga.re.n * gb.re.d === m2 * gb.re.n * ga.re.d && ga.im.n * gb.im.d === m2 * gb.im.n * ga.im.d;
+  }
+  const qa = intQuotientOf(arg);
+  const qb = intQuotientOf(lead);
+  if (qa && qb) return qa.n * qb.d === BigInt(-2) * qb.n * qa.d;
+  return false;
+}
+
 /**
- * An exclusive tail is only the first cancelled term (exp(x)−1 is x). Subtracting
- * that term again exposes the dropped square, which is not a value: exp(x)−1−x
- * and sqrt(1+x)−1−x/2 stay refused. The refusal keeps the tail in the circuit so
- * the gates, which load as 0, are not offered as a word.
+ * Second-order tail candidate from an existing first-order residual:
+ * (exp(z) − 1) -> expm2(z) and (sqrt(1 + z) − 1) -> sqrtm2(z).
+ * Keeps real sqrt on decades −259..−20 on its original circuit (check 100),
+ * and covers every complex, imaginary, or past-cap argument.
  */
-function cancelledExclusiveLead(node: Node, lead: Node): boolean {
+function secondResidualOf(node: Node): { fn: "expm2" | "sqrtm2"; z: Node } | null {
+  for (const m of seriesMeaningsOf(node)) {
+    if (!m.exclusive) continue;
+    if (m.fn === "expm1" && m.arg !== node) return { fn: "expm2", z: m.arg };
+    if (m.fn === "sqrtm1" && m.arg !== node) return { fn: "sqrtm2", z: m.arg };
+  }
+  const sub = subOperandsOf(node);
+  if (sub && isOneNode(sub.right)) {
+    const built = factsOf(sub.left).builtFrom;
+    if (built?.expArg && built.expArg !== sub.left && tinyResidualArg(built.expArg)) {
+      if (!keepRealMidCircuit(built.expArg) || tinyScale(built.expArg, -240) !== null) return { fn: "expm2", z: built.expArg };
+    }
+    if (built?.sqrtArg && built.sqrtArg !== sub.left && tinyResidualArg(built.sqrtArg)) {
+      if (!keepRealMidCircuit(built.sqrtArg) || tinyScale(built.sqrtArg, -260) !== null) return { fn: "sqrtm2", z: built.sqrtArg };
+    }
+  }
+  return null;
+}
+
+function secondLeadMatches(hit: { fn: "expm2" | "sqrtm2"; z: Node }, lead: Node, add: boolean): boolean {
+  if (hit.fn === "expm2") return add ? oppositeExactArg(hit.z, lead) : sameExactArg(hit.z, lead);
+  return add ? isNegHalfOfArg(hit.z, lead) : isHalfOfArg(hit.z, lead);
+}
+
+function admitSecondResidual(z: Node): boolean {
+  if (isLostTiny(z) && decadeOf(z) === undefined && !structurallyTiny(z, SERIES_WIDE)) return false;
+  return tinyResidualArg(z);
+}
+
+/**
+ * An exclusive tail whose next term is cancelled again (e.g. expm2(z) − z²/2,
+ * sqrtm2(z) + z²/8, sin3(z) + z³/6) exposes a deeper term the gates do not hold.
+ * Refusing keeps the tail in the circuit so the gates are not offered as a word.
+ */
+function cancelledExclusiveLead(node: Node, lead: Node, add = false): boolean {
   for (const m of seriesMeaningsOf(node)) {
     if (!m.exclusive) continue;
     const fn = m.fn;
@@ -901,7 +1031,9 @@ function cancelledExclusiveLead(node: Node, lead: Node): boolean {
       fn !== "cosm1" &&
       fn !== "negcosm1" &&
       fn !== "expm1" &&
+      fn !== "expm2" &&
       fn !== "sqrtm1" &&
+      fn !== "sqrtm2" &&
       fn !== "sin3" &&
       fn !== "sinh3" &&
       fn !== "tan3" &&
@@ -914,8 +1046,8 @@ function cancelledExclusiveLead(node: Node, lead: Node): boolean {
       continue;
     }
     const head = tailLead(fn, m.arg);
-    if (head === lead || sameRealDecimal(head, lead)) return true;
-    if (fn === "sqrtm1" && halfOfDecimal(m.arg, lead)) return true;
+    if (add ? oppositeExactArg(head, lead) : sameExactArg(head, lead)) return true;
+    if (fn === "sqrtm1" && (add ? isNegHalfOfArg(m.arg, lead) : isHalfOfArg(m.arg, lead))) return true;
   }
   return false;
 }
@@ -928,11 +1060,37 @@ function withheldTail(tail: Node): Node {
 /**
  * f(z) − L_f(z) for a tiny z: a fresh tail node. The leading 1 or z cancels in the
  * builder, and the ball encloses the tail (ball-series.ts, exclusive). Real cos stays
- * on cosMinusOne. Real exp and sqrt above decade −479 stay on their old circuits.
+ * on cosMinusOne. Real exp and sqrt above decade −479 stay on their old circuits;
+ * subtracting z or z/2 promotes expm1 -> expm2 and sqrtm1 -> sqrtm2.
  */
 function seriesMinusLead(a: Node, b: Node): Node | null {
-  if (cancelledExclusiveLead(a, b)) return withheldTail(a);
-  if (cancelledExclusiveLead(b, a)) return withheldTail(b);
+  const secDirect = secondResidualOf(a);
+  if (secDirect && secondLeadMatches(secDirect, b, false) && admitSecondResidual(secDirect.z)) {
+    return exactZeroArg(secDirect.z) ? tZero() : residualNode(secDirect.fn, secDirect.z);
+  }
+  const secFlipped = secondResidualOf(b);
+  if (secFlipped && secondLeadMatches(secFlipped, a, false) && admitSecondResidual(secFlipped.z)) {
+    return exactZeroArg(secFlipped.z) ? tZero() : tNeg(residualNode(secFlipped.fn, secFlipped.z));
+  }
+  // exp(z) − (1 + z) and (1 + z) − exp(z) (and the 1 − z mirror).
+  const expA = factsOf(a).builtFrom?.expArg;
+  const plusB = factsOf(b).builtFrom?.onePlus;
+  const minusB = factsOf(b).builtFrom?.oneMinus;
+  if (expA && expA !== a && admitSecondResidual(expA) && (!keepRealMidCircuit(expA) || tinyScale(expA, -240) !== null)) {
+    if ((plusB && sameExactArg(expA, plusB)) || (minusB && oppositeExactArg(expA, minusB))) {
+      return exactZeroArg(expA) ? tZero() : residualNode("expm2", expA);
+    }
+  }
+  const expB = factsOf(b).builtFrom?.expArg;
+  const plusA = factsOf(a).builtFrom?.onePlus;
+  const minusA = factsOf(a).builtFrom?.oneMinus;
+  if (expB && expB !== b && admitSecondResidual(expB) && (!keepRealMidCircuit(expB) || tinyScale(expB, -240) !== null)) {
+    if ((plusA && sameExactArg(expB, plusA)) || (minusA && oppositeExactArg(expB, minusA))) {
+      return exactZeroArg(expB) ? tZero() : tNeg(residualNode("expm2", expB));
+    }
+  }
+  if (cancelledExclusiveLead(a, b, false)) return withheldTail(a);
+  if (cancelledExclusiveLead(b, a, false)) return withheldTail(b);
   const direct = residualOf(a);
   if (direct && leadMatches(direct, b) && admitResidual(direct)) {
     // Every term of the tail is 0. A series node is not a certified zero, and
@@ -945,6 +1103,30 @@ function seriesMinusLead(a: Node, b: Node): Node | null {
   if (flipped.fn === "coshm1") return residualNode("negcoshm1", flipped.z);
   if (flipped.fn === "cosm1") return residualNode("negcosm1", flipped.z);
   return tNeg(residualNode(flipped.fn, flipped.z));
+}
+
+/**
+ * f(−z) + L_f(z) for a tiny z (e.g. exp(−z) − 1 + z, sqrt(1 − z) − 1 + z/2, sin(−z) + z).
+ */
+function seriesPlusLead(a: Node, b: Node): Node | null {
+  const secA = secondResidualOf(a);
+  if (secA && secondLeadMatches(secA, b, true) && admitSecondResidual(secA.z)) {
+    return exactZeroArg(secA.z) ? tZero() : residualNode(secA.fn, secA.z);
+  }
+  const secB = secondResidualOf(b);
+  if (secB && secondLeadMatches(secB, a, true) && admitSecondResidual(secB.z)) {
+    return exactZeroArg(secB.z) ? tZero() : residualNode(secB.fn, secB.z);
+  }
+  if (cancelledExclusiveLead(a, b, true)) return withheldTail(a);
+  if (cancelledExclusiveLead(b, a, true)) return withheldTail(b);
+  const oddAdd = (fnNode: Node, lead: Node): Node | null => {
+    const hit = residualOf(fnNode);
+    if (!hit) return null;
+    const isOne = hit.fn === "coshm1" || hit.fn === "cosm1" || hit.fn === "expm1" || hit.fn === "sqrtm1";
+    if (isOne || !oppositeExactArg(hit.z, lead) || !admitResidual(hit)) return null;
+    return exactZeroArg(hit.z) ? tZero() : residualNode(hit.fn, hit.z);
+  };
+  return oddAdd(a, b) ?? oddAdd(b, a);
 }
 
 /**
@@ -1189,6 +1371,8 @@ function tAddBuild(a: Node, b: Node): Node {
   if (zeros) return zeros;
   const cancelled = sumOfNegation(a, b);
   if (cancelled) return cancelled;
+  const series = seriesPlusLead(a, b);
+  if (series) return derive("add", markMaybeInfinite(series, a, b), a, b);
   const large = largeRealSum(a, b);
   if (large) return derive("add", markMaybeInfinite(large, a, b), a, b);
   const node = domainAdd(a, b);
@@ -3489,8 +3673,10 @@ export function tSqrt(t: Node): Node {
   } else if ((rq && rq.n === BigInt(-1) && rq.d === BigInt(1)) || provenInteger(t) === BigInt(-1)) {
     learn(node, { imaginaryUnit: 1 });
   }
-  const inner = factsOf(t).builtFrom?.onePlus;
-  if (inner && tinyResidualArg(inner)) noteBuiltFrom(node, { sqrtArg: inner });
+  const plusInner = factsOf(t).builtFrom?.onePlus;
+  const minusInner = plusInner ? undefined : factsOf(t).builtFrom?.oneMinus;
+  if (plusInner && tinyResidualArg(plusInner)) noteBuiltFrom(node, { sqrtArg: plusInner });
+  else if (minusInner && tinyResidualArg(minusInner)) noteBuiltFrom(node, { sqrtArg: tNeg(minusInner) });
   if (!v) return node;
   if (v.im === 0 && v.re >= 0) {
     // Only the root of a proven integer square is that integer: sqrt(4.0000000000000001e0) is not 2.
@@ -3652,7 +3838,7 @@ export function builtHugeAngle(): boolean {
  * cap, which is |x| ≤ 10^(−241). A larger argument keeps the circuit. The mark
  * stops a later x − f(x) from certifying the shortcut's zero.
  */
-function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asinh"): Node | null {
+function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "arcsin" | "asinh"): Node | null {
   const scale = tinyScale(t, SERIES_ODD);
   // A quotient or product whose float underflowed (1/10^1200, 3·10^(−1000)/7) has no decade.
   // Its structural bound |x| < 10^hi gives the same dropped tail, under |x|³.
@@ -3671,7 +3857,7 @@ function tinyRealArgument(t: Node, fn: "sin" | "tan" | "tanh" | "arctan" | "asin
   // Not t's exact decimal. f(t) is t only up to the dropped tail, and stamping
   // that decimal made derive treat sin(10^(−400)) and tan(10^(−400)) as the same point.
   noteSeriesMeaning(out, fn, t);
-  return noteFn(out, fn === "arctan" ? "atan" : fn, t);
+  return noteFn(out, fn === "arctan" ? "atan" : fn === "arcsin" ? "asin" : fn, t);
 }
 
 type SignedRatio = { num: string; den: string; sign: -1 | 1 };
@@ -4046,6 +4232,8 @@ export function tArcsin(t: Node): Node {
   if (hidden) return hidden;
   const zero = oddAtZero(t);
   if (zero) return zero;
+  const small = tinyRealArgument(t, "arcsin");
+  if (small) return small;
   const near = approxValue(t);
   // Below about 10^(−60) the x³/6 term is not kept beside x: not certified.
   const tiny = near ? Math.hypot(near.re, near.im) : Number.NaN;
