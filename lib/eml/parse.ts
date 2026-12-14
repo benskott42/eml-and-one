@@ -1607,8 +1607,26 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   }
   // Im f(x + iy) has the sign of y for exp, tan, sinh and tanh (e^x sin y, sinh 2y over a positive, sinh x cos y, sin 2y over a
   // positive for tanh... for |y| below pi/2 near the real axis): a finite x with a signed zero y keeps that zero.
-  if (arg.t === "C" && zeroSign(arg.im) && ["exp", "tan", "sinh", "tanh"].includes(name) && !mayBeInfinite(argNode)) {
-    return refineTyped({ t: "C", re: "?", im: arg.im }, node);
+  if (arg.t === "C" && zeroSign(arg.im) && !mayBeInfinite(argNode)) {
+    if (["exp", "tan", "sinh", "tanh"].includes(name)) {
+      return refineTyped({ t: "C", re: "?", im: arg.im }, node);
+    }
+    if (name === "cosh") {
+      return refineTyped({ t: "C", re: "pos", im: mulSign(arg.re, arg.im) }, node);
+    }
+    if (name === "cos" && zeroSign(arg.re)) {
+      return refineTyped({ t: "C", re: "pos", im: negSign(mulSign(arg.re, arg.im)) }, node);
+    }
+    if (name === "sin" || name === "cos") {
+      const x = realBounds(argNode);
+      if (x && Number.isFinite(x.lo) && Number.isFinite(x.hi) && Math.abs(x.lo) <= 1e6 && Math.abs(x.hi) <= 1e6 && x.hi - x.lo < 1e-6) {
+        const mid = (x.lo + x.hi) / 2;
+        const rad = (x.hi - x.lo) / 2 + 1e-12;
+        const d = name === "sin" ? Math.cos(mid) : -Math.sin(mid);
+        if (d > rad) return refineTyped({ t: "C", re: "?", im: arg.im }, node);
+        if (d < -rad) return refineTyped({ t: "C", re: "?", im: negSign(arg.im) }, node);
+      }
+    }
   }
   if (arg.t !== "R") return refineTyped(UNKNOWN_C, node);
   if (KEEP_REAL.has(name)) {
@@ -2546,11 +2564,12 @@ export function keyArgument(name: string, arg: Node): Node | null {
   const fn = UNARY_ALIAS[name] ?? name;
   if (fn === "arcosh") return acoshArgument(nodeTyped(arg), arg);
   if (fn === "arsinh" || fn === "arctan") return asinhArgument(nodeTyped(arg), arg);
-  // Keys stamp only a known −0: a stack row's unknown zero sign (x·i at (0, 2)) is
-  // often the +0 Annex G gives, and check 237 certifies it.
+  // Read the row's imaginary zero as typed expressions do (lowerBankArgument):
+  // a followed −0 takes the lower bank, +0 takes the upper bank, and an unknown
+  // zero sign on the negative real axis is stamped so the cut refuses instead of
+  // certifying the upper bank.
   if (fn === "sqrt" || fn === "ln" || fn === "log") {
-    const t = nodeTyped(arg);
-    return t.t === "C" && t.im === "-0" ? lowerBankArgument(t, arg) : arg;
+    return lowerBankArgument(nodeTyped(arg), arg);
   }
   if (fn !== "arcsin" && fn !== "arccos" && fn !== "artanh") return arg;
   return cutArgument(nodeTyped(arg), arg);
