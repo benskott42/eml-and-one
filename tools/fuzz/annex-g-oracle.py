@@ -515,7 +515,7 @@ def c_sinh(x: Part, y: Part) -> Val:
     re = mp.sinh(x.v) * mp.cos(y.v)
     im = mp.cosh(x.v) * mp.sin(y.v)
     return C(
-        p_from_mpf(re, p_signbit(x) and p_cos_pos(y.v)),
+        p_from_mpf(re, p_signbit(x) ^ (not p_cos_pos(y.v))),
         p_from_mpf(im, p_signbit(y)),
     )
 
@@ -545,9 +545,10 @@ def c_cosh(x: Part, y: Part) -> Val:
         return C(ONE_P, Part(mp.mpf(0), p_signbit(x) ^ p_signbit(y)))
     re = mp.cosh(x.v) * mp.cos(y.v)
     im = mp.sinh(x.v) * mp.sin(y.v)
+    sin_neg = p_signbit(y) if p_iszero(y) else bool(mp.sin(y.v) < 0)
     return C(
         p_from_mpf(re, False),
-        p_from_mpf(im, p_signbit(x) ^ p_signbit(y)),
+        p_from_mpf(im, p_signbit(x) ^ sin_neg),
     )
 
 
