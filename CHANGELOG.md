@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Final polish**: recovered quotients by finite real `atan(±∞)` / `atan(±10^400)` where both numerator parts are proved nonzero (`(1+i)/atan(±∞)`) or the denominator is `+π/2` with `C(pos, +0)` (`(1+0*i)/atan(10^400)`), keeping negative-denominator signed-zero cases (`(2+0*i)/atan(−exp(800))`) and off-axis infinity quotients (`(ln(ln(0)))/(3−2*i)`) safely refused; cleaned up 4 stale limitation notes in `docs/known-limitations.md`. Check 312.
+
 - **Remaining wrong signs and directions now refuse** (each printed a wrong value): `ln(10^400/ln(i−i))`, `ln(pi/(ln(0*i)*2))`, `ln((i−i)/(−2+0*i))` and similar (`±πi` sign), `atanh(−exp(800)/(i*inf))` (`−0`), `(2+0*i)/atan(−exp(800))` and `sqrt` or `ln` of it (atan of an overflowing finite number is treated as `atan(±∞)`), `sqrt(x/(atan(−inf)+0*i))`, keys `(sqrt(exp(−800)·sin(pi)))^(−1)` (`∞`), keys `ln(sin(−2+0*i))` (`+πi` for `−πi`), and `ln(inf/(1+2*i))` (dropped the `−1.107i`). Check 307.
 - **Over-refusal recovery**: real `sqrt(+∞)^2` and `(sqrt(1/0))^2` read `∞` (keeping `sqrt(−∞)^2`, `sqrt(ln(0))^2` and `sqrt(+∞ + 0·i)^2` refused); stack keys `exp(800)/(+∞)` and `exp(800)/(−∞)` read `0` and `−0`; finite complex numerators with both parts proved nonzero over `atan(±i)` (`(1+i)/atan(i)` = `0 − 0i`) certify their Annex G signed zeros; complex inverse trig/hyperbolic calls on finite `x ± 0i` away from their zeros track the Annex G imaginary-zero sign, so `acos(acos(0+0*i))` reads `1.023227478548i` and `asin(acos(0.5+0*i))` reads `1.570796326795 − 0.306042108613i` (while real `acos(acos(0))` stays `−1.023227478548i` and `acosh(asin(0.5−0*i))` stays refused). W2 rows `6*i+(−6*i)` and `acos(((pi)/(pi)))` stay proved bounds so no unfollowed zero sign is claimed. Check 310.
 
