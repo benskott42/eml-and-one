@@ -24,7 +24,7 @@ import type { CheckModule } from "./_types";
  * 4. Complex inverse trig/hyperbolic calls on finite x ± 0i away from their zeros track the Annex G
  *    imaginary-zero sign, so acos(acos(0+0*i)) = 1.023227478548i (lower bank), acos(acos(0-0*i)) =
  *    −1.023227478548i, asin(acos(0.5+0*i)) = 1.570796326795 − 0.306042108613i, etc., while real
- *    acos(acos(0)) stays −1.023227478548i, acosh(asin(0.5-0*i)) stays refused, and zero-valued
+ *    acos(acos(0)) stays −1.023227478548i, and zero-valued
  *    boundary calls (asin(0-0*i), atan(0-0*i), asinh(0-0*i), atanh(0-0*i)) stay refused.
  * 5. W2 rows (6*i+(-6*i), acos(((pi)/(pi)))) stay proved bounds so no unfollowed zero sign is claimed.
  */
@@ -143,7 +143,6 @@ const checkModule: CheckModule = {
       "1/atan(i)",
       "(-3)/(i/0)",
       "atan(i)^2",
-      "acosh(asin(0.5-0*i))",
       "asin(0-0*i)",
       "atan(0-0*i)",
       "asinh(0-0*i)",

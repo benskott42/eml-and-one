@@ -3696,10 +3696,11 @@ export function engineEnclose(
   const invOf = (m: InvMeaning): Ball[] | "refuse" | null => {
     let args = memo.get(m.arg);
     if (!args) return null;
-    if (m.fn === "acosh" && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
-    // acosh refuses Im −0 on its cut (C4). A stamped −0 under a real-axis
-    // argument is that sign, which the ball no longer carries.
-    if (m.fn === "acosh" && args.some((a) => a.im.exact && a.im.v.isZero()) && stampedSign(m.arg)) fail("acosh-sign");
+    const acoshStamp = m.fn === "acosh" ? cutImagOf(m.arg) : null;
+    if (m.fn === "acosh" && acoshStamp === null && acoshImagNegZero(m.arg, args)) fail("acosh-sign");
+    // A stamped −0 or unknown zero under an unstamped real-axis argument on the cut
+    // x <= 1 (e.g. a field x = −2 − 0i inside acosh(x − y)) is not carried by the ball.
+    if (m.fn === "acosh" && acoshStamp === null && args.some((a) => a.im.exact && a.im.v.isZero() && a.re.v.lte(1)) && stampedSign(m.arg)) fail("acosh-sign");
     // A real is Im +0. Its word carries both imag zeros, including a word that
     // is not a decimal, a rational, or an integer. Certifying both banks hulls
     // them, and keeping only −0 is the lower bank. A lone −0 stays: that
@@ -3718,13 +3719,13 @@ export function engineEnclose(
     if (realAcos(m.arg) && (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" || m.fn === "acosh")) {
       args = args.map((b) => (b.im.exact && b.im.v.isZero() && b.im.v.isNeg() ? { ...b, im: ZERO } : b));
     }
-    if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh") {
+    if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" || m.fn === "acosh") {
       const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();
       const stamp = cutImagOf(m.arg);
-      if (stamp === 0 && args.some((a) => isExactZero(a.im) && a.re.v.abs().gte(1))) fail("cut-sign");
+      if (stamp === 0 && args.some((a) => isExactZero(a.im) && (m.fn === "acosh" ? a.re.v.lte(1) : a.re.v.abs().gte(1)))) fail("cut-sign");
       if (stamp === -1) {
         args = args.map((b) => (isExactZero(b.im) ? { ...b, im: NEG_ZERO } : b));
-      } else if (realPositiveZero(m.arg, args)) {
+      } else if (stamp === 1 || realPositiveZero(m.arg, args)) {
         const upper = args.filter((b) => !negZero(b));
         if (upper.length > 0 && upper.length < args.length) args = upper;
       }

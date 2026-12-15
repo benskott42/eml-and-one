@@ -4573,49 +4573,54 @@ function directedRealInfinity(t: Node, quarter: 0 | 2): boolean {
 export function tArcosh(t: Node): Node {
   const hidden = hiddenBank(t, "real");
   if (hidden) return hidden;
+  const base = cutUnwrapped.get(t) ?? t;
+  const lowerBank = cutImagOf(t) === -1;
   // At t = 1, arcosh(1) = 0; without an early return, tLn(tAdd(t, tZero()))
   // folds onto the shared tZero() node and stamps arcosh(t) onto it, which
   // creates a cycle whenever t itself contains tZero() (e.g. sqrt(1)).
-  if (provenInteger(t) === BigInt(1) && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) {
+  if (provenInteger(base) === BigInt(1) && !isUnverified(base) && !isExactUnsure(base) && !dependsOnUnverified(base)) {
     return recognized(tZero());
   }
   // At t = ±1 one root is an exact 0 and the radical is 0. Multiplying that
   // computed 0 by sqrt(−2) is refused as a signed zero, which refused arcosh(−1) = iπ.
-  const below = tSub(t, ONE);
-  const above = tAdd(t, ONE);
+  const below = tSub(base, ONE);
+  const above = tAdd(base, ONE);
   const rad = certifiedZeroSign(below) !== null || certifiedZeroSign(above) !== null ? tZero() : tMul(tSqrt(below), tSqrt(above));
-  const raw = tLn(tAdd(t, rad));
+  const raw = tLn(tAdd(base, rad));
   // Never annotate the shared tZero() node or any node reachable inside t.
   const canAnnotate = raw !== tZero() && !wouldCreateFactCycle(raw, t);
   const node = canAnnotate ? noteInvMeaning(raw, "acosh", t) : raw;
   // The float product can land just below the cut. Exact keeps this circuit.
   if (canAnnotate) notePrecision(node, { kind: "arcosh", arg: t });
   // arcosh(−∞) is +∞ + πi and arcosh(+∞) is +∞. The circuit is ∞ − ∞ and was certified undefined.
-  if (realSignedInfinity(t) !== null || directedRealInfinity(t, 0) || directedRealInfinity(t, 2)) return markUnverified(node);
-  const re = realBounds(t);
-  if (re && re.lo > 1 && provenImagSign(t) === 0) {
-    noteRealImage(node, t, Math.acosh, 1 / Math.sqrt(Math.max(1e-12, re.lo * re.lo - 1)));
+  if (realSignedInfinity(base) !== null || directedRealInfinity(base, 0) || directedRealInfinity(base, 2)) return markUnverified(node);
+  const re = realBounds(base);
+  if (re && re.lo > 1 && provenImagSign(base) === 0) {
+    noteRealImage(node, base, Math.acosh, 1 / Math.sqrt(Math.max(1e-12, re.lo * re.lo - 1)));
   }
+  // A lower-bank acosh(x - 0i) on x < 1 has upper-bank gates; mark it bank-built so
+  // bare words are withheld and later cuts on it do not read the wrong bank.
+  const finish = (out: Node): Node => (lowerBank && !(re && re.lo >= 1) ? onBank(out) : out);
   // Annex G's cacosh has a real part ≥ +0, so one on the imaginary axis (acosh(−0) =
   // +0 + iπ/2) has the real zero +0, which asinh and atan read past ±i.
   if (!isUnverified(node) && !isExactUnsure(node)) {
-    // A certified real in [−1, 1] gives +0 + i·acos x, and acos x is past 1 below
+    // A certified real in [−1, 1] gives +0 ± i·acos x, and acos x is past 1 below
     // cos 1 = 0.5403…; the float may be NaN there (acosh(−0.5)).
-    const x = provenImagSign(t) === 0 ? re : null;
+    const x = provenImagSign(base) === 0 ? re : null;
     const onUnit = !!x && x.lo >= -1 && x.hi < 0.54;
     // The result is on the axis only for an argument that may be a real in [−1, 1],
     // and only then is it read: a float reading can cost seconds (check 208).
-    const mayBeUnit = !(re && (re.lo > 1 || re.hi < -1)) && !provenImagSign(t);
+    const mayBeUnit = !(re && (re.lo > 1 || re.hi < -1)) && !provenImagSign(base);
     const v = !onUnit && mayBeUnit ? readingOf(node) : null;
     if (onUnit || (v && Number.isFinite(v.im) && Math.abs(v.im) > 1 && Math.abs(v.re) <= Math.abs(v.im) * 1e-12)) {
       const wrapped = noteAxisReal(node, 1);
-      if (onUnit) imagSideOf.set(wrapped, { side: "past", sign: 1 });
-      // A complex +0 + yi, not an imaginary: its negation has the real part −0.
+      if (onUnit) imagSideOf.set(wrapped, { side: "past", sign: lowerBank ? -1 : 1 });
+      // A complex +0 ± yi, not an imaginary: its negation has the real part −0.
       complexAxis.add(wrapped);
-      return wrapped;
+      return finish(wrapped);
     }
   }
-  return node;
+  return finish(node);
 }
 
 /**

@@ -220,14 +220,13 @@ export function encloseInv(
   if (realExactPoint && (x0.isZero() || x0.eq(1) || x0.eq(-1))) {
     const negIn = x0.isNeg();
     if (fn === "atanh" && !x0.isZero()) return { kind: "refuse" };
-    if (fn === "acosh" && (x0.isZero() || x0.eq(-1)) && imNeg0) return { kind: "refuse" };
     if (fn === "atan") return { kind: "fallback" };
     if (x0.isZero()) {
       if (fn === "asin" || fn === "atanh") return { kind: "balls", balls: [ball(partZero(negIn), partZero(imNeg0))] };
       // Im +0, not the note's ∓0. An exact −0 imag makes cos skip the axis rule and the
       // gate walk fails, so −1+cos(acos(−0)) would not certify. The value is the same.
       if (fn === "acos") return { kind: "balls", balls: [ball(partQ(QHALF), partZero(false))] };
-      return { kind: "balls", balls: [ball(partZero(false), partQ(QHALF))] };
+      return { kind: "balls", balls: [ball(partZero(false), partQ(imNeg0 ? QNEGHALF : QHALF))] };
     }
     if (x0.eq(1)) {
       // Annex G: asin keeps the argument's imag sign; acos takes the opposite.
@@ -238,7 +237,7 @@ export function encloseInv(
     if (x0.eq(-1)) {
       if (fn === "asin") return { kind: "balls", balls: [ball(partQ(QNEGHALF), partZero(imNeg0))] };
       if (fn === "acos") return { kind: "balls", balls: [ball(partQ(QONE), partZero(!imNeg0))] };
-      if (fn === "acosh") return { kind: "balls", balls: [ball(partZero(false), partQ(QONE))] };
+      if (fn === "acosh") return { kind: "balls", balls: [ball(partZero(false), partQ(imNeg0 ? QNEG : QONE))] };
     }
   }
 
@@ -288,21 +287,18 @@ export function encloseInv(
     }
     if (fn === "acosh") {
       if (hitPos) return { kind: "balls", balls: [ball(partBall(zero, h), partBall(zero, h))] };
-      if (imNeg0) return { kind: "refuse" };
       const imPos = y0.gt(ry);
       const imNeg = y0.isNeg() && y0.abs().gt(ry);
       const pi = piB ?? piAt(P);
       const one = (neg: boolean): InvBall => ball(partBall(zero, h), piBall(neg ? pi.neg() : pi));
-      if (imNeg) return { kind: "balls", balls: [one(true)] };
+      if (imNeg || imNeg0) return { kind: "balls", balls: [one(true)] };
       if (imPos || im0) return { kind: "balls", balls: [one(false)] };
       return { kind: "balls", balls: [one(false), one(true)] };
     }
   }
 
   const cut = meetsCut(fn, x0, y0, rx, ry);
-  // asin, acos, and atanh certify both imag signs of a real on the cut (Annex G).
-  // acosh still refuses Im exactly −0.
-  if (cut && imNeg0 && fn === "acosh") return { kind: "refuse" };
+  // asin, acos, acosh, and atanh certify both imag signs of a real on the cut (Annex G).
 
   if (cut && onReal) {
     const side = cutValue(fn, x0, P, imNeg0);
