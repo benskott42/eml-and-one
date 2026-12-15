@@ -103,10 +103,10 @@ const checkModule: CheckModule = {
       }
     }
 
-    // Exact Im = -0 on a cut touching -1 must refuse rather than returning +iπ.
+    // Exact Im = -0 on a cut touching -1 takes the lower bank (near -iπ), never +iπ (check 313).
     const negZeroCut = encloseInv("acosh", new D1000("-1").add("1e-200"), new Decimal(-0), new Decimal("1e-190"), new Decimal(0), false, true, 120);
-    if (negZeroCut.kind !== "refuse") {
-      ctx.fail(`FAIL check 208 acosh(-1+1e-200 - 0i) near -1: expected refuse, got ${negZeroCut.kind}`);
+    if (negZeroCut.kind !== "balls" || !negZeroCut.balls.every((b) => new Decimal(b.im.v).lt(-3) && new Decimal(b.im.v).add(b.im.r).lt(0))) {
+      ctx.fail(`FAIL check 208 acosh(-1+1e-200 - 0i) near -1: expected lower-bank ball near -iπ, got ${negZeroCut.kind}`);
     }
 
     // 2. Regression: tiny exponents must not allocate multi-million-digit BigInts in ball-elem.
