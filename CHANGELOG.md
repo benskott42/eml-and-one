@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-14
 
+- **Lower-bank acosh on x < 1 with −0i**: certified C99 Annex G lower-bank `acosh(x − 0i)` across typed, wire, share-typed, keys, and keys-wire (`acosh(asin(0.5 − 0*i))`, `acosh(±0.5 − 0*i)`, `acosh(−1 − 0*i)`, `acosh(−2 − 0*i)`). Check 313.
 - **Final polish**: recovered quotients by finite real `atan(±∞)` / `atan(±10^400)` where both numerator parts are proved nonzero (`(1+i)/atan(±∞)`) or the denominator is `+π/2` with `C(pos, +0)` (`(1+0*i)/atan(10^400)`), keeping negative-denominator signed-zero cases (`(2+0*i)/atan(−exp(800))`) and off-axis infinity quotients (`(ln(ln(0)))/(3−2*i)`) safely refused; cleaned up 4 stale limitation notes in `docs/known-limitations.md`. Check 312.
 
 - **Remaining wrong signs and directions now refuse** (each printed a wrong value): `ln(10^400/ln(i−i))`, `ln(pi/(ln(0*i)*2))`, `ln((i−i)/(−2+0*i))` and similar (`±πi` sign), `atanh(−exp(800)/(i*inf))` (`−0`), `(2+0*i)/atan(−exp(800))` and `sqrt` or `ln` of it (atan of an overflowing finite number is treated as `atan(±∞)`), `sqrt(x/(atan(−inf)+0*i))`, keys `(sqrt(exp(−800)·sin(pi)))^(−1)` (`∞`), keys `ln(sin(−2+0*i))` (`+πi` for `−πi`), and `ln(inf/(1+2*i))` (dropped the `−1.107i`). Check 307.
