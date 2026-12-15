@@ -2,11 +2,12 @@
   Machine-checked tail remainders for the Out 5 exclusive Taylor balls.
 
   Proves the closed-form `provedTail` bounds (exp, step-2 factorial, atan,
-  unit, and `tanT1`), the coefficient families `expm1` / `coshm1` / `negcoshm1`
-  and the degree-3 residuals `sin3` … `asin3`, the identities `f(z) − lead`,
-  and a generic enclosure theorem that takes any proved truncation bound.
+  unit, `tanT1`, and `sqrt`), the coefficient families `expm1` / `expm2` /
+  `coshm1` / `negcoshm1` / `sqrtm1` / `sqrtm2` and the degree-3 residuals
+  `sin3` … `asin3`, the identities `f(z) − lead`, and a generic enclosure
+  theorem that takes any proved truncation bound.
 
-  `sqrtm1` is left to a follow-up. Zero `sorry`, zero `admit`, zero `native_decide`.
+  Zero `sorry`, zero `admit`, zero `native_decide`.
 -/
 import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Topology.Algebra.InfiniteSum.NatInt
@@ -1266,6 +1267,389 @@ theorem CBall.seriesEnclose_negcosm1_tail_sound {b : CBall} {N : ℕ} (hN : N % 
     hρ_ge (lt_of_le_of_lt hρ_half (by norm_num)) hδ_ge
     ((tail_fact2_le hc_fact (evenCoeff_gap hodd hN)
       (b.norm_center_le_of_rhoMax hρ_ge) (lt_of_le_of_lt hρ_half (by norm_num))).trans htrunc)
+    (by convert hprop using 2; norm_num)
+    hround hre_err him_err hre_r him_r hz
+
+/-! ### `expm2`, `sqrtm1`, and `sqrtm2` (`ball-series.ts:157-166, 278-287`) -/
+
+/-- Coefficients of `exp z - 1 - z`. -/
+noncomputable def expm2Coeff : ℕ → ℝ := dropBelow 2 expm1Coeff
+
+theorem expm2Coeff_abs_le (n : ℕ) : |expm2Coeff n| ≤ 1 / (Nat.factorial n : ℝ) :=
+  (abs_dropBelow_le n).trans (expm1Coeff_abs_le n)
+
+theorem powerSeries_expm2 {z : ℂ} (hz : ‖z‖ < 1) :
+    powerSeries expm2Coeff z = Complex.exp z - 1 - z := by
+  have h1 : powerSeries (dropBelow 2 expm1Coeff) z =
+      powerSeries expm1Coeff z - powerSeriesPartial expm1Coeff 1 z :=
+    powerSeries_dropBelow (fun n => (expm1Coeff_abs_le n).trans (inv_fact_le_one n))
+      le_rfl hz 1
+  have hp1 : powerSeriesPartial expm1Coeff 1 z = z := by
+    unfold powerSeriesPartial
+    rw [Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_zero]
+    simp [expm1Coeff]
+  unfold expm2Coeff
+  rw [h1, powerSeries_expm1 z, hp1]
+
+theorem CBall.seriesEnclose_expm2_tail_sound {b : CBall} {N : ℕ}
+    {ρ δ trunc prop roundErr : ℝ} {pHat : ℂ} {vre erre rre vim erim rim : ℝ}
+    (hρ_ge : b.rhoMax ≤ ρ) (hρ_half : ρ ≤ 1 / 2) (hδ_ge : b.radSum ≤ δ)
+    (htrunc : ρ ^ (N + 1) / (Nat.factorial (N + 1) : ℝ) /
+      (1 - ρ / ((N : ℝ) + 2)) ≤ trunc)
+    (hprop : δ * ρ * 3 / (1 - ρ) ^ 2 ≤ prop)
+    (hround : ‖pHat - powerSeriesPartial expm2Coeff N b.center‖ ≤ roundErr)
+    (hre_err : |vre - pHat.re| ≤ erre) (him_err : |vim - pHat.im| ≤ erim)
+    (hre_r : trunc + prop + roundErr + erre ≤ rre)
+    (him_r : trunc + prop + roundErr + erim ≤ rim)
+    {z : ℂ} (hz : b.Contains z) :
+    let hρ0 : 0 ≤ ρ := le_trans b.rhoMax_nonneg hρ_ge
+    let hT0 : 0 ≤ trunc := le_trans
+      (expTailBound_nonneg hρ0 (lt_of_le_of_lt hρ_half (by norm_num)) N) htrunc
+    let hP0 : 0 ≤ prop := le_trans (div_nonneg (mul_nonneg (mul_nonneg
+      (le_trans b.radSum_nonneg hδ_ge) hρ0) (by norm_num)) (by positivity)) hprop
+    let hR0 : 0 ≤ roundErr := le_trans
+      (norm_nonneg (pHat - powerSeriesPartial expm2Coeff N b.center)) hround
+    let hrre : 0 ≤ rre := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) hre_err)) hre_r
+    let hrim : 0 ≤ rim := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) him_err)) him_r
+    (CBall.mk ⟨vre, rre, hrre⟩ ⟨vim, rim, hrim⟩).Contains (Complex.exp z - 1 - z) := by
+  have hz1 : ‖z‖ < 1 :=
+    lt_of_le_of_lt (le_trans (b.norm_le_rhoMax hz) hρ_ge) (lt_of_le_of_lt hρ_half (by norm_num))
+  rw [← powerSeries_expm2 hz1]
+  exact CBall.seriesEnclose_sound_of_tail (m := 2) (N := N) (by decide)
+    (fun n => (expm2Coeff_abs_le n).trans (inv_fact_le_one n))
+    (fun n hn => dropBelow_of_lt hn)
+    hρ_ge (lt_of_le_of_lt hρ_half (by norm_num)) hδ_ge
+    ((tail_exp_le expm2Coeff_abs_le (b.norm_center_le_of_rhoMax hρ_ge)
+      (lt_of_le_of_lt hρ_half (by norm_num))).trans htrunc)
+    (by convert hprop using 2; norm_num)
+    hround hre_err him_err hre_r him_r hz
+
+/-- Binomial series coefficients `binom(1/2, n)` for `√(1 + z)` via the recurrence
+`(n + 1) c_{n+1} = (1/2 - n) c_n`. -/
+noncomputable def sqrtCoeff : ℕ → ℝ
+  | 0 => 1
+  | n + 1 => sqrtCoeff n * ((1 / 2 : ℝ) - (n : ℝ)) / ((n : ℝ) + 1)
+
+/-- Coefficients of `√(1 + z) - 1` (`ball-series.ts:161-166`). -/
+noncomputable def sqrtm1Coeff : ℕ → ℝ := dropBelow 1 sqrtCoeff
+
+/-- Coefficients of `√(1 + z) - 1 - z/2` (`ball-series.ts:161-166`). -/
+noncomputable def sqrtm2Coeff : ℕ → ℝ := dropBelow 2 sqrtCoeff
+
+/-- Closed-form factorial formula matching `seriesCoefficient("sqrtm1", n)` in `ball-series.ts:163-165`. -/
+theorem sqrtCoeff_eq_closed : ∀ n : ℕ, 1 ≤ n →
+    sqrtCoeff n = (-1 : ℝ) ^ (n - 1) * (Nat.factorial (2 * n - 2) : ℝ) /
+      ((2 : ℝ) ^ (2 * n - 1) * (Nat.factorial (n - 1) : ℝ) * (Nat.factorial n : ℝ))
+  | 0, h => absurd h (by omega)
+  | 1, _ => by
+    simp [sqrtCoeff]
+  | n + 2, _ => by
+    have ih := sqrtCoeff_eq_closed (n + 1) (by omega)
+    rw [sqrtCoeff, ih]
+    have h2 : 2 * (n + 2) - 2 = 2 * n + 2 := by omega
+    have h2' : 2 * (n + 1) - 2 = 2 * n := by omega
+    have hp : 2 * (n + 2) - 1 = (2 * (n + 1) - 1) + 2 := by omega
+    have hs1 : n + 2 - 1 = n + 1 := by omega
+    have hs0 : n + 1 - 1 = n := by omega
+    rw [h2, h2', hp, hs1, hs0, pow_add]
+    simp only [Nat.factorial_succ, pow_succ, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
+    have hne1 : (Nat.factorial (n + 1) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
+    have hne2 : (Nat.factorial n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
+    have hne3 : (2 : ℝ) ^ (2 * (n + 1) - 1) ≠ 0 := by positivity
+    have hne4 : ((n : ℝ) + 1 + 1) ≠ 0 := by positivity
+    have hne5 : ((n : ℝ) + 1) ≠ 0 := by positivity
+    field_simp
+    ring
+
+theorem sqrtCoeff_abs_succ_le (n : ℕ) : |sqrtCoeff (n + 1)| ≤ |sqrtCoeff n| := by
+  rw [sqrtCoeff, abs_div, abs_mul, abs_of_pos (by positivity : (0 : ℝ) < (n : ℝ) + 1)]
+  have hnum : |(1 / 2 : ℝ) - (n : ℝ)| ≤ (n : ℝ) + 1 := by
+    rw [abs_le]
+    constructor <;> linarith [show (0 : ℝ) ≤ (n : ℝ) by positivity]
+  have hstep : |sqrtCoeff n| * |(1 / 2 : ℝ) - (n : ℝ)| ≤ |sqrtCoeff n| * ((n : ℝ) + 1) :=
+    mul_le_mul_of_nonneg_left hnum (abs_nonneg _)
+  exact (div_le_iff₀ (by positivity : (0 : ℝ) < (n : ℝ) + 1)).mpr hstep
+
+theorem sqrtCoeff_abs_antitone {m n : ℕ} (h : m ≤ n) : |sqrtCoeff n| ≤ |sqrtCoeff m| := by
+  induction h with
+  | refl => exact le_rfl
+  | step _ ih => exact (sqrtCoeff_abs_succ_le _).trans ih
+
+theorem sqrtCoeff_abs_le_one (n : ℕ) : |sqrtCoeff n| ≤ 1 := by
+  have h := sqrtCoeff_abs_antitone (Nat.zero_le n)
+  simpa [sqrtCoeff] using h
+
+theorem sqrtm1Coeff_abs_le_one (n : ℕ) : |sqrtm1Coeff n| ≤ 1 :=
+  (abs_dropBelow_le n).trans (sqrtCoeff_abs_le_one n)
+
+theorem sqrtm2Coeff_abs_le_one (n : ℕ) : |sqrtm2Coeff n| ≤ 1 :=
+  (abs_dropBelow_le n).trans (sqrtCoeff_abs_le_one n)
+
+private theorem eq_const_of_hasDerivAt_zero_ball {f : ℂ → ℂ} {R : ℝ}
+    (hderiv : ∀ w : ℂ, ‖w‖ < R → HasDerivAt f 0 w) {z : ℂ} (hz : ‖z‖ < R) :
+    f z = f 0 := by
+  let g : ℝ → ℂ := fun t => f ((t : ℂ) * z)
+  have hg : ∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivAt g 0 t := by
+    intro t ht
+    have hnorm : ‖(t : ℂ) * z‖ < R := by
+      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg ht.1]
+      exact lt_of_le_of_lt (mul_le_of_le_one_left (norm_nonneg z) ht.2) hz
+    have hlin : HasDerivAt (fun s : ℝ => (s : ℂ) * z) z t := by
+      simpa [one_mul] using (Complex.ofRealCLM.hasDerivAt (x := t)).mul_const z
+    simpa [g] using (hderiv ((t : ℂ) * z) hnorm).comp t hlin
+  have hmvt := norm_image_sub_le_of_norm_deriv_le_segment' (f := g) (a := (0 : ℝ)) (b := 1)
+    (C := 0) (fun t ht => (hg t ht).hasDerivWithinAt) (fun _ _ => by simp) 1 ⟨zero_le_one, le_rfl⟩
+  simp only [g, Complex.ofReal_one, one_mul, Complex.ofReal_zero, zero_mul,
+    norm_le_zero_iff, sub_eq_zero] at hmvt
+  exact hmvt
+
+/-- Exact analytic identity for the binomial series of `√(1 + z)` on `‖z‖ < 1`. -/
+theorem powerSeries_sqrt {z : ℂ} (hz : ‖z‖ < 1) :
+    powerSeries sqrtCoeff z = Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) := by
+  let h : ℂ → ℂ := fun w => powerSeries sqrtCoeff w * Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w))
+  have hderiv : ∀ w : ℂ, ‖w‖ < 1 → HasDerivAt h 0 w := by
+    intro w hw
+    have hre : 0 < (1 + w).re := by
+      have habs : |w.re| ≤ ‖w‖ := Complex.abs_re_le_norm w
+      have hge : -‖w‖ ≤ w.re := neg_le_of_abs_le habs
+      simp only [Complex.add_re, Complex.one_re]
+      linarith
+    have hne : (1 + w) ≠ 0 := by
+      intro h0
+      rw [h0, Complex.zero_re] at hre
+      exact lt_irrefl 0 hre
+    have h1w : HasDerivAt (fun u : ℂ => 1 + u) 1 w := (hasDerivAt_id w).const_add 1
+    have hlog : HasDerivAt (fun u : ℂ => Complex.log (1 + u)) (1 / (1 + w)) w := by
+      have hl := Complex.hasDerivAt_log (Or.inl hre)
+      simpa [one_div] using hl.comp w h1w
+    have hexp : HasDerivAt (fun u : ℂ => Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + u)))
+        (Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w)) * (-(1 / 2 : ℂ) * (1 / (1 + w)))) w := by
+      have hm := hlog.const_mul (-(1 / 2 : ℂ))
+      simpa [mul_assoc] using hm.cexp
+    have hfp := hasDerivAt_powerSeries sqrtCoeff_abs_le_one hw
+    -- Show `2 * (1 + w) * f'(w) = f(w)` via termwise identity `(n + 1) c_{n+1} + n c_n = (1/2) c_n`.
+    have hsum_f : Summable (fun n : ℕ => (sqrtCoeff n : ℂ) * w ^ n) :=
+      powerSeries_summable sqrtCoeff_abs_le_one le_rfl hw
+    have hsum_fp : Summable (fun n : ℕ => (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) := by
+      refine Summable.of_norm_bounded (g := fun n : ℕ => ((n + 1 : ℕ) : ℝ) * ‖w‖ ^ n) ?_ fun n => ?_
+      · have h1 : Summable (fun n : ℕ => (n : ℝ) * ‖w‖ ^ n) :=
+          (hasSum_coe_mul_geometric_of_norm_lt_one
+            (by rw [Real.norm_eq_abs, abs_of_nonneg (norm_nonneg w)]; exact hw)).summable
+        have h2 : Summable (fun n : ℕ => ‖w‖ ^ n) :=
+          summable_geometric_of_lt_one (norm_nonneg w) hw
+        simpa [Nat.cast_add, add_mul] using h1.add h2
+      · rw [norm_mul, norm_mul, Complex.norm_real, Real.norm_eq_abs, Complex.norm_natCast, norm_pow]
+        have hc := sqrtCoeff_abs_le_one (n + 1)
+        have hnn : 0 ≤ ((n + 1 : ℕ) : ℝ) * ‖w‖ ^ n := by positivity
+        nlinarith
+    have hsum_wfp : Summable (fun n : ℕ => (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ (n + 1)) := by
+      have := hsum_fp.mul_left w
+      refine this.congr fun n => ?_
+      rw [pow_succ]; ring
+    have hode : (2 : ℂ) * (1 + w) * (∑' n : ℕ, (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) =
+        powerSeries sqrtCoeff w := by
+      have hterm : ∀ n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) =
+          (sqrtCoeff n : ℂ) * (1 - 2 * (n : ℂ)) := by
+        intro n
+        have hreal : 2 * (sqrtCoeff (n + 1) * ((n + 1 : ℕ) : ℝ)) = sqrtCoeff n * (1 - 2 * (n : ℝ)) := by
+          rw [sqrtCoeff]
+          have hpos : ((n : ℝ) + 1) ≠ 0 := by positivity
+          push_cast
+          field_simp
+        exact_mod_cast hreal
+      have hleft : (2 : ℂ) * (1 + w) * (∑' n : ℕ, (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) =
+          (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ n) +
+          (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ (n + 1)) := by
+        rw [← tsum_mul_left]
+        have hs1 : Summable (fun n : ℕ => (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n)) :=
+          hsum_fp.mul_left 2
+        have hs2 : Summable (fun n : ℕ => (2 : ℂ) * w * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n)) :=
+          hsum_fp.mul_left (2 * w)
+        calc
+          (∑' n : ℕ, (2 : ℂ) * (1 + w) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n))
+              = ∑' n : ℕ, ((2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) +
+                  (2 : ℂ) * w * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n)) := by
+                refine tsum_congr fun n => ?_; ring
+          _ = (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n)) +
+              (∑' n : ℕ, (2 : ℂ) * w * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n)) :=
+                hs1.tsum_add hs2
+          _ = (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ n) +
+              (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ (n + 1)) := by
+                congr 1
+                · refine tsum_congr fun n => ?_; ring
+                · refine tsum_congr fun n => ?_; rw [pow_succ]; ring
+      rw [hleft]
+      have h1sum : Summable (fun n : ℕ => (sqrtCoeff n : ℂ) * (1 - 2 * (n : ℂ)) * w ^ n) := by
+        refine (hsum_fp.mul_left 2).congr fun n => ?_
+        rw [← hterm n]; ring
+      have hshift_sum : Summable (fun n : ℕ => (2 : ℂ) * ((sqrtCoeff n : ℂ) * (n : ℂ)) * w ^ n) := by
+        have hs0 : Summable (fun n : ℕ => (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ (n + 1)) := by
+          refine (hsum_wfp.mul_left 2).congr fun n => ?_; ring
+        exact (summable_nat_add_iff 1 (f := fun n : ℕ => (2 : ℂ) * ((sqrtCoeff n : ℂ) * (n : ℂ)) * w ^ n)).mp hs0
+      have h2eq : (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ (n + 1)) =
+          ∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff n : ℂ) * (n : ℂ)) * w ^ n := by
+        have hsp := hshift_sum.sum_add_tsum_nat_add 1
+        simp only [Finset.sum_range_one, Nat.cast_zero, mul_zero, zero_mul, zero_add] at hsp
+        exact hsp
+      have h1eq : (∑' n : ℕ, (2 : ℂ) * ((sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ)) * w ^ n) =
+          ∑' n : ℕ, (sqrtCoeff n : ℂ) * (1 - 2 * (n : ℂ)) * w ^ n := by
+        refine tsum_congr fun n => ?_; rw [hterm n]
+      rw [h1eq, h2eq, ← h1sum.tsum_add hshift_sum]
+      unfold powerSeries
+      refine tsum_congr fun n => ?_
+      ring
+    have hmul : HasDerivAt h
+        ((∑' n : ℕ, (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) *
+            Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w)) +
+          powerSeries sqrtCoeff w *
+            (Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w)) * (-(1 / 2 : ℂ) * (1 / (1 + w))))) w :=
+      hfp.mul hexp
+    have hzero : (∑' n : ℕ, (sqrtCoeff (n + 1) : ℂ) * ((n + 1 : ℕ) : ℂ) * w ^ n) *
+          Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w)) +
+        powerSeries sqrtCoeff w *
+          (Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + w)) * (-(1 / 2 : ℂ) * (1 / (1 + w)))) = 0 := by
+      rw [← hode]
+      field_simp [hne]
+      ring
+    rw [hzero] at hmul
+    exact hmul
+  have heq := eq_const_of_hasDerivAt_zero_ball hderiv hz
+  have hf0 : powerSeries sqrtCoeff 0 = 1 := by
+    unfold powerSeries
+    have hsp := (powerSeries_summable sqrtCoeff_abs_le_one (by simp : ‖(0 : ℂ)‖ ≤ (0 : ℝ)) zero_lt_one).sum_add_tsum_nat_add 1
+    simp only [Finset.sum_range_one, pow_zero, mul_one, sqrtCoeff, zero_pow (Nat.succ_ne_zero _),
+      mul_zero, tsum_zero, add_zero] at hsp
+    simpa using hsp.symm
+  have hh0 : h 0 = 1 := by
+    simp [h, hf0]
+  rw [hh0] at heq
+  have hinv : Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + z)) *
+      Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) = 1 := by
+    rw [← Complex.exp_add]
+    have : -(1 / 2 : ℂ) * Complex.log (1 + z) + (1 / 2 : ℂ) * Complex.log (1 + z) = 0 := by ring
+    rw [this, Complex.exp_zero]
+  calc
+    powerSeries sqrtCoeff z
+        = powerSeries sqrtCoeff z * (Complex.exp (-(1 / 2 : ℂ) * Complex.log (1 + z)) *
+            Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z))) := by rw [hinv, mul_one]
+    _ = h z * Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) := by simp [h, mul_assoc]
+    _ = Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) := by rw [heq, one_mul]
+
+theorem powerSeries_sqrtm1 {z : ℂ} (hz : ‖z‖ < 1) :
+    powerSeries sqrtm1Coeff z = Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) - 1 := by
+  have h1 : powerSeries (dropBelow 1 sqrtCoeff) z =
+      powerSeries sqrtCoeff z - powerSeriesPartial sqrtCoeff 0 z :=
+    powerSeries_dropBelow sqrtCoeff_abs_le_one le_rfl hz 0
+  have hp0 : powerSeriesPartial sqrtCoeff 0 z = 1 := by
+    unfold powerSeriesPartial
+    simp [sqrtCoeff]
+  unfold sqrtm1Coeff
+  rw [h1, powerSeries_sqrt hz, hp0]
+
+theorem powerSeries_sqrtm2 {z : ℂ} (hz : ‖z‖ < 1) :
+    powerSeries sqrtm2Coeff z = Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) - 1 - z / 2 := by
+  have h1 : powerSeries (dropBelow 2 sqrtCoeff) z =
+      powerSeries sqrtCoeff z - powerSeriesPartial sqrtCoeff 1 z :=
+    powerSeries_dropBelow sqrtCoeff_abs_le_one le_rfl hz 1
+  have hp1 : powerSeriesPartial sqrtCoeff 1 z = 1 + z / 2 := by
+    unfold powerSeriesPartial
+    rw [Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_zero]
+    simp [sqrtCoeff]
+    ring
+  unfold sqrtm2Coeff
+  rw [h1, powerSeries_sqrt hz, hp1]
+  ring
+
+/-- `provedTail` for the `sqrt` family (`ball-series.ts:278-287`):
+`|c_{N+1}| · ρ^{N+1} / (1 - ρ)`. -/
+theorem tail_sqrt_le {c : ℕ → ℝ} {z : ℂ} {ρ : ℝ} {N : ℕ}
+    (hc : ∀ n, |c n| ≤ |sqrtCoeff n|) (hz : ‖z‖ ≤ ρ) (hρ1 : ρ < 1) :
+    ‖powerSeries c z - powerSeriesPartial c N z‖ ≤
+      |sqrtCoeff (N + 1)| * ρ ^ (N + 1) / (1 - ρ) := by
+  have hρ0 : 0 ≤ ρ := le_trans (norm_nonneg z) hz
+  have hc1 : ∀ n, |c n| ≤ 1 := fun n => (hc n).trans (sqrtCoeff_abs_le_one n)
+  refine powerSeries_tail_le_geom1 hc1 hz hρ1 hρ0 hρ1 fun k => ?_
+  calc
+    |c (N + 1 + k)| * ρ ^ (N + 1 + k)
+        ≤ |sqrtCoeff (N + 1 + k)| * ρ ^ (N + 1 + k) :=
+      mul_le_mul_of_nonneg_right (hc _) (pow_nonneg hρ0 _)
+    _ ≤ |sqrtCoeff (N + 1)| * ρ ^ (N + 1 + k) :=
+      mul_le_mul_of_nonneg_right (sqrtCoeff_abs_antitone (by omega)) (pow_nonneg hρ0 _)
+    _ = |sqrtCoeff (N + 1)| * ρ ^ (N + 1) * ρ ^ k := by rw [pow_add, mul_assoc]
+
+private lemma sqrtTailBound_nonneg {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ < 1) (N : ℕ) :
+    0 ≤ |sqrtCoeff (N + 1)| * ρ ^ (N + 1) / (1 - ρ) :=
+  div_nonneg (mul_nonneg (abs_nonneg _) (pow_nonneg hρ0 _)) (by linarith)
+
+theorem CBall.seriesEnclose_sqrtm1_tail_sound {b : CBall} {N : ℕ}
+    {ρ δ trunc prop roundErr : ℝ} {pHat : ℂ} {vre erre rre vim erim rim : ℝ}
+    (hρ_ge : b.rhoMax ≤ ρ) (hρ_half : ρ ≤ 1 / 2) (hδ_ge : b.radSum ≤ δ)
+    (htrunc : |sqrtCoeff (N + 1)| * ρ ^ (N + 1) / (1 - ρ) ≤ trunc)
+    (hprop : δ * 2 / (1 - ρ) ^ 2 ≤ prop)
+    (hround : ‖pHat - powerSeriesPartial sqrtm1Coeff N b.center‖ ≤ roundErr)
+    (hre_err : |vre - pHat.re| ≤ erre) (him_err : |vim - pHat.im| ≤ erim)
+    (hre_r : trunc + prop + roundErr + erre ≤ rre)
+    (him_r : trunc + prop + roundErr + erim ≤ rim)
+    {z : ℂ} (hz : b.Contains z) :
+    let hρ0 : 0 ≤ ρ := le_trans b.rhoMax_nonneg hρ_ge
+    let hT0 : 0 ≤ trunc := le_trans
+      (sqrtTailBound_nonneg hρ0 (lt_of_le_of_lt hρ_half (by norm_num)) N) htrunc
+    let hP0 : 0 ≤ prop := le_trans (div_nonneg
+      (mul_nonneg (le_trans b.radSum_nonneg hδ_ge) (by norm_num)) (by positivity)) hprop
+    let hR0 : 0 ≤ roundErr := le_trans
+      (norm_nonneg (pHat - powerSeriesPartial sqrtm1Coeff N b.center)) hround
+    let hrre : 0 ≤ rre := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) hre_err)) hre_r
+    let hrim : 0 ≤ rim := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) him_err)) him_r
+    (CBall.mk ⟨vre, rre, hrre⟩ ⟨vim, rim, hrim⟩).Contains
+      (Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) - 1) := by
+  have hz1 : ‖z‖ < 1 :=
+    lt_of_le_of_lt (le_trans (b.norm_le_rhoMax hz) hρ_ge) (lt_of_le_of_lt hρ_half (by norm_num))
+  rw [← powerSeries_sqrtm1 hz1]
+  exact CBall.seriesEnclose_sound_of_tail (m := 1) (N := N) le_rfl
+    sqrtm1Coeff_abs_le_one
+    (fun n hn => dropBelow_of_lt hn)
+    hρ_ge (lt_of_le_of_lt hρ_half (by norm_num)) hδ_ge
+    ((tail_sqrt_le (fun n => abs_dropBelow_le n) (b.norm_center_le_of_rhoMax hρ_ge)
+      (lt_of_le_of_lt hρ_half (by norm_num))).trans htrunc)
+    (by convert hprop using 2; norm_num)
+    hround hre_err him_err hre_r him_r hz
+
+theorem CBall.seriesEnclose_sqrtm2_tail_sound {b : CBall} {N : ℕ}
+    {ρ δ trunc prop roundErr : ℝ} {pHat : ℂ} {vre erre rre vim erim rim : ℝ}
+    (hρ_ge : b.rhoMax ≤ ρ) (hρ_half : ρ ≤ 1 / 2) (hδ_ge : b.radSum ≤ δ)
+    (htrunc : |sqrtCoeff (N + 1)| * ρ ^ (N + 1) / (1 - ρ) ≤ trunc)
+    (hprop : δ * ρ * 3 / (1 - ρ) ^ 2 ≤ prop)
+    (hround : ‖pHat - powerSeriesPartial sqrtm2Coeff N b.center‖ ≤ roundErr)
+    (hre_err : |vre - pHat.re| ≤ erre) (him_err : |vim - pHat.im| ≤ erim)
+    (hre_r : trunc + prop + roundErr + erre ≤ rre)
+    (him_r : trunc + prop + roundErr + erim ≤ rim)
+    {z : ℂ} (hz : b.Contains z) :
+    let hρ0 : 0 ≤ ρ := le_trans b.rhoMax_nonneg hρ_ge
+    let hT0 : 0 ≤ trunc := le_trans
+      (sqrtTailBound_nonneg hρ0 (lt_of_le_of_lt hρ_half (by norm_num)) N) htrunc
+    let hP0 : 0 ≤ prop := le_trans (div_nonneg (mul_nonneg (mul_nonneg
+      (le_trans b.radSum_nonneg hδ_ge) hρ0) (by norm_num)) (by positivity)) hprop
+    let hR0 : 0 ≤ roundErr := le_trans
+      (norm_nonneg (pHat - powerSeriesPartial sqrtm2Coeff N b.center)) hround
+    let hrre : 0 ≤ rre := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) hre_err)) hre_r
+    let hrim : 0 ≤ rim := le_trans (add_nonneg (add_nonneg (add_nonneg hT0 hP0) hR0)
+      (le_trans (abs_nonneg _) him_err)) him_r
+    (CBall.mk ⟨vre, rre, hrre⟩ ⟨vim, rim, hrim⟩).Contains
+      (Complex.exp ((1 / 2 : ℂ) * Complex.log (1 + z)) - 1 - z / 2) := by
+  have hz1 : ‖z‖ < 1 :=
+    lt_of_le_of_lt (le_trans (b.norm_le_rhoMax hz) hρ_ge) (lt_of_le_of_lt hρ_half (by norm_num))
+  rw [← powerSeries_sqrtm2 hz1]
+  exact CBall.seriesEnclose_sound_of_tail (m := 2) (N := N) (by decide)
+    sqrtm2Coeff_abs_le_one
+    (fun n hn => dropBelow_of_lt hn)
+    hρ_ge (lt_of_le_of_lt hρ_half (by norm_num)) hδ_ge
+    ((tail_sqrt_le (fun n => abs_dropBelow_le n) (b.norm_center_le_of_rhoMax hρ_ge)
+      (lt_of_le_of_lt hρ_half (by norm_num))).trans htrunc)
     (by convert hprop using 2; norm_num)
     hround hre_err him_err hre_r him_r hz
 
