@@ -150,8 +150,7 @@
   "text": "5×10^−475"
  },
  "exp(1e-300)-1-1e-300": {
-  "text": "0 to 477 digits",
-  "comment": "tools/fuzz/oracle.py at 2,500 digits: about 5e-601, below 10^-477."
+  "text": "5×10^−601"
  },
  "10^200*(exp(1e-200)-1-1e-200)": {
   "text": "5×10^−201"

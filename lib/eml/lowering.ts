@@ -1,7 +1,7 @@
 import { intLabel } from "./int-label";
 import { E, ONE, ROT_IM_MAX, ROT_IM_MIN, input, notePrecision, onCircuitIsolate, type Node } from "./node";
 import { applyProgram, nodeFromCompact, programNode } from "./programs";
-import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, exactDecimalOf, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts } from "./facts";
+import { CIRCUIT_INT_DIGITS_MAX, builtSubOf, builtSumOf, clearProvenInt, decadeOf, dependsOnUnverified, exactDecimalOf, factsOf, inScaledShell, intDecade, intProductFits, invMeaningsOf, isExactUnsure, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isSeriesShortcut, isTwoScaled, isUnverified, learn, markExactUnsure, markInfiniteSource, markMaybeInfinite, markSeriesShortcut, markTwoScaled, markUnverified, mayBeInfinite, noteBesideSum, noteBuiltFrom, noteBuiltSub, noteBuiltSum, noteDecade, noteLiftedCombine, noteLostTiny, noteMarkedExactInt, noteNonfinite, noteOverflow, noteProvenInt, noteScaledShell, provenInteger, recordedPoleSign, resetExpressionFacts, seriesMeaningsOf } from "./facts";
 
 export { decadeOf, inScaledShell, isLiftedCombine, isLostTiny, isMarkedExactInt, isNonfiniteNode, isTwoScaled, markInfiniteSource, markMaybeInfinite, markTwoScaled, mayBeInfinite, noteDecade, noteLiftedCombine, noteLostTiny, noteNonfinite, noteOverflow, noteScaledShell };
 
@@ -1922,5 +1922,7 @@ function domainNegBuild(b: Node): Node {
   if (size && Math.max(size.re, size.im) > 0 && Math.max(size.re, size.im) < TINY_MAG) return noteNegation(rawMul(oneNeg(), b), b);
   // The negation stays finite, so 0 times it is an exact 0 and does not inherit the cap mark.
   if (isLostTiny(b)) return noteLostTiny(noteNegation(rawMul(oneNeg(), b), b));
+  // An exclusive series tail's lead can underflow float to 0, where `minus` collapses a small part; (−1)·b flips signs cleanly.
+  if (seriesMeaningsOf(b).some((m) => m.exclusive)) return noteNegation(rawMul(oneNeg(), b), b);
   return safeNeg(b);
 }

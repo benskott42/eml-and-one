@@ -2942,9 +2942,10 @@ export function engineEnclose(
           }
         }
       }
-      out.push({ re: cur.re, im: cur.im, ...ownKey(`H${n.id}`, balls.length) });
+      out.push({ re: cur.re, im: cur.im });
     }
-    return out;
+    const unique = dedupBalls(out);
+    return unique.length === 1 && unique[0] ? [{ ...unique[0], ...ownKey(`H${n.id}`, 1) }] : unique;
   };
   const laneComp = (q: Rational): Comp => {
     const t = roundGaussianPart(q, P);

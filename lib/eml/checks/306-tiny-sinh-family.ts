@@ -250,7 +250,7 @@ const checkModule: CheckModule = {
       const got = both(source);
       const imag = source.includes("(-479)") || source.startsWith("exp(i");
       const num = new D(tr.replace(/i$/, "").replace("×10^−", "e-").replace("−", "-"));
-      const truthC: C = source.includes("exp(i") ? { re: num, im: new D(0) } : imag ? { re: new D(0), im: num } : { re: num, im: new D(0) };
+      const truthC: C = source.includes("exp(i") ? { re: num, im: new D(-1).div(6).mul(new D(10).pow(-1434)) } : imag ? { re: new D(0), im: num } : { re: num, im: new D(0) };
       for (const [where, text] of [
         ["app", got.app],
         ["wire", got.wire],

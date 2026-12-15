@@ -114,7 +114,7 @@ const checkModule: CheckModule = {
       // cos(i·0) is 1, but the field cannot tell i·0 from 0 − 0·i.
       ["typed cos(x) at x=i*0", typed("cos(x)", "i*0"), ["1", "refused"]],
       ["typed ln(-cos(x)) at x=0-0*i", typed("ln(-cos(x))", "0-0*i"), "refused"],
-      ["typed sqrt(-cos(x)) at x=0-0*i", typed("sqrt(-cos(x))", "0-0*i"), ["-i", "refused"]],
+      ["typed sqrt(-cos(x)) at x=0-0*i", typed("sqrt(-cos(x))", "0-0*i"), ["−i", "refused"]],
       ["typed cos(x) at x=0*(1+i)", typed("cos(x)", "0*(1+i)"), "refused"],
       ["literal cos(0.1+0.2-0.3)", literal("cos(0.1+0.2-0.3)"), "refused"],
       // 1−cos(0) is the exact 0, so the product is 0.

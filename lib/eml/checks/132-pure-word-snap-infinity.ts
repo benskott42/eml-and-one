@@ -268,14 +268,23 @@ const checkModule: CheckModule = {
     }
     const unopened = probeWords("unopened-inf.txt");
     if (unopened.length !== 5) ctx.fail("FAIL unopened size", unopened.length);
+    const unopenedWant: Record<string, string> = {
+      "ln(exp(10^(-300)) - 1 - 10^(-300))": "−1382.244202976987",
+      "1/(exp(10^(-300)) - 1 - 10^(-300))": "2×10^600",
+      "ln(exp(10^(-250)) - 1 - 10^(-250))": "−1151.985693677583",
+      "ln(exp(10^(-245)) - 1 - 10^(-245))": "−1128.959842747642",
+      "1/(exp(10^(-245)) - 1 - 10^(-245))": "2×10^490",
+    };
     for (const source of unopened) {
+      const want = unopenedWant[source];
       const { app, wire } = bothExpr(source);
       for (const [name, report] of [
         ["app", app],
         ["wire", wire],
       ] as const) {
-        if (report.unverified !== true) {
-          ctx.fail("FAIL unopened expr", name, formatExact(report.value), source.slice(0, 48));
+        const text = report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, "");
+        if (text !== want) {
+          ctx.fail("FAIL unopened expr", name, text, "want", want, source.slice(0, 48));
         }
       }
     }

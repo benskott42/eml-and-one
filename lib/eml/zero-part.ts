@@ -8,11 +8,13 @@
  * only when its polynomial has no terms, so e·(−1) + 1·e cancels and e − 2.718… does not.
  * The statements used are about what the circuit stands for: an exact point the walk
  * already holds, a Lean-proved operation word (ball-engine.ts OP_WORDS), a built sum or
- * difference, exp of a node, and a library meaning f(arg) with the identity of f on the
- * real or imaginary axis. A quotient part that is a rational multiple of a non-rational
- * modulus is that rational when the divisor's ball excludes 0, which is what makes
- * 2/(e^{iθ}+1) have real part 1. A rule that needs a sign or a size reads it from a ball
- * that keeps away from the boundary.
+ * difference, exp of a node (with e^{i·kθ} = (e^{iθ})^k for small integer k), principal
+ * sqrt off (−∞, 0] (with sqrt(conj z) = conj(sqrt z)), ln on |z| = 1 (including unit
+ * quotients whose divisor excludes 0), and a library meaning f(arg) with the identity of
+ * f on the real or imaginary axis. A quotient part that is a rational multiple of a
+ * non-rational modulus is that rational when the divisor's ball excludes 0, which is what
+ * makes 2/(e^{iθ}+1) have real part 1. A rule that needs a sign or a size reads it from a
+ * ball that keeps away from the boundary.
  *
  * The answer never changes a ball, so no gate reads a zero from here.
  */
@@ -170,6 +172,10 @@ const product = (x: Known, y: Known): Known => ({
 /** The atoms of one proof, by what each one is. */
 class Atoms {
   private readonly ids = new Map<string, number>();
+  /** Base angles by normalized polynomial direction: `im = k · scale · dir` uses `(cos + i·sin)^k`. */
+  private readonly angles = new Map<string, Array<{ scale: Rat; cos: Poly; sin: Poly }>>();
+  /** Nonzero quotient denominators `m = |y|²` keyed by their `inv` atom id, only when `y` excludes 0. */
+  private readonly invDenoms = new Map<string, Poly>();
   atom(name: string): Poly {
     let id = this.ids.get(name);
     if (id === undefined) {
@@ -184,6 +190,19 @@ class Atoms {
     const negated = (p.get(keys[0] as string) as Rat).n < B0;
     return { text: keys.map((m) => `${m}:${negated ? -(p.get(m) as Rat).n : (p.get(m) as Rat).n}/${(p.get(m) as Rat).d}`).join(";"), negated };
   }
+  /** Split a nonzero polynomial `p` into `scale · dir` where `dir` has leading coefficient +1. */
+  private direction(p: Poly): { dir: string; scale: Rat } | null {
+    const keys = [...p.keys()].sort();
+    const lead = p.get(keys[0] as string) as Rat;
+    const parts: string[] = [];
+    for (const m of keys) {
+      const c = p.get(m) as Rat;
+      const q = rat(c.n * lead.d, c.d * lead.n);
+      if (!q) return null;
+      parts.push(`${m}:${q.n}/${q.d}`);
+    }
+    return { dir: parts.join(";"), scale: lead };
+  }
   /**
    * x / y for a finite quotient: a part of x·conj(y) that is 0 stays 0 over |y|².
    * A non-rational modulus that divides a part exactly, p = c·|y|² with c rational,
@@ -195,8 +214,17 @@ class Atoms {
     const num = product(x, { re: y.re, im: neg(y.im) });
     const m = add(mul(y.re, y.re), mul(y.im, y.im));
     const r = value(m);
-    const inverse = !m || m.size === 0 ? null : r ? constant({ n: r.d, d: r.n }) : this.atom(`inv ${this.canon(m).text}`);
     const excludesZero = !!divisor && (divisor.re.sign !== 0 || divisor.im.sign !== 0);
+    let inverse: Poly | null = null;
+    if (m && m.size > 0) {
+      if (r) {
+        inverse = constant({ n: r.d, d: r.n });
+      } else {
+        const mc = this.canon(m);
+        inverse = this.atom(`inv ${mc.negated ? "-" : ""}${mc.text}`);
+        if (excludesZero) this.invDenoms.set([...inverse.keys()][0] as string, m);
+      }
+    }
     const over = (p: Poly | null): Poly | null => {
       if (isZero(p)) return ZERO;
       if (!p || !m || m.size === 0) return null;
@@ -208,16 +236,150 @@ class Atoms {
     };
     return { re: over(num.re), im: over(num.im) };
   }
-  /** e^(a + bi) = e^a·cos b + i·e^a·sin b, with cos even and sin odd. */
+  /** e^(a + bi) = e^a·cos b + i·e^a·sin b, with cos even, sin odd, and e^(i·kθ) = (e^(iθ))^k for small integer k. */
   exp(x: Known): Known {
     const e = !x.re ? null : x.re.size === 0 ? ONE : this.atom(`exp ${[this.canon(x.re)].map((c) => (c.negated ? "-" : "") + c.text).join("")}`);
     if (!x.im) return NOTHING;
     if (x.im.size === 0) return real(e);
+    const dir = this.direction(x.im);
+    if (dir) {
+      const entries = this.angles.get(dir.dir);
+      if (entries) {
+        for (const base of entries) {
+          const ratio = rat(dir.scale.n * base.scale.d, dir.scale.d * base.scale.n);
+          if (!ratio || ratio.d !== B1) continue;
+          const absK = ratio.n < B0 ? -ratio.n : ratio.n;
+          if (absK === B1) {
+            return { re: mul(e, base.cos), im: mul(e, ratio.n < B0 ? neg(base.sin) : base.sin) };
+          }
+          if (absK >= B2 && absK <= BigInt(6)) {
+            let cis: Known = real(ONE);
+            let step: Known = { re: base.cos, im: base.sin };
+            for (let k = absK; k > B0; k >>= B1) {
+              if (k & B1) cis = product(cis, step);
+              if (k > B1) step = product(step, step);
+            }
+            if (cis.re && cis.im) {
+              return { re: mul(e, cis.re), im: mul(e, ratio.n < B0 ? neg(cis.im) : cis.im) };
+            }
+          }
+        }
+      }
+    }
     const b = this.canon(x.im);
     const sin = this.atom(`sin ${b.text}`);
     const cos = this.atom(`cos ${b.text}`);
     pythagoras.set([...sin.keys()][0] as string, [...cos.keys()][0] as string);
+    if (dir) {
+      let entries = this.angles.get(dir.dir);
+      if (!entries) {
+        entries = [];
+        this.angles.set(dir.dir, entries);
+      }
+      if (entries.length < 16) {
+        const posScale: Rat = { n: dir.scale.n < B0 ? -dir.scale.n : dir.scale.n, d: dir.scale.d };
+        entries.push({ scale: posScale, cos, sin });
+      }
+    }
     return { re: mul(e, cos), im: mul(e, b.negated ? neg(sin) : sin) };
+  }
+
+  /**
+   * Principal sqrt: real on (0, ∞), imaginary on (−∞, 0), and conjugate-symmetric
+   * sqrt(a − bi) = conj(sqrt(a + bi)) everywhere off the cut (−∞, 0] (Re > 0 or Im ≠ 0).
+   */
+  sqrt(x: Known, b: NodeBound): Known {
+    if (isZero(x.im)) {
+      if (b.re.sign === 1) return real(null);
+      if (b.re.sign === -1) return imag(null);
+      return NOTHING;
+    }
+    if (!x.re || !x.im || (b.re.sign !== 1 && b.im.sign === 0)) return NOTHING;
+    const aKey =
+      x.re.size === 0
+        ? "0"
+        : (() => {
+            const ac = this.canon(x.re);
+            return `${ac.negated ? "-" : ""}${ac.text}`;
+          })();
+    const bc = this.canon(x.im);
+    const re = this.atom(`sqrtRe ${aKey} | ${bc.text}`);
+    const im = this.atom(`sqrtIm ${aKey} | ${bc.text}`);
+    return { re, im: bc.negated ? neg(im) : im };
+  }
+
+  private maxInvExp(p: Poly, invId: string): number {
+    let maxExp = 0;
+    for (const mon of p.keys()) {
+      if (!mon) continue;
+      let exp = 0;
+      for (const id of mon.split(".")) if (id === invId) exp += 1;
+      if (exp > maxExp) maxExp = exp;
+    }
+    return maxExp;
+  }
+
+  private clearInv(p: Poly, invId: string, pows: Array<Poly | null>, maxExp: number): Poly | null {
+    let out: Poly | null = ZERO;
+    for (const [mon, coeff] of p) {
+      const parts = mon ? mon.split(".") : [];
+      let exp = 0;
+      const rest: string[] = [];
+      for (const id of parts) {
+        if (id === invId) exp += 1;
+        else rest.push(id);
+      }
+      const term: Poly = new Map([[rest.join("."), coeff]]);
+      out = add(out, mul(term, pows[maxExp - exp] ?? null));
+      if (!out) return null;
+    }
+    return out;
+  }
+
+  /** True when `p = 1` after clearing registered nonzero quotient denominators `m · inv(m) = 1`. */
+  private equalsOne(p: Poly): boolean {
+    if (this.invDenoms.size === 0) return false;
+    let lhs: Poly | null = p;
+    let rhs: Poly | null = ONE;
+    const cleared = new Set<string>();
+    for (let step = 0; step < 4; step += 1) {
+      if (!lhs || !rhs) return false;
+      let pick: string | null = null;
+      for (const poly of [lhs, rhs]) {
+        for (const mon of poly.keys()) {
+          if (!mon) continue;
+          for (const id of mon.split(".")) {
+            if (this.invDenoms.has(id) && !cleared.has(id)) {
+              pick = id;
+              break;
+            }
+          }
+          if (pick) break;
+        }
+        if (pick) break;
+      }
+      if (!pick) break;
+      cleared.add(pick);
+      const denom = this.invDenoms.get(pick) as Poly;
+      const maxExp = Math.max(this.maxInvExp(lhs, pick), this.maxInvExp(rhs, pick));
+      if (maxExp === 0 || maxExp > 4) return false;
+      const pows: Array<Poly | null> = [ONE];
+      for (let i = 1; i <= maxExp; i += 1) pows.push(mul(pows[i - 1] ?? null, denom));
+      if (!pows[maxExp]) return false;
+      lhs = this.clearInv(lhs, pick, pows, maxExp);
+      rhs = this.clearInv(rhs, pick, pows, maxExp);
+    }
+    return isZero(add(lhs, neg(rhs)));
+  }
+
+  /** ln x: real on (0, ∞); purely imaginary (Re = ln 1 = 0) on |x| = 1, including unit quotients. */
+  ln(x: Known, b: NodeBound): Known {
+    if (isZero(x.im) && b.re.sign === 1) return real(null);
+    const mod2 = add(mul(x.re, x.re), mul(x.im, x.im));
+    if (!mod2) return NOTHING;
+    const v = value(mod2);
+    if (v && v.n === B1 && v.d === B1) return { re: ZERO, im: null };
+    return this.equalsOne(mod2) ? { re: ZERO, im: null } : NOTHING;
   }
 
   power(x: Known, bx: NodeBound, y: Known): Known {
@@ -269,14 +431,6 @@ function fn(op: Source["op"], x: Known, b: NodeBound): Known {
     case "cos":
     case "cosh":
       return onReal || onImag ? real(null) : NOTHING;
-    case "ln": {
-      if (onReal && b.re.sign === 1) return real(null);
-      // |x| = 1 (re² + im² reduces to 1): ln x has real part ln 1 = 0.
-      const modulus = value(add(mul(x.re, x.re), mul(x.im, x.im)));
-      return modulus && modulus.n === B1 && modulus.d === B1 ? { re: ZERO, im: null } : NOTHING;
-    }
-    case "sqrt":
-      return onReal && b.re.sign === 1 ? real(null) : onReal && b.re.sign === -1 ? imag(null) : NOTHING;
     case "asin":
       // asin(iy) = i·asinh y.
       return onReal && b.re.leOne ? real(null) : onImag ? imag(null) : NOTHING;
@@ -366,6 +520,12 @@ export function knownParts<N>(root: N, bound: (n: N) => NodeBound | null, source
         case "exp":
           got = atoms.exp(x);
           break;
+        case "sqrt":
+          got = atoms.sqrt(x, bx);
+          break;
+        case "ln":
+          got = atoms.ln(x, bx);
+          break;
         default:
           got = fn(src.op, x, bx);
       }
@@ -431,4 +591,68 @@ export function quotientRealPartOne(): { plain: boolean; scaled: boolean; contai
   };
   pythagoras = new Map();
   return { plain: one(plainQ.re), scaled: one(scaledQ.re), contained: one(containedQ.re) };
+}
+
+/**
+ * Direct reading of the double-angle exp and conjugate-sqrt / unit-quotient ln rules for check 309.
+ * `sinhImag`: Re(exp(iθ)·(1 − exp(−2iθ))) = 0; `sinhOff`: Re(exp(ε+iθ)·(1 − exp(−2ε−2iθ))) ≠ 0.
+ * `coshImag`: Im(exp(iθ)·(1 + exp(−2iθ))) = 0; `coshOff`: Im(exp(ε+iθ)·(1 + exp(−2ε−2iθ))) ≠ 0.
+ * `atanReal`: Re(ln(sqrt(1+ix)/sqrt(1−ix))) = 0 when Re > 0 and divisor excludes 0.
+ * `atanOff`: Re(ln(sqrt(1+i(x+iε))/sqrt(1−i(x+iε)))) ≠ 0.
+ * `sqrtOnCut`: sqrt(−1 + i·y) with a ball straddling (−∞, 0] does not conjugate-pair.
+ * `divContainsZero`: ln(sqrt(1+ix)/sqrt(1−ix)) with a divisor ball containing 0 does not cancel.
+ */
+export function loadedZeroPartUnits(): {
+  sinhImag: boolean;
+  sinhOff: boolean;
+  coshImag: boolean;
+  coshOff: boolean;
+  atanReal: boolean;
+  atanOff: boolean;
+  sqrtOnCut: boolean;
+  divContainsZero: boolean;
+} {
+  pythagoras = new Map();
+  const atoms = new Atoms();
+  const theta = atoms.atom("theta");
+  const eps = atoms.atom("eps");
+  const two = constant({ n: B2, d: B1 });
+  const e1 = atoms.exp({ re: ZERO, im: theta });
+  const em2 = atoms.exp({ re: ZERO, im: neg(mul(two, theta)) });
+  const sinhImag = isZero(product(e1, { re: add(ONE, neg(em2.re)), im: neg(em2.im) }).re);
+  const coshImag = isZero(product(e1, { re: add(ONE, em2.re), im: em2.im }).im);
+
+  const e1Off = atoms.exp({ re: eps, im: theta });
+  const em2Off = atoms.exp({ re: neg(mul(two, eps)), im: neg(mul(two, theta)) });
+  const sinhOff = isZero(product(e1Off, { re: add(ONE, neg(em2Off.re)), im: neg(em2Off.im) }).re);
+  const coshOff = isZero(product(e1Off, { re: add(ONE, em2Off.re), im: em2Off.im }).im);
+
+  const x = atoms.atom("x");
+  const posRe = { re: signPart(1), im: signPart(0) };
+  const unknownZero = { re: signPart(0), im: signPart(0) };
+  const negReCut = { re: signPart(-1), im: signPart(0) };
+
+  const sp = atoms.sqrt({ re: ONE, im: x }, posRe);
+  const sm = atoms.sqrt({ re: ONE, im: neg(x) }, posRe);
+  const qReal = atoms.quotient(sp, sm, posRe);
+  const atanReal = isZero(atoms.ln(qReal, posRe).re);
+
+  const spOff = atoms.sqrt({ re: add(ONE, neg(eps)), im: x }, posRe);
+  const smOff = atoms.sqrt({ re: add(ONE, eps), im: neg(x) }, posRe);
+  const qOff = atoms.quotient(spOff, smOff, posRe);
+  const atanOff = isZero(atoms.ln(qOff, posRe).re);
+
+  const cutP = atoms.sqrt({ re: neg(ONE), im: eps }, negReCut);
+  const cutM = atoms.sqrt({ re: neg(ONE), im: neg(eps) }, negReCut);
+  const sqrtOnCut = cutP.re !== null || cutM.re !== null;
+
+  const atomsZero = new Atoms();
+  const x2 = atomsZero.atom("x2");
+  const sp2 = atomsZero.sqrt({ re: ONE, im: x2 }, posRe);
+  const sm2 = atomsZero.sqrt({ re: ONE, im: neg(x2) }, posRe);
+  const qZero = atomsZero.quotient(sp2, sm2, unknownZero);
+  const divContainsZero = isZero(atomsZero.ln(qZero, posRe).re);
+
+  pythagoras = new Map();
+  return { sinhImag, sinhOff, coshImag, coshOff, atanReal, atanOff, sqrtOnCut, divContainsZero };
 }
