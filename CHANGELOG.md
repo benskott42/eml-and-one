@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1 — 2026-12-15
+
+- **Out 7 engineering & quality (`#278`, check 314)**:
+  - `packCircuit` now emits `version: WIRE_VERSION`, and `unpackCircuit` / `reportUnpacked` / `exact.worker.ts` reject mismatched wire versions (including packed `envNodes`).
+  - Added the K=17 short word `1111xEE1EExE1EE1E` to `OPERATOR_RECORDS` for `x²` with sample verification in check 171 (keeping `APP_WORDS.sq` / `tPow` zero-sign semantics unchanged).
+  - Memoized structural `matchOp(n)` in a `WeakMap` across precision rungs/retries (cutting CI `golden` shard times ~2x, `check (2)` by 34%, and `fact-tripwires` by 28%) and added a point-engine-free `npm run eml:bench` script.
+  - Expanded the golden corpus from 203 to 224 rows (`golden.txt` and `golden-wire.txt`) covering Out 6 Gaussian-rational, Out 5 / Out 5a tiny & second-order series, 960-digit `wideRead`, proved zero parts, Annex G lower-bank cuts, and Out 1 imaginary zeros (0 changes to existing rows).
+- **Lean 4 Taylor tail formalization (`#279`)**: formalized `expm2Coeff`, `sqrtCoeff` (with closed-form factorial proof `sqrtCoeff_eq_closed` matching `ball-series.ts`), `sqrtm1Coeff`, `sqrtm2Coeff`, their analytic identities on `‖z‖ < 1` via radial ODE, `tail_sqrt_le` matching `provedTail`, and `CBall.seriesEnclose_{expm2,sqrtm1,sqrtm2}_tail_sound` in `formal/lean/Eml/BallTailSoundness.lean` (zero `sorry`, zero custom axioms).
+
 ## 1.4.0 — 2026-12-14
 
 - **Lower-bank acosh on x < 1 with −0i**: certified C99 Annex G lower-bank `acosh(x − 0i)` across typed, wire, share-typed, keys, and keys-wire (`acosh(asin(0.5 − 0*i))`, `acosh(±0.5 − 0*i)`, `acosh(−1 − 0*i)`, `acosh(−2 − 0*i)`). Check 313.
