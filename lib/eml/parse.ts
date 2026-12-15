@@ -2638,15 +2638,17 @@ function asinhArgument(t: Typed, node: Node): Node {
 }
 
 /**
- * The argument arcosh reads. acosh refuses an imaginary −0 on its cut x < 1
- * (C4), and a stamped field such as −2 − 0i reaches it folded to the real −3
- * in x − 1, whose ball and float are +0. Such a zero, or one whose sign was
- * not followed, is refused here. Null means refuse.
+ * The argument arcosh reads. A complex value with imaginary −0 on its cut x < 1
+ * is stamped (noteCutImag) so ball-inv.ts reads the lower bank; a zero whose sign
+ * was not followed on the cut is refused. Null means refuse.
  */
 function acoshArgument(t: Typed, node: Node): Node | null {
   if (t.t !== "C" || isUnverified(node) || isExactUnsure(node)) return node;
-  if (t.im !== "-0" && t.im !== "?" && t.im !== "x") return node;
+  if (t.im === "pos" || t.im === "neg" || t.im === "nz") return node;
   const known = knownValue(node);
+  if (known && (!Number.isFinite(known.re) || !Number.isFinite(known.im))) return node;
+  if (t.im === "+0") return cutImagOf(node) === null || cutImagOf(node) === 1 ? node : noteCutImag(node, 1);
+  if (t.im === "-0") return cutImagOf(node) === -1 ? node : noteCutImag(node, -1);
   const iv = rangeOf(node).im;
   if (iv && (iv.lo > 0 || iv.hi < 0)) return node;
   const imZero = known ? known.im === 0 : !!iv && iv.lo === 0 && iv.hi === 0;
