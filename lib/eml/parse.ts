@@ -1319,8 +1319,26 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   if (denominatorRow && !isUnverified(denominatorRow) && (lnOfComplexZeroRows.has(denominatorRow) || complexInfiniteRows.has(denominatorRow))) return refusedForSign(refusedLeaf());
   // A quotient by a row built on an infinity that is not itself a real or directed infinity (atan(−∞) = −π/2, tan(i∞) = +0 + i): the
   // numerator's zero imaginary part or real sign meets a zero part the row does not carry (ln((2 + 0i)/atan(−∞)) has im −π), so the
-  // quotient's signed parts are not followed. The typed expression refuses these.
-  if ((name === "div" || name === "inv") && !isUnverified(out) && (args[args.length - 1] as Node) && !isUnverified(args[args.length - 1] as Node) && infiniteOrigin.has(args[args.length - 1] as Node) && realInfinitySign(args[args.length - 1] as Node) === null && infiniteLeaf(args[args.length - 1] as Node) === null && !mayBeInfinite(args[args.length - 1] as Node) && !(nodeTyped(args[args.length - 1] as Node).t === "R" && (name === "inv" || nodeTyped(args[0] as Node).t === "R"))) return refusedForSign(refusedLeaf());
+  // quotient's signed parts are not followed. A real finite denominator (atan(±∞) = ±π/2) with a numerator whose parts are both nonzero
+  // ((1+i)/atan(±∞)), or a positive real denominator with a C(pos, +0) numerator ((1+0*i)/atan(10^400)), has no unfollowed sign flip.
+  if ((name === "div" || name === "inv") && !isUnverified(out) && (args[args.length - 1] as Node) && !isUnverified(args[args.length - 1] as Node) && infiniteOrigin.has(args[args.length - 1] as Node) && realInfinitySign(args[args.length - 1] as Node) === null && infiniteLeaf(args[args.length - 1] as Node) === null && !mayBeInfinite(args[args.length - 1] as Node)) {
+    const denRow = args[args.length - 1] as Node;
+    const denType = nodeTyped(denRow);
+    const numType = name === "div" ? nodeTyped(args[0] as Node) : undefined;
+    const denVal = readingOf(denRow);
+    const denRb = realBounds(denRow);
+    const atanArgPos = meaningsOf(denRow).some((m) => m.fn === "atan" && (() => { const at = nodeTyped(m.arg); return at.t === "R" && at.re === "pos"; })());
+    const denPos = (denType.t === "R" && denType.re === "pos") || atanArgPos || (!!denVal && Number.isFinite(denVal.re) && denVal.im === 0 && denVal.re > 1) || (!!denRb && denRb.lo > 1 && imaginaryPartZero(denRow));
+    const denNeg = (denType.t === "R" && denType.re === "neg") || (!!denVal && Number.isFinite(denVal.re) && denVal.im === 0 && denVal.re < -1) || (!!denRb && denRb.hi < -1 && imaginaryPartZero(denRow));
+    const denReal = denType.t === "R" || (cutImagOf(denRow) === null && (denPos || denNeg) && numType?.t === "C" && finiteSigned(numType.re) && finiteSigned(numType.im));
+    const safeRealDen =
+      denReal &&
+      (name === "inv" ||
+        numType?.t === "R" ||
+        (numType?.t === "C" && finiteSigned(numType.re) && finiteSigned(numType.im)) ||
+        (numType?.t === "C" && numType.re === "pos" && numType.im === "+0" && denPos));
+    if (!safeRealDen) return refusedForSign(refusedLeaf());
+  }
   // A call on an infinity over a non-real number, and ln or sqrt of a negative value built on sin, cos or cosh beside an imaginary
   // zero (sin(−2 + 0i) is −0.91 − 0i): the row does not carry the direction or the zero's sign. The typed expression refuses these.
   if (args.length === 1 && ast.k === "call" && directedQuotientRows.has(args[0] as Node)) return refusedForSign(refusedLeaf());
@@ -2276,7 +2294,19 @@ function typedHere(ast: Ast, node: Node): Typed {
       // Dividing by C(±∞, ±0) is the quotient. The flag is for a zero part times an infinity.
       const dividing = ast.k === "bin" && ast.name === "/";
       const num = dividing ? ast.args[0] : undefined;
-      if (!(dividing && num && !carries(num) && !distinct)) infiniteTimesZeroPart = true;
+      const denAst = dividing ? ast.args[1] : undefined;
+      const posRealAtanDen =
+        !!denAst &&
+        denAst.k === "call" &&
+        denAst.args.length === 1 &&
+        (UNARY_ALIAS[denAst.name] ?? denAst.name) === "arctan" &&
+        realAst(denAst.args[0] as Ast).real &&
+        (() => {
+          const at = typedOf.get(denAst.args[0] as Ast);
+          const nt = num ? kidTyped(num) : undefined;
+          return at?.t === "R" && at.re === "pos" && nt?.t === "C" && nt.re === "pos" && nt.im === "+0";
+        })();
+      if (!(dividing && num && !carries(num) && (!distinct || posRealAtanDen))) infiniteTimesZeroPart = true;
     }
     // A finite complex number with a zero real part (tan(i·∞) is +0 + i, i·tan(...)) times an infinity: ∞·(±0) is NaN in Annex G.
     const imaginaryAxis = (t: Typed | undefined): boolean => !!t && (t.t === "I" || (t.t === "C" && (t.re === "+0" || t.re === "-0")));
@@ -2454,8 +2484,23 @@ function typedHere(ast: Ast, node: Node): Typed {
     if (den && mayBeInfinite(den)) zeroOverInfinity = true;
     // A number over a root of an infinity (+0 + ∞i) is a zero with both parts signed ((−10^52)/(0 + ∞i) is +0 − 0i): not followed,
     // except where annexInfQuotient already certified both signed zeros from a finite complex numerator whose parts are proved
-    // nonzero and agree with float ((1 + i)/atan(i) = +0 − 0i).
-    if (r && (rootOfInfinityAst(r) || (holdsRootOfInfinity(r, true) && !(!!l && realAst(l).real && realAst(r).real)))) {
+    // nonzero and agree with float ((1 + i)/atan(i) = +0 − 0i), or where the denominator is a finite real atan(±∞ or ±overflow) = ±π/2
+    // with either a numerator whose parts are both proved nonzero ((1 + i)/atan(±∞)) or a positive denominator with C(pos, +0) ((1 + 0*i)/atan(10^400)).
+    const finiteRealAtanSafe = (() => {
+      if (!r || !den || r.k !== "call" || r.args.length !== 1 || (UNARY_ALIAS[r.name] ?? r.name) !== "arctan") return false;
+      if (recordedDirection(den) !== null) return false;
+      const rArg = r.args[0] as Ast;
+      if (!realAst(rArg).real) return false;
+      const rArgT = typedOf.get(rArg);
+      const dv = readingOf(den);
+      const rb = realBounds(den);
+      const pos = (rArgT?.t === "R" && rArgT.re === "pos") || (!!dv && Number.isFinite(dv.re) && dv.im === 0 && dv.re > 1) || (!!rb && rb.lo > 1 && imaginaryPartZero(den));
+      const neg = (rArgT?.t === "R" && rArgT.re === "neg") || (!!dv && Number.isFinite(dv.re) && dv.im === 0 && dv.re < -1) || (!!rb && rb.hi < -1 && imaginaryPartZero(den));
+      if (!pos && !neg) return false;
+      if (a.t === "C" && finiteSigned(a.re) && finiteSigned(a.im)) return true;
+      return a.t === "C" && a.re === "pos" && a.im === "+0" && pos;
+    })();
+    if (r && !finiteRealAtanSafe && (rootOfInfinityAst(r) || (holdsRootOfInfinity(r, true) && !(!!l && realAst(l).real && realAst(r).real)))) {
       if (rootOfInfinityAst(r)) {
         const nv = num ? readingOf(num) : null;
         const provedComplexNum =
