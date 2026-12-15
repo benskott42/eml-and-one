@@ -9,7 +9,7 @@ import { reportNode, reportUnpacked, WORKER_NODE_BUDGET } from "../lib/eml/packe
 import { screenOf, type Screen } from "../lib/eml/golden/screen";
 import type { Wire } from "../lib/eml/wire";
 
-type Job = { tokens: Wire[]; root: number };
+type Job = { version?: number; tokens: Wire[]; root: number };
 
 const chunks: Buffer[] = [];
 process.stdin.on("data", (chunk: Buffer) => {
@@ -18,7 +18,7 @@ process.stdin.on("data", (chunk: Buffer) => {
 process.stdin.on("end", () => {
   try {
     const job = deserialize(Buffer.concat(chunks)) as Job;
-    const { node, report } = reportUnpacked(job.tokens, job.root, WORKER_NODE_BUDGET);
+    const { node, report } = reportUnpacked(job.tokens, job.root, WORKER_NODE_BUDGET, undefined, undefined, undefined, job.version);
     const first: Screen = screenOf(node, report, WORKER_NODE_BUDGET);
     const again = reportNode(node, WORKER_NODE_BUDGET);
     const second: Screen = screenOf(node, again, WORKER_NODE_BUDGET);

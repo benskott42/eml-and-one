@@ -53,6 +53,10 @@ const SHORT_CHECK: Record<string, { want: (x: Cx, y: Cx) => Cx; points: [Cx, Cx]
   "x − 1": { want: (x) => ({ re: x.re - 1, im: x.im }), points: [[{ re: 3, im: 40 }, { re: 0, im: 0 }], [{ re: 0, im: 0 }, { re: 0, im: 0 }], [{ re: 2.5, im: -9 }, { re: 0, im: 0 }]] },
   "x + 1": { want: (x) => ({ re: x.re + 1, im: x.im }), points: [[{ re: 3, im: 2 }, { re: 0, im: 0 }], [{ re: -6, im: -3 }, { re: 0, im: 0 }]] },
   "2x": { want: (x) => ({ re: 2 * x.re, im: 2 * x.im }), points: [[{ re: 3, im: 1.2 }, { re: 0, im: 0 }], [{ re: -6, im: -1.5 }, { re: 0, im: 0 }]] },
+  "x²": {
+    want: (x) => ({ re: x.re * x.re - x.im * x.im, im: 2 * x.re * x.im }),
+    points: [[{ re: 3, im: 1.5 }, { re: 0, im: 0 }], [{ re: -4, im: 0 }, { re: 0, im: 0 }], [{ re: 0, im: 0 }, { re: 0, im: 0 }]],
+  },
 };
 
 const checkModule: CheckModule = {

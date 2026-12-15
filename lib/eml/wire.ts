@@ -108,7 +108,9 @@ function tinyPoint(re: number, im: number): boolean {
   return take(re) || take(im);
 }
 
-export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
+export type PackedCircuit = { version: number; tokens: Wire[]; root: number };
+
+export function packCircuit(root: Node): PackedCircuit {
   const tokens: Wire[] = [];
   const idOf = new Map<Node, number>();
   /** Every gate emitted, in order, for the note pass below. */
@@ -277,10 +279,13 @@ export function packCircuit(root: Node): { tokens: Wire[]; root: number } {
       token.subR = idOf.get(sub.right);
     }
   }
-  return { tokens, root: rootId };
+  return { version: WIRE_VERSION, tokens, root: rootId };
 }
 
-export function unpackCircuit(tokens: Wire[], root: number): Node {
+export function unpackCircuit(tokens: Wire[], root: number, version?: number): Node {
+  if (version !== undefined && version !== WIRE_VERSION) {
+    throw new Error(`Unsupported wire version: ${version} (expected ${WIRE_VERSION}).`);
+  }
   const nodes: Node[] = [];
   for (const tok of tokens) {
     if (tok.k === "1") nodes[tok.i] = tok.own ? freshOne() : ONE;

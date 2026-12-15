@@ -12,6 +12,7 @@
     "eml:smoke": "tsx scripts/calculator-smoke.tsx",
     "eml:site": "node scripts/site-check.mjs",
     "eml:golf": "tsx scripts/eml-golf-slow.ts",
+    "eml:bench": "tsx scripts/bench-ball.ts",
     "lean:bridge": "tsx scripts/lean-bridge-check.ts"
   },
   "dependencies": {

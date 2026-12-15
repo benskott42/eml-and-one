@@ -237,6 +237,36 @@ export const releaseRows = [
   "1e-320*e/e-1e-320*(1+1e-100)",
 ];
 
+/**
+ * v1.2–v1.4 feature coverage: Out 6 Gaussian-rational lane, Out 5 / Out 5a
+ * tiny and second-order Taylor enclosures, 960-digit wideRead & same-node
+ * cancellation, zero-part proofs, Annex G lower-bank cuts, and Out 1 typed
+ * imaginary zeros.
+ */
+export const v14Rows = [
+  "(10^233+i)/(10^233-i)-1",
+  "10^233/(10^233+sqrt(-1))-1",
+  "exp(10^(-500))-1-10^(-500)",
+  "sqrt(1+10^(-500))-1-10^(-500)/2",
+  "cos(i*10^(-479))-1",
+  "sqrt(1+10^(-5000)*i)-1",
+  "(exp(1200)+1)-exp(1200)",
+  "(1+10^(-1000))^(10^1000)",
+  "1-tanh(200)",
+  "ln((-i)^0.5)",
+  "acos(acos(0))",
+  "acos(acos(0+0*i))",
+  "acosh(0.5-0*i)",
+  "acosh(-2-0*i)",
+  "asinh(-2*i)",
+  "atan(-2*i)",
+  "sqrt(-3-0*i)",
+  "(1+i)/atan(i)",
+  "cos(2)*(i*0)",
+  "1/(cos(2)*(i*0))",
+  "(0*i)^2",
+];
+
 export function getAllCorpus(): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -250,6 +280,7 @@ export function getAllCorpus(): string[] {
     ...precisionCases,
     ...wireBugCases,
     ...releaseRows,
+    ...v14Rows,
   ]) {
     if (seen.has(source)) continue;
     seen.add(source);

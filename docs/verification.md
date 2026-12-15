@@ -18,12 +18,12 @@ the cases each mode still gets wrong or refuses.
 1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
    the ball engine, below. The float result is never patched toward the exact one; a
    disagreement is shown.
-2. **The check suite** (`npm run eml:check`, 150 modules in `lib/eml/checks/`: every `*.ts`
+2. **The check suite** (`npm run eml:check`, 151 modules in `lib/eml/checks/`: every `*.ts`
    that does not start with `_`, so `_helpers.ts`, `_shown.ts`, and `_types.ts` are not checks;
    run in CI in six shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
    regressions from every review and fuzz round.
-3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 203 expressions with
+3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 224 expressions with
    their exact and float output and their press counts, compared in-process and through the
    worker wire. A change to any of them fails CI until it is reviewed.
 4. **Fuzzers** ([tools/fuzz](../tools/fuzz/README.md)). Random expression trees, huge and tiny

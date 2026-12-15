@@ -8,12 +8,12 @@ import type { Wire } from "./wire";
 declare const self: DedicatedWorkerGlobalScope;
 
 type Env = Record<string, { re: number; im: number }>;
-type Request = { request: number; tokens: Wire[]; root: number; env: Env; envNodes?: PackedEnvNodes };
+type Request = { request: number; version?: number; tokens: Wire[]; root: number; env: Env; envNodes?: PackedEnvNodes };
 
 self.onmessage = (event: MessageEvent<Request>) => {
   const data = event.data;
   try {
-    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes);
+    const { report } = reportUnpacked(data.tokens, data.root, WORKER_NODE_BUDGET, data.env ?? {}, data.envNodes, undefined, data.version);
     // The same payload the screen's in-process fallback builds (exactPayload), parts included.
     self.postMessage({ type: "done", request: data.request, ...exactPayload(report) });
   } catch (err) {
