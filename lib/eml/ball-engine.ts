@@ -486,13 +486,19 @@ function matchExtreme(n: Node): { op: "min" | "max"; x: Node; y: Node } | null {
   if (maxHit) return { op: "max", ...maxHit };
   return null;
 }
+const matchOpCache = new WeakMap<Node, { op: string; x: Node; y?: Node } | null>();
+
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   if (n.type !== "eml") return null;
+  if (matchOpCache.has(n)) return matchOpCache.get(n) ?? null;
   // Before mul: the min/max word's root is the multiply-by-1/2 program, and the
   // generic mul match would bind the formula instead of the two operands.
   const extreme = matchExtreme(n);
-  if (extreme) return extreme;
+  if (extreme) {
+    matchOpCache.set(n, extreme);
+    return extreme;
+  }
   for (const [op, t] of OP_TMPLS) {
     const bind: { x?: Node; y?: Node } = {};
     const go = (u: Tmpl, m: Node): boolean => {
@@ -508,8 +514,13 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
       if (u.sid !== 0) return nodeSid(m) === u.sid;
       return go(u.a, m.a) && go(u.b, m.b);
     };
-    if (go(t, n) && bind.x) return { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
+    if (go(t, n) && bind.x) {
+      const hit = { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
+      matchOpCache.set(n, hit);
+      return hit;
+    }
   }
+  matchOpCache.set(n, null);
   return null;
 }
 

@@ -333,7 +333,7 @@ export function useExactJobs({
         envNodes = {};
         for (const [name, varNode] of Object.entries(boundNodes)) envNodes[name] = packCircuit(varNode);
       }
-      worker.postMessage({ request, tokens: packed.tokens, root: packed.root, env, envNodes });
+      worker.postMessage({ request, version: packed.version, tokens: packed.tokens, root: packed.root, env, envNodes });
     }
     startFillWorker.current = () => {
       if (!exactWorkers.current.fill && !workersBrokenRef.current) ensure("fill");

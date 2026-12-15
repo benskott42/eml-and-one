@@ -72,7 +72,7 @@ export const OPERATOR_RECORDS: OperatorRecord[] = [
   { label: "2x", source: "2*x", proof: "Eml.AppOps.twoMul_correct", short: { word: "1111x1EEE1EEx1EE1EE", when: "−π/2 < Im x ≤ π/2, x ≠ e + 2πik" }, paper: { compiler: 131, search: 19 } },
   { label: "x/2", source: "x/2", proof: "Eml.AppOps.divTwo_correct", paper: { compiler: 131, search: 27 } },
   { label: "√x", source: "sqrt(x)", proof: "Eml.AppOps.sqrt_correct", paper: { compiler: 139, search: 43 } },
-  { label: "x²", source: "x^2", proof: "Eml.AppOps.sq_correct", paper: { compiler: 75, search: 17 } },
+  { label: "x²", source: "x^2", proof: "Eml.AppOps.sq_correct", short: { word: "1111xEE1EExE1EE1E", when: "every finite complex x (up to the sign of zero)" }, paper: { compiler: 75, search: 17 } },
   { label: "eˣ", source: "exp(x)", proof: "Eml.AppOps.exp_correct", paper: { compiler: 3, search: 3 } },
   { label: "ln x", source: "ln(x)", proof: "Eml.AppOps.ln_correct", paper: { compiler: 7, search: 7 } },
 ];

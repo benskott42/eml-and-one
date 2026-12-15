@@ -38,7 +38,7 @@ export function engineReport(target: Node, env: Record<string, C | Z> = {}, budg
 /** Node budget used by lib/eml/exact.worker.ts. */
 export const WORKER_NODE_BUDGET = 80_000;
 
-export type PackedEnvNodes = Record<string, { tokens: Wire[]; root: number }>;
+export type PackedEnvNodes = Record<string, { version?: number; tokens: Wire[]; root: number }>;
 
 export function reportNode(
   node: Node,
@@ -58,13 +58,14 @@ export function reportUnpacked(
   env: Record<string, C | Z> = {},
   envNodes?: PackedEnvNodes,
   engine: ExactEngineName = defaultExactEngine(),
+  version?: number,
 ): { node: Node; report: ExactReport } {
   // Isolate the hash-cons table per worker request so WeakMap/WeakSet annotations
   // (exactUnsure, unverified, series shortcuts, etc.) cannot bleed into later requests.
   return isolateCircuit(() => {
-    const node = unpackCircuit(tokens, root);
+    const node = unpackCircuit(tokens, root, version);
     const unpackedEnv: Record<string, Node> | undefined = envNodes
-      ? Object.fromEntries(Object.entries(envNodes).map(([name, packed]) => [name, unpackCircuit(packed.tokens, packed.root)]))
+      ? Object.fromEntries(Object.entries(envNodes).map(([name, packed]) => [name, unpackCircuit(packed.tokens, packed.root, packed.version)]))
       : undefined;
     return { node, report: reportNode(node, maxNodes, env, unpackedEnv, engine) };
   });

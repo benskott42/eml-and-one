@@ -83,7 +83,7 @@ function evaluateExpression(source: string): GoldenEntry {
   let roundTrip = "OK";
   try {
     const packed = packCircuit(node);
-    const again = screenNode(unpackCircuit(packed.tokens, packed.root), IN_PROCESS_BUDGET);
+    const again = screenNode(unpackCircuit(packed.tokens, packed.root, packed.version), IN_PROCESS_BUDGET);
     const why: string[] = [];
     if (screen.exactText !== again.exactText) why.push("text-mismatch");
     if (screen.singular !== again.singular) why.push("singular-mismatch");
@@ -111,7 +111,7 @@ function evaluateViaWire(sources: string[]): Map<string, GoldenEntry> {
         const node = compileExpression(source, {});
         const packed = packCircuit(node);
         const child = spawnSync(process.execPath, [childPath], {
-          input: serialize({ tokens: packed.tokens, root: packed.root }),
+          input: serialize({ version: packed.version, tokens: packed.tokens, root: packed.root }),
           timeout: 180_000,
           maxBuffer: 32 * 1024 * 1024,
         });
