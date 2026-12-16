@@ -1,8 +1,9 @@
 name: Near-cut branch signs
 
-# Expected to be red until the atanh fix lands. Genuine wrong certificates in
-# lib/ fail this workflow on purpose. pages.yml does not call this file, so a
-# red run does not block a deploy or turn an unrelated pull request red.
+# Genuine wrong certificates near a branch cut in lib/ fail this workflow on
+# purpose. pages.yml does not call this file, so a red run does not block a
+# deploy. Since v1.4.1 (maintenance mode) it runs on pull requests that touch
+# the engine and by hand, not on a nightly schedule.
 
 on:
   pull_request:
@@ -10,8 +11,6 @@ on:
       - "lib/eml/**"
       - "tools/fuzz/**"
       - ".github/workflows/near-cut.yml"
-  schedule:
-    - cron: "47 4 * * *"
   workflow_dispatch:
 
 permissions:

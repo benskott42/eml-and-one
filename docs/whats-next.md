@@ -1,5 +1,7 @@
 # What's next — after v1.3.0 (2026-12-11)
 
+> **Superseded (2026-12-15):** Everything listed here shipped through `v1.4.1` or is recorded in [known-limitations.md](known-limitations.md). Kept for historical reference.
+
 History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open.
 
 ## Where things stand

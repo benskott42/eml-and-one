@@ -1,15 +1,16 @@
-name: Nightly engine fuzz
+name: Weekly engine fuzz
 
 # Differential fuzzing of the exact engine against 2,500-digit mpmath
 # (tools/fuzz/README.md). Every certified-wrong value found so far came from a
-# sweep like this, so it runs every night on fresh seeds plus one fixed seed.
+# sweep like this. Since v1.4.1 (maintenance mode) it runs once a week, on
+# Mondays, on fresh seeds plus one fixed seed; run it by hand before a release.
 # fuzz.ts fails on an in-process vs worker-wire disagreement, or on a result
 # that changes when later expressions are compiled before it is read; oracle.py fails
 # on a certified finite value that differs from mpmath by more than 1e-10.
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
       count:
