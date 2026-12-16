@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4 — 2026-12-16
+
+- **Lean 4 C99 Annex G real-axis `catanh`, `casin`, and `cacos` cut rules (`#289`)**: extended `formal/lean/Eml/AnnexGZero.lean` (+15 declarations) with machine-checked real-axis branch-cut definitions and proofs for `annexGAtanhReal` (conjugate and odd symmetry, `Im(catanh(x + 0i)) ≥ 0` and `Im(catanh(x − 0i)) ≤ 0` invariants matching `ball-engine.ts` `applyMeanings`, `annexGAtanhReal_cosh_pos` formalizing the `provenAboveOne` `coshArg` rule from `#288`, and `tanh_annexGAtanhReal`), `annexGAsinReal`, and `annexGAcosReal` (`cacos = π/2 − casin`, conjugate/odd symmetry, `sin`/`cos` inversions); `AxiomCheck.lean` audits `2,946` declarations across `Eml.*` with zero `sorry` and standard axioms only.
+- **Post-`v1.4.3` differential fuzz & EML record verification**: 20 fresh fuzz seeds (`1001–1020`, 20,000 expressions + 4,000 sum-notes + 5,000 random-precision containment checks against 2,500-digit mpmath) passed with 0 wrong certified values, 0 wire/late mismatches, and 0 containment violations; wider `tools/emlsearch` backward-spine sweep (`SPINE_SIB_K=15`, `K ≤ 31` pool, `K ≤ 47` output) confirmed all current shortest-known records in `lib/eml/best-known.json`.
+
 ## 1.4.3 — 2026-12-16
 
 - **Annex G bank fix for `atanh` of reals within float64 underflow of `±1` (`#288`, check 315)**: caught by the pre-release 4-seed `fuzz.yml` gate (seed `381`: `atanh(cosh(10^(-400)))` certified `−iπ/2` instead of Annex G's `+iπ/2`). Propagated proven-real status through `realSigns` and `builtFrom.{coshArg,cosArg,expArg,negOf}` in `provenImagSign`, unwrapped `negOf` in `realAxisSign`, proved `cosh(real ≠ 0) > 1` in `provenAboveOne`, made `tArtanhClosed`'s near-`±1` fallback Annex-G-sound via `−i·√(z − 1)` / `−i·√(−1 − z)`, and added an Annex G `atanh` sign guard in `ball-engine.ts` `applyMeanings`.
