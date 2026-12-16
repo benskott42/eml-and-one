@@ -22,6 +22,8 @@ import { engineEnclose } from "./ball-engine";
 import { ballConfirmsValue, ballEnclose, type BallCompOut } from "./exact-ball";
 import { registerPointReport } from "./packed-eval";
 import { exactToFloat, registerFormatExact, type ExactReport, type Z } from "./report";
+import { exactClose, exactParts, formatExact, raisedDigits } from "./exact-format";
+export { exactClose, exactParts, formatExact };
 
 declare module "./report" {
   interface ExactReport {
@@ -952,11 +954,6 @@ function demandedTinyDigits(root: Node, env: Record<string, C | Z>): number {
   }
   return need;
 }
-
-/** Pass length for a value rounded back from a longer read. The coefficient can be
- *  shorter than that read (the zeros between 5×10^99 and the following 1/6 count),
- *  so the integer test cannot recover the length from sd(). */
-const raisedDigits = new WeakMap<Decimal, number>();
 
 function precisionOf(d: Decimal): number {
   return Math.max(D.precision, d.sd(), raisedDigits.get(d) ?? 0);
@@ -3437,29 +3434,12 @@ export function exactValueAt(root: Node, digits: number, env: Record<string, C |
   }
 }
 
-export function exactParts(re: Decimal.Value, im: Decimal.Value = 0): Z {
-  return z(re, im);
-}
-
 export function exactEvaluate(
   root: Node,
   env: Record<string, C | Z> = {},
   budget: EvalBudget = {},
 ): Z {
   return exactReport(root, env, budget).value;
-}
-
-export function exactClose(got: Z, re: Decimal.Value, im: Decimal.Value = 0, digits = 12): boolean {
-  const wantRe = new D(re);
-  const wantIm = new D(im);
-  const tol = new D(10).pow(-digits);
-  const closePart = (a: Decimal, b: Decimal) => {
-    if (a.isNaN() || b.isNaN()) return a.isNaN() && b.isNaN();
-    if (!a.isFinite() || !b.isFinite()) return a.eq(b);
-    const scale = D.max(a.abs(), b.abs(), 1);
-    return a.sub(b).abs().lte(scale.mul(tol));
-  };
-  return closePart(got.re, wantRe) && closePart(got.im, wantIm);
 }
 
 function formatDec(d: Decimal): string {
@@ -3611,21 +3591,6 @@ function formatResolvedFraction(d: Decimal): string | null {
   } finally {
     if (need > saved) D.set({ precision: saved });
   }
-}
-
-/** Display an exact value. Each component is printed on its own; float tidy is not applied. */
-export function formatExact(v: Z): string {
-  if (v.re.isZero() && v.im.isZero()) return v.re.isNeg() || v.im.isNeg() ? "−0" : "0";
-  if (v.im.isZero() && exactInteger(v.re)) return formatFullInteger(v.re.round());
-  if (v.im.isZero()) {
-    const fraction = formatResolvedFraction(v.re);
-    if (fraction !== null) return fraction;
-  }
-  if (v.re.isNaN() || v.im.isNaN()) return "undefined";
-  if (v.im.isZero()) return formatDec(v.re);
-  if (v.re.isZero()) return formatDecImag(v.im);
-  const joiner = v.im.isNeg() ? " − " : " + ";
-  return `${formatDec(v.re)}${joiner}${formatDecImag(v.im.abs())}`;
 }
 
 registerFormatExact(formatExact);
