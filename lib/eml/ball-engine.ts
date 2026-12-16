@@ -3251,6 +3251,16 @@ export function engineEnclose(
           if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
           else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
         }
+        if (m.fn === "atanh" && argReal && invMeaningsOf(node).some((k) => k.fn === "atanh")) {
+          const stamp = cutImagOf(m.arg);
+          if (stamp === -1 || argRealAllNeg) {
+            if (cur.every((b) => strictlyPos(b.im))) fail("atanh-bank");
+            filterBy((b) => !strictlyPos(b.im));
+          } else if (stamp !== 0 && !argBalls.some((a) => a.im.v.isNeg())) {
+            if (cur.every((b) => strictlyNeg(b.im))) fail("atanh-bank");
+            filterBy((b) => !strictlyNeg(b.im));
+          }
+        }
       }
 
       // Rule R (and SR when run after remainder widening): real-axis preservation (Im = 0).
