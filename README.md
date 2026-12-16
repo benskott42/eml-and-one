@@ -12,7 +12,7 @@ with the constant 1. EML is the operator introduced in arXiv:2603.21852, [https:
 
 ## Status
 
-`v1.4.1` is the final v1 release. The project is in maintenance mode: CI runs on pull requests and the differential mpmath fuzzer runs weekly. See [CHANGELOG.md](CHANGELOG.md), [docs/known-limitations.md](docs/known-limitations.md), and [docs/verification.md](docs/verification.md).
+`v1.4.2` is the final v1 release. The project is in maintenance mode: CI runs on pull requests and the differential mpmath fuzzer runs weekly. See [CHANGELOG.md](CHANGELOG.md), [docs/known-limitations.md](docs/known-limitations.md), and [docs/verification.md](docs/verification.md).
 
 Exact mode is the default. It evaluates the circuit you see with the **ball-arithmetic engine** (adaptive 120–480 digit complex rectangle enclosures with outward rounding, paired with an exact algebraic layer for recognized operations and constants). Each real and imaginary part is certified independently: a part whose interval excludes 0 prints only the digits its enclosure proves (constants such as `i` and `π` display their proved digits unless reduced to an exact algebraic point), and a part whose interval contains 0 without an exact-layer derivation shows `0 to N digits` (`|part| < 10^(−N)`) rather than a bare `0`. Residuals are never silently snapped to 0; branch cuts, overflows, and unverified series shortcuts refuse ("could not verify") instead of printing uncertified digits. See [docs/known-limitations.md](docs/known-limitations.md). Float mode is a hardware view of the same gates. When the two disagree beyond what float can claim, the float stays on screen and the exact value is shown beside it.
 
