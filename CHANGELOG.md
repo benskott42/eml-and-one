@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.3 — 2026-12-16
+
+- **Annex G bank fix for `atanh` of reals within float64 underflow of `±1` (`#288`, check 315)**: caught by the pre-release 4-seed `fuzz.yml` gate (seed `381`: `atanh(cosh(10^(-400)))` certified `−iπ/2` instead of Annex G's `+iπ/2`). Propagated proven-real status through `realSigns` and `builtFrom.{coshArg,cosArg,expArg,negOf}` in `provenImagSign`, unwrapped `negOf` in `realAxisSign`, proved `cosh(real ≠ 0) > 1` in `provenAboveOne`, made `tArtanhClosed`'s near-`±1` fallback Annex-G-sound via `−i·√(z − 1)` / `−i·√(−1 − z)`, and added an Annex G `atanh` sign guard in `ball-engine.ts` `applyMeanings`.
+- **Lean 4 `−exp` symbol rules & four-state Annex G complex signed zeros (`#286`)**: extended `rLn` in `formal/lean/Eml/Cert.lean` (and mirrored in `lib/eml/leanCert.ts`) to simplify `ln(−exp u) = u ∓ iπ` in the strip `[−π, π)`, and added `formal/lean/Eml/AnnexGZero.lean` formalizing all four C99 Annex G complex signed zeros (`+0+0i`, `+0−0i`, `−0+0i`, `−0−0i`), signed-zero arithmetic (`(±0·i)² = −0`, axis reciprocals), branch-cut bank selection (`annexGLog`, `annexGSqrt`, `annexGAcoshReal` including lower-bank `acosh(x − 0i)` on `x < 1`), and bridges to `annexGCatan`, `annexGCasinh`, and `EmlDir` (`2,931` audited declarations, zero `sorry`, zero custom axioms).
+- **Legacy `exact-ball.ts` retired (`#285`, check 216)**: deleted `lib/eml/exact-ball.ts` and `tools/ball-measure/pure.ts` (net −966 lines), migrated `lib/eml/certificate.ts` to `engineEnclose`, updated `100-ball-enclosure.ts`, `tools/ball-measure/measure.ts`, `run-all.sh`, and `same-reading.ts` to `--ball engine`, and extended check 216 to guard against `exact-ball.ts` returning.
+
 ## 1.4.2 — 2026-12-15
 
 - **Ball-engine performance (`#283`)**: output-neutral optimizations in `ball-elem.ts`, `ball-engine.ts`, `ball-report.ts`, and `gaussian-lane.ts` (`fastHypot`, `fastLog10Floor`, direct base-10 rational extraction, precision-doubling `isqrt`, optimized `fastExp`/`fastLn`, `WeakMap` `memoElem1`, native multiply below `P = 360`, limb-truncated directed `up`/`dn`, redundant `signed` pass skip, and hoisted closures). Cut golden-corpus eval sum by 2.79× (median 28.5ms → 8.8ms, p95 101ms → 37.5ms) with zero golden diffs.
