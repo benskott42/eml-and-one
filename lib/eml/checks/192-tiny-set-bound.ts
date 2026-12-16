@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import Decimal from "decimal.js";
 import { E, ONE, V, isolateCircuit, type Node } from "../node";
 import * as lib from "../library";
-import { exactParts, exactReport } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactParts } from "../exact-format";
 import type { CheckModule } from "./_types";
 
 /**
@@ -111,7 +112,7 @@ const checkModule: CheckModule = {
           continue;
         }
         const [gre, gim] = gOf(lab);
-        const report = isolateCircuit(() => exactReport(build(), { g: exactParts(gre, gim) }));
+        const report = isolateCircuit(() => ballExactReport(build(), { g: exactParts(gre, gim) }));
         const kind = report.unverified ? "refused" : judge(report.value.re, report.value.im, truth);
         counts[kind] += 1;
         if (kind === "wrong") ctx.fail(`FAIL tiny-set ${key}: certified value does not match the 900-digit truth`);

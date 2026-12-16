@@ -1,4 +1,5 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
@@ -26,17 +27,17 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       for (const [where, report] of [
-        ["app", exactReport(node)],
-        ["wire", exactReport(unpackCircuit(packed.tokens, packed.root))],
+        ["app", ballExactReport(node)],
+        ["wire", ballExactReport(unpackCircuit(packed.tokens, packed.root))],
       ] as const) {
-        if (report.unverified) continue;
+        if (report.unverified || report.zeroBound) continue;
         const v = report.value;
-        if (v.re.isZero() && v.im.isZero()) ctx.fail(`FAIL lead-fold ${where} ${source}: certified ${formatExact(v)}, the true value is nonzero`);
+        if (v.re.isZero() && v.im.isZero()) ctx.fail(`FAIL lead-fold ${where} ${source}: certified ${reportText(report)}, the true value is nonzero`);
       }
     }
     // The shortcut itself still prints its leading term.
-    const lead = exactReport(compileExpression("sin(1e-300)", {}));
-    if (lead.unverified || formatExact(lead.value) !== "1×10^−300") ctx.fail(`FAIL lead-fold sin(1e-300): got ${lead.unverified ? "refused" : formatExact(lead.value)}`);
+    const lead = ballExactReport(compileExpression("sin(1e-300)", {}));
+    if (lead.unverified || reportText(lead) !== "1×10^−300") ctx.fail(`FAIL lead-fold sin(1e-300): got ${lead.unverified ? "refused" : reportText(lead)}`);
   },
 };
 

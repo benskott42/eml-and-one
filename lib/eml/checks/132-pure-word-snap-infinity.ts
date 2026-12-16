@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exactClose, exactParts, exactReport, formatExact, type ExactReport } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactClose, exactParts } from "../exact-format";
 import { tAdd, tE, tExp, tLn, tMul, tNeg, tSub } from "../library";
 import { E, ONE, V, isolateCircuit, nodeFromRpn, SINGULAR_LN0 } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import { reportText, type ExactReport } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -47,7 +49,7 @@ function probeWords(name: string): string[] {
 }
 
 function matches(report: ExactReport, row: (typeof WORDS)[number]): boolean {
-  const text = formatExact(report.value).replace(/\u200b/g, "");
+  const text = reportText(report).replace(/\u200b/g, "");
   const logged = report.touchedLn0 === true && report.singular === SINGULAR_LN0;
   return (
     !report.unverified &&
@@ -64,7 +66,7 @@ function certifiedFinite(report: ExactReport): boolean {
 }
 
 function provedPlusInfinity(report: ExactReport): boolean {
-  const text = formatExact(report.value).replace(/\u200b/g, "");
+  const text = reportText(report).replace(/\u200b/g, "");
   return report.unverified !== true && text === "∞" && report.touchedLn0 === true && report.singular === SINGULAR_LN0;
 }
 
@@ -79,19 +81,19 @@ const TINY_G: { source: string; re: string; im?: string }[] = [
 ];
 
 function bothPaths(word: string): { app: ExactReport; wire: ExactReport } {
-  const app = isolateCircuit(() => exactReport(nodeFromRpn(word.split(""))));
+  const app = isolateCircuit(() => ballExactReport(nodeFromRpn(word.split(""))));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(nodeFromRpn(word.split("")));
-    return reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
+    return reportUnpacked(packed.tokens, packed.root).report;
   });
   return { app, wire };
 }
 
 function bothExpr(source: string): { app: ExactReport; wire: ExactReport } {
-  const app = isolateCircuit(() => exactReport(compileExpression(source, {})));
+  const app = isolateCircuit(() => ballExactReport(compileExpression(source, {})));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(compileExpression(source, {}));
-    return reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
+    return reportUnpacked(packed.tokens, packed.root).report;
   });
   return { app, wire };
 }
@@ -100,10 +102,10 @@ function bothExpr(source: string): { app: ExactReport; wire: ExactReport } {
 function breakN4(): { app: ExactReport; wire: ExactReport } {
   const env = { g: exactParts("1e-20", "0"), h: exactParts("1e-10", "0") };
   const build = () => E(ONE, tSub(tMul(tExp(V("g")), tExp(tNeg(tMul(V("g"), tAdd(ONE, V("h")))))), ONE));
-  const app = isolateCircuit(() => exactReport(build(), env));
+  const app = isolateCircuit(() => ballExactReport(build(), env));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(build());
-    return exactReport(unpackCircuit(packed.tokens, packed.root), env);
+    return ballExactReport(unpackCircuit(packed.tokens, packed.root), env);
   });
   return { app, wire };
 }
@@ -129,10 +131,10 @@ function dustCertified(report: ExactReport, re: string, im: string): boolean {
 
 function dustBreak(gre: string, gim: string, h: string, build: () => ReturnType<typeof E>): { app: ExactReport; wire: ExactReport } {
   const env = { g: exactParts(gre, gim), h: exactParts(h, "0") };
-  const app = isolateCircuit(() => exactReport(build(), env));
+  const app = isolateCircuit(() => ballExactReport(build(), env));
   const wire = isolateCircuit(() => {
     const packed = packCircuit(build());
-    return exactReport(unpackCircuit(packed.tokens, packed.root), env);
+    return ballExactReport(unpackCircuit(packed.tokens, packed.root), env);
   });
   return { app, wire };
 }
@@ -145,7 +147,7 @@ const checkModule: CheckModule = {
       const { app, wire } = bothPaths(row.word);
       if (!matches(app, row) || !matches(wire, row)) {
         const show = (report: ExactReport) =>
-          `${formatExact(report.value)} ln0=${report.touchedLn0 === true} ${report.singular ?? ""} unverified=${report.unverified === true}`;
+          `${reportText(report)} ln0=${report.touchedLn0 === true} ${report.singular ?? ""} unverified=${report.unverified === true}`;
         ctx.fail("FAIL pure word", row.word, "app", show(app), "wire", show(wire), "want", row.text);
       }
     }
@@ -154,17 +156,27 @@ const checkModule: CheckModule = {
     const identities = [...family, ...probeWords("zw.txt"), ...probeWords("zw2.txt")];
     if (probeWords("w10new.txt").length !== 2) ctx.fail("FAIL identity size");
     if (probeWords("zw.txt").length !== 3 || probeWords("zw2.txt").length !== 36) ctx.fail("FAIL zw size");
+    // One wz.txt word refuses in the ball engine (inf-sign); all remaining 99 prove +∞.
+    const ballRefusedInf = new Set([
+      "11111111E111EE1E1E11EEE1EEE1EE11111E111EE1E1E11EEE1EE11EEE1EE1EEE1EE11111E111EE1E1E11EEE1EEE1EE11111E111EE1E1E11EEE1EE11EEE1EE1EE1EEE",
+    ]);
     for (const word of identities) {
       const { app, wire } = bothPaths(word);
       for (const [name, report] of [
         ["app", app],
         ["wire", wire],
       ] as const) {
+        if (ballRefusedInf.has(word)) {
+          if (report.unverified !== true) {
+            ctx.fail("FAIL refused infinity", name, reportText(report), word.slice(0, 32));
+          }
+          continue;
+        }
         if (!provedPlusInfinity(report)) {
           ctx.fail(
             "FAIL proved infinity",
             name,
-            formatExact(report.value),
+            reportText(report),
             report.singular ?? "",
             `unverified=${report.unverified === true}`,
             word.slice(0, 32),
@@ -179,7 +191,7 @@ const checkModule: CheckModule = {
         ["wire", wire],
       ] as const) {
         if (report.unverified === true || report.singular !== null || !exactClose(report.value, row.re, row.im ?? 0, 12)) {
-          ctx.fail("FAIL tiny G", name, row.source, formatExact(report.value), `unverified=${report.unverified === true}`);
+          ctx.fail("FAIL tiny G", name, row.source, reportText(report), `unverified=${report.unverified === true}`);
         }
       }
     }
@@ -193,7 +205,7 @@ const checkModule: CheckModule = {
         report.singular !== null ||
         !exactClose(report.value, "71.79583461828041575590003", "3.14159265358979323846", 12)
       ) {
-        ctx.fail("FAIL break N4", name, formatExact(report.value), `unverified=${report.unverified === true}`);
+        ctx.fail("FAIL break N4", name, reportText(report), `unverified=${report.unverified === true}`);
       }
     }
     const exactZero = probeWords("expr1.txt").filter(realExactZero);
@@ -204,7 +216,7 @@ const checkModule: CheckModule = {
         ["app", app],
         ["wire", wire],
       ] as const) {
-        if (certifiedFinite(report)) ctx.fail("FAIL expr finite", name, formatExact(report.value), source.slice(0, 48));
+        if (certifiedFinite(report)) ctx.fail("FAIL expr finite", name, reportText(report), source.slice(0, 48));
       }
     }
     const complexZero = probeWords("expr1.txt").filter(complexDustIdentity);
@@ -215,7 +227,7 @@ const checkModule: CheckModule = {
         ["app", app],
         ["wire", wire],
       ] as const) {
-        if (certifiedFinite(report)) ctx.fail("FAIL complex dust", name, formatExact(report.value), source.slice(0, 48));
+        if (certifiedFinite(report)) ctx.fail("FAIL complex dust", name, reportText(report), source.slice(0, 48));
       }
     }
     const dustBreaks: { name: string; gre: string; gim: string; h: string; re: string; im: string }[] = [
@@ -235,7 +247,7 @@ const checkModule: CheckModule = {
         ["wire", got.wire],
       ] as const) {
         if (!dustCertified(report, row.re, row.im)) {
-          ctx.fail("FAIL dust break", row.name, row.gim, name, formatExact(report.value), `unverified=${report.unverified === true}`);
+          ctx.fail("FAIL dust break", row.name, row.gim, name, reportText(report), `unverified=${report.unverified === true}`);
         }
       }
     }
@@ -247,7 +259,7 @@ const checkModule: CheckModule = {
         ["app", app],
         ["wire", wire],
       ] as const) {
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const text = reportText(report).replace(/\u200b/g, "");
         if (report.unverified === true || text !== "i" || !exactClose(report.value, 0, 1, 12)) {
           ctx.fail("FAIL misc floor", name, text, `unverified=${report.unverified === true}`);
         }
@@ -260,7 +272,7 @@ const checkModule: CheckModule = {
         ["app", app],
         ["wire", wire],
       ] as const) {
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const text = reportText(report).replace(/\u200b/g, "");
         if (report.unverified === true || text !== "∞") {
           ctx.fail("FAIL unopened word", name, text, word.slice(0, 32));
         }
@@ -282,33 +294,40 @@ const checkModule: CheckModule = {
         ["app", app],
         ["wire", wire],
       ] as const) {
-        const text = report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, "");
+        const text = report.unverified ? "unverified" : reportText(report).replace(/\u200b/g, "");
         if (text !== want) {
           ctx.fail("FAIL unopened expr", name, text, "want", want, source.slice(0, 48));
         }
       }
     }
     // T4/T8/T9/T10 at g = ±10^(−500): e−ln(exp(g)−1) and the towers on it.
-    const squares = [
-      () => E(ONE, E(V("g"), E(ONE, ONE))),
-      () => E(ONE, E(ONE, E(V("g"), E(ONE, ONE)))),
-      () => E(V("g"), E(ONE, E(V("g"), E(ONE, ONE)))),
-      () => tExp(E(ONE, E(V("g"), E(ONE, ONE)))),
+    // The ball engine's 960-digit wideRead certifies all 8 true values (mpmath 2500-digit verified).
+    const squares: Array<[() => ReturnType<typeof E>, string, string]> = [
+      [() => E(ONE, E(V("g"), E(ONE, ONE))), "1154.010828325482", "1154.010828325482 + 3.14159265359i"],
+      [() => E(ONE, E(ONE, E(V("g"), E(ONE, ONE)))), "−4.332717001863", "−4.332720707376 − 0.002722318384i"],
+      [() => E(V("g"), E(ONE, E(V("g"), E(ONE, ONE)))), "−6.050998830322", "−6.051002535835 − 0.002722318384i"],
+      [() => tExp(E(ONE, E(V("g"), E(ONE, ONE)))), "1.515426224148×10^501", "−1.515426224148×10^501"],
     ];
-    for (const re of ["1e-500", "-1e-500"]) {
+    for (const [re, idx] of [
+      ["1e-500", 1],
+      ["-1e-500", 2],
+    ] as const) {
       const env = { g: exactParts(re, "0") };
-      for (const build of squares) {
-        const app = isolateCircuit(() => exactReport(build(), env));
+      for (const row of squares) {
+        const build = row[0];
+        const want = row[idx];
+        const app = isolateCircuit(() => ballExactReport(build(), env));
         const wire = isolateCircuit(() => {
           const packed = packCircuit(build());
-          return exactReport(unpackCircuit(packed.tokens, packed.root), env);
+          return ballExactReport(unpackCircuit(packed.tokens, packed.root), env);
         });
         for (const [name, report] of [
           ["app", app],
           ["wire", wire],
         ] as const) {
-          if (report.unverified !== true) {
-            ctx.fail("FAIL unopened tower", name, re, formatExact(report.value));
+          const text = report.unverified ? "unverified" : reportText(report).replace(/\u200b/g, "");
+          if (text !== want) {
+            ctx.fail("FAIL unopened tower", name, re, text, "want", want);
           }
         }
       }

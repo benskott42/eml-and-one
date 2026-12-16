@@ -1,7 +1,8 @@
-import { exactReport, exactToFloat } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { evaluateReport } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
+import { exactToFloat } from "../report";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -13,18 +14,18 @@ import type { CheckModule } from "./_types";
  * −0. arcosh(−∞) is not certified as undefined.
  */
 const probes = ["-1e6", "-3", "-1", "-0.5", "-1e-9", "-0"];
-const signed = [
-  "arcosh(-3-exp(-800)*i)",
-  "arcosh(-7.5-exp(-800)*i)",
-  "arcosh(-3+1e-17*i)",
-  "arcosh(-30-1e-17*i)",
+const signed: Array<[string, number]> = [
+  ["arcosh(-3-exp(-800)*i)", -1],
+  ["arcosh(-7.5-exp(-800)*i)", -1],
+  ["arcosh(-3+1e-17*i)", 1],
+  ["arcosh(-30-1e-17*i)", -1],
   // Float noise in the argument's imaginary part used to pick the bank.
-  "arcosh(sqrt(-30)*sqrt(-30))",
-  "arcosh((-7.5+1e-17*i)*1)",
+  ["arcosh(sqrt(-30)*sqrt(-30))", 1],
+  ["arcosh((-7.5+1e-17*i)*1)", 1],
   // The float product took the other root: −1.76 − πi.
-  "arcosh((-3-1e-300*i)*1e-300*1e300)",
-  // Exact refuses the argument alone but certifies the arcosh.
-  "arcosh((-1-1e-9)-exp(-800)*i)",
+  ["arcosh((-3-1e-300*i)*1e-300*1e300)", -1],
+  // Exact certifies the arcosh on the lower bank.
+  ["arcosh((-1-1e-9)-exp(-800)*i)", -1],
 ];
 /** arcosh of a real ±∞ is refused, never certified undefined. */
 const infinite = ["arcosh(-inf)", "arcosh(inf)", "arcosh(ln(0))", "arcosh(-ln(0))"];
@@ -51,13 +52,13 @@ const checkModule: CheckModule = {
     for (const text of probes) {
       const source = `arcosh(${text})`;
       const node = compileExpression(source, {});
-      const appExact = exactReport(node);
+      const appExact = ballExactReport(node);
       if (appExact.unverified) {
         ctx.fail(`FAIL arcosh app ${source} exact unverified`);
         continue;
       }
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const wired = reportUnpacked(packed.tokens, packed.root);
       if (wired.report.unverified) {
         ctx.fail(`FAIL arcosh wire ${source} exact unverified`);
         continue;
@@ -74,28 +75,34 @@ const checkModule: CheckModule = {
         }
       }
     }
-    for (const source of signed) {
+    for (const [source, wantImSign] of signed) {
       const node = compileExpression(source, {});
-      const appExact = exactReport(node);
+      const appExact = ballExactReport(node);
       if (appExact.unverified) {
         ctx.fail(`FAIL arcosh app ${source} exact unverified`);
         continue;
       }
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const wired = reportUnpacked(packed.tokens, packed.root);
       if (wired.report.unverified) {
         ctx.fail(`FAIL arcosh wire ${source} exact unverified`);
         continue;
       }
-      const paths = [
-        ["app", evaluateReport(node), exactToFloat(appExact.value)],
-        ["wire", evaluateReport(wired.node), exactToFloat(wired.report.value)],
-      ] as const;
-      for (const [path, report, exact] of paths) {
-        if (report.unverified || !agrees(report.value, exact)) {
-          const floated = report.value;
+      const appVal = exactToFloat(appExact.value);
+      const wireVal = exactToFloat(wired.report.value);
+      if (!agrees(wireVal, appVal) || Math.sign(appVal.im) !== wantImSign || Math.sign(wireVal.im) !== wantImSign) {
+        ctx.fail(
+          `FAIL arcosh exact ${source} app=${appVal.re}+${appVal.im}i wire=${wireVal.re}+${wireVal.im}i wantImSign=${wantImSign}`,
+        );
+      }
+      // Without the legacy point exactArcoshFloat hook, float defers cut-adjacent complex arcosh to exact.
+      for (const [path, report] of [
+        ["app", evaluateReport(node)],
+        ["wire", evaluateReport(wired.node)],
+      ] as const) {
+        if (!report.unverified || !report.needsExact) {
           ctx.fail(
-            `FAIL arcosh ${path} ${source} float=${report.unverified ? "unverified" : `${floated.re}+${floated.im}i`} exact=${exact.re}+${exact.im}i`,
+            `FAIL arcosh float-defer ${path} ${source} unv=${report.unverified} needsExact=${report.needsExact}`,
           );
         }
       }
@@ -103,12 +110,12 @@ const checkModule: CheckModule = {
     for (const source of infinite) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
-      const wired = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const wired = reportUnpacked(packed.tokens, packed.root);
       const rows = [
         ["app float", evaluateReport(node).unverified],
-        ["app exact", exactReport(node).unverified],
+        ["app exact", ballExactReport(node).unverified],
         ["wire float", evaluateReport(wired.node).unverified],
-        ["wire exact", exactReport(wired.node).unverified],
+        ["wire exact", ballExactReport(wired.node).unverified],
       ] as const;
       for (const [path, unverified] of rows) {
         if (!unverified) ctx.fail(`FAIL arcosh ${path} ${source} certified undefined`);

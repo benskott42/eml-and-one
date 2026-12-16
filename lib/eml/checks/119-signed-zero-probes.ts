@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { SINGULAR_LN0, V, evaluateReport, nodeFromRpn, type Node } from "../node";
 import { compileExpression } from "../parse";
 import { reportUnpacked } from "../packed-eval";
+import { reportText } from "../report";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -254,12 +255,12 @@ function runExpr(line: string): { app: Got; wire: Got } {
   const node = compileExpression(src ?? line, vars);
   const app = readNode(node, env);
   const packed = packCircuit(node);
-  const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, env, undefined, "point");
+  const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, env);
   const wireExact = unpacked.report;
   const wireFloat = evaluateReport(unpacked.node, env);
   const wire: Got = {
     float: wireFloat.unverified ? "unverified" : floatText(wireFloat.value.re, wireFloat.value.im),
-    exact: wireExact.unverified ? "unverified" : formatExact(wireExact.value),
+    exact: wireExact.unverified ? "unverified" : reportText(wireExact),
     fs: wireFloat.singular,
     es: wireExact.singular,
     unverF: wireFloat.unverified === true,
@@ -270,10 +271,10 @@ function runExpr(line: string): { app: Got; wire: Got } {
 
 function readNode(node: Node, env: Record<string, { re: number; im: number }>): Got {
   const floated = evaluateReport(node, env);
-  const exact = exactReport(node, env, { maxNodes: 80_000 });
+  const exact = ballExactReport(node, env, { maxNodes: 80_000 });
   return {
     float: floated.unverified ? "unverified" : floatText(floated.value.re, floated.value.im),
-    exact: exact.unverified ? "unverified" : formatExact(exact.value),
+    exact: exact.unverified ? "unverified" : reportText(exact),
     fs: floated.singular,
     es: exact.singular,
     unverF: floated.unverified === true,
@@ -338,9 +339,9 @@ const checkModule: CheckModule = {
       }
       const app = readNode(node, {});
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "point");
+      const unpacked = reportUnpacked(packed.tokens, packed.root, 80_000, {});
       const wire = unpacked.report;
-      const wireExact = wire.unverified ? "unverified" : formatExact(wire.value);
+      const wireExact = wire.unverified ? "unverified" : reportText(wire);
       const floated = evaluateReport(unpacked.node, {});
       const wireFloat = floated.unverified ? "unverified" : floatText(floated.value.re, floated.value.im);
       if (app.exact !== wireExact || app.es !== wire.singular || app.float !== wireFloat || app.fs !== floated.singular) {

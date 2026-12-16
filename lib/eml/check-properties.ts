@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import Decimal from "decimal.js";
 import { c, type C } from "./complex";
-import { beyondFloatBound, exactEvaluate, exactReport, exactToFloat, formatExact } from "./exact";
+import { ballExactReport } from "./ball-report";
+import { beyondFloatBound } from "./float-bound";
+import { exactToFloat, reportText } from "./report";
 import { unaryNode } from "./library";
 import { circuitStats, evaluate, evaluateReport, type Node } from "./node";
 import { compileExpression } from "./parse";
@@ -69,7 +71,7 @@ console.log(JSON.stringify({ dag: s.dagGates, depth: s.depth, tree: s.treeGates.
       try {
         const node = compileExpression(source, {});
         const report = evaluateReport(node, {}, { maxNodes: 200_000 });
-        const exact = exactEvaluate(node, {}, { maxNodes: 200_000 });
+        const exact = ballExactReport(node, {}, { maxNodes: 200_000 }).value;
         const want = op === "+" ? new Decimal(aText).plus(bText) : new Decimal(aText).minus(bText);
         const scale = Decimal.max(want.abs(), new Decimal("1e-320"));
         if (!exact.im.eq(0) || exact.re.sub(want).abs().div(scale).gt("1e-9")) {
@@ -139,7 +141,7 @@ export function branchChecks(): number {
     const source = `arcsin((${re})+(${im})*i)`;
     const node = compileExpression(source, {});
     const got = evaluate(node, {}, { maxNodes: 2_000_000 });
-    const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 2_000_000 }));
+    const exact = exactToFloat(ballExactReport(node, {}, { maxNodes: 2_000_000 }).value);
     if (!relClose(got, want, 1e-9) || !relClose(exact, want, 1e-14)) {
       failed += 1;
       console.log("FAIL arcsin literal", source, got, exact, want);
@@ -155,7 +157,7 @@ export function branchChecks(): number {
     [0, 10, 0.0, 2.9982229502979697, true],
     [0, -10, 0.0, -2.9982229502979697, true],
     [0.5, 5, 0.097763379364927734, 2.3171322930349235, true],
-    [2, 0, 1.5707963267948966, -1.3169578969248167, true],
+    [2, 0, 1.5707963267948966, 1.3169578969248167, false], // Annex G: Im +0; float takes lower bank and is flagged
     [-2, 0, -1.5707963267948966, 1.3169578969248167, true],
     [1, 0, 1.5707963267948966, 0, true],
     [-1, 0, -1.5707963267948966, 0, true],
@@ -170,7 +172,7 @@ export function branchChecks(): number {
     const want = c(wantRe, wantIm);
     const env = { x: c(re, im) };
     const got = evaluate(variable, env, { maxNodes: 2_000_000 });
-    const exact = exactToFloat(exactEvaluate(variable, env, { maxNodes: 2_000_000 }));
+    const exact = exactToFloat(ballExactReport(variable, env, { maxNodes: 2_000_000 }).value);
     const floatOk = !floatToo || relClose(got, want, 1e-7);
     if (!floatOk || !relClose(exact, want, 1e-14)) {
       failed += 1;
@@ -208,7 +210,7 @@ export function branchChecks(): number {
     const source = re === 0 && (im === 1 || im === -1) ? `${fn}(${im < 0 ? "-" : ""}i)` : `${fn}((${re})+(${im})*i)`;
     const node = compileExpression(source, {});
     const got = evaluate(node, {}, { maxNodes: 2_000_000 });
-    const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 2_000_000 }));
+    const exact = exactToFloat(ballExactReport(node, {}, { maxNodes: 2_000_000 }).value);
     if (!relClose(got, want, 1e-9) || !relClose(exact, want, 1e-14)) {
       failed += 1;
       console.log("FAIL branch literal", source, got, exact, want);
@@ -216,21 +218,27 @@ export function branchChecks(): number {
   }
 
   const asinhVar = unaryNode("arsinh");
-  for (const [re, im, wantRe, wantIm] of [
-    [0, 1, 0, 1.5707963267948966],
-    [0, -1, 0, -1.5707963267948966],
-    [0, 2, 1.3169578969248167, 1.5707963267948966],
-    [0, -1000000, -14.508657738523969, -1.5707963267948966],
-    [0, 1000000, 14.508657738523969, 1.5707963267948966],
-    [1000000, 0, 14.508657738524469, 0],
-  ] as Array<[number, number, number, number]>) {
+  for (const [re, im, wantRe, wantIm, floatToo] of [
+    [0, 1, 0, 1.5707963267948966, true],
+    [0, -1, 0, -1.5707963267948966, true],
+    [0, 2, 1.3169578969248167, 1.5707963267948966, true],
+    [0, -1000000, 14.508657738523969, -1.5707963267948966, false], // Annex G: real part +0 (check 251); float takes lower bank and is flagged
+    [0, 1000000, 14.508657738523969, 1.5707963267948966, true],
+    [1000000, 0, 14.508657738524469, 0, true],
+  ] as Array<[number, number, number, number, boolean]>) {
     const env = { x: c(re, im) };
     const want = c(wantRe, wantIm);
     const got = evaluate(asinhVar, env, { maxNodes: 2_000_000 });
-    const report = exactReport(asinhVar, env, { maxNodes: 2_000_000 });
-    if (!relClose(got, want, 1e-7) || report.singular || !relClose(exactToFloat(report.value), want, 1e-14)) {
+    const report = ballExactReport(asinhVar, env, { maxNodes: 2_000_000 });
+    const exact = exactToFloat(report.value);
+    const floatOk = !floatToo || relClose(got, want, 1e-7);
+    if (!floatOk || report.singular || !relClose(exact, want, 1e-14)) {
       failed += 1;
-      console.log("FAIL arsinh variable", re, im, got, report.singular, exactToFloat(report.value), want);
+      console.log("FAIL arsinh variable", re, im, got, report.singular, exact, want);
+    }
+    if (!floatToo && !beyondFloatBound(got, exact)) {
+      failed += 1;
+      console.log("FAIL arsinh near-cut unflagged", re, im, got, exact);
     }
   }
 
@@ -243,7 +251,7 @@ export function branchChecks(): number {
     ["2", "2"],
     ["6*7", "42"],
   ] as Array<[string, string]>) {
-    const text = formatExact(exactEvaluate(compileExpression(source, {}), {}));
+    const text = reportText(ballExactReport(compileExpression(source, {}), {}));
     if (text !== want) {
       failed += 1;
       console.log("FAIL exact display", source, text, want);
@@ -259,7 +267,7 @@ export function branchChecks(): number {
     const node = compileExpression(source, {});
     const want = c(wantRe, wantIm);
     const got = evaluate(node, {});
-    const exact = exactToFloat(exactEvaluate(node, {}));
+    const exact = exactToFloat(ballExactReport(node, {}).value);
     // A pure-imaginary minuend leaves a real 0 − tiny. Float drops that real part.
     // Exact keeps it, and the float-vs-exact flag has to catch the drop.
     const floatOk = relClose(got, want, 1e-9) || beyondFloatBound(got, exact);
@@ -299,7 +307,7 @@ export function branchChecks(): number {
     }
     const env = { x: c(re, im) };
     const got = evaluate(node, env, { maxNodes: 2_000_000 });
-    const exact = exactToFloat(exactEvaluate(node, env, { maxNodes: 2_000_000 }));
+    const exact = exactToFloat(ballExactReport(node, env, { maxNodes: 2_000_000 }).value);
     const side =
       name === "arsinh"
         ? Math.sign(exact.re) === Math.sign(re) && Math.abs(exact.re) > 0.1
@@ -316,16 +324,16 @@ export function branchChecks(): number {
   const acosOf = unaryNode("arccos");
   const asinhOf = unaryNode("arsinh");
   for (const z of samples) {
-    const asin = exactToFloat(exactEvaluate(asinOf, { x: z }, { maxNodes: 2_000_000 }));
-    const acos = exactToFloat(exactEvaluate(acosOf, { x: z }, { maxNodes: 2_000_000 }));
+    const asin = exactToFloat(ballExactReport(asinOf, { x: z }, { maxNodes: 2_000_000 }).value);
+    const acos = exactToFloat(ballExactReport(acosOf, { x: z }, { maxNodes: 2_000_000 }).value);
     const wantAcos = c(Math.PI / 2 - asin.re, -asin.im);
     if (!relClose(acos, wantAcos, 1e-9)) {
       failed += 1;
       console.log("FAIL arccos identity", z, acos, wantAcos);
     }
     const iz = c(-z.im, z.re);
-    const asinIz = exactToFloat(exactEvaluate(asinOf, { x: iz }, { maxNodes: 2_000_000 }));
-    const asinh = exactToFloat(exactEvaluate(asinhOf, { x: z }, { maxNodes: 2_000_000 }));
+    const asinIz = exactToFloat(ballExactReport(asinOf, { x: iz }, { maxNodes: 2_000_000 }).value);
+    const asinh = exactToFloat(ballExactReport(asinhOf, { x: z }, { maxNodes: 2_000_000 }).value);
     const wantAsinh = c(asinIz.im, -asinIz.re);
     if (!relClose(asinh, wantAsinh, 1e-9)) {
       failed += 1;

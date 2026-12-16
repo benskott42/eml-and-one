@@ -2,18 +2,6 @@ import { type C, C1, eml, restoreLostRealSubtrahend } from "./complex";
 import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField, cancels, markNegRealField, isNegRealField } from "./field-sign";
 import { cutImagOf, dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
 
-type ArcoshExact = (node: Node, env: Record<string, C>) => C | null;
-let readArcoshExact: ArcoshExact | null = null;
-
-/**
- * Registered by exact.ts when it loads. A top-level import of that module
- * cycles back through this one, and the screen loads it lazily. Without it a
- * float arcosh on the cut asks for the exact engine (EvalReport.needsExact).
- */
-export function registerArcoshExact(fn: ArcoshExact): void {
-  readArcoshExact = fn;
-}
-
 /**
  * A circuit in the grammar S → 1 | var | input | eml(S, S).
  *
@@ -426,18 +414,6 @@ function onArcoshCut(arg: C): boolean {
   return arg.re < 1 && Math.abs(arg.im) <= 1e-6 * Math.max(1, Math.abs(arg.re));
 }
 
-/** The exact engine's arcosh, or null when it is not loaded, refuses, or is not finite. */
-function exactArcosh(node: Node, env: Record<string, C>): C | null {
-  const read = readArcoshExact;
-  if (!read) return null;
-  try {
-    const v = read(node, env);
-    return v && finiteC(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
 function finiteC(v: C): boolean {
   return Number.isFinite(v.re) && Number.isFinite(v.im);
 }
@@ -576,19 +552,13 @@ function evaluateReportAt(root: Node, env: Record<string, C>, budget: EvalBudget
     // arcosh on or near its cut can land on either side, and the float product
     // sqrt(z−1)·sqrt(z+1) can take the wrong root, which negates the result.
     // The side follows the original imaginary part, which float may have lost,
-    // so the exact engine decides. Without it a float +0 is a typed real on the
-    // upper bank, where the principal value is |Re| + |Im|i; anything else waits
-    // for exact.
+    // so the exact engine decides. A float +0 is a typed real on the upper bank,
+    // where the principal value is |Re| + |Im|i; anything else waits for exact.
     const arcosh = precisionNotes.get(n);
     if (arcosh?.kind === "arcosh" && finiteC(value)) {
       const arg = memo.get(arcosh.arg);
       if (arg && finiteC(arg) && onArcoshCut(arg)) {
-        const exact = exactArcosh(n, env);
-        if (exact) value = exact;
-        else if (readArcoshExact) {
-          arcoshUnsure = true;
-          value = { re: NaN, im: NaN };
-        } else if (arg.im === 0 && !Object.is(arg.im, -0)) {
+        if (arg.im === 0 && !Object.is(arg.im, -0)) {
           value = { re: Math.abs(value.re), im: Math.abs(value.im) };
         } else {
           arcoshUnsure = true;

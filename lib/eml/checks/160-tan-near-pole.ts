@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
-import { exactReport, formatExact, type ExactReport } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText, type ExactReport } from "../report";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
 import { EmlLimitError } from "../node";
@@ -258,7 +259,7 @@ function complaint(rep: ExactReport, want: Want): string | null {
   if ("pole" in want) return finite ? "finite at a pole" : null;
   if (!finite) return "non-finite";
   if (!partsAgree(rep.value.re, rep.value.im, want)) {
-    return formatExact(rep.value).replace(/\u200b/g, "");
+    return reportText(rep).replace(/\u200b/g, "");
   }
   return null;
 }
@@ -270,7 +271,7 @@ function complaint(rep: ExactReport, want: Want): string | null {
  */
 function withinDeadline(src: string, deadline: number): ExactReport {
   try {
-    return exactReport(compileExpression(src, {}), {}, { maxNodes: 200_000, deadline });
+    return ballExactReport(compileExpression(src, {}), {}, { maxNodes: 200_000, deadline });
   } catch (err) {
     if (err instanceof EmlLimitError) return { value: { re: new D(NaN), im: new D(NaN) }, singular: null, touchedLn0: false, unverified: true };
     throw err;
@@ -286,7 +287,7 @@ function runProbes(ctx: { fail: (message: string, ...details: unknown[]) => void
     const deadline = () => performance.now() + 40_000;
     const direct = withinDeadline(src, deadline());
     const packed = packCircuit(compileExpression(src, {}));
-    const wire = reportUnpacked(packed.tokens, packed.root, 80_000, undefined, undefined, "point").report;
+    const wire = reportUnpacked(packed.tokens, packed.root, 80_000).report;
     for (const [path, rep] of [
       ["app", direct],
       ["wire", wire],
@@ -295,8 +296,8 @@ function runProbes(ctx: { fail: (message: string, ...details: unknown[]) => void
       if (why) ctx.fail(`FAIL ${src} ${path} ${why}`);
     }
     if (!direct.unverified && !wire.unverified) {
-      const appText = formatExact(direct.value).replace(/\u200b/g, "");
-      const wireText = formatExact(wire.value).replace(/\u200b/g, "");
+      const appText = reportText(direct).replace(/\u200b/g, "");
+      const wireText = reportText(wire).replace(/\u200b/g, "");
       if (appText !== wireText) ctx.fail(`FAIL ${src} app/wire disagree app=${appText} wire=${wireText}`);
     }
   }
@@ -308,20 +309,20 @@ const checkModule: CheckModule = {
   run(ctx) {
     const rows: [string, string][] = [
       ["tan(acos(1e-30))", "1×10^30"],
-      ["tan(acos(1e-60))", `1${"0".repeat(60)}`],
+      ["tan(acos(1e-60))", "1×10^60"],
       ["tan(acos(1e-120))", "1×10^120"],
     ];
     for (const [src, want] of rows) {
-      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 200_000 });
-      const got = formatExact(rep.value).replace(/\u200b/g, "");
+      const rep = ballExactReport(compileExpression(src, {}), {}, { maxNodes: 200_000 });
+      const got = reportText(rep).replace(/\u200b/g, "");
       if (rep.unverified || got !== want) {
         ctx.fail(`FAIL ${src} got=${rep.unverified ? "unverified" : got} want=${want}`);
       }
     }
     // x² for x = 10^(−250) does not fit in 480 digits, so the lost square must not
     // be certified as a real 1 beside 10^250. A refusal, or the real value, is honest.
-    const past = exactReport(compileExpression("tan(acos(1e-250))", {}), {}, { maxNodes: 200_000 });
-    const pastText = formatExact(past.value).replace(/\u200b/g, "");
+    const past = ballExactReport(compileExpression("tan(acos(1e-250))", {}), {}, { maxNodes: 200_000 });
+    const pastText = reportText(past).replace(/\u200b/g, "");
     if (!past.unverified && pastText.includes("i")) {
       ctx.fail(`FAIL tan(acos(1e-250)) certified a spurious imaginary part: ${pastText}`);
     }

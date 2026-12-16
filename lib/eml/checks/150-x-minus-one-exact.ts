@@ -1,5 +1,6 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -39,15 +40,15 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       const reports = [
-        ["app", exactReport(node)],
-        ["wire", exactReport(unpackCircuit(packed.tokens, packed.root))],
+        ["app", ballExactReport(node)],
+        ["wire", ballExactReport(unpackCircuit(packed.tokens, packed.root))],
       ] as const;
       for (const [path, report] of reports) {
         if (report.unverified) {
           if (!allowRefusal) ctx.fail(`FAIL x-1 exact ${path} ${source} refused`);
           continue;
         }
-        const got = formatExact(report.value);
+        const got = reportText(report);
         if (got !== want) ctx.fail(`FAIL x-1 exact ${path} ${source} got="${got}" want="${want}"`);
       }
     };

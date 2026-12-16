@@ -36,8 +36,8 @@ the cases each mode still gets wrong or refuses.
 Since PR #149 (v1.1.0) the default exact engine is the ball engine (`lib/eml/ball-engine.ts`,
 reported by `ballExactReport`). It keeps an outward-rounded interval for each value and prints a
 digit only when that interval proves it. A part whose interval contains 0, and which is not an
-exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The point
-engine is a test oracle only; there is no user opt-out.
+exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The legacy
+point engine (`lib/eml/exact.ts`) has been retired (guarded by check 216).
 
 The check suite, the golden corpus, and the weekly fuzz run the ball engine by default:
 
@@ -131,7 +131,7 @@ if the compiler emits a different word than the one proved.
 
 - **The TypeScript implementation.** While Lean proves the ball engine's mathematical interval,
   fixed-point, inverse-function, and series enclosure theorems (`Eml.Ball*Soundness`), the
-  TypeScript code itself (`Decimal.js` arithmetic, the legacy point engine, floats, exact-layer
+  TypeScript code itself (`Decimal.js` arithmetic, floats, exact-layer
   wiring, the parser, and the screen) is tested by the layers above rather than mechanically
   extracted from Lean.
 - **The model choice.** The proofs are about the model: one branch of `ln`, `ln 0 = −∞`, the

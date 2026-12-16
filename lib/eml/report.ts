@@ -70,9 +70,8 @@ type FormatExact = (v: Z) => string;
 let pointFormat: FormatExact | null = null;
 
 /**
- * Registered by exact.ts when it loads. reportText calls it only for a report
- * that did not set its own text. A ball report always sets text, so the screen
- * and the worker never load the point engine for this.
+ * Registered lazily by ball-report.ts so report.ts does not statically pull
+ * decimal.js into the float bundle. A ball report always sets text directly.
  */
 export function registerFormatExact(fn: FormatExact): void {
   pointFormat = fn;

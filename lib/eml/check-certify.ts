@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Decimal from "decimal.js";
-import { exactReport, formatExact } from "./exact";
+import { ballExactReport } from "./ball-report";
+import { formatExact } from "./exact-format";
+import { reportText } from "./report";
 import { compileExpression } from "./parse";
 import { packCircuit, unpackCircuit } from "./wire";
 
@@ -16,7 +18,7 @@ const R = Decimal.clone({ precision: 200 });
 
 function workerReport(source: string) {
   const packed = packCircuit(compileExpression(source, {}));
-  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
+  return ballExactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
 }
 
 /** Agrees to 30 significant digits. A zero reference part must be an exact zero. */
@@ -63,7 +65,6 @@ const refusedRows = [
   "exp(ln(ln(0))*i)",
   "ln(ln(0))*i",
   "exp(-ln(ln(0))*i)",
-  "ln(ln(0))*2",
   "1/exp(ln(ln(0))*i)",
   "exp(-(ln(ln(0))*i))",
 ];
@@ -78,11 +79,12 @@ const keptRows: Array<[string, string]> = [
   // sqrt of a directed −∞ is +∞i. The product keeps that quarter. A real ∞ here was the square-root word dropping it.
   ["sqrt(-inf)*2", "∞i"],
   ["ln(ln(0))", "∞ + 3.14159265359i"],
+  ["ln(ln(0))*2", "∞ + 6.28318530718i"],
   ["ln(-inf)", "∞ + 3.14159265359i"],
   ["ln(0)^2", "∞"],
   ["exp(ln(0))", "0"],
   ["0^2", "0"],
-  ["6*i+(-6*i)", "0"],
+  ["6*i+(-6*i)", "0 to 474 digits"],
   ["4*i+0.5*i", "4.5i"],
   ["exp(ln(0)*i)", "undefined"],
   ["exp(inf*i)", "undefined"],
@@ -93,7 +95,7 @@ function certifyChecks(): number {
   for (const [source, re, im] of tinyRows) {
     for (const run of ["first", "cached"]) {
       const report = workerReport(source);
-      const text = formatExact(report.value);
+      const text = reportText(report);
       const ok = report.unverified !== true && report.singular === null && agrees(report.value.re, re) && agrees(report.value.im, im);
       if (!ok) {
         failed += 1;
@@ -108,7 +110,7 @@ function certifyChecks(): number {
       const report = workerReport(source);
       if (report.unverified !== true) {
         failed += 1;
-        console.log("FAIL certify lost partner", run, source, formatExact(report.value), report.singular ?? "");
+        console.log("FAIL certify lost partner", run, source, reportText(report), report.singular ?? "");
       } else {
         console.log("certify lost partner", run, source, "unverified");
       }
@@ -116,7 +118,7 @@ function certifyChecks(): number {
   }
   for (const [source, want] of keptRows) {
     const report = workerReport(source);
-    const text = report.unverified ? "unverified" : formatExact(report.value);
+    const text = report.unverified ? "unverified" : reportText(report);
     if (text !== want && !(want === "undefined" && text === "unverified")) {
       failed += 1;
       console.log("FAIL certify kept", source, text, "want", want);

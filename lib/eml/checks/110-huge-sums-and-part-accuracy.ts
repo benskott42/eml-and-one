@@ -1,5 +1,6 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -39,20 +40,20 @@ const checkModule: CheckModule = {
     ];
     for (const [source, want] of kept) {
       const node = compileExpression(source, {});
-      const report = exactReport(node);
-      const got = report.unverified ? "unverified" : formatExact(report.value);
+      const report = ballExactReport(node);
+      const got = report.unverified ? "unverified" : reportText(report);
       if (got !== want) ctx.fail(`FAIL huge-sum ${source} got="${got}" want="${want}"`);
       // The worker wire carries the remembered sum, so the app's exact worker agrees.
       const packed = packCircuit(node);
-      const wire = exactReport(unpackCircuit(packed.tokens, packed.root));
-      const wireGot = wire.unverified ? "unverified" : formatExact(wire.value);
+      const wire = ballExactReport(unpackCircuit(packed.tokens, packed.root));
+      const wireGot = wire.unverified ? "unverified" : reportText(wire);
       if (wireGot !== want) ctx.fail(`FAIL huge-sum wire ${source} got="${wireGot}" want="${want}"`);
     }
     // Past what 480 digits can hold, the beside sum stays refused.
     const refused = ["(10^400+0.5)*2-2*10^400", "atan(10^400-6+i)", "atanh(exp(-50)-10^400)"];
     for (const source of refused) {
-      const report = exactReport(compileExpression(source, {}));
-      if (!report.unverified) ctx.fail(`FAIL huge-sum refusal ${source} got="${formatExact(report.value)}"`);
+      const report = ballExactReport(compileExpression(source, {}));
+      if (!report.unverified) ctx.fail(`FAIL huge-sum refusal ${source} got="${reportText(report)}"`);
     }
   },
 };

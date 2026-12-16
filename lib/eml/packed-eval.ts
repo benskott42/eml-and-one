@@ -9,30 +9,18 @@ import type { ExactReport, Z } from "./report";
 import { isolateCircuit, substituteFields, type Node } from "./node";
 import { unpackCircuit, type Wire } from "./wire";
 
-/** Explicit engine argument for tests and tools (docs/design/ball-engine.md). Shipped callers leave the default. */
-export type ExactEngineName = "point" | "ball";
+/** Explicit engine argument for tests and tools (docs/design/ball-engine.md). */
+export type ExactEngineName = "ball";
 
-/** The engine tests and scripts use. Shipped callers get the ball engine. A check passes an engine argument to select the test oracle. */
+/** The exact engine used by the app, worker, tests, and tools. */
 export function defaultExactEngine(): ExactEngineName {
   return "ball";
 }
 
-type PointReport = (target: Node, env: Record<string, C | Z>, budget: { maxNodes?: number; deadline?: number }) => ExactReport;
-let pointReport: PointReport | null = null;
-
-/**
- * Registered by exact.ts when it loads. The shipped worker never passes "point",
- * and a static import of exact.ts here would put that engine in the worker bundle.
- */
-export function registerPointReport(fn: PointReport): void {
-  pointReport = fn;
-}
-
-/** The report from the chosen engine. */
-export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: { maxNodes?: number; deadline?: number } = {}, engine: ExactEngineName = defaultExactEngine()): ExactReport {
-  if (engine === "ball") return ballExactReport(target, env, budget);
-  if (!pointReport) throw new Error("point engine is not loaded");
-  return pointReport(target, env, budget);
+/** The report from the ball engine. */
+export function engineReport(target: Node, env: Record<string, C | Z> = {}, budget: { maxNodes?: number; deadline?: number } = {}, _engine: ExactEngineName = defaultExactEngine()): ExactReport {
+  void _engine;
+  return ballExactReport(target, env, budget);
 }
 
 /** Node budget used by lib/eml/exact.worker.ts. */

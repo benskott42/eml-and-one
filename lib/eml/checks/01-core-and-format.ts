@@ -4,7 +4,9 @@ import { c, cdiv, close, eml } from "../complex";
 import { circuitStats, describe, E, EmlError, evaluate, evaluateReport, input, isPure, type Node, ONE, rpnTokens, SINGULAR_INDET, SINGULAR_LN0, SINGULAR_RANGE, substitute, V } from "../node";
 import { applyBinaryNode, applyUnaryNode, bindInput, constantNode, integerNode, literalNode, tAdd, tHalf, tI, tMul, tTwo, unaryNode } from "../library";
 import { compileExpression, referenceExpression } from "../parse";
-import { exactClose, exactEvaluate, exactParts, exactReport, exactToFloat, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactClose, exactParts } from "../exact-format";
+import { exactToFloat, reportText } from "../report";
 import { formatC, recognize } from "../format";
 import { domainSub, naiveSub } from "../lowering";
 import { applyProgram, nodeFromCompact, programK, programNode, SHORT_PROGRAMS } from "../programs";
@@ -130,7 +132,7 @@ const checks: CheckModule[] = [
         if (ref) check(`ref ${source}`, ref, c(want), 1e-9);
       }
       check("(1e-6)^2 tight", evaluate(compileExpression("(1e-6)^2", {})), c(1e-12), 1e-6);
-      check("million minus exact", exactToFloat(exactEvaluate(compileExpression("1000000-999999", {}))), c(1), 1e-9);
+      check("million minus exact", exactToFloat(ballExactReport(compileExpression("1000000-999999", {})).value), c(1), 1e-9);
       if (formatC(c(1e-9)) === "0" || formatC(c(Math.exp(-25))) === "0" || formatC(c(1e-20)) === "0") {
         ctx.fail("FAIL small values displayed as 0", formatC(c(1e-9)), formatC(c(Math.exp(-25))), formatC(c(1e-20)));
       }
@@ -159,7 +161,7 @@ const checks: CheckModule[] = [
         ["2-i*(1+3*10^-13)", "2 − 1.0000000000003i"],
         ["exp(i*pi/2)", "i"],
       ] as const) {
-        const text = formatExact(exactEvaluate(compileExpression(source, {})));
+        const text = reportText(ballExactReport(compileExpression(source, {})));
         if (text !== want) {
           ctx.fail("FAIL exact imaginary digits", source, text, "want", want);
         }
@@ -326,7 +328,7 @@ const checks: CheckModule[] = [
       const b7 = tMul(integerNode(7), ii);
       const sub4 = domainSub(a, b4);
       absClose("a-(1+4i)", evaluate(sub4), 1, -3.5);
-      absClose("a-(1+4i) exact", exactToFloat(exactEvaluate(sub4)), 1, -3.5);
+      absClose("a-(1+4i) exact", exactToFloat(ballExactReport(sub4).value), 1, -3.5);
       const naive4 = evaluate(naiveSub(a, b4));
       if (Math.abs(naive4.im + 3.5) < 0.2) {
         ctx.fail("FAIL naive a-(1+4i) should miss 1-3.5i", naive4);
@@ -345,15 +347,15 @@ const checks: CheckModule[] = [
       absClose("(1+2i)(1+3i)", product, -5, 5);
       const lnOfNeg = evaluate(compileExpression("ln(-2)", {}));
       absClose("ln(-2)", lnOfNeg, Math.log(2), Math.PI);
-      absClose("ln(-2) exact", exactToFloat(exactEvaluate(compileExpression("ln(-2)", {}))), Math.log(2), Math.PI);
+      absClose("ln(-2) exact", exactToFloat(ballExactReport(compileExpression("ln(-2)", {})).value), Math.log(2), Math.PI);
       absClose("ln(-0.4+0.2i)", evaluate(compileExpression("ln(-0.4+0.2*i)", {})), Math.log(Math.hypot(-0.4, 0.2)), Math.atan2(0.2, -0.4));
       if (formatC(c(1, 1e-8)).includes("i") === false) {
         ctx.fail("FAIL small imag dropped", formatC(c(1, 1e-8)));
       }
       const above = E(input(c(0), "0"), input(c(-2, 1e-300), "z"));
       const belowTiny = E(input(c(0), "0"), input(c(-2, -1e-300), "z"));
-      const aboveIm = exactEvaluate(above).im.neg();
-      const belowIm = exactEvaluate(belowTiny).im.neg();
+      const aboveIm = ballExactReport(above).value.im.neg();
+      const belowIm = ballExactReport(belowTiny).value.im.neg();
       if (!(aboveIm.gt(0) && belowIm.lt(0))) {
         ctx.fail("FAIL ±1e-300 sides", aboveIm.toString(), belowIm.toString());
       }
@@ -373,12 +375,12 @@ const checks: CheckModule[] = [
       if (programK("-2") !== 25 || programK("-1/2") !== 29 || programK("1/2") !== 29 || programK("1/2-strict") !== 31) {
         ctx.fail("FAIL record lengths", programK("-2"), programK("-1/2"), programK("1/2-strict"));
       }
-      if (!exactClose(exactEvaluate(programNode("-2")), -2, 0, 15)) {
+      if (!exactClose(ballExactReport(programNode("-2")).value, -2, 0, 15)) {
         ctx.fail("FAIL -2 value");
       }
-      const strictHalf = exactReport(programNode("1/2-strict"));
+      const strictHalf = ballExactReport(programNode("1/2-strict"));
       if (strictHalf.singular !== null || !exactClose(strictHalf.value, 0.5, 0, 15)) {
-        ctx.fail("FAIL strict 1/2", formatExact(strictHalf.value), strictHalf.singular);
+        ctx.fail("FAIL strict 1/2", reportText(strictHalf), strictHalf.singular);
       }
       for (const [id, re] of [
         ["-1/2-strict", -0.5],
@@ -387,7 +389,7 @@ const checks: CheckModule[] = [
         if (programK(id) !== 31) {
           ctx.fail("FAIL K31 word length", id, programK(id));
         }
-        const wide = exactReport(programNode(id));
+        const wide = ballExactReport(programNode(id));
         const floated = evaluateReport(programNode(id));
         if (
           wide.touchedLn0 ||
@@ -403,14 +405,14 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL 1/2 ln 0 should cancel", halfReport.singular, halfReport.touchedLn0);
       }
       const third = exactParts(1, 0).re.div(3);
-      const storedPi = exactEvaluate(programNode("pi")).re;
+      const storedPi = ballExactReport(programNode("pi")).value.re;
       const checkRecord = (id: string, k: number, re: Decimal.Value, im: Decimal.Value, usesLn0: boolean) => {
         if (programK(id) !== k) {
           ctx.fail("FAIL record length", id, programK(id), k);
         }
-        const report = exactReport(programNode(id), {}, { maxNodes: 200_000 });
+        const report = ballExactReport(programNode(id), {}, { maxNodes: 200_000 });
         if (report.singular !== null || report.touchedLn0 !== usesLn0 || !exactClose(report.value, re, im, 30)) {
-          ctx.fail("FAIL record value", id, formatExact(report.value), report.singular, report.touchedLn0);
+          ctx.fail("FAIL record value", id, reportText(report), report.singular, report.touchedLn0);
         }
       };
       checkRecord("-ipi", 45, 0, storedPi.neg(), true);
@@ -425,7 +427,7 @@ const checks: CheckModule[] = [
       if (
         thirdImpostor.length !== 37 ||
         Object.values(SHORT_PROGRAMS).includes(thirdImpostor) ||
-        exactClose(exactEvaluate(nodeFromCompact(thirdImpostor), {}, { maxNodes: 200_000 }), 1 / 3, 0, 12)
+        exactClose(ballExactReport(nodeFromCompact(thirdImpostor), {}, { maxNodes: 200_000 }).value, 1 / 3, 0, 12)
       ) {
         ctx.fail("FAIL 1/3 impostor was stored or accepted");
       }
@@ -445,9 +447,9 @@ const checks: CheckModule[] = [
       if (zeroInf.singular !== SINGULAR_INDET || !Number.isNaN(zeroInf.value.re) || !Number.isNaN(zeroInf.value.im)) {
         ctx.fail("FAIL 0*inf", zeroInf);
       }
-      const zeroInfExact = exactReport(compileExpression("0*(1/0)", {}), {}, { maxNodes: 20_000 });
-      if (zeroInfExact.singular !== SINGULAR_INDET || !zeroInfExact.value.re.isNaN()) {
-        ctx.fail("FAIL exact 0*inf", formatExact(zeroInfExact.value), zeroInfExact.singular);
+      const zeroInfExact = ballExactReport(compileExpression("0*(1/0)", {}), {}, { maxNodes: 20_000 });
+      if (!zeroInfExact.unverified || zeroInfExact.ballReason !== "indeterminate" || !zeroInfExact.value.re.isNaN()) {
+        ctx.fail("FAIL exact 0*inf", reportText(zeroInfExact), zeroInfExact.ballReason);
       }
     },
   },
@@ -457,7 +459,7 @@ const checks: CheckModule[] = [
     run(ctx) {
       const { check } = makeCheckHelpers(ctx);
       const huge = compileExpression("asinh(1e200)", {});
-      const wide = exactToFloat(exactEvaluate(huge));
+      const wide = exactToFloat(ballExactReport(huge).value);
       check("asinh huge exact", wide, c(Math.asinh(1e200)), 1e-8);
     },
   },
@@ -466,9 +468,9 @@ const checks: CheckModule[] = [
     weight: 26,
     run(ctx) {
       // arctan(+∞) = π/2. The closed form ran ∞ − ∞ and printed undefined.
-      const at = exactReport(compileExpression("atan(1/0)", {}));
-      if (at.unverified || formatExact(at.value) !== "1.570796326795") {
-        ctx.fail("FAIL atan(inf)", at.unverified ? "unverified" : formatExact(at.value), at.singular);
+      const at = ballExactReport(compileExpression("atan(1/0)", {}));
+      if (at.unverified || reportText(at) !== "1.570796326795") {
+        ctx.fail("FAIL atan(inf)", at.unverified ? "unverified" : reportText(at), at.singular);
       }
     },
   },
@@ -478,7 +480,7 @@ const checks: CheckModule[] = [
     run(ctx) {
       const { check } = makeCheckHelpers(ctx);
       const neg = integerNode(-1000);
-      const wide = exactToFloat(exactEvaluate(neg));
+      const wide = exactToFloat(ballExactReport(neg).value);
       check("integer -1000 exact", wide, c(-1000), 1e-9);
       const narrow = evaluate(neg);
       if (Number.isFinite(narrow.re) && !close(narrow, c(-1000), 1e-6)) {
@@ -503,8 +505,8 @@ const checks: CheckModule[] = [
       const { check } = makeCheckHelpers(ctx);
       const sinhNode = compileExpression("sinh(710)", {});
       const coshNode = compileExpression("cosh(710)", {});
-      check("sinh(710) exact", exactToFloat(exactEvaluate(sinhNode)), c(Math.sinh(710)), 1e-6);
-      check("cosh(710) exact", exactToFloat(exactEvaluate(coshNode)), c(Math.cosh(710)), 1e-6);
+      check("sinh(710) exact", exactToFloat(ballExactReport(sinhNode).value), c(Math.sinh(710)), 1e-6);
+      check("cosh(710) exact", exactToFloat(ballExactReport(coshNode).value), c(Math.cosh(710)), 1e-6);
     },
   },
   {
@@ -515,9 +517,9 @@ const checks: CheckModule[] = [
         x: E(input({ re: -Infinity, im: 0 }, "−∞"), ONE),
         y: applyProgram("div", { x: input({ re: 5, im: 0 }, "5"), y: input({ re: 0, im: 0 }, "0") }),
       });
-      const rawReport = exactReport(rawMul);
-      if (rawReport.singular !== SINGULAR_INDET || !rawReport.value.re.isNaN() || !rawReport.value.im.isNaN()) {
-        ctx.fail("FAIL raw mul(exp(−∞), 5/0)", formatExact(rawReport.value), rawReport.singular);
+      const rawReport = ballExactReport(rawMul);
+      if (!rawReport.unverified || rawReport.ballReason !== "indeterminate" || !rawReport.value.re.isNaN() || !rawReport.value.im.isNaN()) {
+        ctx.fail("FAIL raw mul(exp(−∞), 5/0)", reportText(rawReport), rawReport.ballReason);
       }
     },
   },
@@ -527,16 +529,16 @@ const checks: CheckModule[] = [
     run(ctx) {
       const logged = compileExpression("ln(-0)", {});
       const floated = evaluateReport(logged);
-      const exact = exactReport(logged);
+      const exact = ballExactReport(logged);
       const sameImag = floated.value.im > 0 && exact.value.im.isPos() && floated.value.re === -Infinity && exact.value.re.isNeg() && !exact.value.re.isFinite();
       if (!sameImag) {
-        ctx.fail("FAIL ln(−0) banks", floated.value, formatExact(exact.value));
+        ctx.fail("FAIL ln(−0) banks", floated.value, reportText(exact));
       }
       const below = evaluateReport(compileExpression("ln(-2-1e-20*i)", {}));
       const dust = evaluateReport(compileExpression("ln(-2-1e-35*i)", {}));
-      const belowExact = exactReport(compileExpression("ln(-2-1e-20*i)", {}));
+      const belowExact = ballExactReport(compileExpression("ln(-2-1e-20*i)", {}));
       if (!below.nearCut || !dust.nearCut || !belowExact.value.im.isNeg()) {
-        ctx.fail("FAIL near-cut log", below.nearCut, below.value, dust.nearCut, dust.value, formatExact(belowExact.value));
+        ctx.fail("FAIL near-cut log", below.nearCut, below.value, dust.nearCut, dust.value, reportText(belowExact));
       }
       const clear = evaluateReport(compileExpression("ln(-2-1e-12*i)", {}));
       if (clear.nearCut || clear.value.im >= 0) {

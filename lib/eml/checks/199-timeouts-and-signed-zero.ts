@@ -1,5 +1,4 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport } from "../exact";
 import { EmlLimitError, evaluateReport } from "../node";
 import { reportUnpacked } from "../packed-eval";
 import { compileExpression } from "../parse";
@@ -27,8 +26,7 @@ import type { CheckModule } from "./_types";
 
 const DEADLINE_MS = 2_000;
 
-/** Source, the point engine's value, and the ball's screen text where it differs. */
-const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string, string?]> = [
+const TIMEOUT_ROWS: ReadonlyArray<readonly [string, string]> = [
   ["acos(atan((exp(800))))", "−1.023227478548i"],
   ["acos((((2)*(exp(-300)))/(((1e-320))^(1))))", "−438.213524119215i"],
   ["atan((exp(800)))", "1.570796326795"],
@@ -48,15 +46,13 @@ const checkModule: CheckModule = {
   id: 199,
   weight: 2000,
   run(ctx) {
-    for (const [source, pointWant, ballWant = pointWant] of TIMEOUT_ROWS) {
+    for (const [source, want] of TIMEOUT_ROWS) {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
 
       const checks: ReadonlyArray<readonly [string, () => ExactReport]> = [
-        ["app-point", () => exactReport(node, {}, { maxNodes: 80_000, deadline: performance.now() + DEADLINE_MS })],
-        ["wire-point", () => reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "point").report],
         ["app-ball", () => ballExactReport(node, {}, { maxNodes: 80_000, deadline: performance.now() + DEADLINE_MS })],
-        ["wire-ball", () => reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report],
+        ["wire-ball", () => reportUnpacked(packed.tokens, packed.root, 80_000, {}).report],
       ];
 
       for (const [label, evalFn] of checks) {
@@ -74,7 +70,6 @@ const checkModule: CheckModule = {
         }
         const dt = performance.now() - t0;
         const got = shown(report);
-        const want = label.endsWith("-ball") ? ballWant : pointWant;
         if (got !== want) {
           ctx.fail("FAIL timeout-row value", label, source, got, "want", want);
         }
@@ -88,17 +83,14 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       const appFloat = evaluateReport(node);
-      const appPoint = exactReport(node, {}, { maxNodes: 80_000 });
       const appBall = ballExactReport(node, {}, { maxNodes: 80_000 });
-      const wirePoint = reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "point");
-      const wireFloat = evaluateReport(wirePoint.node);
-      const wireBall = reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report;
+      const wireUnpacked = reportUnpacked(packed.tokens, packed.root, 80_000, {});
+      const wireFloat = evaluateReport(wireUnpacked.node);
+      const wireBall = wireUnpacked.report;
 
       if (
         appFloat.unverified !== true ||
         wireFloat.unverified !== true ||
-        appPoint.unverified !== true ||
-        wirePoint.report.unverified !== true ||
         shown(appBall) !== ballWant ||
         shown(wireBall) !== ballWant
       ) {
@@ -108,8 +100,6 @@ const checkModule: CheckModule = {
           {
             appFloat: appFloat.unverified,
             wireFloat: wireFloat.unverified,
-            appPoint: shown(appPoint),
-            wirePoint: shown(wirePoint.report),
             appBall: shown(appBall),
             wireBall: shown(wireBall),
           },

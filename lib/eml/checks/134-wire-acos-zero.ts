@@ -1,6 +1,7 @@
 import { compileSubmission } from "../../../components/submitTurn";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { reportUnpacked } from "../packed-eval";
+import { reportText } from "../report";
 import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -18,12 +19,12 @@ const want = "1.570796326795";
 
 function report(source: string): { app: string; wire: string; appNote: string | null; wireNote: string | null } {
   const { node } = compileSubmission(source, "", "");
-  const app = exactReport(node, {}, { maxNodes: 80_000 });
+  const app = ballExactReport(node, {}, { maxNodes: 80_000 });
   const packed = packCircuit(node);
-  const wire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
+  const wire = reportUnpacked(packed.tokens, packed.root).report;
   return {
-    app: app.unverified ? "unverified" : formatExact(app.value),
-    wire: wire.unverified ? "unverified" : formatExact(wire.value),
+    app: app.unverified ? "unverified" : reportText(app),
+    wire: wire.unverified ? "unverified" : reportText(wire),
     appNote: app.singular,
     wireNote: wire.singular,
   };

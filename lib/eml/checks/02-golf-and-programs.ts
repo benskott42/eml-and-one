@@ -5,7 +5,10 @@ import { c, clog, close } from "../complex";
 import { circuitStats, describe, E, EmlError, evaluate, evaluateReport, expUnderflows, input, type Node, nodeFromRpn, ONE, rpnTokens, V } from "../node";
 import { constantNode, tAdd, X, Y } from "../library";
 import { acceptsConstantProgram, functionFingerprint, ln0Dependence, searchConstants, searchConstantsMerged } from "../golf";
-import { exactClose, exactEvaluate, exactToFloat, exactValueAt } from "../exact";
+import { engineEnclose } from "../ball-engine";
+import { ballExactReport } from "../ball-report";
+import { exactClose } from "../exact-format";
+import { exactToFloat } from "../report";
 import { nodeFromCompact, programNode } from "../programs";
 import { rotSubCircuit } from "../lowering";
 import { compileExpression } from "../parse";
@@ -65,12 +68,14 @@ const checks: CheckModule[] = [
       const k35Word = "11111111E1E1EEEEEE111EEE1E11E1E1EEE";
       const k33Node = nodeFromCompact(k33Word);
       const k35Node = nodeFromCompact(k35Word);
-      // The K 33 word is 5.724×10^(−116) − iπ. A 40-digit read either loses that part (0) or,
-      // once it re-reads a log just off the negative axis, keeps its true value. Never −iπ.
-      const k33At40 = exactValueAt(k33Node, 40);
-      const k33Re = k33At40.re.isZero() || k33At40.re.sub("5.724022659417535e-116").abs().lt("1e-129");
+      // The K 33 word is 5.724×10^(−116) − iπ. A 40-digit ball covers 0 in its real radius;
+      // the full ball report sees 5.724×10^(−116). Never −iπ.
+      const k33At40 = engineEnclose(k33Node, {}, 40);
+      const k33Re =
+        k33At40.ok &&
+        k33At40.balls.every((b) => b.re.v.abs().lte(b.re.r) || b.re.v.sub("5.724022659417535e-116").abs().lt("1e-129"));
       if (!k33Re || acceptsConstantProgram(k33Node, 0, -Math.PI)) {
-        ctx.fail("FAIL K33 word", k33At40.re.toString(), acceptsConstantProgram(k33Node, 0, -Math.PI));
+        ctx.fail("FAIL K33 word", k33At40, acceptsConstantProgram(k33Node, 0, -Math.PI));
       }
       if (acceptsConstantProgram(k35Node, 0, -Math.PI)) {
         ctx.fail("FAIL K35 −iπ impostor was accepted");
@@ -86,9 +91,12 @@ const checks: CheckModule[] = [
       if (rotStats.rpnLength !== BigInt(131) || rotStats.dagGates !== 34) {
         ctx.fail("FAIL rotSub size", rotStats.rpnLength.toString(), rotStats.dagGates);
       }
-      const ipiAt280 = exactValueAt(ipiNode, 280);
+      const ipiAt280 = engineEnclose(ipiNode, {}, 280);
       const pi = Decimal.clone({ precision: 280 }).acos(-1);
-      if (!ipiAt280.re.isZero() || !exactClose(ipiAt280, 0, pi, 240)) {
+      if (
+        !ipiAt280.ok ||
+        !ipiAt280.balls.every((b) => b.re.v.isZero() && b.re.exact && exactClose({ re: b.re.v, im: b.im.v }, 0, pi, 240))
+      ) {
         ctx.fail("FAIL K21 +iπ failed the 240-digit check");
       }
       if (searched.some((hit) => hit.id === "-ipi")) {
@@ -125,7 +133,7 @@ const checks: CheckModule[] = [
       if (fingerA !== fingerB) {
         ctx.fail("FAIL fingerprint add");
       }
-      const kept = exactToFloat(exactEvaluate(tAdd(X, Y), { x: c(-2.5, 1e-4), y: c(0.3, -0.2) }));
+      const kept = exactToFloat(ballExactReport(tAdd(X, Y), { x: c(-2.5, 1e-4), y: c(0.3, -0.2) }).value);
       absClose("exact add keeps 1e-4", kept, -2.2, -0.1999, 1e-12);
       const gate = E(ONE, ONE);
       if (gate.type !== "eml") throw new Error("expected an eml node");
@@ -172,7 +180,7 @@ const checks: CheckModule[] = [
       for (const [source, re, im] of regressions) {
         const got = evaluate(compileExpression(source, {}));
         if (source === "(1+1e-15)-1") {
-          const exact = exactToFloat(exactEvaluate(compileExpression(source, {})));
+          const exact = exactToFloat(ballExactReport(compileExpression(source, {})).value);
           if (got.re === 0 || got.im !== 0 || !close(got, c(1.1102230246251565e-15), 1e-6)) {
             ctx.fail("FAIL float tiny subtraction", got);
           }
@@ -503,11 +511,11 @@ const checks: CheckModule[] = [
       const report = evaluateReport(near);
       // Guard digits past 240. This overflowed word then agrees with −1 to 240 digits,
       // so a value comparison does not reject it. The float overflow flag does.
-      const exact = exactValueAt(near, 280);
+      const exact = engineEnclose(near, {}, 280);
       if (!report.overflowed || !close(report.value, c(-1), 1e-9) || report.singular !== null) {
         ctx.fail("FAIL #431 overflow flag", report);
       }
-      const agrees = exact.im.isZero() && exactClose(exact, -1, 0, 240);
+      const agrees = exact.ok && exact.balls.every((b) => b.im.v.abs().lte(b.im.r) && exactClose({ re: b.re.v, im: b.im.v }, -1, 0, 240));
       if (!agrees || acceptsConstantProgram(near, -1, 0)) {
         ctx.fail("FAIL #431 golf near-miss", agrees, acceptsConstantProgram(near, -1, 0));
       }
@@ -519,12 +527,13 @@ const checks: CheckModule[] = [
       const underNode = unrankProgram(BigInt(5884));
       const underWord = rpnTokens(underNode, 40)?.join("") ?? "";
       const underReport = evaluateReport(underNode);
-      const underCoarse = exactValueAt(underNode, 40);
+      const underCoarse = engineEnclose(underNode, {}, 40);
       if (underWord !== "11E111E1E1EEE1E11EE" || !underReport.underflowed || underReport.overflowed || underReport.value.re !== -1 || underReport.value.im !== 0) {
         ctx.fail("FAIL #5884 underflow", underWord, underReport);
       }
-      if (!exactClose(underCoarse, -1, 0, 12) || acceptsConstantProgram(underNode, -1, 0)) {
-        ctx.fail("FAIL #5884 golf near-miss", exactClose(underCoarse, -1, 0, 12), acceptsConstantProgram(underNode, -1, 0));
+      const underClose = underCoarse.ok && underCoarse.balls.every((b) => exactClose({ re: b.re.v, im: b.im.v }, -1, 0, 12));
+      if (!underClose || acceptsConstantProgram(underNode, -1, 0)) {
+        ctx.fail("FAIL #5884 golf near-miss", underClose, acceptsConstantProgram(underNode, -1, 0));
       }
       const expOfPole = evaluateReport(E(input(c(-Infinity), "−∞"), ONE));
       if (expOfPole.underflowed || expOfPole.value.re !== 0 || !expUnderflows(c(-800)) || expUnderflows(c(-Infinity)) || expUnderflows(c(0))) {

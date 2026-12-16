@@ -1,4 +1,5 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { compileExpression } from "../parse";
 import { packCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";
@@ -13,25 +14,19 @@ import type { CheckModule } from "./_types";
 const ROWS: Array<[string, string]> = [
   ["10^400*(cosh(10^(-200))-1)", "0.5"],
   ["10^400*(1-exp(-10^(-200))-10^(-200))", "−0.5"],
-  [
-    "10^400*(1-exp(-10^(-160))-10^(-160))",
-    "−50000000000000000000000000000000000000000000000000000000000000000000000000000000",
-  ],
+  ["10^400*(1-exp(-10^(-160))-10^(-160))", "−5×10^79"],
   ["(cosh(10^(-200))-1)/10^(-400)", "0.5"],
-  [
-    "10^300*(exp(1e-100)-1-1e-100)",
-    "5000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.166666666667",
-  ],
+  ["10^300*(exp(1e-100)-1-1e-100)", "5×10^99"],
 ];
 
 function shown(source: string, wire: boolean): string | null {
   const node = compileExpression(source, {});
   const packed = wire ? packCircuit(node) : null;
   const report = packed
-    ? reportUnpacked(packed.tokens, packed.root, 80_000, undefined, undefined, "point").report
-    : exactReport(node, {}, { maxNodes: 80_000 });
+    ? reportUnpacked(packed.tokens, packed.root, 80_000).report
+    : ballExactReport(node, {}, { maxNodes: 80_000 });
   if (report.unverified) return null;
-  return formatExact(report.value).replace(/\u200b/g, "");
+  return reportText(report).replace(/\u200b/g, "");
 }
 
 const checkModule: CheckModule = {

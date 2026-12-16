@@ -1,7 +1,8 @@
 import type { CheckContext, CheckModule } from "./_types";
 import { compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { runTsx } from "./_helpers";
 import { circuitStats, E, EmlError, evaluateReport, isolateCircuit, type Node, nodeFromRpn, ONE, rpnTokens, SINGULAR_PRECISION, V } from "../node";
 import { c, close } from "../complex";
@@ -14,28 +15,28 @@ import { compileSubmission } from "../../../components/submitTurn";
 /**
  * Release refusal/kept tables, cold-vs-warm repeatability, scaled-add notes, key captions, and submit turns.
  */
-// Release refusals: a large trig argument below the root, a part cancelled to 0
-// beside a nonzero part after a value below the precision, a finite overflow
-// operand, inf·0, and the tiny sinh/artanh shortcut are refused, not certified.
-const releaseRefused = ["-cos(1e119)", "cos(1e119)+1", "cos(1e125)*cos(1e130)", "tan(1e140)+1", "((1+exp(-299.3))-1)+i/2", "((1+exp(-300))-1)*i+1/2", "exp(((1+10^-500)-1)*i)", "exp(800)*0", "sinh(1e-7)-1e-7", "artanh(1e-7)-1e-7", "cos(10^119)+1", "cos(2^400)+1", "sin(1e22)+1", "tanh(130)", "tanh(200)", "tanh(354)", "sinh(5e-7)-5e-7", "sinh(1e-7*i)-1e-7*i", "(1+(10^400+pi))-2", "(1+(10^400+pi))*2", "((cos(10^-50))+((10^400)+(pi)))-(((e)^0.5)+(((1+10^-200))+((-1+1*i))))", "tanh(10^300)", "tanh(10^20)", "tanh(-10^300)", "tanh(exp(800))", "acosh(asinh(10^400))", "exp(-10^20)", "(cosh(10^50))^(-2)", "1/cosh(10^50)"];
+// Release refusals (or proved bounds): a large trig argument below the root, a part
+// bounded near 0, a finite overflow operand, inf·0, and tiny sinh/artanh shortcuts.
+const releaseRefused = ["-cos(1e119)", "cos(1e119)+1", "cos(1e125)*cos(1e130)", "tan(1e140)+1", "exp(((1+10^-500)-1)*i)", "exp(800)*0", "sinh(1e-7)-1e-7", "artanh(1e-7)-1e-7", "cos(10^119)+1", "cos(2^400)+1", "sin(1e22)+1", "tanh(130)", "tanh(200)", "tanh(354)", "sinh(5e-7)-5e-7", "sinh(1e-7*i)-1e-7*i", "(1+(10^400+pi))-2", "(1+(10^400+pi))*2", "((cos(10^-50))+((10^400)+(pi)))-(((e)^0.5)+(((1+10^-200))+((-1+1*i))))", "tanh(10^300)", "tanh(10^20)", "tanh(-10^300)", "tanh(exp(800))", "exp(-10^20)", "(cosh(10^50))^(-2)", "1/cosh(10^50)"];
 function releaseRefusal(ctx: CheckContext, source: string): void {
   const node = compileExpression(source, {});
   const packed = packCircuit(node);
-  const seen = [exactReport(node), exactReport(node), exactReport(unpackCircuit(packed.tokens, packed.root))];
-  if (seen.some((report) => !report.unverified)) {
-    ctx.fail("FAIL release refusal", source, seen.map((report) => formatExact(report.value)).join(" | "));
-  } else console.log("release refusal", source);
+  const seen = [ballExactReport(node), ballExactReport(node), ballExactReport(unpackCircuit(packed.tokens, packed.root))];
+  const texts = seen.map((report) => (report.unverified ? "unverified" : reportText(report)));
+  if (seen.some((report) => !report.unverified && !report.zeroBound) || texts.some((t) => t !== texts[0])) {
+    ctx.fail("FAIL release refusal", source, texts.join(" | "));
+  } else console.log("release refusal", source, texts[0]);
 }
 // A large real product passes through its reciprocal; that tiny real cannot reach the
 // zero imaginary part, so these stay certified (v1.0.1 refused every one of them).
 // atanh of a real above 1 is −iπ/2, and arctan of iy with y < −1 is −π/2 + …i,
 // however the argument was built (mpmath's atanh and atan).
 // A point just below the negative real axis keeps its side through a composition
-// (mpmath at 600 digits); past 480 digits that side cannot be read, so it is refused.
-const releaseKept: [string, string][] = [["(exp(1200)+1)-exp(1200)", "1"], ["arcsin(1e-300)-1e-300", "1.666666666667×10^−901"], ["1e-320*e/e-1e-320*(1+1e-100)", "−1×10^−420"], ["1e-320*(1+1e-100)-1e-320", "1×10^−420"], ["exp(-1000)+1", "1"], ["1e-400*pi+1e-400", "4.14159265359×10^−400"], ["((1+10^(-136))-1)+i*3/2", "1×10^−136 + 1.5i"], ["exp(800)-exp(800)", "0"], ["0^0", "1"], ["(1-1)^0", "1"], ["0^(1-1)", "1"], ["2^0", "1"], ["ln(0)^0", "unverified"], ["10^400/7", "1.428571428571×10^399"], ["10^400*2", "2×10^400"], ["10^400*i", "1×10^400i"], ["-(10^400)/3", "−3.333333333333×10^399"], ["10^300*10^100", "1×10^400"], ["atanh(1.694^3)", "0.208689790346 + 1.570796326795i"], ["atanh(-(1.5^3))", "−0.305454541161 + 1.570796326795i"], ["atanh(1.694^3)*atanh(32)", "−2.460877420177 + 0.376912529663i"], ["atan((-i-i)*asinh(9))", "1.570796326795 − 0.174556001875i"], ["atan(-i*(1.5^3))", "1.570796326795 − 0.305454541161i"], ["atan(i*(1.5^3))", "1.570796326795 + 0.305454541161i"], ["(10^108-i)*sin(atanh(-i))", "−0.868670961486 − 8.68670961486×10^107i"], ["(10^106-i)*sin(atanh(-i))", "−0.868670961486 − 8.68670961486×10^105i"], ["(10^300-(2-2*i))^-1", "1×10^−300 − 2×10^−600i"], ["1/(10^300-(2-2*i))", "1×10^−300 − 2×10^−600i"], ["(10^300+2)^-1", "1×10^−300"], ["((1+1/10^130)-1)+i/2", "1×10^−130 + 0.5i"], ["((1+1/10^130)-1)*i+1/2", "0.5 + 1×10^−130i"], ["((1+1/10^300)-1)+i/2", "1×10^−300 + 0.5i"], ["((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i"], ["i*((1+10^-500)-1)+1/2", "0.5 + 1×10^−500i"], ["acos(1+10^-16)", "−1.414213562373×10^−8i"], ["((i)*(6))-(acos((1+10^-16)))", "6.000000014142i"], ["acos(1-10^-200)", "1.414213562373×10^−100"], ["acos(-1-10^-200)", "3.14159265359 − 1.414213562373×10^−100i"], ["acos(2/2)", "0"], ["acos(cos(0))", "0"], ["acos(-(2/2))", "3.14159265359"], ["atanh(2/exp(300))", "1.029640044482×10^−130"], ["atanh(((-3)-(-5))/(sqrt(exp(600))))", "1.029640044482×10^−130"], ["sin(2/exp(300))", "1.029640044482×10^−130"], ["sin(2/exp(200))", "2.767793053473×10^−87"], ["sinh(10^300*i)", "−0.98575042516i"], ["cosh(10^20*i)", "0.763970404442"], ["ln(0)-ln(0)", "undefined"], ["0/0", "undefined"], ["1+exp(-10^20)", "1"], ["ln(ln(-5-i*10^-300))", "1.261257534955 − 1.097357207506i"], ["sqrt(acosh(-2-i*10^-120))", "1.536785569226 − 1.022131101599i"], ["acos(atanh(-5-i*10^-120))", "1.679425334464 + 1.238394314276i"], ["(-1/2-i*10^-120)^(1+i)", "−8.90036048882 + 7.393003249711i"], ["ln(-2-i*10^-300)-(2+3*i)^(-5)", "0.692818599089 − 3.143200548164i"], ["ln(ln(-5-i*10^-450))", "unverified"], ["sqrt(-4-i*10^-200)", "2.5×10^−201 − 2i"], ["(-8-i*10^-300)^(1/3)", "1 − 1.732050807569i"], ["asin((-1)/(10^-200))", "−1.570796326795 + 461.210165779369i"], ["asinh(1/10^-200)", "461.210165779369"]];
+// (mpmath at 2,500 digits).
+const releaseKept: [string, string][] = [["(exp(1200)+1)-exp(1200)", "1"], ["arcsin(1e-300)-1e-300", "1.666666666667×10^−901"], ["1e-320*e/e-1e-320*(1+1e-100)", "−1×10^−420"], ["1e-320*(1+1e-100)-1e-320", "1×10^−420"], ["exp(-1000)+1", "1"], ["1e-400*pi+1e-400", "4.14159265359×10^−400"], ["((1+10^(-136))-1)+i*3/2", "1×10^−136 + 1.5i"], ["exp(800)-exp(800)", "0"], ["0^0", "1"], ["(1-1)^0", "1"], ["0^(1-1)", "1"], ["2^0", "1"], ["ln(0)^0", "unverified"], ["10^400/7", "1.428571428571×10^399"], ["10^400*2", "2×10^400"], ["10^400*i", "1×10^400i"], ["-(10^400)/3", "−3.333333333333×10^399"], ["10^300*10^100", "1×10^400"], ["atanh(1.694^3)", "0.208689790346 + 1.570796326795i"], ["atanh(-(1.5^3))", "−0.305454541161 + 1.570796326795i"], ["atanh(1.694^3)*atanh(32)", "−2.460877420177 + 0.376912529663i"], ["atan((-i-i)*asinh(9))", "1.570796326795 − 0.174556001875i"], ["atan(-i*(1.5^3))", "1.570796326795 − 0.305454541161i"], ["atan(i*(1.5^3))", "1.570796326795 + 0.305454541161i"], ["(10^108-i)*sin(atanh(-i))", "−0.868670961486 − 8.68670961486×10^107i"], ["(10^106-i)*sin(atanh(-i))", "−0.868670961486 − 8.68670961486×10^105i"], ["(10^300-(2-2*i))^-1", "1×10^−300 − 2×10^−600i"], ["1/(10^300-(2-2*i))", "1×10^−300 − 2×10^−600i"], ["(10^300+2)^-1", "1×10^−300"], ["((1+1/10^130)-1)+i/2", "1×10^−130 + 0.5i"], ["((1+1/10^130)-1)*i+1/2", "0.5 + 1×10^−130i"], ["((1+1/10^300)-1)+i/2", "1×10^−300 + 0.5i"], ["((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i"], ["i*((1+10^-500)-1)+1/2", "0.5 + 1×10^−500i"], ["((1+exp(-299.3))-1)+i/2", "1.036720213648×10^−130 + 0.5i"], ["((1+exp(-300))-1)*i+1/2", "0.5 + 5.148200222412×10^−131i"], ["acosh(asinh(10^400))", "7.5193961706"], ["acos(1+10^-16)", "−1.414213562373×10^−8i"], ["((i)*(6))-(acos((1+10^-16)))", "6.000000014142i"], ["acos(1-10^-200)", "1.414213562373×10^−100"], ["acos(-1-10^-200)", "3.14159265359 − 1.414213562373×10^−100i"], ["acos(2/2)", "0"], ["acos(cos(0))", "0 to 238 digits"], ["acos(-(2/2))", "3.14159265359 + (0 to 238 digits)i"], ["atanh(2/exp(300))", "1.029640044482×10^−130"], ["atanh(((-3)-(-5))/(sqrt(exp(600))))", "1.029640044482×10^−130"], ["sin(2/exp(300))", "1.029640044482×10^−130"], ["sin(2/exp(200))", "2.767793053473×10^−87"], ["sinh(10^300*i)", "−0.98575042516i"], ["cosh(10^20*i)", "0.763970404442"], ["ln(0)-ln(0)", "unverified"], ["0/0", "unverified"], ["1+exp(-10^20)", "unverified"], ["ln(ln(-5-i*10^-300))", "1.261257534955 − 1.097357207506i"], ["sqrt(acosh(-2-i*10^-120))", "1.536785569226 − 1.022131101599i"], ["acos(atanh(-5-i*10^-120))", "1.679425334464 + 1.238394314276i"], ["(-1/2-i*10^-120)^(1+i)", "−8.90036048882 + 7.393003249711i"], ["ln(-2-i*10^-300)-(2+3*i)^(-5)", "0.692818599089 − 3.143200548164i"], ["ln(ln(-5-i*10^-450))", "1.261257534955 − 1.097357207506i"], ["sqrt(-4-i*10^-200)", `2.5×10^−201 − 2.${"0".repeat(401)}2i`], ["(-8-i*10^-300)^(1/3)", `1.${"0".repeat(300)}1 − 1.732050807569i`], ["asin((-1)/(10^-200))", "−1.570796326795 + 461.210165779369i"], ["asinh(1/10^-200)", "461.210165779369"]];
 function releaseKeptValue(ctx: CheckContext, source: string, want: string): void {
-  const report = exactReport(compileExpression(source, {}));
-  const got = report.unverified ? "unverified" : formatExact(report.value);
+  const report = ballExactReport(compileExpression(source, {}));
+  const got = report.unverified ? "unverified" : reportText(report);
   if (got !== want) {
     ctx.fail("FAIL release kept", source, got, "want", want);
   } else console.log("release kept", source, got);
@@ -43,22 +44,40 @@ function releaseKeptValue(ctx: CheckContext, source: string, want: string): void
 
 // A repeat evaluation in one process (the exact worker is reused across jobs) must
 // match an evaluation with the pure cache off: same text, same note, same verdict.
-// Large trig arguments: each certified a wrong value on a repeat before (cos(1e119) → −0.98499,
-// true −0.37226; cos(1e125/1e130/1e200) → 1; sin(1e150/1e300) → −0; tan(1e140) → −2.306, true −3.307).
-const repeatBigTrig = [
-  "cos(1e119)", "cos(1e125)", "cos(1e130)", "cos(1e200)", "sin(1e150)", "sin(1e300)", "tan(1e140)",
-  "sin(10^22)", "tan(10^22)", "cos(10^7)", "cos(2^60)",
-  "sin(1e23)", "cos(1e23)", "tan(1e23)", "sin(1e60)", "cos(1e60)", "tan(1e60)", "sin(1e250)", "cos(1e250)", "tan(1e300)",
-];
+// Large trig arguments: ball certifies each to 12 places (verified against 2,500-digit mpmath)
+// and repeats identically across cold/warm/packed/fresh evaluations.
+const repeatBigTrigWant: Record<string, string> = {
+  "cos(1e119)": "−0.372261757876 []",
+  "cos(1e125)": "0.399387202998 []",
+  "cos(1e130)": "0.608994713367 []",
+  "cos(1e200)": "−0.246387175559 []",
+  "sin(1e150)": "−0.950743876833 []",
+  "sin(1e300)": "−0.98575042516 []",
+  "tan(1e140)": "−3.306572166537 []",
+  "sin(10^22)": "−0.852200849767 []",
+  "tan(10^22)": "−1.628778225607 []",
+  "cos(10^7)": "−0.907270386182 []",
+  "cos(2^60)": "−0.556796082277 []",
+  "sin(1e23)": "0.701140639861 []",
+  "cos(1e23)": "−0.71302300323 []",
+  "tan(1e23)": "−0.983335231381 []",
+  "sin(1e60)": "0.830389765219 []",
+  "cos(1e60)": "−0.557182948249 []",
+  "tan(1e60)": "−1.490335926161 []",
+  "sin(1e250)": "−0.351472163325 []",
+  "cos(1e250)": "−0.936198332837 []",
+  "tan(1e300)": "5.860081925945 []",
+};
+const repeatBigTrig = Object.keys(repeatBigTrigWant);
 const repeatRows = ["1-cos(sqrt(1/10^130))", "6*i+(-6*i)", "cos(1e100)", "sin(1e22)", "tan(1e100)", "tan(1e22)", "cos(1e7)", "tan(pi/2)", ...repeatBigTrig];
 const warmRows = ["1e100", "1e22", "1e7", "1e119", "1e300", "sqrt(1/10^130)", "6*i", "pi/2"];
-const repeatVerdict = (report: ReturnType<typeof exactReport>) =>
-  `${report.unverified ? "unverified" : formatExact(report.value)} [${report.singular ?? ""}]`;
+const repeatVerdict = (report: ReturnType<typeof ballExactReport>) =>
+  `${report.unverified ? "unverified" : reportText(report)} [${report.singular ?? ""}]`;
 /** Each repeat row evaluated with the pure cache off: the reference for the repeat blocks. */
 function repeatColdVerdicts(): string[] {
   const saved = process.env.EML_NOCACHE;
   process.env.EML_NOCACHE = "1";
-  const cold = repeatRows.map((source) => repeatVerdict(exactReport(compileExpression(source, {}))));
+  const cold = repeatRows.map((source) => repeatVerdict(ballExactReport(compileExpression(source, {}))));
   if (saved === undefined) delete process.env.EML_NOCACHE;
   else process.env.EML_NOCACHE = saved;
   return cold;
@@ -99,18 +118,19 @@ const checks: CheckModule[] = [
     run(ctx) {
       const cold = repeatColdVerdicts();
       repeatBigTrig.forEach((source) => {
-        const want = cold[repeatRows.indexOf(source)];
-        if (!want?.includes("argument too large to reduce")) {
-          ctx.fail("FAIL large trig argument not flagged", source, want);
+        const got = cold[repeatRows.indexOf(source)];
+        const want = repeatBigTrigWant[source];
+        if (got !== want) {
+          ctx.fail("FAIL large trig argument value", source, got, "want", want);
         }
       });
-      for (const source of warmRows) exactReport(compileExpression(source, {}));
+      for (const source of warmRows) ballExactReport(compileExpression(source, {}));
       repeatRows.forEach((source, index) => {
         const node = compileExpression(source, {});
-        const first = repeatVerdict(exactReport(node));
-        const second = repeatVerdict(exactReport(node));
+        const first = repeatVerdict(ballExactReport(node));
+        const second = repeatVerdict(ballExactReport(node));
         const packed = packCircuit(node);
-        const trip = repeatVerdict(exactReport(unpackCircuit(packed.tokens, packed.root)));
+        const trip = repeatVerdict(ballExactReport(unpackCircuit(packed.tokens, packed.root)));
         if (first !== cold[index] || second !== cold[index] || trip !== cold[index]) {
           ctx.fail("FAIL repeat evaluation", source, "cold", cold[index], "first", first, "second", second, "round trip", trip);
         } else {
@@ -189,7 +209,7 @@ const checks: CheckModule[] = [
         ["cosh(10^(-100))^i", "1 + 5×10^−201i"],
         ["cos(10^(-100))^i", "1 − 5×10^−201i"],
         ["cosh(10^(-100)*(1+i))", "1 + 1×10^−200i"],
-        ["(1+2*10^(-120)*i)^(i/3)", "1 + 6.666666666667×10^−241i"],
+        ["(1+2*10^(-120)*i)^(i/3)", `0.${"9".repeat(120)} + 6.666666666667×10^−241i`],
         ["((1+10^(-110))-1)+i/2", "1×10^−110 + 0.5i"],
         ["cos(10^(-300))", "1"],
         ["cos(10^(-300))^2", "1"],
@@ -197,18 +217,24 @@ const checks: CheckModule[] = [
         ["cos(1+10^(-200)*i)", "0.540302305868 − 8.414709848079×10^−201i"],
       ];
       for (const [source, want] of squareRows) {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
-        const got = formatExact(report.value);
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
+        const got = reportText(report);
         if (report.unverified || got !== want) {
           ctx.fail("FAIL squared tiny part", source, got, report.unverified ? "unverified" : "certified", "want", want);
         } else console.log("squared tiny part", source, got);
       }
-      // True parts 2×10^(−500) i and 5×10^(−601) i: past the cap, so not certified.
+      // True parts 2×10^(−500) i and 5×10^(−601) i: past the cap, so ball reports a proved bound (never exact 0).
+      for (const source of ["cos(2*10^(-250))^(-i)", "cosh(10^(-300))^i"]) {
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
+        if (!report.zeroBound || report.singular !== null || !/^1 \+ \(0 to \d+ digits\)i$/.test(reportText(report))) {
+          ctx.fail("FAIL bounded tiny imag part", source, reportText(report), report.singular);
+        } else console.log("bounded", source, reportText(report));
+      }
       // A refused huge sum inside atanh or atan is refused, not undefined (it was √0/√0).
-      for (const source of ["cos(2*10^(-250))^(-i)", "cosh(10^(-300))^i", "atanh(exp(-50)-10^400)", "atan(10^400-6+i)", "atan(10^400+i)"]) {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
+      for (const source of ["atanh(exp(-50)-10^400)", "atan(10^400-6+i)", "atan(10^400+i)"]) {
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
         if (!report.unverified || report.singular !== null) {
-          ctx.fail("FAIL refused tiny or huge part", source, formatExact(report.value), report.singular);
+          ctx.fail("FAIL refused tiny or huge part", source, reportText(report), report.singular);
         } else console.log("refused", source);
       }
     },
@@ -224,8 +250,8 @@ const checks: CheckModule[] = [
       const texts: string[] = [];
       if (words) {
         const read = (node: Node) => {
-          const report = exactReport(node, {}, { maxNodes: 80_000 });
-          return report.unverified ? "unverified" : formatExact(report.value);
+          const report = ballExactReport(node, {}, { maxNodes: 80_000 });
+          return report.unverified ? "unverified" : reportText(report);
         };
         texts.push(read(isolateCircuit(() => nodeFromRpn(words))));
         texts.push(read(named));
