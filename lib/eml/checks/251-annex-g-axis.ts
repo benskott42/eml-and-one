@@ -294,7 +294,6 @@ const checkModule: CheckModule = {
       "sqrt(-3+0*i*(-1))",
       "ln(-3+0*i*(-1))",
       "asin(-((2*i)^2))",
-      "atanh(cosh(10^(-20)))+1",
       "asin(ln(e+10^(-30)))+1",
       "atanh((pi+10^(-30))/pi)+1",
     ]) {
@@ -302,7 +301,7 @@ const checkModule: CheckModule = {
     }
     const zeroKeys = unary("sqrt", binary("add", push("-3"), binary("mul", push("-1"), binary("mul", push("0"), push("i")))));
     if (pressPreviewForNode(zeroKeys.node)?.copyable) ctx.fail("FAIL check 251 copyable keys sqrt(-3+(-1)*(0*i))");
-    for (const source of ["asin(2)", "atanh(3)", "asin(0.5)", "atanh(0.5)", "sqrt(-1)", "ln(-1)", "acos(2)"]) {
+    for (const source of ["asin(2)", "atanh(3)", "atanh(cosh(10^(-20)))+1", "asin(0.5)", "atanh(0.5)", "sqrt(-1)", "ln(-1)", "acos(2)"]) {
       if (signStamped(compileExpression(source, {}))) ctx.fail("FAIL check 251 word withheld", source);
     }
     for (const [source, copyable] of [["sqrt(-3-0*i)", false], ["ln(-3-0*i)", false], ["asinh(-2*i)", false], ["asinh(-(0+2*i))", false], ["1/ln(-0)", false], ["sqrt(-3)", true], ["asinh(2)", true]] as const) {

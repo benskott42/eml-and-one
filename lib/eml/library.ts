@@ -4071,12 +4071,19 @@ function cutSide(t: Node): 1 | -1 | 0 | null {
 }
 
 function provenImagSign(t: Node): 1 | -1 | 0 | null {
-  if (provenInteger(t) !== undefined || exactDecimalOf(t) !== null || exactRationalOf(t) !== null || factsOf(t).real) return 0;
+  if (provenInteger(t) !== undefined || exactDecimalOf(t) !== null || exactRationalOf(t) !== null || factsOf(t).real || realSigns.has(t)) return 0;
   const range = rangeOf(t);
-  if (!range.im) return null;
-  if (range.im.lo === 0 && range.im.hi === 0) return 0;
-  if (range.im.lo > 0) return 1;
-  if (range.im.hi < 0) return -1;
+  if (range.im) {
+    if (range.im.lo === 0 && range.im.hi === 0) return 0;
+    if (range.im.lo > 0) return 1;
+    if (range.im.hi < 0) return -1;
+    return null;
+  }
+  const f = factsOf(t).builtFrom;
+  if (f?.coshArg && provenImagSign(f.coshArg) === 0) return 0;
+  if (f?.cosArg && provenImagSign(f.cosArg) === 0) return 0;
+  if (f?.expArg && provenImagSign(f.expArg) === 0) return 0;
+  if (f?.negOf && provenImagSign(f.negOf) === 0) return 0;
   return null;
 }
 
@@ -4120,7 +4127,14 @@ function minMagnitude(t: Node): number {
 }
 
 function realAxisSign(node: Node): -1 | 0 | 1 | null {
-  return realSigns.get(node) ?? realDirection(node);
+  const direct = realSigns.get(node) ?? realDirection(node);
+  if (direct !== null) return direct;
+  const neg = factsOf(node).builtFrom?.negOf;
+  if (neg) {
+    const ns = realAxisSign(neg);
+    if (ns !== null) return (ns === 0 ? 0 : -ns) as -1 | 0 | 1;
+  }
+  return null;
 }
 
 function provenAboveOne(t: Node): boolean {
@@ -4132,6 +4146,10 @@ function provenAboveOne(t: Node): boolean {
   if (f?.onePlus && realAxisSign(f.onePlus) === 1) return true;
   if (f?.oneMinus && realAxisSign(f.oneMinus) === -1) return true;
   if (f?.expArg && realAxisSign(f.expArg) === 1) return true;
+  if (f?.coshArg && provenImagSign(f.coshArg) === 0) {
+    const cs = realAxisSign(f.coshArg);
+    if (cs === 1 || cs === -1) return true;
+  }
   if (re && re.lo >= 1 && re.hi >= 1) {
     const d = realBounds(tSub(base, ONE));
     if (d && d.lo > 0) return true;
@@ -4668,9 +4686,20 @@ function tArtanhClosed(t: Node, bank: "annexG" | "mpmath" = "annexG"): Node {
     if (provenAboveOne(t)) return noteFn(artanhAboveOne(base, imagSign, t), "atanh", t);
     if (provenBelowNegOne(t)) return noteFn(artanhBelowNegOne(base, imagSign, t), "atanh", t);
   }
-  // Log(√(1+z) / √(1−z)) with the principal √ and Log. A real past 1 reads −iπ/2
-  // there, and a real below −1 reads Annex G's +iπ/2.
-  const out = noteFn(noteInvMeaning(tLn(tDiv(tSqrt(tAdd(ONE, base)), tSqrt(tSub(ONE, base)))), "atanh", t), "atanh", t);
+  // Log(√(1+z) / √(1−z)) with the principal √ and Log. For a proven real with Im +0
+  // near +1 (unproved side), −i·√(z − 1) matches √(1 − z) on both sides of 1 so a
+  // gate-walk fallback (e.g. when the ball touches 1) still reads Annex G's +iπ/2
+  // past 1 instead of −iπ/2. Symmetrically, −i·√(−1 − z) matches √(1 + z) on both
+  // sides of −1 for a proven real with Im −0.
+  const num =
+    real && side === -1 && (!re || (re.hi < -0.999 && re.lo <= -1))
+      ? tMul(tNeg(tI()), tSqrt(tSub(tMinusOne(), base)))
+      : tSqrt(tAdd(ONE, base));
+  const den =
+    real && side === 0 && (!re || (re.lo > 0.999 && re.hi >= 1)) && !provenAtMostOne(base)
+      ? tMul(tNeg(tI()), tSqrt(tSub(base, ONE)))
+      : tSqrt(tSub(ONE, base));
+  const out = noteFn(noteInvMeaning(tLn(tDiv(num, den)), "atanh", t), "atanh", t);
   if (side !== 1 && side !== -1 && !provenAtMostOne(t)) bankUnproved.set(out, { arg: base, negativeAgrees: side === 0 });
   return out;
 }
