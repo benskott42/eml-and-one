@@ -142,6 +142,28 @@ type Part =
   | { kind: "loose" };
 
 const X = Decimal.clone({ precision: 600, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+const X_LO = X.clone({ rounding: Decimal.ROUND_FLOOR });
+const X_HI = X.clone({ rounding: Decimal.ROUND_CEIL });
+const D30 = Decimal.clone({ precision: 30, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+
+function isExactPow10(q: Decimal): boolean {
+  const d = (q as unknown as { d: number[] }).d;
+  if (!d || d.length !== 1) return false;
+  const v = d[0]!;
+  return v === 1 || v === 10 || v === 100 || v === 1_000 || v === 10_000 || v === 100_000 || v === 1_000_000;
+}
+
+/** Identical to Math.floor(q.log(10).toNumber()) for finite q > 0, without 600-digit log10. */
+function fastLog10Floor(q: Decimal): number {
+  if (q.isFinite() && q.gt(0)) {
+    if (isExactPow10(q)) return q.e;
+    const approx = new D30(q).log(10).toNumber();
+    if (Number.isFinite(approx) && Math.abs(approx - Math.round(approx)) > 1e-12) {
+      return Math.floor(approx);
+    }
+  }
+  return Math.floor(q.log(10).toNumber());
+}
 
 function plain(abs: Decimal, places: number): string {
   return abs.toFixed(places, Decimal.ROUND_HALF_UP).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
@@ -175,13 +197,11 @@ function decidePart(comps: BallCompOut[], P: number): Part {
   // of a zero): the part is the number 0. Its sign is not claimed.
   if (comps.every((c) => c.exact && c.v.isZero())) return { kind: "exact", v: new Decimal(0) };
   if (comps.some((c) => c.v.isNaN() || !c.v.isFinite() || !c.r.isFinite())) return { kind: "loose" };
-  const Lo = X.clone({ rounding: Decimal.ROUND_FLOOR });
-  const Hi = X.clone({ rounding: Decimal.ROUND_CEIL });
   let lo: Decimal | null = null;
   let hi: Decimal | null = null;
   for (const c of comps) {
-    const l = new Lo(c.v).sub(new Lo(c.r));
-    const h = new Hi(c.v).add(new Hi(c.r));
+    const l = new X_LO(c.v).sub(new X_LO(c.r));
+    const h = new X_HI(c.v).add(new X_HI(c.r));
     if (!lo || l.lt(lo)) lo = l;
     if (!hi || h.gt(hi)) hi = h;
   }
@@ -219,7 +239,7 @@ function decidePart(comps: BallCompOut[], P: number): Part {
     }
     const mid = new X(lo).add(hi).div(2);
     const half = new X(hi).sub(lo).div(2);
-    const digits = half.isZero() ? P : Math.max(0, Math.floor(mid.abs().div(half).log(10).toNumber()));
+    const digits = half.isZero() ? P : Math.max(0, fastLog10Floor(mid.abs().div(half)));
     return { kind: "digits", text: (neg ? "−" : "") + text, mid: mid.toSignificantDigits(40), digits: Math.min(P, digits) };
   }
   const top = Decimal.max(lo.abs(), hi.abs());
@@ -317,6 +337,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   let wordWalkFailed = false;
   let zeroUnknown = false;
   let minmaxBlocked = false;
+  let signedCouldDiffer = false;
   const unsignedZero = (balls: BallOut[]): boolean =>
     zeroUnknown && balls.length > 0 && balls.every((b) => b.re.exact && b.re.v.isZero() && b.im.exact && b.im.v.isZero());
   for (const words of [true, false]) {
@@ -324,6 +345,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words });
+      if (words && enc.signedDiff !== false) signedCouldDiffer = true;
       if (!enc.ok) {
         reason = enc.reason;
         if (words) wordWalkFailed = true;
@@ -368,7 +390,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
   // overflow, or stop at the branch cap, so the row refuses. This third enclosure
   // is the same words with −0 carried and every candidate paired. It runs only
   // after both normal enclosures refuse, so a row they decide is unchanged.
-  if (!absBlocked && !signBlocked && !minmaxBlocked && !absGate && performance.now() <= deadline) {
+  if (signedCouldDiffer && !absBlocked && !signBlocked && !minmaxBlocked && !absGate && performance.now() <= deadline) {
     for (let step = first; step < BALL_LADDER.length; step += 1) {
       const P = BALL_LADDER[step] as number;
       const enc = cachedEnclose(root, env, envText, scan.facts, P, { maxNodes: budget.maxNodes, deadline, words: true, signed: true });

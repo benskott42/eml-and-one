@@ -65,7 +65,7 @@ function fromFixed(X: bigint, W: number, C: Decimal.Constructor, tenExp = 0): De
   const neg = X < B0;
   const a = neg ? -X : X;
   // a / 2^W has about (bits − W)·log10 2 integer digits; keep precision + 4 significant digits.
-  const intDigits = Math.floor((a.toString(2).length - W) / LOG2_10);
+  const intDigits = Math.floor((bitLength(a) - W) / LOG2_10);
   const D = C.precision + 4 - intDigits;
   const N = D >= 0 ? (a * pow10(D)) >> BigInt(W) : (a >> BigInt(W)) / pow10(-D);
   // One rounding: the digits of N are already within one unit of a, a unit far below C's last place.
@@ -77,22 +77,100 @@ function bitsFor(p: number, guard: number): number {
   return Math.ceil((p + 4) * LOG2_10) + guard;
 }
 
+function bitLength(n: bigint): number {
+  if (n === B0) return 0;
+  const h = n.toString(16);
+  const top = parseInt(h[0]!, 16);
+  return (h.length - 1) * 4 + (32 - Math.clz32(top));
+}
+
 /** floor(sqrt(n)) for n ≥ 0. */
 export function isqrt(n: bigint): bigint {
   if (n < B2) return n;
-  const bits = n.toString(2).length;
-  // A start above sqrt(n), from the top bits: n < (top + 1)·2^shift, so
-  // sqrt(n) < sqrt(top + 1)·2^(shift/2); the float sqrt is padded well past its rounding.
-  // Newton from above decreases to floor(sqrt(n)).
-  let shift = Math.max(0, bits - 100);
-  if (shift % 2) shift += 1;
-  const top = Number(n >> BigInt(shift)) + 1;
-  let x = (BigInt(Math.ceil(Math.sqrt(top) * (1 + 1e-12))) + B1) << BigInt(shift / 2);
+  const bits = bitLength(n);
+  if (bits <= 1200) {
+    // A start above sqrt(n), from the top bits: n < (top + 1)·2^shift, so
+    // sqrt(n) < sqrt(top + 1)·2^(shift/2); the float sqrt is padded well past its rounding.
+    // Newton from above decreases to floor(sqrt(n)).
+    let shift = Math.max(0, bits - 100);
+    if (shift % 2) shift += 1;
+    const top = Number(n >> BigInt(shift)) + 1;
+    let x = (BigInt(Math.ceil(Math.sqrt(top) * (1 + 1e-12))) + B1) << BigInt(shift / 2);
+    for (;;) {
+      const y = (x + n / x) >> B1;
+      if (y >= x) return x;
+      x = y;
+    }
+  }
+  // Iterative precision-doubling Newton from ~50 bits to full width: avoids full-width
+  // divisions on the early steps while keeping the exact floor(sqrt(n)) result.
+  const halfBits = (bits + 1) >> 1;
+  const shifts: number[] = [];
+  let target = halfBits;
+  while (target > 48) {
+    const prev = (target >> 1) + 3;
+    shifts.push(target - prev);
+    target = prev;
+  }
+  const totalShift = halfBits - target;
+  const initShift = 2 * totalShift;
+  const topN = n >> BigInt(initShift);
+  const topBits = bits - initShift;
+  let s0 = Math.max(0, topBits - 50);
+  if (s0 % 2) s0 += 1;
+  const topVal = Number(topN >> BigInt(s0)) + 1;
+  let x = (BigInt(Math.ceil(Math.sqrt(topVal) * (1 + 1e-12))) + B1) << BigInt(s0 / 2);
   for (;;) {
-    const y = (x + n / x) >> B1;
-    if (y >= x) return x;
+    const y = (x + topN / x) >> B1;
+    if (y >= x) break;
     x = y;
   }
+  let remShift = totalShift;
+  for (let i = shifts.length - 1; i >= 0; i -= 1) {
+    const step = shifts[i]!;
+    remShift -= step;
+    x = (x + B1) << BigInt(step);
+    const sub = remShift === 0 ? n : n >> BigInt(2 * remShift);
+    x = (x + sub / x) >> B1;
+  }
+  while (x * x > n) x -= B1;
+  return x;
+}
+
+/**
+ * Exact hypot(x, y) = sqrt(x² + y²) rounded to B's precision with ROUND_HALF_UP,
+ * bit-identical to B.hypot(x, y) without decimal.js's O(P²) decimal long-division sqrt.
+ */
+export function fastHypot(x: Decimal, y: Decimal, B: Decimal.Constructor): Decimal {
+  if (!x.isFinite() || !y.isFinite()) return B.hypot(x, y);
+  if (y.isZero()) return new B(x).abs();
+  if (x.isZero()) return new B(y).abs();
+  if (B.rounding !== Decimal.ROUND_HALF_UP) return B.hypot(x, y);
+  const ax = x.abs();
+  const ay = y.abs();
+  const swap = ay.e > ax.e || (ay.e === ax.e && ay.gt(ax));
+  const a = swap ? ay : ax;
+  const b = swap ? ax : ay;
+  const P = B.precision;
+  if (Math.abs(a.e) > 1e14) return B.hypot(x, y);
+  // When b²/(2a) < 10^(−5) ulp of a and a already fits in P digits, sqrt(a² + b²) rounds to a.
+  if (2 * (b.e - a.e) < -(P + 6) && a.sd() <= P) return new B(a);
+  if (a.sd() > P + 20 || b.sd() > P + 20) return B.hypot(x, y);
+  const ca = coeffOf(a);
+  const cb = coeffOf(b);
+  const k = Math.min(ca.k, cb.k);
+  if (ca.k - k > 2 * P + 20 || cb.k - k > 2 * P + 20) return B.hypot(x, y);
+  const A = ca.k === k ? ca.c : ca.c * pow10(ca.k - k);
+  const Bi = cb.k === k ? cb.c : cb.c * pow10(cb.k - k);
+  const N = A * A + Bi * Bi;
+  let e = a.e;
+  const expShift = a.e + 1 - k;
+  if (N >= pow10(2 * expShift)) e = a.e + 1;
+  const s = P - 1 - (e - k);
+  // floor(2·sqrt(N)·10^s) = isqrt(floor(4·N·10^(2s))); odd iff fractional part ≥ 1/2 (ROUND_HALF_UP).
+  const q2 = s >= 0 ? isqrt((N * pow10(2 * s)) << B2) : isqrt((N << B2) / pow10(-2 * s));
+  const rounded = (q2 + B1) >> B1;
+  return new B(`${rounded.toString()}e${e - P + 1}`);
 }
 
 // ---- constants, cached per working width (rounded up to 64 bits) ----
@@ -156,7 +234,6 @@ const narrow = (v: bigint, Wc: number, W: number): bigint => (Wc === W ? v : v >
 
 // ---- exp ----
 
-const EXP_HALVINGS = 16;
 /** Largest |x| handled here; past it decimal.js decides overflow and underflow as before. */
 const EXP_MAX_ARG = 1e12;
 
@@ -176,83 +253,122 @@ const EXP_MAX_ARG = 1e12;
  *     (y ≥ e^(−1.17) > 1/4). After s squarings: 2^s·(400 + 4) units relative.
  * The sum is under 2^(s + 9) + 2^(bits(k) + 2) ≤ 2^(bits(k) + 26) units, i.e. 2^(−T − 14).
  */
+const SMALL_BIG: bigint[] = Array.from({ length: 320 }, (_, i) => BigInt(i));
+const D_1_25 = new Decimal("1.25");
+const D_0_75 = new Decimal("0.75");
+
 export function fastExp(x: Decimal, C: Decimal.Constructor): Decimal | null {
   if (!x.isFinite()) return null;
   if (x.isZero() || x.e < -(C.precision + 10)) return new C(1);
-  if (x.abs().gt(EXP_MAX_ARG)) return null;
-  const kGuess = Math.round(x.toNumber() / Math.LN10);
-  const kBits = Math.ceil(Math.log2(Math.abs(kGuess) + 2));
-  const W = bitsFor(C.precision, kBits + 40);
-  const consts = constants(W);
-  const ln10 = narrow(consts.ln10, consts.W, W);
-  const X = toFixed(x, W);
-  // k = round(X / ln10) from the fixed values (any integer k near x/ln10 is valid).
-  const kBig = (X * B2 + (X < B0 ? -ln10 : ln10)) / (ln10 * B2);
-  const r = X - kBig * ln10;
-  const s = BigInt(EXP_HALVINGS);
-  const one = B1 << BigInt(W);
-  const t = r >> s; // arithmetic shift: floor, within 1 unit
+  if (x.e > 12 || (x.e === 12 && x.abs().gt(EXP_MAX_ARG))) return null;
+  const smallArg = x.e < 0; // |x| < 1 < ln(10)/2, so k = 0
+  const kGuess = smallArg ? 0 : Math.round(x.toNumber() / Math.LN10);
+  const kBits = smallArg ? 1 : Math.ceil(Math.log2(Math.abs(kGuess) + 2));
+  const targetHalvings = C.precision <= 520 ? 20 : 28;
+  const W = bitsFor(C.precision, kBits + targetHalvings + 28);
+  const sh = BigInt(W);
+  let r: bigint;
+  let k = 0;
+  if (smallArg) {
+    r = toFixed(x, W);
+  } else {
+    const consts = constants(W);
+    const ln10 = narrow(consts.ln10, consts.W, W);
+    const X = toFixed(x, W);
+    // k = round(X / ln10) from the fixed values (any integer k near x/ln10 is valid).
+    const kBig = (X * B2 + (X < B0 ? -ln10 : ln10)) / (ln10 * B2);
+    r = X - kBig * ln10;
+    k = Number(kBig);
+    if (!Number.isSafeInteger(k)) return null;
+  }
+  const rAbsBits = r === B0 ? 0 : bitLength(bigAbs(r));
+  const alreadySmall = Math.max(0, W - rAbsBits);
+  const halvings = Math.max(0, targetHalvings - alreadySmall);
+  const one = B1 << sh;
+  const t = halvings > 0 ? r >> BigInt(halvings) : r;
+  const negT = t < B0;
+  const tAbs = negT ? -t : t;
   let term = one;
   let sum = one;
-  for (let n = 1; n < 200; n += 1) {
-    term = (term * t) >> BigInt(W);
-    term /= BigInt(n);
+  let drop = 0;
+  let tCur = tAbs;
+  let curSh = sh;
+  for (let n = 1; n < 300; n += 1) {
+    term = (term * tCur) >> curSh;
+    term /= SMALL_BIG[n]!;
     if (term === B0) break;
-    sum += term;
+    sum += negT && (n & 1) === 1 ? -term : term;
+    if ((n & 3) === 0 && W > 300) {
+      const tb = bitLength(term);
+      const wantDrop = W - tb - 32;
+      if (wantDrop > drop + 64 && wantDrop < W - 64) {
+        drop = wantDrop;
+        tCur = tAbs >> BigInt(drop);
+        curSh = BigInt(W - drop);
+      }
+    }
   }
-  for (let j = 0; j < EXP_HALVINGS; j += 1) sum = (sum * sum) >> BigInt(W);
-  const k = Number(kBig);
-  if (!Number.isSafeInteger(k)) return null;
+  for (let j = 0; j < halvings; j += 1) sum = (sum * sum) >> sh;
   return fromFixed(sum, W, C, k);
 }
 
 // ---- ln ----
 
-const LN_ROOTS = 20;
-
 /**
  * ln h for finite h > 0, as a Decimal of constructor C, within 2^(−T)·max(1, |ln h|)
  * before the final rounding, or null for h ≤ 0 or non-finite.
  *
- * h = m·10^e with m in [1, 10), m = 2^j·y with y in [1, 2), and
- * ln h = e·ln 10 + j·ln 2 + 2^q · 2·atanh((u − 1)/(u + 1)) with u = y^(1/2^q), q = 20.
- * Error, in units of 2^(−W), W = T + bits(|e|) + q + 24:
+ * h = m·10^e with m in [1, 10), m = 2^j·y with y in [0.75, 1.5) (or y = h directly when
+ * h is already in (0.75, 1.25)), and ln h = e·ln 10 + j·ln 2 + 2^q · 2·atanh((u − 1)/(u + 1))
+ * with u = y^(1/2^q) and q chosen so |u − 1| < 2^(−targetRoots).
+ * Error, in units of 2^(−W), W = T + bits(|e|) + targetRoots + 24:
  *   - e·ln 10 + j·ln 2: 2|e| + 6 units.
- *   - y: 1 unit (a shift of the fixed m). Each root is a floor (1 unit) of a value
- *     whose ln is later scaled by the remaining 2^i: root i's unit is worth at most
- *     2^i units of ln y, so all roots together are under 2^(q + 1).
- *   - the quotient (1 unit, its argument under 2^(−q)) and the series (under 2 units
- *     per term, about 30 terms), scaled by 2^(q + 1): under 2^(q + 8).
- * The sum is under 2^(q + 9) + 2^(bits(e) + 2) units, i.e. 2^(−T − 14) absolute.
+ *   - y: 1 unit; q roots contribute at most 2^(q + 1) units.
+ *   - the quotient and odd series, scaled by 2^(q + 1): under 2^(q + 10) units.
+ * The sum is under 2^(targetRoots + 11) + 2^(bits(e) + 2) units, i.e. 2^(−T − 12) absolute.
  */
 export function fastLn(h: Decimal, C: Decimal.Constructor): Decimal | null {
   if (!h.isFinite() || h.lte(0)) return null;
-  const e = h.e;
-  const eBits = Math.ceil(Math.log2(Math.abs(e) + 2));
-  const W = bitsFor(C.precision, eBits + LN_ROOTS + 24);
-  const consts = constants(W);
-  const ln2 = narrow(consts.ln2, consts.W, W);
-  const ln10 = narrow(consts.ln10, consts.W, W);
-  const one = B1 << BigInt(W);
-  let m = toFixed(h, W, -e); // in [1, 10) · 2^W
+  const nearOne = (h.e === 0 && h.lt(D_1_25)) || (h.e === -1 && h.gt(D_0_75));
+  const e = nearOne ? 0 : h.e;
+  const eBits = e === 0 ? 1 : Math.ceil(Math.log2(Math.abs(e) + 2));
+  const targetRoots = C.precision <= 140 ? 8 : 10;
+  const W = bitsFor(C.precision, eBits + targetRoots + 24);
+  const sh = BigInt(W);
+  const one = B1 << sh;
+  let m = toFixed(h, W, -e); // in [1, 10) · 2^W (or (0.75, 1.25) · 2^W when nearOne)
   let j = 0;
-  while (m >= one << B1) {
-    m >>= B1;
-    j += 1;
+  if (!nearOne) {
+    while (m >= one << B1) {
+      m >>= B1;
+      j += 1;
+    }
+    if (m >= one + (one >> B1)) {
+      m >>= B1;
+      j += 1;
+    }
   }
   let y = m;
-  const sh = BigInt(W);
-  for (let i = 0; i < LN_ROOTS; i += 1) y = isqrt(y << sh);
-  const u = ((y - one) << sh) / (y + one);
+  const diffBits = y === one ? 0 : bitLength(bigAbs(y - one));
+  const alreadySmall = Math.max(0, W - diffBits);
+  const roots = Math.max(0, targetRoots - alreadySmall);
+  for (let i = 0; i < roots; i += 1) y = isqrt(y << sh);
+  const negU = y < one;
+  const u = ((negU ? one - y : y - one) << sh) / (y + one);
   const u2 = (u * u) >> sh;
   let p = u;
   let sum = B0;
   for (let n = 1; p !== B0 && n < 4000; n += 2) {
-    sum += p / BigInt(n);
+    sum += p / (n < 320 ? SMALL_BIG[n]! : BigInt(n));
     p = (p * u2) >> sh;
   }
-  const lnY = (sum * B2) << BigInt(LN_ROOTS);
-  const total = BigInt(e) * ln10 + BigInt(j) * ln2 + lnY;
+  if (negU) sum = -sum;
+  let total = (sum * B2) << BigInt(roots);
+  if (e !== 0 || j !== 0) {
+    const consts = constants(W);
+    if (e !== 0) total += BigInt(e) * narrow(consts.ln10, consts.W, W);
+    if (j !== 0) total += BigInt(j) * narrow(consts.ln2, consts.W, W);
+  }
   return fromFixed(total, W, C);
 }
 
@@ -418,8 +534,44 @@ export function fastAtan2(y: Decimal, x: Decimal, C: Decimal.Constructor): Decim
  */
 const MEMO_LIMIT = 16384;
 const memoByCtor = new WeakMap<Decimal.Constructor, Map<string, unknown>>();
+const refByCtor = new WeakMap<Decimal.Constructor, Map<string, WeakMap<Decimal, unknown>>>();
 
-const argKey = (x: Decimal): string => (x.isNeg() ? "-" : "+") + x.abs().toString();
+function argKey(x: Decimal): string {
+  const raw = x as unknown as { s: number; e: number; d: number[] | null };
+  if (!raw.d) return raw.s ? (raw.s < 0 ? "-Inf" : "+Inf") : "NaN";
+  return `${raw.s < 0 ? "-" : "+"}${raw.e}:${raw.d.join(",")}`;
+}
+
+export function memoElem1<T>(C: Decimal.Constructor, tag: string, arg: Decimal, compute: () => T): T {
+  let byTag = refByCtor.get(C);
+  if (!byTag) {
+    byTag = new Map();
+    refByCtor.set(C, byTag);
+  }
+  let refs = byTag.get(tag);
+  if (!refs) {
+    refs = new WeakMap();
+    byTag.set(tag, refs);
+  }
+  const refHit = refs.get(arg);
+  if (refHit !== undefined) return refHit as T;
+  let m = memoByCtor.get(C);
+  if (!m) {
+    m = new Map();
+    memoByCtor.set(C, m);
+  }
+  const key = `${tag}|${argKey(arg)}@${(arg.constructor as Decimal.Constructor).precision}`;
+  if (m.has(key)) {
+    const hit = m.get(key) as T;
+    refs.set(arg, hit);
+    return hit;
+  }
+  const v = compute();
+  if (m.size >= MEMO_LIMIT) m.clear();
+  m.set(key, v);
+  refs.set(arg, v);
+  return v;
+}
 
 export function memoElem<T>(C: Decimal.Constructor, tag: string, args: Decimal[], compute: () => T): T {
   let m = memoByCtor.get(C);
@@ -428,7 +580,10 @@ export function memoElem<T>(C: Decimal.Constructor, tag: string, args: Decimal[]
     memoByCtor.set(C, m);
   }
   let key = tag;
-  for (const a of args) key += "|" + argKey(a) + "@" + (a.constructor as Decimal.Constructor).precision;
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    key += "|" + argKey(a) + "@" + (a.constructor as Decimal.Constructor).precision;
+  }
   if (m.has(key)) return m.get(key) as T;
   const v = compute();
   if (m.size >= MEMO_LIMIT) m.clear();

@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { fastAtan2, fastCosSin, fastExp, fastLn, memoElem } from "./ball-elem";
+import { fastAtan2, fastCosSin, fastExp, fastHypot, fastLn, memoElem, memoElem1 } from "./ball-elem";
 import { installFastMul } from "./fast-mul";
 import { log1pPowT, type LogDisk } from "./asymptotic";
 import { seriesEnclose } from "./ball-series";
@@ -110,10 +110,32 @@ function qWrap(q: Q): Q {
   if (m < B0) m += twoD;
   return qOf(m - q.d, q.d);
 }
+const pow10BigCache = new Map<number, bigint>();
+function pow10Big(k: number): bigint {
+  if (k <= 0) return B1;
+  if (k > 8192) return BigInt(10) ** BigInt(k);
+  let p = pow10BigCache.get(k);
+  if (p === undefined) {
+    p = BigInt(10) ** BigInt(k);
+    if (pow10BigCache.size > 4096) pow10BigCache.clear();
+    pow10BigCache.set(k, p);
+  }
+  return p;
+}
 /** A terminating decimal as an exact rational. */
 function qOfDecimal(v: Decimal): Q {
-  const [n, d] = v.toFraction();
-  return qOf(BigInt(n.toFixed(0)), BigInt(d.toFixed(0)));
+  if (!v.isFinite() || v.isZero()) return Q0;
+  const d = (v as unknown as { d: number[] }).d;
+  let s = String(d[0]);
+  for (let i = 1; i < d.length; i += 1) s += String(10_000_000 + d[i]!).slice(1);
+  let end = s.length;
+  while (end > 1 && s.charCodeAt(end - 1) === 48) end -= 1;
+  const trimmed = end === s.length ? s : s.slice(0, end);
+  const k = v.e - trimmed.length + 1;
+  const mag = BigInt(trimmed);
+  const n = v.s < 0 ? -mag : mag;
+  if (k >= 0) return { n: n * pow10Big(k), d: B1 };
+  return qOf(n, pow10Big(-k));
 }
 /** Largest numerator or denominator a π coefficient keeps (a coefficient past it stays a ball). */
 const Q_LIMIT = BigInt("1000000000000000000000000");
@@ -137,8 +159,8 @@ export type BallCompOut = { v: Decimal; r: Decimal; exact: boolean };
 export type BallOut = { re: BallCompOut; im: BallCompOut };
 export type BallEncloseResult =
   /** `zero`: a part the ball only bounds is proved exactly 0 (zero-part.ts). */
-  | { ok: true; balls: BallOut[]; ln0: boolean; cutIm?: boolean; zero?: { re?: true; im?: true } }
-  | { ok: false; reason: string };
+  | { ok: true; balls: BallOut[]; ln0: boolean; cutIm?: boolean; zero?: { re?: true; im?: true }; signedDiff?: boolean }
+  | { ok: false; reason: string; signedDiff?: boolean };
 
 export type BallValue = { re: Decimal | number; im: Decimal | number };
 
@@ -288,6 +310,11 @@ function closedInt(n: Node): bigint | null {
 /** iπ and iπ-strict, the divisor of lowering's unscaled rotSub. */
 const IPI_SIDS: ReadonlySet<number> = new Set(
   [tmplOf(WORD_IPI), tmplOf("111111E1E1EEE1EE11E1EEE")].map((t) => (t.k === "E" ? t.sid : 0)),
+);
+const NEG_I_WORD = `11111E1EEEE${WORD_I}1EE`;
+/** i, −i, and −(−i), pure closed words matched by structural id. */
+const IMAG_UNIT_SIDS: ReadonlySet<number> = new Set(
+  [tmplOf(WORD_I), tmplOf(NEG_I_WORD), tmplOf(`11111E1EEEE${NEG_I_WORD}1EE`)].map((t) => (t.k === "E" ? t.sid : 0)),
 );
 function isIpiNode(n: Node): boolean {
   const s = nodeSid(n);
@@ -488,6 +515,24 @@ function matchExtreme(n: Node): { op: "min" | "max"; x: Node; y: Node } | null {
 }
 const matchOpCache = new WeakMap<Node, { op: string; x: Node; y?: Node } | null>();
 
+function matchTmplBind(u: Tmpl, m: Node, bind: { x?: Node; y?: Node }): boolean {
+  if (u.k === "x" || u.k === "y") {
+    const prev = bind[u.k];
+    if (prev) return prev === m;
+    bind[u.k] = m;
+    return true;
+  }
+  if (u.k === "1") return m.type === "one";
+  if (m.type !== "eml") return false;
+  // A hole-free part of the word: equal exactly when the structural ids are equal.
+  if (u.sid !== 0) return nodeSid(m) === u.sid;
+  // Reject leaf mismatches before recursing into the holey child.
+  if (u.b.k === "1") return m.b.type === "one" && matchTmplBind(u.a, m.a, bind);
+  if (u.a.k === "1") return m.a.type === "one" && matchTmplBind(u.b, m.b, bind);
+  if (u.b.k === "E" && u.b.sid !== 0) return nodeSid(m.b) === u.b.sid && matchTmplBind(u.a, m.a, bind);
+  return matchTmplBind(u.a, m.a, bind) && matchTmplBind(u.b, m.b, bind);
+}
+
 /** The node as one of OP_WORDS, by shape: the word's tree, with x and y bound to the same node each time. */
 function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
   if (n.type !== "eml") return null;
@@ -499,22 +544,10 @@ function matchOp(n: Node): { op: string; x: Node; y?: Node } | null {
     matchOpCache.set(n, extreme);
     return extreme;
   }
-  for (const [op, t] of OP_TMPLS) {
+  for (let i = 0; i < OP_TMPLS.length; i += 1) {
+    const [op, t] = OP_TMPLS[i]!;
     const bind: { x?: Node; y?: Node } = {};
-    const go = (u: Tmpl, m: Node): boolean => {
-      if (u.k === "x" || u.k === "y") {
-        const prev = bind[u.k];
-        if (prev) return prev === m;
-        bind[u.k] = m;
-        return true;
-      }
-      if (u.k === "1") return m.type === "one";
-      if (m.type !== "eml") return false;
-      // A hole-free part of the word: equal exactly when the structural ids are equal.
-      if (u.sid !== 0) return nodeSid(m) === u.sid;
-      return go(u.a, m.a) && go(u.b, m.b);
-    };
-    if (go(t, n) && bind.x) {
+    if (matchTmplBind(t, n, bind) && bind.x) {
       const hit = { op, x: bind.x, ...(bind.y ? { y: bind.y } : {}) };
       matchOpCache.set(n, hit);
       return hit;
@@ -724,13 +757,51 @@ const zeroD = new DD(0);
 const oneU = new DU(1);
 const oneD = new DD(1);
 // new DU(x) does not round until an operation; adding 0 forces directed rounding.
-const up = (w: Decimal): Decimal => new DU(w.abs()).add(zeroU);
-const dn = (w: Decimal): Decimal => new DD(w.abs()).add(zeroD);
+// For wide Decimals (> 4 base-1e7 limbs = 22+ digits), truncate to the top 4 limbs
+// with a sticky low bit for ROUND_UP: identical to rounding all limbs at 20 digits.
+const up = (w: Decimal): Decimal => {
+  const raw = w as unknown as { d: number[] | null; e: number; s: number };
+  if (!raw.d) return new DU(w.abs());
+  const len = raw.d.length;
+  if (len <= 4) {
+    if (w.constructor === DU && raw.s > 0 && len <= 3 && w.sd() <= 20) return w;
+    return new DU(raw.s < 0 ? w.neg() : w).add(zeroU);
+  }
+  let sticky = false;
+  for (let i = 4; i < len; i += 1) {
+    if (raw.d[i] !== 0) {
+      sticky = true;
+      break;
+    }
+  }
+  const tmp = new DU(0);
+  const c = tmp as unknown as { s: number; e: number; d: number[] };
+  c.s = 1;
+  c.e = raw.e;
+  c.d = sticky ? [raw.d[0]!, raw.d[1]!, raw.d[2]!, raw.d[3]!, 1] : [raw.d[0]!, raw.d[1]!, raw.d[2]!, raw.d[3]!];
+  return tmp.add(zeroU);
+};
+const dn = (w: Decimal): Decimal => {
+  const raw = w as unknown as { d: number[] | null; e: number; s: number };
+  if (!raw.d) return new DD(w.abs());
+  const len = raw.d.length;
+  if (len <= 4) {
+    if (w.constructor === DD && raw.s > 0 && len <= 3 && w.sd() <= 20) return w;
+    return new DD(raw.s < 0 ? w.neg() : w).add(zeroD);
+  }
+  const tmp = new DD(0);
+  const c = tmp as unknown as { s: number; e: number; d: number[] };
+  c.s = 1;
+  c.e = raw.e;
+  c.d = [raw.d[0]!, raw.d[1]!, raw.d[2]!, raw.d[3]!];
+  return tmp.add(zeroD);
+};
 const duBump = new DU("1.000000000000000001"); // 1 + 10^(1 - 20) * 10 for transcendental DU ops
 
 type PrecCtx = {
   B: Decimal.Constructor;
   L: Decimal.Constructor;
+  WU: Decimal.Constructor;
   zeroB: Decimal;
   oneB: Decimal;
   negOneB: Decimal;
@@ -772,8 +843,12 @@ function lnReducedL(x: Decimal, L: Decimal.Constructor, epsL: Decimal): Decimal 
 function precCtx(P: number): PrecCtx {
   let ctx = precCache.get(P);
   if (ctx) return ctx;
-  const B = installFastMul(Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
-  const L = installFastMul(Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 }));
+  const rawB = Decimal.clone({ precision: P, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  const rawL = Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_HALF_UP, minE: -9e15, maxE: 9e15 });
+  // BigInt fastMul beats decimal.js schoolbook multiply above ~40 limbs (~280 digits); below that, native mul is faster.
+  const B = P >= 360 ? installFastMul(rawB) : rawB;
+  const L = P >= 360 ? installFastMul(rawL) : rawL;
+  const WU = Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_CEIL, minE: -9e15, maxE: 9e15 });
   const zeroB = new B(0);
   const oneB = new B(1);
   const negOneB = new B(-1);
@@ -786,7 +861,7 @@ function precCtx(P: number): PrecCtx {
   const piLowD = new (Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_FLOOR, minE: -9e15, maxE: 9e15 }))(piL).sub(new Decimal(10).pow(-(P + 10)));
   const ZERO: Comp = { v: zeroB, r: zeroU, exact: true };
   const NEG_ZERO: Comp = { v: new B(-0), r: zeroU, exact: true };
-  ctx = { B, L, zeroB, oneB, negOneB, epsU, tenU, pi, piL, piLowD, ZERO, NEG_ZERO, epsL };
+  ctx = { B, L, WU, zeroB, oneB, negOneB, epsU, tenU, pi, piL, piLowD, ZERO, NEG_ZERO, epsL };
   precCache.set(P, ctx);
   return ctx;
 }
@@ -863,7 +938,7 @@ function cosSinL(theta: Decimal, ctx: PrecCtx): { c: Decimal; s: Decimal } {
 
 function cosSinBall(theta: Decimal, ctx: PrecCtx): { cos: Decimal; sin: Decimal } {
   const { B, L } = ctx;
-  return memoElem(B, "cs", [theta], () => {
+  return memoElem1(B, "cs", theta, () => {
     const fast = fastCosSin(theta, L);
     const { c, s } = fast ?? cosSinL(theta, ctx);
     return { cos: new B(c), sin: new B(s) };
@@ -873,11 +948,11 @@ function cosSinBall(theta: Decimal, ctx: PrecCtx): { cos: Decimal; sin: Decimal 
 /** e^x at x's own precision: the fixed-point exp, or decimal.js's past its range. */
 function expCenter(x: Decimal): Decimal {
   const C = x.constructor as Decimal.Constructor;
-  return memoElem(C, "e", [x], () => fastExp(x, C) ?? x.exp());
+  return memoElem1(C, "e", x, () => fastExp(x, C) ?? x.exp());
 }
 
 function lnPosBall(h: Decimal, ctx: PrecCtx): Decimal {
-  return memoElem(ctx.B, "l", [h], () => lnPosBallRaw(h, ctx));
+  return memoElem1(ctx.B, "l", h, () => lnPosBallRaw(h, ctx));
 }
 
 function lnPosBallRaw(h: Decimal, ctx: PrecCtx): Decimal {
@@ -956,42 +1031,81 @@ export function engineEnclose(
   };
   /** Upper bound on one ulp of `w` at precision P, computed on DU. */
   const ulp = (w: Decimal): Decimal => up(w).mul(epsU);
-  const WU = Decimal.clone({ precision: P + 12, rounding: Decimal.ROUND_CEIL, minE: -9e15, maxE: 9e15 });
+  const WU = ctx.WU;
   const upWide = (a: Decimal, b: Decimal): Decimal => new WU(a).add(new WU(b));
 
   // Keys: interned integer combinations of atoms.
   const ids = new Map<string, number>();
   const combos: Map<number, number>[] = [];
-  const keyOf = (combo: Map<number, number>): number => {
-    const text = [...combo.entries()]
-      .filter(([, c]) => c !== 0)
-      .sort((x, y) => x[0] - y[0])
-      .map(([a, c]) => `${a}:${c}`)
-      .join(";");
-    let id = ids.get(`C${text}`);
+  const keyOfPairs = (pairs: Array<[number, number]>): number => {
+    const len = pairs.length;
+    if (len === 0) return EMPTY;
+    if (len > 1) pairs.sort((x, y) => x[0] - y[0]);
+    let text = "C";
+    for (let i = 0; i < len; i += 1) {
+      const p = pairs[i]!;
+      if (i > 0) text += ";";
+      text += `${p[0]}:${p[1]}`;
+    }
+    let id = ids.get(text);
     if (id === undefined) {
       id = combos.length;
-      ids.set(`C${text}`, id);
-      combos.push(new Map([...combo.entries()].filter(([, c]) => c !== 0)));
+      ids.set(text, id);
+      const m = new Map<number, number>();
+      for (let i = 0; i < len; i += 1) m.set(pairs[i]![0], pairs[i]![1]);
+      combos.push(m);
     }
     return id;
   };
-  const EMPTY = keyOf(new Map());
+  const EMPTY = 0;
+  ids.set("C", 0);
+  combos.push(new Map());
   const atomIds = new Map<string, number>();
+  const atomKeyCache = new Map<string, number>();
   const atom = (text: string): number => {
-    let a = atomIds.get(text);
-    if (a === undefined) {
-      a = atomIds.size + 1;
-      atomIds.set(text, a);
-    }
-    return keyOf(new Map([[a, 1]]));
+    const cached = atomKeyCache.get(text);
+    if (cached !== undefined) return cached;
+    const a = atomIds.size + 1;
+    atomIds.set(text, a);
+    const id = combos.length;
+    ids.set(`C${a}:1`, id);
+    combos.push(new Map([[a, 1]]));
+    atomKeyCache.set(text, id);
+    return id;
+  };
+  const negKeyCache = new Map<number, number>();
+  const keyNeg = (a: number): number => {
+    if (a === EMPTY) return EMPTY;
+    const cached = negKeyCache.get(a);
+    if (cached !== undefined) return cached;
+    const ca = combos[a];
+    if (!ca || ca.size === 0) return EMPTY;
+    const pairs: Array<[number, number]> = [];
+    for (const [k, c] of ca) pairs.push([k, -c]);
+    const id = keyOfPairs(pairs);
+    negKeyCache.set(a, id);
+    negKeyCache.set(id, a);
+    return id;
   };
   const keyDiff = (a: number, b: number): number => {
-    const out = new Map(combos[a]);
-    for (const [k, c] of combos[b] ?? []) out.set(k, (out.get(k) ?? 0) - c);
-    return keyOf(out);
+    if (a === b) return EMPTY;
+    if (b === EMPTY) return a;
+    if (a === EMPTY) return keyNeg(b);
+    const ca = combos[a];
+    const cb = combos[b];
+    if (!cb || cb.size === 0) return a;
+    if (!ca || ca.size === 0) return keyNeg(b);
+    const out = new Map(ca);
+    for (const [k, c] of cb) {
+      const next = (out.get(k) ?? 0) - c;
+      if (next === 0) out.delete(k);
+      else out.set(k, next);
+    }
+    if (out.size === 0) return EMPTY;
+    const pairs: Array<[number, number]> = [];
+    for (const [k, c] of out) pairs.push([k, c]);
+    return keyOfPairs(pairs);
   };
-  const keyNeg = (a: number): number => keyDiff(EMPTY, a);
   /** Exact value of each leaf atom R<v>. */
   const leafAtomValue = new Map<number, Decimal>();
   /**
@@ -1108,15 +1222,16 @@ export function engineEnclose(
     if (keyCheckEnabled() && a.key !== undefined && a.key === b.key) guardSharedKey("sub", a, b);
     // a − 0 is a itself, signed zeros and key included. A new axis is not the same ball.
     if (re === a.re && im === a.im && kind === a.kind) return a;
-    const tagged = (ball: Ball): Ball => (kind ? { ...ball, kind } : ball);
-    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) return tagged(zeroBall(re, im));
-    if (a.key !== undefined && b.key !== undefined) {
+    let out: Ball;
+    if (re.exact && im.exact && re.v.isZero() && im.v.isZero()) out = zeroBall(re, im);
+    else if (a.key !== undefined && b.key !== undefined) {
       const key = keyDiff(a.key, b.key);
       // Two finite values with one exact value subtract to an exact +0.
-      if (key === EMPTY && !isInf(re) && !isInf(im)) return tagged(zeroBall(ZERO, ZERO));
-      return tagged({ re, im, key });
+      out = key === EMPTY && !isInf(re) && !isInf(im) ? zeroBall(ZERO, ZERO) : { re, im, key };
+    } else {
+      out = { re, im };
     }
-    return tagged({ re, im });
+    return kind ? { ...out, kind } : out;
   };
   const negComp = (c: Comp): Comp => {
     const k = compKey(c);
@@ -1396,6 +1511,22 @@ export function engineEnclose(
     return expBallsRaw(x);
   };
 
+  const expRotComp = (unit: Decimal, mag: Comp): Comp => {
+    if (unit.isZero()) return signedZero(unit.isNeg());
+    if (!unit.isNeg()) return mag;
+    const mk = compKey(mag);
+    return { v: mag.v.neg(), r: mag.r, exact: mag.exact, ...(mk !== undefined ? { key: keyNeg(mk) } : {}) };
+  };
+  const expTrigPart = (unit: Decimal, reExactZero: boolean, m: Decimal, rad: Decimal, ek: number | undefined): Comp => {
+    if (unit.isZero()) return signedZero(unit.isNeg());
+    if (reExactZero) return { v: unit, r: zeroU, exact: true, key: unit.isNeg() ? NEG_ONE_KEY : ONE_KEY };
+    return {
+      v: unit.isNeg() ? m.neg() : m,
+      r: rad,
+      exact: false,
+      ...(ek !== undefined ? { key: unit.isNeg() ? keyNeg(ek) : ek } : {}),
+    };
+  };
   const expBallsRaw = (x: Ball): Ball[] => {
     if (x.key !== undefined) {
       // The ln of an infinity y with a finite imaginary part dropped that part. An exp of a
@@ -1488,29 +1619,13 @@ export function engineEnclose(
       if (rk !== undefined) {
         const mag = lnMagArg.get(rk);
         if (mag && !mag.v.isNeg() && mag.v.gt(mag.r)) {
-          const rotComp = (unit: Decimal): Comp => {
-            if (unit.isZero()) return signedZero(unit.isNeg());
-            if (!unit.isNeg()) return mag;
-            const mk = compKey(mag);
-            return { v: mag.v.neg(), r: mag.r, exact: mag.exact, ...(mk !== undefined ? { key: keyNeg(mk) } : {}) };
-          };
-          return [{ re: rotComp(trig.c), im: rotComp(trig.s), key }];
+          return [{ re: expRotComp(trig.c, mag), im: expRotComp(trig.s, mag), key }];
         }
       }
       const ek = rk !== undefined ? atom(`RE${rk}`) : undefined;
-      const part = (unit: Decimal): Comp => {
-        if (unit.isZero()) return signedZero(unit.isNeg());
-        if (x.re.exact && x.re.v.isZero()) {
-          return { v: unit, r: zeroU, exact: true, key: unit.isNeg() ? NEG_ONE_KEY : ONE_KEY };
-        }
-        return {
-          v: unit.isNeg() ? m.neg() : m,
-          r: stretch.add(mUp.mul(tenU)),
-          exact: false,
-          ...(ek !== undefined ? { key: unit.isNeg() ? keyNeg(ek) : ek } : {}),
-        };
-      };
-      return [{ re: part(trig.c), im: part(trig.s), key }];
+      const reExactZero = x.re.exact && x.re.v.isZero();
+      const rad = reExactZero ? zeroU : stretch.add(mUp.mul(tenU));
+      return [{ re: expTrigPart(trig.c, reExactZero, m, rad, ek), im: expTrigPart(trig.s, reExactZero, m, rad, ek), key }];
     }
     const round = mUp.mul(epsU.mul(8));
     const rad = stretch.add(round);
@@ -1625,7 +1740,7 @@ export function engineEnclose(
     const imContainsZero = y.im.v.abs().lte(y.im.r);
     if (y.re.v.abs().lte(y.re.r) && imContainsZero) fail();
     const rho = y.re.r.add(y.im.r);
-    const h = B.hypot(y.re.v, y.im.v);
+    const h = fastHypot(y.re.v, y.im.v, B);
     if (!h.isFinite() || h.isZero()) fail();
     // Sound lower bound on dist(0, Z) computed on DD: max(|x|-rx, |y|-ry, |c|*(1-ten)-rho).
     const dx = y.re.v.abs().gt(y.re.r) ? dn(y.re.v).sub(new DU(y.re.r)) : zeroD;
@@ -1697,6 +1812,22 @@ export function engineEnclose(
     return gap.add(y.r).lte(x.r);
   };
 
+  const unitePart = (x: Comp, y: Comp): Comp | null => {
+    if (x.exact && y.exact) return x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg() ? x : null;
+    if (x.q !== undefined && y.q !== undefined && qEq(x.q, y.q)) return x;
+    if (!x.v.isFinite() || !y.v.isFinite()) return null;
+    // Midpoint of the two centers, with radius enclosing both intervals on DU.
+    const v = x.v.add(y.v).div(2);
+    if (!v.isFinite()) return null;
+    const dx = x.v.sub(v);
+    const dy = y.v.sub(v);
+    const rx = up(dx).add(ulp(dx)).add(x.r);
+    const ry = up(dy).add(ulp(dy)).add(y.r);
+    const r = DU.max(rx, ry).add(ulp(v));
+    if (!r.isFinite() || r.gt(DU.max(x.r, y.r).mul(4))) return null;
+    return { v, r, exact: false };
+  };
+
   /** One ball holding both, when they nearly coincide (two branches that exp brought back together). */
   const unite = (a: Ball, b: Ball): Ball | null => {
     // An equal key alone does not drop a candidate: the ball kept has to hold the other one.
@@ -1705,23 +1836,8 @@ export function engineEnclose(
       if (covers(a.re, b.re) && covers(a.im, b.im)) return a;
       if (covers(b.re, a.re) && covers(b.im, a.im)) return b;
     }
-    const part = (x: Comp, y: Comp): Comp | null => {
-      if (x.exact && y.exact) return x.v.eq(y.v) && x.v.isNeg() === y.v.isNeg() ? x : null;
-      if (x.q !== undefined && y.q !== undefined && qEq(x.q, y.q)) return x;
-      if (!x.v.isFinite() || !y.v.isFinite()) return null;
-      // Midpoint of the two centers, with radius enclosing both intervals on DU.
-      const v = x.v.add(y.v).div(2);
-      if (!v.isFinite()) return null;
-      const dx = x.v.sub(v);
-      const dy = y.v.sub(v);
-      const rx = up(dx).add(ulp(dx)).add(x.r);
-      const ry = up(dy).add(ulp(dy)).add(y.r);
-      const r = DU.max(rx, ry).add(ulp(v));
-      if (!r.isFinite() || r.gt(DU.max(x.r, y.r).mul(4))) return null;
-      return { v, r, exact: false };
-    };
-    const re = part(a.re, b.re);
-    const im = part(a.im, b.im);
+    const re = unitePart(a.re, b.re);
+    const im = unitePart(a.im, b.im);
     return re && im ? { re, im } : null;
   };
 
@@ -1822,6 +1938,7 @@ export function engineEnclose(
     re: plainSub(mulPart(x.re, y.re), mulPart(x.im, y.im)),
     im: plainSub(mulPart(x.re, y.im), negComp(mulPart(x.im, y.re))),
   });
+  const negMaybeComp = (c: Comp | null): Comp | null => (c ? negComp(c) : null);
   const mulBall = (x: Ball, y: Ball): Ball => {
     const promo = mulPromo(x, y);
     const kx = x.kind;
@@ -1829,16 +1946,15 @@ export function engineEnclose(
     if (!kx && !ky) return promo;
     // G.5 reads the factors' zero signs. A zero from a gate walk has none: promoted.
     if (!isSure(x) || !isSure(y)) return promo;
-    const neg = (c: Comp | null): Comp | null => (c ? negComp(c) : null);
     const parts: [Comp | null, Comp | null, Axis | undefined] =
       kx === "real" && ky === "real" ? [mulZero(x.re, y.re), ZERO, "real"]
-      : kx === "imag" && ky === "imag" ? [neg(mulZero(x.im, y.im)), ZERO, "real"]
+      : kx === "imag" && ky === "imag" ? [negMaybeComp(mulZero(x.im, y.im)), ZERO, "real"]
       : kx === "real" && ky === "imag" ? [ZERO, mulZero(x.re, y.im), "imag"]
       : kx === "imag" && ky === "real" ? [ZERO, mulZero(y.re, x.im), "imag"]
       : kx === "real" ? [mulZero(x.re, y.re), mulZero(x.re, y.im), undefined]
       : ky === "real" ? [mulZero(y.re, x.re), mulZero(y.re, x.im), undefined]
-      : kx === "imag" ? [neg(mulZero(x.im, y.im)), mulZero(x.im, y.re), undefined]
-      : [neg(mulZero(y.im, x.im)), mulZero(y.im, x.re), undefined];
+      : kx === "imag" ? [negMaybeComp(mulZero(x.im, y.im)), mulZero(x.im, y.re), undefined]
+      : [negMaybeComp(mulZero(y.im, x.im)), mulZero(y.im, x.re), undefined];
     const [re, im, kind] = parts;
     // A zero sign the factors do not fix: the promoted product, untyped, so the caller
     // carries that zero as both signs.
@@ -1912,6 +2028,8 @@ export function engineEnclose(
   // to every pair of operand candidates. The normal enclosures do not, so a row
   // they already decide is unchanged.
   const carryZero = budget.signed === true;
+  /** True when the walk hit a branch where `signed: true` (`carryZero`) would behave differently. */
+  let signedDiff = false;
   // ln(−∞ + 0i) is +∞ + iπ (Annex G). The mul and div gates keep only the infinite
   // part, so a real scale was certified as a real infinity: ln(−∞)·(−1) as −∞,
   // ln(−∞)/2 as +∞. Division and doubling stay on the root word: those templates
@@ -2020,6 +2138,33 @@ export function engineEnclose(
     if (s.re.exact && extra.eq(zeroU) && isExactZero(s.im)) return s.re;
     return { v: s.re.v, r: s.re.r.add(extra).add(ulp(s.re.v)), exact: false };
   };
+  const plusZeroBall = (b: Ball): Ball => ({
+    re: isExactZero(b.re) ? ZERO : b.re,
+    im: isExactZero(b.im) ? ZERO : b.im,
+    ...(b.key !== undefined ? { key: b.key } : {}),
+    ...(b.kind ? { kind: b.kind } : {}),
+  });
+  // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
+  // decision that depends on the sign has to hold for both.
+  const bothSignsBall = (b: Ball | null): Ball[] | null => {
+    if (!b) return null;
+    const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
+    const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
+    const out: Ball[] = [];
+    for (const re of res) for (const im of ims) out.push({ re, im });
+    if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}), ...(b.kind ? { kind: b.kind } : {}) }];
+    return out;
+  };
+  // A product or negation is one value when G.5 moved a zero sign (annexKept), when it
+  // is a sure complex, or when it is a sure typed zero (the used part an exact zero of
+  // certain sign). A typed nonzero keeps its absent part as both signs, as the promoted
+  // word does, so it walks the same gates and reciprocal reads as before G.5.
+  const oneValueBall = (s: Ball): boolean => {
+    if (annexKept.has(s)) return true;
+    if (!s.sure) return false;
+    return s.kind === "real" ? isExactZero(s.re) : s.kind === "imag" ? isExactZero(s.im) : true;
+  };
+  const strictPartComp = (c: Comp): boolean => c.v.isFinite() && c.r.isFinite() && (isExactZero(c) || c.v.abs().gt(c.r));
   const directOne = (op: string, x: Ball, y: Ball | undefined, atRoot: boolean, signKnown = false): Ball[] | null => {
     const scaled = scaleOffAxis(op, x, y, atRoot);
     if (scaled) return scaled;
@@ -2060,65 +2205,41 @@ export function engineEnclose(
     // and walking the gates adds (+0) to that −0. Complex operands still do.
     const onAxis = x.kind === "real" || x.kind === "imag" || y?.kind === "real" || y?.kind === "imag";
     const axisArith = onAxis && (op === "add" || op === "sub" || op === "mul" || op === "sq" || op === "neg" || op === "twoMul" || op === "mulTwo" || op === "divTwo");
-    if (signedPart && !zeroFactor && !axisArith && op !== "add" && op !== "sub" && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) return null;
-    const plusZero = (b: Ball): Ball => ({
-      re: isExactZero(b.re) ? ZERO : b.re,
-      im: isExactZero(b.im) ? ZERO : b.im,
-      ...(b.key !== undefined ? { key: b.key } : {}),
-      ...(b.kind ? { kind: b.kind } : {}),
-    });
-    // Up to the sign of a zero: an exact 0 part is carried as both +0 and −0, and a later
-    // decision that depends on the sign has to hold for both.
-    const bothSigns = (b: Ball | null): Ball[] | null => {
-      if (!b) return null;
-      const res = isExactZero(b.re) ? [ZERO, NEG_ZERO] : [b.re];
-      const ims = isExactZero(b.im) ? [ZERO, NEG_ZERO] : [b.im];
-      const out: Ball[] = [];
-      for (const re of res) for (const im of ims) out.push({ re, im });
-      if (out.length === 1) return [{ ...(out[0] as Ball), ...(b.key !== undefined ? { key: b.key } : {}), ...(b.kind ? { kind: b.kind } : {}) }];
-      return out;
-    };
-    // A product or negation is one value when G.5 moved a zero sign (annexKept), when it
-    // is a sure complex, or when it is a sure typed zero (the used part an exact zero of
-    // certain sign). A typed nonzero keeps its absent part as both signs, as the promoted
-    // word does, so it walks the same gates and reciprocal reads as before G.5.
-    const oneValue = (s: Ball): boolean => {
-      if (annexKept.has(s)) return true;
-      if (!s.sure) return false;
-      return s.kind === "real" ? isExactZero(s.re) : s.kind === "imag" ? isExactZero(s.im) : true;
-    };
+    if (signedPart && !zeroFactor && !axisArith && op !== "add" && op !== "sub" && (!carryZero || op === "div" || op === "inv" || op === "sqrt")) {
+      if (!carryZero && op !== "div" && op !== "inv" && op !== "sqrt") signedDiff = true;
+      return null;
+    }
     switch (op) {
       case "add": {
         if (!y) return null;
         const s = addBall(x, y);
         if (s.sure) return [s];
-        return negZeroPart(s) ? null : [plusZero(s)];
+        return negZeroPart(s) ? null : [plusZeroBall(s)];
       }
       case "sub": {
         if (!y) return null;
         const s = subBall(x, y);
         if (s.sure) return [s];
-        return negZeroPart(s) ? null : [plusZero(s)];
+        return negZeroPart(s) ? null : [plusZeroBall(s)];
       }
       case "mulTwo":
       case "twoMul": {
         const s = addBall(x, x);
-        return [s.sure ? s : plusZero(s)];
+        return [s.sure ? s : plusZeroBall(s)];
       }
       case "divTwo":
-        return [plusZero({ re: halfComp(x.re), im: halfComp(x.im), ...(x.kind ? { kind: x.kind } : {}) })];
+        return [plusZeroBall({ re: halfComp(x.re), im: halfComp(x.im), ...(x.kind ? { kind: x.kind } : {}) })];
       case "sq": {
         const s = mulBall(x, x);
-        return [s.sure ? s : plusZero(s)];
+        return [s.sure ? s : plusZeroBall(s)];
       }
       case "mul": {
         if (!y) return null;
         if ((zeroVector(x) && (isInf(y.re) || isInf(y.im))) || (zeroVector(y) && (isInf(x.re) || isInf(x.im)))) fail("indeterminate");
         const s = mulBall(x, y);
-        if (oneValue(s)) return [s];
-        const strictPart = (c: Comp) => c.v.isFinite() && c.r.isFinite() && (isExactZero(c) || c.v.abs().gt(c.r));
+        if (oneValueBall(s)) return [s];
         const determined =
-          (zeroVector(x) && strictPart(y.re) && strictPart(y.im)) || (zeroVector(y) && strictPart(x.re) && strictPart(x.im));
+          (zeroVector(x) && strictPartComp(y.re) && strictPartComp(y.im)) || (zeroVector(y) && strictPartComp(x.re) && strictPartComp(x.im));
         // The sign is the IEEE sign. Expanding a real ±0 to both signs certified +0 for −0.
         // An imaginary −0 prints as a real 0, so it stays expanded and the walk refuses
         // a zero root (the gates would rebuild that same +0). A finite result such as
@@ -2132,8 +2253,11 @@ export function engineEnclose(
         // Otherwise a −0 part goes to the gates outside the signed pass, as before
         // the zero-factor exemption: its expanded candidates let a loaded
         // ln(1/(x·y)) at (−10^309, 0·10^400) certify ∞ for ∞ + iπ.
-        if (zeroFactor && signedPart && !axisArith && !carryZero) return null;
-        return bothSigns(s);
+        if (zeroFactor && signedPart && !axisArith && !carryZero) {
+          signedDiff = true;
+          return null;
+        }
+        return bothSignsBall(s);
       }
       case "div": {
         if (!y) return null;
@@ -2144,14 +2268,14 @@ export function engineEnclose(
           x.kind !== "imag" && x.kind !== "real" && isExactZero(x.re) && x.im.v.isFinite() && x.im.r.isFinite() && !isExactZero(x.im) && x.im.v.abs().gt(x.im.r);
         if (atRoot && denRealZero && numRealZero) fail("indeterminate");
         const s = divBall(x, y);
-        return s && annexKept.has(s) ? [s] : bothSigns(s);
+        return s && annexKept.has(s) ? [s] : bothSignsBall(s);
       }
       case "inv":
-        return bothSigns(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
+        return bothSignsBall(divBall({ re: { v: ctx.oneB, r: zeroU, exact: true }, im: ZERO }, x));
       case "neg": {
         const promo: Ball = { re: negComp(x.re), im: negComp(x.im) };
         const s = x.kind && isSure(x) ? keepSure(negTyped(x), promo) : promo;
-        return oneValue(s) ? [s] : bothSigns(s);
+        return oneValueBall(s) ? [s] : bothSignsBall(s);
       }
       case "abs":
         // A real operand: −(−√(z·z)) is |z|. The gates already certify it.
@@ -2159,7 +2283,7 @@ export function engineEnclose(
       case "sqrt": {
         if (zeroVector(x)) return [{ re: ZERO, im: ZERO, key: EMPTY }];
         const out: Ball[] = [];
-        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZero(e));
+        for (const l of lnUpper(x)) for (const e of expBalls({ re: halfComp(l.re), im: halfComp(l.im) })) out.push(plusZeroBall(e));
         return out;
       }
       default:
@@ -2495,6 +2619,7 @@ export function engineEnclose(
       if (xs.length === 1 && (!ys || ys.length === 1)) {
         return directOne(op, xs[0] as Ball, ys ? (ys[0] as Ball) : undefined, atRoot, signKnown);
       }
+      signedDiff = true;
       // Only an abs operand. Several candidates that differ only by the sign of an
       // exact zero are the same value: bothSigns splits i·|z| into +0 and −0. Falling
       // through to the gates there rebuilds ±z and drops the modulus. Collapsing a
@@ -3044,307 +3169,323 @@ export function engineEnclose(
       }
     }
   }
-  const put = (n: Node, rawIn: Ball[]): void => {
-    let raw = rawIn;
-    // A gate's own mixed ball with an angle (a multiple of π) is the ln word's output: ln(−∞) = ∞ + πi.
-    const angled = (b: Ball): boolean => (isInf(b.re) ? b.im.q !== undefined : b.re.q !== undefined);
+  // Hoisted helpers used by put() — avoids per-node closure allocation.
+  const ballTrace = !!process.env.BALL_TRACE;
+  // A gate's own mixed ball with an angle (a multiple of π) is the ln word's output: ln(−∞) = ∞ + πi.
+  const angledBall = (b: Ball): boolean => (isInf(b.re) ? b.im.q !== undefined : b.re.q !== undefined);
+  const hasAnyInf = (b: Ball): boolean => isInf(b.re) || isInf(b.im);
+  const isLnOfInfBall = (b: Ball): boolean => isInf(b.re) && !isInf(b.im) && !isExactZero(b.im) && b.im.q !== undefined;
+  const isMixedNonArith = (b: Ball): boolean => offAxisInf(b) && !angledBall(b);
+  // ∞ ± a finite number is componentwise (ln(−∞) − 2πi = +∞ − πi). The rotation
+  // lemmas refuse every infinite operand, which also refused that difference.
+  const componentwiseAddSub = (a: Ball, b: Ball, adding: boolean): Ball | null => {
+    const aInf = isInf(a.re) || isInf(a.im);
+    const bInf = isInf(b.re) || isInf(b.im);
+    if (aInf === bInf) return null;
+    const inf = aInf ? a : b;
+    const fin = aInf ? b : a;
+    if (!finiteBall(fin)) return null;
+    if ((isInf(inf.re) && !inf.re.exact && inf.re.r.isZero() === false) || (isInf(inf.im) && !inf.im.exact)) return null;
+    if (!inf.im.v.isFinite() && !inf.im.exact) return null;
+    if (!inf.re.v.isFinite() && !inf.re.exact && !isInf(inf.re)) return null;
+    try {
+      return adding ? addBall(a, b) : subBall(a, b);
+    } catch (err) {
+      if (err instanceof BallFail) return null;
+      throw err;
+    }
+  };
+  const compMeets = (g: Comp, d: Comp): boolean => new WU(g.v).sub(new WU(d.v)).abs().lte(upWide(g.r, d.r).add(ulp(g.v)).add(ulp(d.v)));
+  const finiteComp = (c: Comp): boolean => c.v.isFinite() && c.r.isFinite();
+  const strictlyPos = (c: Comp): boolean => finiteComp(c) && c.v.gt(c.r);
+  const strictlyNeg = (c: Comp): boolean => finiteComp(c) && c.v.isNeg() && c.v.abs().gt(c.r);
+  const nonNeg = (c: Comp): boolean => isExactZero(c) || strictlyPos(c);
+  const absLeOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lte(oneU);
+  const absLtOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lt(oneU);
+  const containsZero = (c: Comp): boolean => finiteComp(c) && c.v.abs().lte(c.r);
+  const widenComp = (c: Comp, extra: Decimal): Comp => {
+    if (!c.v.isFinite()) return c;
+    return { v: c.v, r: c.r.add(extra), exact: false };
+  };
+  /**
+   * Closed image rules (R, I, S, SR) on a library-built node's recorded meaning f(arg).
+   * Never snaps a ball to 0: exact 0 is emitted only when a theorem proves the exact
+   * part is 0 on the entire operand enclosure (and 0 already lies inside the ball).
+   */
+  const applyMeanings = (node: Node, list: Ball[]): Ball[] => {
+    const ms = meaningsOf(node);
+    if (ms.length === 0 || list.length === 0 || !list.every(finiteBall)) return list;
+    let cur = list;
+    let changed = false;
+    for (const m of ms) {
+      if (m.arg !== node && axis.has(m.arg) && CUT_FNS.has(m.fn)) cutLater = true;
+      const argBalls = memo.get(m.arg);
+      if (!argBalls || argBalls.length === 0 || !argBalls.every(finiteBall)) continue;
+      const argReal = argBalls.every((a) => isExactZero(a.im));
+      const argRealAllNeg = argReal && argBalls.every((a) => a.im.v.isNeg());
+      const argImag = argBalls.every((a) => isExactZero(a.re));
+      const argImagAllNeg = argImag && argBalls.every((a) => a.re.v.isNeg());
 
-    const arith = ops.has(n) || rots.has(n);
-    if (n.type === "eml" && arith && raw.some((b) => isInf(b.re) || isInf(b.im))) {
-      const w = ops.get(n);
-      if ((w && (w.op === "add" || w.op === "sub")) || (rots.has(n) && !rotFallback.has(n))) sumOfInf.add(n);
-    }
-    if (n.type === "eml" && !arith && raw.some((b) => isInf(b.re) && !isInf(b.im) && !isExactZero(b.im) && b.im.q !== undefined)) lnOfInf.add(n);
-    if (n.type === "eml" && (arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some((b) => offAxisInf(b) && (arith || !angled(b)))) {
-      // The ln word's own gates (one on a side) hold angles of an infinity; arithmetic nodes do not.
-      const word = ops.get(n);
-      const decided = word !== undefined && !opFallback.has(n);
-      // A subtraction's template also matches the div word, so a rotation decided directly is a sum.
-      const rotated = rots.has(n) && !rotFallback.has(n);
-      const limit = decided && !rotated && DIRECT_LIMIT_OPS.has(word.op);
-      const sums = (decided && (word.op === "add" || word.op === "sub")) || rotated;
-      if (!limit && !(sums && raw.every(bothInf))) mixedInf.add(n);
-    }
-    // A domain add or sub whose magnitude is unknown is a rotation (lowering's
-    // rotSub). Its lemmas need finite operands: an infinite one comes out with
-    // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
-    // unknown-magnitude sum, and only when both operand nodes were stored.
-    // Subtraction has no add note. subOfExp also drops an operand whose root
-    // gate is E 1, so that node is never stored and the note cannot see it.
-    if (n.type === "eml") {
-      const arms: { left: Node; right: Node; adding: boolean }[] = [];
-      const noted = precisionNoteOf(n);
-      if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push({ left: noted.left, right: noted.right, adding: true });
-      const sum = sumOperandsOf(n);
-      if (sum && sum.left !== n && sum.right !== n) arms.push({ ...sum, adding: true });
-      const sub = subOperandsOf(n);
-      // naiveSub (eml(ln x, exp y)) is not a rotation: its gate walk handles
-      // exact real ±∞ operands directly (same-sign infinities fail inside gate()).
-      if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push({ ...sub, adding: false });
-      // ∞ ± a finite number is componentwise (ln(−∞) − 2πi = +∞ − πi). The rotation
-      // lemmas refuse every infinite operand, which also refused that difference.
-      const componentwise = (a: Ball, b: Ball, adding: boolean): Ball | null => {
-        const aInf = isInf(a.re) || isInf(a.im);
-        const bInf = isInf(b.re) || isInf(b.im);
-        if (aInf === bInf) return null;
-        const inf = aInf ? a : b;
-        const fin = aInf ? b : a;
-        if (!finiteBall(fin)) return null;
-        if ((isInf(inf.re) && !inf.re.exact && inf.re.r.isZero() === false) || (isInf(inf.im) && !inf.im.exact)) return null;
-        if (!inf.im.v.isFinite() && !inf.im.exact) return null;
-        if (!inf.re.v.isFinite() && !inf.re.exact && !isInf(inf.re)) return null;
-        try {
-          return adding ? addBall(a, b) : subBall(a, b);
-        } catch (err) {
-          if (err instanceof BallFail) return null;
-          throw err;
+      // Rule S: principal-branch sign selection for inverse trig / hyperbolic functions.
+      const filterBy = (pred: (b: Ball) => boolean) => {
+        const kept = cur.filter(pred);
+        if (kept.length > 0 && kept.length < cur.length) {
+          cur = kept;
+          changed = true;
         }
       };
-      for (const arm of arms) {
-        const left = memo.get(arm.left);
-        const right = memo.get(arm.right);
-        if (left?.length === 1 && right?.length === 1 && left[0] && right[0]) {
-          const hit = componentwise(left[0], right[0], arm.adding);
-          if (hit) {
-            raw = [hit];
-            continue;
-          }
+      if (m.fn === "asin") {
+        if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+        else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+        if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+        else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
+      } else if (m.fn === "asinh") {
+        if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+        else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+        if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+        else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
+      } else if (m.fn === "atan" || m.fn === "atanh") {
+        if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
+        else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
+        if (m.fn === "atanh" && argImag) {
+          if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
+          else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
         }
-        if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
-        if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
       }
-      // A sum or difference of a carried huge integer (carriedLogs below) has gates that
-      // hold only the bare power, so its gate ball can miss the operands' sum by the whole
-      // small part: (1−10^400)+exp(−1000) came out as −10^400 ± 10^(−73), the 1 outside
-      // the ball. The operands' own balls are sound, and so is their sum or difference.
-      // Only a sum with no ball that meets it is replaced, and it is then clean.
-      if (carriedLogs.size > 0) {
+
+      // Rule R (and SR when run after remainder widening): real-axis preservation (Im = 0).
+      let realOutput = false;
+      if (argReal && !argRealAllNeg) {
+        switch (m.fn) {
+          case "exp":
+          case "sin":
+          case "cos":
+          case "tan":
+          case "sinh":
+          case "cosh":
+          case "tanh":
+          case "atan":
+          case "asinh":
+            realOutput = true;
+            break;
+          case "ln":
+            realOutput = argBalls.every((a) => strictlyPos(a.re));
+            break;
+          case "sqrt":
+            realOutput = argBalls.every((a) => nonNeg(a.re));
+            break;
+          case "asin":
+          case "acos":
+            realOutput = argBalls.every((a) => absLeOne(a.re));
+            break;
+          case "atanh":
+            realOutput = argBalls.every((a) => absLtOne(a.re));
+            break;
+          case "pow": {
+            const yBalls = m.y ? memo.get(m.y) : undefined;
+            if (yBalls && yBalls.length > 0 && yBalls.every((y) => finiteBall(y) && isExactZero(y.im) && !y.im.v.isNeg()) && argBalls.every((a) => strictlyPos(a.re))) {
+              realOutput = true;
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      } else if (argImag && (m.fn === "cos" || m.fn === "cosh")) {
+        realOutput = true;
+      }
+      if (realOutput) {
+        let updated = false;
+        const next = cur.map((b) => {
+          if (isExactZero(b.im) && !b.im.v.isNeg()) return b;
+          if (!containsZero(b.im)) return b;
+          updated = true;
+          return { re: b.re, im: ZERO, ...(b.key !== undefined ? { key: b.key } : {}) };
+        });
+        if (updated) {
+          cur = next;
+          changed = true;
+        }
+      }
+
+      // Rule I: imaginary-axis preservation (Re = 0).
+      let imagOutput = false;
+      if (argImag && !argImagAllNeg) {
+        switch (m.fn) {
+          case "sin":
+          case "sinh":
+          case "tan":
+          case "tanh":
+          case "asin":
+          case "atanh":
+            imagOutput = true;
+            break;
+          case "asinh":
+            imagOutput = argBalls.every((a) => absLeOne(a.im));
+            break;
+          case "atan":
+            imagOutput = argBalls.every((a) => absLtOne(a.im));
+            break;
+          default:
+            break;
+        }
+      } else if (argReal && m.fn === "sqrt" && argBalls.every((a) => strictlyNeg(a.re))) {
+        imagOutput = true;
+      }
+      if (imagOutput) {
+        let updated = false;
+        const next = cur.map((b) => {
+          if (isExactZero(b.re) && !b.re.v.isNeg()) return b;
+          if (!containsZero(b.re)) return b;
+          updated = true;
+          return { re: ZERO, im: b.im, ...(b.key !== undefined ? { key: b.key } : {}) };
+        });
+        if (updated) {
+          cur = next;
+          changed = true;
+        }
+      }
+    }
+    return changed ? dedupBalls(cur) : cur;
+  };
+  const put = (n: Node, rawIn: Ball[]): void => {
+    let raw = rawIn;
+    const arith = ops.has(n) || rots.has(n);
+    if (n.type === "eml") {
+      if (arith && raw.some(hasAnyInf)) {
+        const w = ops.get(n);
+        if ((w && (w.op === "add" || w.op === "sub")) || (rots.has(n) && !rotFallback.has(n))) sumOfInf.add(n);
+      }
+      if (!arith && raw.some(isLnOfInfBall)) lnOfInf.add(n);
+      if ((arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some(arith ? offAxisInf : isMixedNonArith)) {
+        // The ln word's own gates (one on a side) hold angles of an infinity; arithmetic nodes do not.
+        const word = ops.get(n);
+        const decided = word !== undefined && !opFallback.has(n);
+        // A subtraction's template also matches the div word, so a rotation decided directly is a sum.
+        const rotated = rots.has(n) && !rotFallback.has(n);
+        const limit = decided && !rotated && DIRECT_LIMIT_OPS.has(word.op);
+        const sums = (decided && (word.op === "add" || word.op === "sub")) || rotated;
+        if (!limit && !(sums && raw.every(bothInf))) mixedInf.add(n);
+      }
+      // A domain add or sub whose magnitude is unknown is a rotation (lowering's
+      // rotSub). Its lemmas need finite operands: an infinite one comes out with
+      // the wrong sign (−∞i for −∞, −∞i for +∞). The add note covers only the
+      // unknown-magnitude sum, and only when both operand nodes were stored.
+      // Subtraction has no add note. subOfExp also drops an operand whose root
+      // gate is E 1, so that node is never stored and the note cannot see it.
+      const noted = precisionNoteOf(n);
+      const sum = sumOperandsOf(n);
+      const sub = subOperandsOf(n);
+      if ((noted?.kind === "add" && noted.left !== n && noted.right !== n) || (sum && sum.left !== n && sum.right !== n) || (sub && sub.left !== n && sub.right !== n)) {
+        const arms: { left: Node; right: Node; adding: boolean }[] = [];
+        if (noted?.kind === "add" && noted.left !== n && noted.right !== n) arms.push({ left: noted.left, right: noted.right, adding: true });
+        if (sum && sum.left !== n && sum.right !== n) arms.push({ ...sum, adding: true });
+        // naiveSub (eml(ln x, exp y)) is not a rotation: its gate walk handles
+        // exact real ±∞ operands directly (same-sign infinities fail inside gate()).
+        if (sub && sub.left !== n && sub.right !== n && !isNaiveSubOf(n, sub.left, sub.right)) arms.push({ ...sub, adding: false });
         for (const arm of arms) {
           const left = memo.get(arm.left);
           const right = memo.get(arm.right);
-          if (!left || !right || left.length === 0 || right.length === 0) continue;
-          if (!left.every(finiteBall) || !right.every(finiteBall) || !raw.every(finiteBall)) continue;
-          if (left.length * right.length > MAX_BRANCHES) continue;
-          const direct: Ball[] = [];
-          try {
-            for (const x of left) for (const y of right) direct.push(arm.adding ? addBall(x, y) : subBall(x, y));
-          } catch (err) {
-            if (err instanceof BallFail) continue;
-            throw err;
+          if (left?.length === 1 && right?.length === 1 && left[0] && right[0]) {
+            const hit = componentwiseAddSub(left[0], right[0], arm.adding);
+            if (hit) {
+              raw = [hit];
+              continue;
+            }
           }
-          if (!direct.every(finiteBall)) continue;
-          const meets = (g: Comp, d: Comp): boolean => new WU(g.v).sub(new WU(d.v)).abs().lte(upWide(g.r, d.r).add(ulp(g.v)).add(ulp(d.v)));
-          if (raw.every((g) => direct.every((d) => !meets(g.re, d.re) || !meets(g.im, d.im)))) {
-            raw = direct;
-            replaced.add(n);
-            break;
+          if ((left && left.some(nonFiniteBall)) || (right && right.some(nonFiniteBall))) fail("nonfinite");
+          if ((!left || !right) && raw.some(nonFiniteBall)) fail("nonfinite");
+        }
+        // A sum or difference of a carried huge integer (carriedLogs below) has gates that
+        // hold only the bare power, so its gate ball can miss the operands' sum by the whole
+        // small part: (1−10^400)+exp(−1000) came out as −10^400 ± 10^(−73), the 1 outside
+        // the ball. The operands' own balls are sound, and so is their sum or difference.
+        // Only a sum with no ball that meets it is replaced, and it is then clean.
+        if (carriedLogs.size > 0) {
+          for (const arm of arms) {
+            const left = memo.get(arm.left);
+            const right = memo.get(arm.right);
+            if (!left || !right || left.length === 0 || right.length === 0) continue;
+            if (!left.every(finiteBall) || !right.every(finiteBall) || !raw.every(finiteBall)) continue;
+            if (left.length * right.length > MAX_BRANCHES) continue;
+            const direct: Ball[] = [];
+            try {
+              for (const x of left) for (const y of right) direct.push(arm.adding ? addBall(x, y) : subBall(x, y));
+            } catch (err) {
+              if (err instanceof BallFail) continue;
+              throw err;
+            }
+            if (!direct.every(finiteBall)) continue;
+            if (raw.every((g) => direct.every((d) => !compMeets(g.re, d.re) || !compMeets(g.im, d.im)))) {
+              raw = direct;
+              replaced.add(n);
+              break;
+            }
           }
         }
       }
     }
-    const finiteComp = (c: Comp): boolean => c.v.isFinite() && c.r.isFinite();
-    const strictlyPos = (c: Comp): boolean => finiteComp(c) && c.v.gt(c.r);
-    const strictlyNeg = (c: Comp): boolean => finiteComp(c) && c.v.isNeg() && c.v.abs().gt(c.r);
-    const nonNeg = (c: Comp): boolean => isExactZero(c) || strictlyPos(c);
-    const absLeOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lte(oneU);
-    const absLtOne = (c: Comp): boolean => finiteComp(c) && up(c.v).add(c.r).lt(oneU);
-    const containsZero = (c: Comp): boolean => finiteComp(c) && c.v.abs().lte(c.r);
-    /**
-     * Closed image rules (R, I, S, SR) on a library-built node's recorded meaning f(arg).
-     * Never snaps a ball to 0: exact 0 is emitted only when a theorem proves the exact
-     * part is 0 on the entire operand enclosure (and 0 already lies inside the ball).
-     */
-    const applyMeanings = (node: Node, list: Ball[]): Ball[] => {
-      const ms = meaningsOf(node);
-      if (ms.length === 0 || list.length === 0 || !list.every(finiteBall)) return list;
-      let cur = list;
-      let changed = false;
-      for (const m of ms) {
-        if (m.arg !== node && axis.has(m.arg) && CUT_FNS.has(m.fn)) cutLater = true;
-        const argBalls = memo.get(m.arg);
-        if (!argBalls || argBalls.length === 0 || !argBalls.every(finiteBall)) continue;
-        const argReal = argBalls.every((a) => isExactZero(a.im));
-        const argRealAllNeg = argReal && argBalls.every((a) => a.im.v.isNeg());
-        const argImag = argBalls.every((a) => isExactZero(a.re));
-        const argImagAllNeg = argImag && argBalls.every((a) => a.re.v.isNeg());
-
-        // Rule S: principal-branch sign selection for inverse trig / hyperbolic functions.
-        const filterBy = (pred: (b: Ball) => boolean) => {
-          const kept = cur.filter(pred);
-          if (kept.length > 0 && kept.length < cur.length) {
-            cur = kept;
-            changed = true;
-          }
-        };
-        if (m.fn === "asin") {
-          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
-          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
-          if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
-          else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
-        } else if (m.fn === "asinh") {
-          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
-          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
-          if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
-          else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
-        } else if (m.fn === "atan" || m.fn === "atanh") {
-          if (argBalls.every((a) => strictlyPos(a.re))) filterBy((b) => !strictlyNeg(b.re));
-          else if (argBalls.every((a) => strictlyNeg(a.re))) filterBy((b) => !strictlyPos(b.re));
-          if (m.fn === "atanh" && argImag) {
-            if (argBalls.every((a) => strictlyPos(a.im))) filterBy((b) => !strictlyNeg(b.im));
-            else if (argBalls.every((a) => strictlyNeg(a.im))) filterBy((b) => !strictlyPos(b.im));
-          }
-        }
-
-        // Rule R (and SR when run after remainder widening): real-axis preservation (Im = 0).
-        let realOutput = false;
-        if (argReal && !argRealAllNeg) {
-          switch (m.fn) {
-            case "exp":
-            case "sin":
-            case "cos":
-            case "tan":
-            case "sinh":
-            case "cosh":
-            case "tanh":
-            case "atan":
-            case "asinh":
-              realOutput = true;
-              break;
-            case "ln":
-              realOutput = argBalls.every((a) => strictlyPos(a.re));
-              break;
-            case "sqrt":
-              realOutput = argBalls.every((a) => nonNeg(a.re));
-              break;
-            case "asin":
-            case "acos":
-              realOutput = argBalls.every((a) => absLeOne(a.re));
-              break;
-            case "atanh":
-              realOutput = argBalls.every((a) => absLtOne(a.re));
-              break;
-            case "pow": {
-              const yBalls = m.y ? memo.get(m.y) : undefined;
-              if (yBalls && yBalls.length > 0 && yBalls.every((y) => finiteBall(y) && isExactZero(y.im) && !y.im.v.isNeg()) && argBalls.every((a) => strictlyPos(a.re))) {
-                realOutput = true;
-              }
-              break;
-            }
-            default:
-              break;
-          }
-        } else if (argImag && (m.fn === "cos" || m.fn === "cosh")) {
-          realOutput = true;
-        }
-        if (realOutput) {
-          let updated = false;
-          const next = cur.map((b) => {
-            if (isExactZero(b.im) && !b.im.v.isNeg()) return b;
-            if (!containsZero(b.im)) return b;
-            updated = true;
-            return { re: b.re, im: ZERO, ...(b.key !== undefined ? { key: b.key } : {}) };
-          });
-          if (updated) {
-            cur = next;
-            changed = true;
-          }
-        }
-
-        // Rule I: imaginary-axis preservation (Re = 0).
-        let imagOutput = false;
-        if (argImag && !argImagAllNeg) {
-          switch (m.fn) {
-            case "sin":
-            case "sinh":
-            case "tan":
-            case "tanh":
-            case "asin":
-            case "atanh":
-              imagOutput = true;
-              break;
-            case "asinh":
-              imagOutput = argBalls.every((a) => absLeOne(a.im));
-              break;
-            case "atan":
-              imagOutput = argBalls.every((a) => absLtOne(a.im));
-              break;
-            default:
-              break;
-          }
-        } else if (argReal && m.fn === "sqrt" && argBalls.every((a) => strictlyNeg(a.re))) {
-          imagOutput = true;
-        }
-        if (imagOutput) {
-          let updated = false;
-          const next = cur.map((b) => {
-            if (isExactZero(b.re) && !b.re.v.isNeg()) return b;
-            if (!containsZero(b.re)) return b;
-            updated = true;
-            return { re: ZERO, im: b.im, ...(b.key !== undefined ? { key: b.key } : {}) };
-          });
-          if (updated) {
-            cur = next;
-            changed = true;
-          }
-        }
-      }
-      return changed ? dedupBalls(cur) : cur;
-    };
     let balls = hullSeries(n, raw);
     const rem = remainderOf(n);
     if (rem) {
       // A non-shortcut arithmetic word that inherited seriesErrorExp from exact-real operands
       // keeps its exact-0 imaginary part: the operands already absorbed their real remainders.
-      const keepRealIm =
-        !isSeriesShortcut(n) &&
-        balls.every((b) => isExactZero(b.im)) &&
-        (() => {
-          const op = ops.get(n);
-          if (!op || opFallback.has(n)) return false;
+      let keepRealIm = false;
+      if (!isSeriesShortcut(n) && balls.every((b) => isExactZero(b.im))) {
+        const op = ops.get(n);
+        if (op && !opFallback.has(n)) {
           const xs = memo.get(op.x);
           const ys = op.y ? memo.get(op.y) : undefined;
-          if (!xs || xs.length === 0 || !xs.every((c) => finiteBall(c) && isExactZero(c.im))) return false;
-          if (op.y && (!ys || ys.length === 0 || !ys.every((c) => finiteBall(c) && isExactZero(c.im)))) return false;
-          return true;
-        })();
-      const widen = (c: Comp, extra: Decimal): Comp => {
-        if (!c.v.isFinite()) return c;
-        return { v: c.v, r: c.r.add(extra), exact: false };
-      };
+          if (xs && xs.length > 0 && xs.every((c) => finiteBall(c) && isExactZero(c.im)) && (!op.y || (ys && ys.length > 0 && ys.every((c) => finiteBall(c) && isExactZero(c.im))))) {
+            keepRealIm = true;
+          }
+        }
+      }
       const candidates = balls.length;
+      const shortcutNote = seriesShortcutText(n);
+      const leadNote = shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT;
+      const baseExtra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
       balls = balls.map((b) => {
-        let extra = rem.exp !== undefined ? new DU(10).pow(rem.exp + 1) : zeroU;
+        let extra = baseExtra;
         if (rem.cube) {
           const m = up(b.re.v).add(b.re.r).add(up(b.im.v)).add(b.im.r);
           extra = extra.add(m.mul(m).mul(m));
         }
         // A real leading-term shortcut (sinh, artanh, arcsin, or tinyRealArgument of a real) or proven real op stays real:
         // the dropped tail is real, so an exact 0 imag is not widened into a bound.
-        const shortcutNote = seriesShortcutText(n);
-        const keepIm = keepRealIm || ((shortcutNote === "series shortcut: the leading term z, for a small |z|" || shortcutNote === LEAD_SHORTCUT) && isExactZero(b.im));
-        return { re: widen(b.re, extra), im: keepIm ? b.im : widen(b.im, extra), ...ownKey(`W${n.id}`, candidates) };
+        const keepIm = keepRealIm || (leadNote && isExactZero(b.im));
+        return { re: widenComp(b.re, extra), im: keepIm ? b.im : widenComp(b.im, extra), ...ownKey(`W${n.id}`, candidates) };
       });
     }
     // A leaf is its own exact value, zero signs included. A fact names an axis, not the
     // sign of a zero the gates rebuilt, so a fact-typed zero is not sure.
     const leafSure = n.type === "one" || n.type === "input" || n.type === "var";
-    const axisOf = (b0: Ball): Ball => {
+    const afterMeanings = applyMeanings(n, balls);
+    const taggedBalls: Ball[] = new Array(afterMeanings.length);
+    let f: ReturnType<typeof factsOf> | undefined;
+    for (let i = 0; i < afterMeanings.length; i += 1) {
+      const b0 = afterMeanings[i]!;
       const b = leafSure && !b0.sure ? { ...b0, sure: true } : b0;
-      if (b.kind) return b;
-      const f = factsOf(n);
-      if (f.imaginaryUnit || f.imagRational) return { ...b, kind: "imag" };
-      const realLeaf = f.real || f.integer !== undefined || !!f.rational || !!f.decimal || n.type === "one" || n.type === "input" || n.type === "var";
-      if (realLeaf && isExactZero(b.im) && !b.im.v.isNeg()) return { ...b, kind: "real" };
-      return b;
-    };
-    memo.set(n, applyMeanings(n, balls).map(axisOf));
+      if (b.kind) {
+        taggedBalls[i] = b;
+        continue;
+      }
+      if (f === undefined) f = factsOf(n);
+      if (f.imaginaryUnit || f.imagRational) {
+        taggedBalls[i] = { ...b, kind: "imag" };
+        continue;
+      }
+      const realLeaf = f.real || f.integer !== undefined || !!f.rational || !!f.decimal || leafSure;
+      taggedBalls[i] = realLeaf && isExactZero(b.im) && !b.im.v.isNeg() ? { ...b, kind: "real" } : b;
+    }
+    memo.set(n, taggedBalls);
     noteSign(n);
     if (laneOn && useWords && !underAbs.has(n)) {
       const cur = memo.get(n);
       const g0 = cur && circuitGaussian(n, laneMemo);
       if (cur && g0 && !gaussianBothZero(g0)) memo.set(n, tightenLane(n, cur, g0));
     }
-    if (process.env.BALL_TRACE) { const fmt = (c: Comp) => (c.exact && c.v.isZero() ? (c.v.isNeg() ? "-0" : "+0") : c.v.toString().slice(0, 8) + (c.exact ? "" : "~")); const o = ops.get(n); console.error("T", n.id, n.type, o ? o.op + (opFallback.has(n) ? "!fb" : "") + `(${o.x.id}${o.y ? "," + o.y.id : ""})` : "", (memo.get(n) ?? []).map((b) => `${fmt(b.re)},${fmt(b.im)}${b.kind ? ":" + b.kind : ""}${annexKept.has(b) ? "!" : ""}`).join(" | ")); }
+    if (ballTrace) { const fmt = (c: Comp) => (c.exact && c.v.isZero() ? (c.v.isNeg() ? "-0" : "+0") : c.v.toString().slice(0, 8) + (c.exact ? "" : "~")); const o = ops.get(n); console.error("T", n.id, n.type, o ? o.op + (opFallback.has(n) ? "!fb" : "") + `(${o.x.id}${o.y ? "," + o.y.id : ""})` : "", (memo.get(n) ?? []).map((b) => `${fmt(b.re)},${fmt(b.im)}${b.kind ? ":" + b.kind : ""}${annexKept.has(b) ? "!" : ""}`).join(" | ")); }
     if (traceCut) cutOf.set(n, imFromCut(n));
   };
   const signKey = (b: Ball): number => (b.re.v.isNeg() ? 1 : 0) + (b.im.v.isNeg() ? 2 : 0);
@@ -3559,11 +3700,46 @@ export function engineEnclose(
   const noteSign = (n: Node): void => {
     const stored = memo.get(n);
     if (!stored) return;
-    if (imagRecip.has(n)) return;
-    const rot = rots.has(n) && !rotFallback.has(n) ? rots.get(n) : undefined;
-    const op = ops.get(n);
+    if (imagRecip.size > 0 && imagRecip.has(n)) return;
+    const allZero = stored.every(zeroVector);
+    const unsettled = allZero && unsettledZero(stored);
+    const rot = rots.size > 0 && rots.has(n) && !rotFallback.has(n) ? rots.get(n) : undefined;
+    const op = ops.size > 0 ? ops.get(n) : undefined;
+    const needAddSubMix = !!(rot || (op && (op.op === "add" || op.op === "sub")));
+    const needKids =
+      carriedLogs.size > 0 ||
+      infGate.size > 0 ||
+      mixedInf.size > 0 ||
+      needAddSubMix ||
+      (lnOfInf.size > 0 && belowSumOfInf.size > 0) ||
+      belowLnOfInf.size > 0 ||
+      sumOfInf.size > 0 ||
+      belowSumOfInf.size > 0 ||
+      signRead.size > 0 ||
+      tainted.size > 0 ||
+      settled.size > 0 ||
+      fromSettled.size > 0 ||
+      (allZero && imagZero.size > 0) ||
+      unsettled ||
+      bad.size > 0 ||
+      read.size > 0;
+    if (!needKids) {
+      if (allZero) {
+        if (stored.some((b) => b.kind === "imag")) imagZero.add(n);
+        if (!internal.has(n)) {
+          const sign = certSign(n);
+          if (sign !== null) {
+            const same = stored.every((b) => b.re.v.isNeg() === (sign === -1) && !b.im.v.isNeg());
+            if (!same && sign === -1) bad.add(n);
+          }
+        }
+      }
+      return;
+    }
     const beside = n.type === "eml" ? besideSumOf(n) : undefined;
-    const scaled = carryZero && isTwoScaled(n) ? (sumOperandsOf(n) ?? subOperandsOf(n)) : undefined;
+    const twoScaled = isTwoScaled(n);
+    if (twoScaled && !carryZero) signedDiff = true;
+    const scaled = carryZero && twoScaled ? (sumOperandsOf(n) ?? subOperandsOf(n)) : undefined;
     const kids = rot
       ? [rot.a, rot.b]
       : op
@@ -3585,21 +3761,20 @@ export function engineEnclose(
       if (replaced.has(n)) lossy.delete(n);
       else if (carriedLogs.has(n) || reads.some((k) => k !== n && lossy.has(k))) lossy.add(n);
     }
-    if (infGate.has(n) || kids.some((k) => infGate.has(k))) infGate.add(n);
-    if (mixedInf.has(n) || kids.some((k) => mixedInf.has(k))) mixedInf.add(n);
+    if (infGate.size > 0 && (infGate.has(n) || kids.some((k) => infGate.has(k)))) infGate.add(n);
+    if (mixedInf.size > 0 && (mixedInf.has(n) || kids.some((k) => mixedInf.has(k)))) mixedInf.add(n);
     // A sum or difference whose operand holds an infinity beside a finite non-zero part: the rotation
     // and the gates keep the real direction and drop that part ((ln 0 + πi) − 1 read −∞).
-    if (rot || (op && (op.op === "add" || op.op === "sub"))) {
+    if (needAddSubMix) {
       const fallback = rot ? rotFallback.has(n) : opFallback.has(n);
       if (!fallback && kids.some((k) => memo.get(k)?.some(offAxisInf))) mixedInf.add(n);
     }
-    if (kids.some((k) => (lnOfInf.has(k) && belowSumOfInf.has(k)) || belowLnOfInf.has(k))) belowLnOfInf.add(n);
-    if (kids.some((k) => sumOfInf.has(k) || belowSumOfInf.has(k))) belowSumOfInf.add(n);
-    if (signRead.has(n) || kids.some((k) => tainted.has(k))) tainted.add(n);
-    if (kids.some((k) => settled.has(k) || fromSettled.has(k))) fromSettled.add(n);
-    const allZero = stored.every((b) => isExactZero(b.re) && isExactZero(b.im));
-    if (allZero && (stored.some((b) => b.kind === "imag") || kids.some((k) => imagZero.has(k)))) imagZero.add(n);
-    if (!internal.has(n) && unsettledZero(stored) && !kids.some((k) => bad.has(k) || read.has(k)) && imagZeroProduct(n)) {
+    if (((lnOfInf.size > 0 && belowSumOfInf.size > 0) || belowLnOfInf.size > 0) && kids.some((k) => (lnOfInf.has(k) && belowSumOfInf.has(k)) || belowLnOfInf.has(k))) belowLnOfInf.add(n);
+    if ((sumOfInf.size > 0 || belowSumOfInf.size > 0) && kids.some((k) => sumOfInf.has(k) || belowSumOfInf.has(k))) belowSumOfInf.add(n);
+    if ((signRead.size > 0 && signRead.has(n)) || (tainted.size > 0 && kids.some((k) => tainted.has(k)))) tainted.add(n);
+    if ((settled.size > 0 || fromSettled.size > 0) && kids.some((k) => settled.has(k) || fromSettled.has(k))) fromSettled.add(n);
+    if (allZero && (stored.some((b) => b.kind === "imag") || (imagZero.size > 0 && kids.some((k) => imagZero.has(k))))) imagZero.add(n);
+    if (unsettled && !internal.has(n) && !((bad.size > 0 || read.size > 0) && kids.some((k) => bad.has(k) || read.has(k))) && imagZeroProduct(n)) {
       memo.set(n, [{ ...zeroBall(ZERO, ZERO), kind: "imag", sure: true }]);
       imagZero.add(n);
       return;
@@ -3618,11 +3793,11 @@ export function engineEnclose(
     }
     // A known −0 went in and bothSigns forgot which sign came out. The source product
     // of a +0 and a negative real is not this: its factors are not themselves −0.
-    const lost = unsettledZero(stored) && kids.some((k) => (memo.get(k) ?? []).some(negZeroPart));
-    if (kids.some((k) => bad.has(k) || read.has(k)) || lost) {
+    const lost = unsettled && kids.some((k) => (memo.get(k) ?? []).some(negZeroPart));
+    if (((bad.size > 0 || read.size > 0) && kids.some((k) => bad.has(k) || read.has(k))) || lost) {
       read.add(n);
       if (!internal.has(n) && stored.every(axisBall)) axis.add(n);
-    } else if (unsettledZero(stored)) bad.add(n);
+    } else if (unsettled) bad.add(n);
   };
   /** Nodes whose imaginary part comes from the lower-cut convention (filled only under `cut`). */
   const cutOf = new Map<Node, boolean>();
@@ -3897,6 +4072,25 @@ export function engineEnclose(
     }
     return false;
   };
+  // Hoisted helpers used inside walk() — avoids per-node closure allocation.
+  const settleOp = (owner: Node, node: Node | undefined, bs: Ball[] | undefined): [Ball[] | undefined, boolean] => {
+    if (!node || !bs || internal.has(owner) || !unsettledZero(bs) || certSign(node) !== 1) return [bs, false];
+    settled.add(node);
+    return [[zeroBall(ZERO, ZERO)], true];
+  };
+  const realTimesZero = (a: Ball[] | undefined, b: Ball[] | undefined): boolean =>
+    !!a && !!b && a.length > 0 && b.length > 0 && b.every(zeroVector) &&
+    a.every((c) => c.im.v.abs().lte(c.im.r) && c.re.v.isFinite() && c.re.r.isFinite() && c.re.v.abs().gt(c.re.r));
+  const operandInfinite = (bs: Ball[] | undefined): boolean => !!bs?.some(nonFiniteBall);
+  const imagInfinite = (bs: Ball[] | undefined): boolean => !!bs?.some((b) => !b.im.v.isFinite() || !b.im.r.isFinite());
+  const signlessZero = (node: Node | undefined, bs: Ball[] | undefined): boolean =>
+    !!node &&
+    !!bs &&
+    bs.length > 0 &&
+    bs.every(zeroVector) &&
+    (bs.some(negZeroPart) || certSign(node) === -1 || imagZero.has(node));
+  const typedZero = (bs: Ball[] | undefined): boolean =>
+    !!bs && bs.some((b) => b.sure === true && (b.kind === "real" ? isExactZero(b.re) : b.kind === "imag" ? isExactZero(b.im) : false));
   let steps = 0;
   /** Walk `start` into memo. A result means the walk gave up. */
 
@@ -4023,7 +4217,9 @@ export function engineEnclose(
       // (a·10^k ± b·10^k)/10^k, and a −0 factor makes that walk log −0 and overflow.
       // The node's value is the recorded sum or difference. The operands sit outside
       // the shell, the same way a beside-sum's small term does.
-      const scaled = carryZero && isTwoScaled(n) ? (sumOperandsOf(n) ?? subOperandsOf(n)) : undefined;
+      const twoScaled = isTwoScaled(n);
+    if (twoScaled && !carryZero) signedDiff = true;
+    const scaled = carryZero && twoScaled ? (sumOperandsOf(n) ?? subOperandsOf(n)) : undefined;
       if (big !== undefined) put(n, [leaf(big.toString(), 0)]);
       else if (scaled) {
         const left = memo.get(scaled.left);
@@ -4153,13 +4349,8 @@ export function engineEnclose(
         const ysRaw = op.y ? memo.get(op.y) : undefined;
         // A proved +0 operand keeps its unsettled multi-sign zero in memo for raw EML
         // templates, and is settled to +0 only when an OP_WORDS operation consumes it.
-        const settleOp = (node: Node | undefined, bs: Ball[] | undefined): [Ball[] | undefined, boolean] => {
-          if (!node || !bs || internal.has(n) || !unsettledZero(bs) || certSign(node) !== 1) return [bs, false];
-          settled.add(node);
-          return [[zeroBall(ZERO, ZERO)], true];
-        };
-        const [xs, settledX] = settleOp(op.x, xsRaw);
-        const [ys, settledY] = settleOp(op.y, ysRaw);
+        const [xs, settledX] = settleOp(n, op.x, xsRaw);
+        const [ys, settledY] = settleOp(n, op.y, ysRaw);
         if (settledX || settledY) fromSettled.add(n);
         const operandsSigned = signedOperand(op.x) && (!op.y || signedOperand(op.y));
         const ix = xs ? posIntOf(op.x, xs) : null;
@@ -4175,24 +4366,10 @@ export function engineEnclose(
         // 0 − (−i) is a different circuit and stays C(NaN, +∞).
         let numBalls = xs;
         if (op.op === "div" && xs && xs.some((b) => b.kind !== "imag")) {
-          const rpnOf = (node: Node, budget: { n: number }): string | undefined => {
-            if (budget.n > 200) return undefined;
-            if (node.type === "one") {
-              budget.n += 1;
-              return "1";
-            }
-            if (node.type !== "eml") return undefined;
-            const a = rpnOf(node.a, budget);
-            const b = rpnOf(node.b, budget);
-            if (!a || !b) return undefined;
-            budget.n += 1;
-            return a + b + "E";
-          };
-          const w = rpnOf(op.x, { n: 0 });
           // i, −i, and −(−i). Dividing one by a real zero is ±∞i. 0−(−i) is a
           // longer circuit and stays C(NaN, ±∞).
-          const negI = `11111E1EEEE${WORD_I}1EE`;
-          if (w === WORD_I || w === negI || w === `11111E1EEEE${negI}1EE`) numBalls = xs.map((b) => (b.kind === "imag" ? b : { ...b, kind: "imag" }));
+          const sid = nodeSid(op.x);
+          if (sid !== 0 && IMAG_UNIT_SIDS.has(sid)) numBalls = xs.map((b) => (b.kind === "imag" ? b : { ...b, kind: "imag" }));
         }
         let direct = numBalls && (!op.y || ys) && !readsImagZero ? directOp(op.op, numBalls, ys, n === root, ix, iy, cleanZero, operandsSigned, hasAbs) : null;
         opInternal = false;
@@ -4208,9 +4385,6 @@ export function engineEnclose(
         // kept: the product's real 0 has either sign (−2·0 is −0 for −2 + 0i, +0 for
         // −2 − 0i). A later infinity reads it, and the gates keep one sign: a loaded
         // (x·y)^(−1) at (−2, 0) printed ∞ for −∞.
-        const realTimesZero = (a: Ball[] | undefined, b: Ball[] | undefined) =>
-          !!a && !!b && a.length > 0 && b.length > 0 && b.every(zeroVector) &&
-          a.every((c) => c.im.v.abs().lte(c.im.r) && c.re.v.isFinite() && c.re.r.isFinite() && c.re.v.abs().gt(c.re.r));
         if (op.op === "mul" && !(direct && direct.length === 1) && (realTimesZero(xs, ys) || realTimesZero(ys, xs))) zeroProducts.add(n);
         if (direct && direct.length > 0 && direct.length <= MAX_BRANCHES) {
           if (absTainted.has(op.x) || (op.y !== undefined && absTainted.has(op.y))) absTainted.add(n);
@@ -4247,8 +4421,10 @@ export function engineEnclose(
           // The signed enclosure's add and sub lemmas need finite operands. An
           // infinite operand must not reach this word's rotation gates: they
           // certify the wrong sign (ln(0) + a tiny prints +∞).
-          const operandInfinite = (bs: Ball[] | undefined) => !!bs?.some(nonFiniteBall);
-          if (carryZero && (op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) fail("nonfinite");
+          if ((op.op === "add" || op.op === "sub") && (operandInfinite(xs) || operandInfinite(ys))) {
+            if (carryZero) fail("nonfinite");
+            else signedDiff = true;
+          }
           // An arithmetic word the limits above did not decide, on an infinite operand.
           // Its gates rebuild the direction from ln and exp and can turn it: a loaded
           // −(−∞i) read −∞, and (−∞i)/(1 + i) read ∞ − ∞i. An infinite root built on
@@ -4263,7 +4439,6 @@ export function engineEnclose(
           // printed ∞ for ∞i. At the root that product is the printed value. Below
           // it, an infinite imaginary part is what the gates lose; ln(0)·(−1) in a
           // power's gates has a finite one and its exp reads back right.
-          const imagInfinite = (bs: Ball[] | undefined) => !!bs?.some((b) => !b.im.v.isFinite() || !b.im.r.isFinite());
           if (
             (op.op === "mul" || op.op === "twoMul" || op.op === "mulTwo") &&
             (n === root ? operandInfinite(xs) || operandInfinite(ys) : imagInfinite(xs) || imagInfinite(ys))
@@ -4276,12 +4451,6 @@ export function engineEnclose(
           // The gates compute with +0. That is right only for a zero that is +0: a −0,
           // a mix, or a +0 proved to be −0 is marked. A +0 not proved either way is
           // read as the circuit's own +0, as before.
-          const signlessZero = (node: Node | undefined, bs: Ball[] | undefined) =>
-            !!node &&
-            !!bs &&
-            bs.length > 0 &&
-            bs.every((b) => isExactZero(b.re) && isExactZero(b.im)) &&
-            (bs.some(negZeroPart) || certSign(node) === -1 || imagZero.has(node));
           if ((op.op === "div" || op.op === "inv" || op.op === "sqrt") && (signlessZero(op.x, xs) || signlessZero(op.y, ys))) signRead.add(n);
           // 0 times a finite value whose imaginary part is −0. The screen would
           // print that as +0. The gates rebuild the same +0, so refuse when the
@@ -4292,8 +4461,6 @@ export function engineEnclose(
           }
           // A G.5-typed zero (one candidate, sign certain) is read promoted by the gates:
           // 1/(i·0) walks as 1/(0+0i), a real ∞. Any word that walks one reads its type.
-          const typedZero = (bs: Ball[] | undefined) =>
-            !!bs && bs.some((b) => b.sure === true && (b.kind === "real" ? isExactZero(b.re) : b.kind === "imag" ? isExactZero(b.im) : false));
           if (typedZero(xs) || typedZero(ys)) signRead.add(n);
           // Not decidable directly: walk the word's own gates.
           opFallback.add(n);
@@ -4354,6 +4521,7 @@ export function engineEnclose(
     }
     return undefined;
   }
+  const signedTag = (): { signedDiff?: boolean } => (useWords && !carryZero ? { signedDiff } : {});
   try {
     if (budget.keyProbe) {
       const part = (center: string, radius: string): Comp => ({ v: new B(center), r: new DU(radius), exact: false });
@@ -4389,18 +4557,18 @@ export function engineEnclose(
       try {
         out = tightenLane(root, [laneBall(rootGaussian)], rootGaussian);
       } catch (err2) {
-        if (err2 instanceof BallFail) return { ok: false, reason: err2.message };
+        if (err2 instanceof BallFail) return { ok: false, reason: err2.message, ...signedTag() };
         throw err2;
       }
     } else if (err instanceof BallFail) {
       if (typeof process !== "undefined" && process.env?.BALL_DEBUG) console.error(err.stack);
-      return { ok: false, reason: err.message };
+      return { ok: false, reason: err.message, ...signedTag() };
     } else if (err instanceof Error && /DecimalError/.test(err.message)) {
       // decimal.js refuses a trig argument past its π table, among others.
-      return { ok: false, reason: err.message };
+      return { ok: false, reason: err.message, ...signedTag() };
     } else throw err;
   }
-  if (!out || out.length === 0) return { ok: false, reason: "empty" };
+  if (!out || out.length === 0) return { ok: false, reason: "empty", ...signedTag() };
   // A real zero at the root whose sign is proved along its whole path (certSign) is
   // already that signed zero in memo: noteSign replaced whatever the gates left.
   // Anything else keeps the old rule: a reader of a zero the word does not sign
@@ -4500,7 +4668,7 @@ export function engineEnclose(
     if (re || im) zero = { ...(re ? { re: true as const } : {}), ...(im ? { im: true as const } : {}) };
   }
   for (const b of out) delete b.g;
-  return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}), ...(zero ? { zero } : {}) };
+  return { ok: true, balls: out, ln0: sawLn0, ...(traceCut ? { cutIm: cutOf.get(root) === true } : {}), ...(zero ? { zero } : {}), ...signedTag() };
 
   /** What the walk's balls prove about a node, or null when it has none or one is not finite. */
   function nodeBound(n: Node): NodeBound | null {

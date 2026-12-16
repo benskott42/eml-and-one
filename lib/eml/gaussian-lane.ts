@@ -89,6 +89,19 @@ export function laneCombine(op: string, x: Gaussian, y?: Gaussian): Gaussian | n
   return null;
 }
 
+const pow10Cache = new Map<number, bigint>();
+function pow10(k: number): bigint {
+  if (k <= 0) return ONE;
+  if (k > 8192) return TEN ** BigInt(k);
+  let p = pow10Cache.get(k);
+  if (p === undefined) {
+    p = TEN ** BigInt(k);
+    if (pow10Cache.size > 4096) pow10Cache.clear();
+    pow10Cache.set(k, p);
+  }
+  return p;
+}
+
 /**
  * Outward P-digit enclosure of one rational part.
  * Half-even to P significant digits. A terminating decimal that fits is exact
@@ -101,19 +114,25 @@ export function roundGaussianPart(q: Rational, precision: number): { v: Decimal;
   const Wide = wideDecimal(P);
   const wide = new Wide(q.n.toString()).div(new Wide(q.d.toString()));
   const v = wide.toSignificantDigits(P, Decimal.ROUND_HALF_EVEN);
-  const [num, den] = v.toFraction();
-  const vn = BigInt(num.toFixed(0));
-  const vd = BigInt(den.toFixed(0));
-  const exact = vn * q.d === q.n * vd;
+  const vr = decRational(v);
+  const exact = vr.n * q.d === q.n * vr.d;
   if (exact) return { v, r: new Wide(0), exact: true };
   return { v, r: new powDecimal(10).pow(v.e - P + 1), exact: false };
 }
 
 function decRational(v: Decimal): Rational {
   if (!v.isFinite() || v.isZero()) return Q0;
-  const [num, den] = v.toFraction();
-  const d = BigInt(den.toFixed(0));
-  return { n: BigInt(num.toFixed(0)), d: d === ZERO ? ONE : d };
+  const d = (v as unknown as { d: number[] }).d;
+  let s = String(d[0]);
+  for (let i = 1; i < d.length; i += 1) s += String(10_000_000 + d[i]!).slice(1);
+  let end = s.length;
+  while (end > 1 && s.charCodeAt(end - 1) === 48) end -= 1;
+  const trimmed = end === s.length ? s : s.slice(0, end);
+  const k = v.e - trimmed.length + 1;
+  const mag = BigInt(trimmed);
+  const n = v.s < 0 ? -mag : mag;
+  if (k >= 0) return { n: n * pow10(k), d: ONE };
+  return { n, d: pow10(-k) };
 }
 
 function absDiff(a: Rational, b: Rational): Rational {
