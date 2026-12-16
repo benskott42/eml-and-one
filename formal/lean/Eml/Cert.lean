@@ -519,7 +519,17 @@ def rLn : Sym → Option Sym
     else if n = -1 then some (.ipi (-1))
     else some (lnRest (.int n))
   | .e => some (.int 1)
-  | .neg u => if posOk u = true then (rLn u).map (fun v => rSub v (.ipi 1)) else some (.ln (.neg u))
+  | .neg u =>
+    if posOk u = true then (rLn u).map (fun v => rSub v (.ipi 1))
+    else match u with
+      | .exp w =>
+        let minus := rSub w (.ipi 1)
+        if inStrip minus = true then some minus
+        else
+          let plus := rSub w (.ipi (-1))
+          if inStrip plus = true then some plus
+          else some (.ln (.neg (.exp w)))
+      | _ => some (.ln (.neg u))
   | .exp u => if inStrip u = true then some u else some (.ln (.exp u))
   | a => some (lnRest a)
 
@@ -552,8 +562,38 @@ theorem rLn_sound : ∀ (a : Sym) {b : Sym}, rLn a = some b → b.denote = lower
       have hneg : -(r : ℂ) = ((-r : ℝ) : ℂ) := by push_cast; ring
       rw [hneg, lowerLog_ofReal_neg (by linarith), neg_neg]
       simp
-    · simp only [rLn, hu, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-      subst h; rfl
+    · cases u with
+      | exp w =>
+        simp only [rLn, hu, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases hm : inStrip (rSub w (.ipi 1)) = true
+        · simp only [hm, ↓reduceIte, Option.some.injEq] at h
+          subst h
+          have hst := inStrip_sound hm
+          have hexp : Complex.exp (rSub w (.ipi 1)).denote = -(Sym.exp w).denote := by
+            rw [rSub_sound]
+            show Complex.exp (w.denote - ((1 : Int) : ℂ) * (Real.pi * Complex.I)) = -Complex.exp w.denote
+            rw [Complex.exp_sub, exp_ipi 1]
+            simp [div_neg]
+          show (rSub w (.ipi 1)).denote = lowerLog (-(Sym.exp w).denote)
+          rw [← hexp]
+          exact (lowerLog_exp hst.1 hst.2).symm
+        · by_cases hp : inStrip (rSub w (.ipi (-1))) = true
+          · simp only [hm, hp, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+            subst h
+            have hst := inStrip_sound hp
+            have hexp : Complex.exp (rSub w (.ipi (-1))).denote = -(Sym.exp w).denote := by
+              rw [rSub_sound]
+              show Complex.exp (w.denote - ((-1 : Int) : ℂ) * (Real.pi * Complex.I)) = -Complex.exp w.denote
+              rw [Complex.exp_sub, exp_ipi (-1)]
+              simp [div_neg]
+            show (rSub w (.ipi (-1))).denote = lowerLog (-(Sym.exp w).denote)
+            rw [← hexp]
+            exact (lowerLog_exp hst.1 hst.2).symm
+          · simp only [hm, hp, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+            subst h; rfl
+      | _ =>
+        simp only [rLn, hu, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h; rfl
   | .exp u, b, h => by
     by_cases hs : inStrip u = true
     · simp only [rLn, hs, ↓reduceIte, Option.some.injEq] at h

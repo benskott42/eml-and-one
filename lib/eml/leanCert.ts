@@ -560,6 +560,12 @@ function rLn(a: LeanSym): LeanSym | null {
       const inner = rLn(a.a);
       return inner ? rSub(inner, { kind: "ipi", k: Z1 }) : null;
     }
+    if (a.a.kind === "exp") {
+      const minus = rSub(a.a.a, { kind: "ipi", k: Z1 });
+      if (inStrip(minus)) return minus;
+      const plus = rSub(a.a.a, { kind: "ipi", k: ZM1 });
+      if (inStrip(plus)) return plus;
+    }
     return { kind: "ln", a };
   }
   if (a.kind === "exp") {
