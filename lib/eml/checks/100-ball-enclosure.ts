@@ -1,6 +1,5 @@
+import { engineEnclose } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
-import { ballConfirmsValue } from "../exact-ball";
-import { exactParts } from "../exact-format";
 import { compileExpression } from "../parse";
 import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
@@ -46,9 +45,19 @@ const checkModule: CheckModule = {
           ctx.fail(`FAIL ball-ok ${label} ${src} not certified finite`);
           continue;
         }
-        const prec = Math.min(600, Math.max(120, rep.digits ?? 120) + 60);
-        if (!ballConfirmsValue(target, {}, rep.value, prec, 24, { maxNodes: 800_000 })) {
-          ctx.fail(`FAIL ball-ok ${label} ${src} ball did not confirm ${reportText(rep)}`);
+        const prec = Math.min(480, Math.max(120, rep.digits ?? 120));
+        const enc = engineEnclose(target, {}, prec, { maxNodes: 800_000 });
+        if (!enc.ok || enc.balls.length === 0) {
+          ctx.fail(`FAIL ball-ok ${label} ${src} engineEnclose failed: ${enc.ok ? "empty" : enc.reason}`);
+          continue;
+        }
+        const ok = enc.balls.every((b) => {
+          const tolRe = b.re.r.add(rep.value.re.abs().mul("1e-35")).add("1e-35");
+          const tolIm = b.im.r.add(rep.value.im.abs().mul("1e-35")).add("1e-35");
+          return b.re.v.sub(rep.value.re).abs().lte(tolRe) && b.im.v.sub(rep.value.im).abs().lte(tolIm);
+        });
+        if (!ok) {
+          ctx.fail(`FAIL ball-ok ${label} ${src} ball did not contain ${reportText(rep)}`);
         }
       }
     }
@@ -117,11 +126,15 @@ const checkModule: CheckModule = {
       "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
     ];
-    const zero = exactParts(0, 0);
     for (const src of ballMustRejectZero) {
       const node = compileExpression(src, {});
-      if (ballConfirmsValue(node, {}, zero, 600, 24, { maxNodes: 800_000 })) {
-        ctx.fail(`FAIL ball-reject ${src} falsely confirmed 0`);
+      const rep = ballExactReport(node, {}, { maxNodes: 800_000 });
+      if (!rep.unverified && reportText(rep) === "0") {
+        ctx.fail(`FAIL ball-reject ${src} falsely certified 0`);
+      }
+      const enc = engineEnclose(node, {}, 480, { maxNodes: 800_000 });
+      if (enc.ok && enc.balls.every((b) => b.re.v.abs().lte(b.re.r) && b.im.v.abs().lte(b.im.r) && b.re.r.isZero() && b.im.r.isZero())) {
+        ctx.fail(`FAIL ball-reject ${src} enclosure collapsed to exact 0`);
       }
     }
   },

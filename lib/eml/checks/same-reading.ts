@@ -44,11 +44,11 @@ const checkModule: CheckModule = {
     const calls = script.split("\n").filter((line) => line.includes("measure.ts"));
     if (calls.length !== 3) ctx.fail(`FAIL run-all.sh: want 3 measure.ts lines, got ${calls.length}`);
     for (const line of calls) {
-      if (!line.includes("--ball as-is")) ctx.fail(`FAIL run-all.sh: measure.ts line does not pass --ball as-is: ${line.trim()}`);
+      if (!line.includes("--ball engine")) ctx.fail(`FAIL run-all.sh: measure.ts line does not pass --ball engine: ${line.trim()}`);
     }
-    if (script.includes("--ball engine")) ctx.fail("FAIL run-all.sh: --ball engine has no candidate balls for compare.py");
+    if (script.includes("--ball as-is")) ctx.fail("FAIL run-all.sh: --ball as-is is retired");
     const measureSrc = readFileSync(path.join(repoRoot, "tools/ball-measure/measure.ts"), "utf8");
-    if (!measureSrc.includes("[--ball as-is|pure|engine]")) ctx.fail("FAIL measure.ts usage does not list as-is, pure, and engine");
+    if (!measureSrc.includes("[--ball engine]")) ctx.fail("FAIL measure.ts usage does not list [--ball engine]");
     const cli = existsSync(tsxCli)
       ? tsxCli
       : path.join(path.dirname(createRequire(import.meta.url).resolve("tsx/package.json")), "dist", "cli.mjs");
@@ -58,8 +58,8 @@ const checkModule: CheckModule = {
         [cli, path.join(repoRoot, "tools/ball-measure/measure.ts"), "--corpus", "open", "--limit", "1", "--no-today", "--ball", ball],
         { cwd: repoRoot, encoding: "utf8" },
       );
-    const accepted = measure("as-is");
-    if (accepted.status !== 0) ctx.fail(`FAIL measure.ts --ball as-is exited ${accepted.status}: ${accepted.stderr}`);
+    const accepted = measure("engine");
+    if (accepted.status !== 0) ctx.fail(`FAIL measure.ts --ball engine exited ${accepted.status}: ${accepted.stderr}`);
     const rejected = measure("nope");
     if (rejected.status === 0 || !rejected.stderr.includes("unknown --ball nope")) {
       ctx.fail(`FAIL measure.ts did not reject --ball nope (exit ${rejected.status}): ${rejected.stderr}`);
