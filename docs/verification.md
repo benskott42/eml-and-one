@@ -118,7 +118,7 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   `sin`, and `tan`, `sinh`, `cosh`, and `tanh` of a real, are real (away from poles), including
   as the EML words `extEmlCos`, `extEmlSin`, `extEmlTan`, `extEmlSinh`, `extEmlCosh`, and
   `extEmlTanh`, and that `log` and `lowerLog` of a unit-modulus number have real part `0`.
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,931 declarations** across `Eml.*`
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,946 declarations** across `Eml.*`
   modules)
   for `sorry` and custom axioms: only Lean's standard three are used.
 
