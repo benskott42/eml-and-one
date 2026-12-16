@@ -30,7 +30,7 @@ function target(file: string, specifier: string): string | null {
   return path.relative(repoRoot, full).replace(/\\/g, "/").replace(/\.[cm]?[jt]sx?$/, "");
 }
 
-function scan(file: string, text: string): { importsExact: boolean; passesPoint: boolean } {
+function scan(file: string, text: string): { importsExact: boolean; importsExactBall: boolean; passesPoint: boolean } {
   const info = ts.preProcessFile(text, true, true);
   const targets = info.importedFiles.map((ref) => target(file, ref.fileName));
   let literal = false;
@@ -41,7 +41,11 @@ function scan(file: string, text: string): { importsExact: boolean; passesPoint:
     };
     visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false));
   }
-  return { importsExact: targets.includes("lib/eml/exact"), passesPoint: literal };
+  return {
+    importsExact: targets.includes("lib/eml/exact"),
+    importsExactBall: targets.includes("lib/eml/exact-ball"),
+    passesPoint: literal,
+  };
 }
 
 const checkModule: CheckModule = {
@@ -51,10 +55,14 @@ const checkModule: CheckModule = {
     if (existsSync(path.join(repoRoot, "lib/eml/exact.ts"))) {
       ctx.fail("FAIL check 216 lib/eml/exact.ts still exists; the legacy point engine is retired");
     }
+    if (existsSync(path.join(repoRoot, "lib/eml/exact-ball.ts"))) {
+      ctx.fail("FAIL check 216 lib/eml/exact-ball.ts still exists; the legacy exact-ball helper is retired");
+    }
     for (const file of sourceFiles(repoRoot)) {
       const name = path.relative(repoRoot, file).replace(/\\/g, "/");
       const found = scan(file, readFileSync(file, "utf8"));
       if (found.importsExact) ctx.fail(`FAIL check 216 ${name} imports lib/eml/exact.ts; use the ball engine and lib/eml/report.ts`);
+      if (found.importsExactBall) ctx.fail(`FAIL check 216 ${name} imports lib/eml/exact-ball.ts; use lib/eml/ball-engine.ts`);
       if (found.passesPoint) ctx.fail(`FAIL check 216 ${name} passes the "point" engine; use the ball engine`);
     }
   },

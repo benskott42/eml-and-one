@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { binaryToRpn, maxBinaryProgram, minBinaryProgram, nextBinaryProgram } from "./binary";
-import { ballEnclose, type BallCompOut, type BallOut } from "./exact-ball";
+import { engineEnclose, type BallCompOut, type BallOut } from "./ball-engine";
 import { nodeFromRpn } from "./node";
 import { catalan } from "./programIndex";
 
@@ -137,7 +137,7 @@ export function generateMinimalityCertificate(
       const rpn = binaryToRpn(bits);
       const hex = `0x${cur.toString(16)}`;
       const node = nodeFromRpn(rpn.split(""));
-      const enc = ballEnclose(node, {}, precision, { maxNodes: 50_000 });
+      const enc = engineEnclose(node, {}, precision, { maxNodes: 50_000 });
       let verdict: ProgramVerdict;
       let detail: string;
       if (!enc.ok) {
