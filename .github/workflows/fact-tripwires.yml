@@ -3,10 +3,10 @@ name: Fact tripwires
 # The heavy stage-0 tripwires. Not a step of near-cut.yml or ci.yml.
 # The named strip is a few minutes. The obligations pass is the long one.
 # timeout-minutes 90 is the budget for both on a slow runner.
-# Nightly is after the fuzz and near-cut schedules so the three heavy jobs do not start together.
+# Since v1.4.1 (maintenance mode) this runs on pull requests that touch the engine and by hand, not nightly.
 # plant=none is the real run. plant=unlisted sets EML_STRIP_MUTANT=value.
 # plant=stale-report adds a line after the report is regenerated, so the diff fails.
-# fact-tripwires-self-test proves those plants on pull requests and the nightly run.
+# fact-tripwires-self-test proves those plants on pull requests.
 # Its strip plants are the first row only: fuzz-0, through the real filed-list check.
 # Its stale report edits the committed report and does not regenerate it.
 
@@ -18,8 +18,6 @@ on:
       - ".github/workflows/fact-tripwires.yml"
       - "package.json"
       - "package-lock.json"
-  schedule:
-    - cron: "23 5 * * *"
   workflow_dispatch:
     inputs:
       plant:

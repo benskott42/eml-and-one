@@ -28,7 +28,7 @@ the cases each mode still gets wrong or refuses.
    worker wire. A change to any of them fails CI until it is reviewed.
 4. **Fuzzers** ([tools/fuzz](../tools/fuzz/README.md)). Random expression trees, huge and tiny
    scales, points next to cuts and poles: every certified value is compared with 2,500-digit
-   mpmath, nightly on fresh seeds. A parse fuzzer sends malformed and extreme input at the parser.
+   mpmath, weekly on fresh seeds. A parse fuzzer sends malformed and extreme input at the parser.
 5. **Lean 4 proofs** ([formal/lean](../formal/lean/README.md)), below.
 
 ## The ball engine
@@ -39,7 +39,7 @@ digit only when that interval proves it. A part whose interval contains 0, and w
 exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The point
 engine is a test oracle only; there is no user opt-out.
 
-The check suite, the golden corpus, and the nightly fuzz run the ball engine by default:
+The check suite, the golden corpus, and the weekly fuzz run the ball engine by default:
 
 - **The check suite** pins ball rows, including the fuzz fixes in checks 201 (wire sum notes and
   `tan(inf/i)` / `tan(-inf*i)` → `−i` on both engines), 202 (inverse-trig keys), 203 (the branch
@@ -53,7 +53,7 @@ The check suite, the golden corpus, and the nightly fuzz run the ball engine by 
 - **Golden output**, in-process (`npm run eml:golden`) and through the worker wire
   (`npm run eml:golden -- --wire`). CI runs each as four shards. A change to the stored text
   fails until it is reviewed.
-- **The nightly fuzz** (`.github/workflows/fuzz.yml`). One fixed seed (`1`) and three fresh seeds.
+- **The weekly fuzz** (`.github/workflows/fuzz.yml`). One fixed seed (`1`) and three fresh seeds.
   `fuzz.ts` fails if the in-process result and the worker-wire result disagree, or if an
   expression reads differently after others have been compiled. `tools/fuzz/oracle.py`
   then checks every certified finite value against 2,500-digit mpmath, each part on its own, so a
