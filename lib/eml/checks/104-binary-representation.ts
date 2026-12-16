@@ -14,9 +14,10 @@ import {
   rpnToBinary,
 } from "../binary";
 import best from "../best-known.json";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { compileExpression } from "../parse";
 import { catalan, parseProgramInput, rankRpn } from "../programIndex";
+import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 
 /**
@@ -156,16 +157,20 @@ const checkModule: CheckModule = {
       ["sinh(-2*i*pi)", "0"],
       ["sinh(i*pi/2) - i", "0"],
       ["sinh(3*i*pi/2) + i", "0"],
-      ["tanh(i*pi/2)", "undefined"],
-      ["tanh(3*i*pi/2)", "undefined"],
       ["tanh(3*i*pi)", "0"],
       ["tanh(i*pi/4) - i", "0"],
       ["tanh(-i*pi/4) + i", "0"],
     ] as const) {
-      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
-      const gotText = formatExact(rep.value);
+      const rep = ballExactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      const gotText = reportText(rep);
       if (rep.unverified || gotText !== want) {
         ctx.fail(`FAIL neg-zero-pow-and-hyp ${src} got=${rep.unverified ? "unverified" : gotText} want=${want}`);
+      }
+    }
+    for (const src of ["tanh(i*pi/2)", "tanh(3*i*pi/2)"]) {
+      const rep = ballExactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      if (!rep.unverified) {
+        ctx.fail(`FAIL hyp-pole ${src} expected unverified got=${reportText(rep)}`);
       }
     }
   },

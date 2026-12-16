@@ -29,7 +29,7 @@ const checkModule: CheckModule = {
         external: ["react", "react-dom", "next"],
       });
       const inputs = Object.keys(result.metafile.inputs).map((name) => name.replace(/\\/g, "/"));
-      const leaked = inputs.filter((name) => name.endsWith("lib/eml/exact.ts") || name.includes("decimal.js"));
+      const leaked = inputs.filter((name) => name.endsWith("lib/eml/exact.ts") || name.endsWith("lib/eml/exact-format.ts") || name.includes("decimal.js"));
       if (leaked.length) ctx.fail(`FAIL lazy exact: ${entry} bundles ${leaked.join(", ")}`);
     }
   },

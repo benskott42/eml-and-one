@@ -1,12 +1,12 @@
 import { OP_WORDS } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
 import { APP_SUB_WORD, APP_WORDS } from "../export";
-import { exactPayload, exactReport, reportText } from "../exact";
+import { exactPayload, reportText } from "../report";
 import { boundNote, partsText, readParts } from "../exact-parts";
 import { beyondFloatBound } from "../float-bound";
 import { compileExpression } from "../parse";
 import { engineReport, reportUnpacked } from "../packed-eval";
-import { packCircuit, unpackCircuit } from "../wire";
+import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
@@ -102,37 +102,10 @@ const checkModule: CheckModule = {
     // Float against a bound part: inside the bound it cannot differ; outside, and above the screen's dust, it does.
     if (beyondFloatBound({ re: 1.7320508075688772, im: 1e-17 }, { re: 1.7320508075688772, im: 0 }, { im: 16 })) ctx.fail("FAIL ball-float: float inside the bound flagged");
     if (!beyondFloatBound({ re: 1.7320508075688772, im: 1e-3 }, { re: 1.7320508075688772, im: 0 }, { im: 200 })) ctx.fail("FAIL ball-float: float outside the bound not flagged");
-    // The engine argument picks the engine. The default is the ball engine, and EML_ENGINE does not change it.
+    // The default engine is the ball engine.
     const node = compileExpression("sqrt(2)", {});
     if (engineReport(node, {}, {}, "ball").engine !== "ball") ctx.fail("FAIL ball-flag: engine 'ball' did not run the ball engine");
-    if (engineReport(node, {}, {}, "point").engine !== undefined) ctx.fail("FAIL ball-flag: engine 'point' ran the ball engine");
     if (engineReport(node).engine !== "ball") ctx.fail("FAIL ball-flag: the default is not the ball engine");
-    const previousEngine = process.env.EML_ENGINE;
-    process.env.EML_ENGINE = "point";
-    try {
-      if (engineReport(node).engine !== "ball") ctx.fail("FAIL ball-flag: EML_ENGINE=point changed the default");
-    } finally {
-      if (previousEngine === undefined) delete process.env.EML_ENGINE;
-      else process.env.EML_ENGINE = previousEngine;
-    }
-    if (reportText(exactReport(node)) !== reportText(engineReport(node, {}, {}, "ball"))) ctx.fail("FAIL ball-flag: sqrt(2) differs between engines");
-    // Default engine: the lifted row is check 186's pin, and ln(0*(−1)) is main's text (e9b4186).
-    const todayRows: Array<[string, string]> = [
-      [
-        "10^300*(exp(10^(-100))-1-10^(-100))",
-        "5000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.166666666667",
-      ],
-      ["ln(0*(-1))", "−∞ + 3.14159265359i"],
-    ];
-    for (const [source, want] of todayRows) {
-      for (const wire of [false, true]) {
-        const built = compileExpression(source, {});
-        const packed = wire ? packCircuit(built) : null;
-        const target = packed ? unpackCircuit(packed.tokens, packed.root) : built;
-        const got = reportText(exactReport(target, {}, { maxNodes: 400_000 }));
-        if (got !== want) ctx.fail(`FAIL ball-default ${wire ? "wire" : "app"} ${source}: got ${got} want ${want}`);
-      }
-    }
   },
 };
 

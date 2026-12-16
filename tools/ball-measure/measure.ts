@@ -1,10 +1,7 @@
 /**
- * Ball-only measurement. For each expression, run
- *   (a) today's engine: exactReport(compileExpression(src, {}))
- *   (b) a ball-only decision: ballEnclose at 120, 240, 480 digits, stopping as
- *       soon as the balls decide the value (the same decision exact.ts uses as a
- *       tie-breaker, `provedByBalls`, copied below because it is not exported),
- *       refusing otherwise.
+ * Ball-only measurement. For each expression, run a ball-only decision:
+ * ballEnclose at 120, 240, 480 digits (or the flagged ball engine), stopping as
+ * soon as the balls decide the value, refusing otherwise.
  * No heuristic is added on the ball side: no snap, no dust scrub, no re-read.
  *
  * Usage:
@@ -18,7 +15,8 @@ import path from "node:path";
 import Decimal from "decimal.js";
 import { ballEnclose as ballEncloseAsIs, type BallCompOut, type BallOut } from "../../lib/eml/exact-ball";
 import { pureBallEnclose } from "./pure";
-import { exactReport, formatExact, reportText } from "../../lib/eml/exact";
+import { formatExact } from "../../lib/eml/exact-format";
+import { reportText } from "../../lib/eml/report";
 import { ballExactReport } from "../../lib/eml/ball-report";
 import { compileExpression } from "../../lib/eml/parse";
 import { fuzzCases, goldenCases, openCases, type Case } from "./corpus";
@@ -31,14 +29,11 @@ const MAX_NODES = 80_000;
 const DEADLINE_MS = 15_000;
 
 function flags(argv: string[]) {
-  const out = { corpus: "golden", seeds: [1, 2, 3, 4], count: 750, json: "", limit: 0, shard: [0, 1], ball: "as-is", today: true };
+  const out = { corpus: "golden", seeds: [1, 2, 3, 4], count: 750, json: "", limit: 0, shard: [0, 1], ball: "as-is" };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     const v = argv[i + 1];
-    if (a === "--no-today") {
-      out.today = false;
-      continue;
-    }
+    if (a === "--no-today") continue;
     if (!v) continue;
     if (a === "--corpus") out.corpus = v;
     else if (a === "--seeds") out.seeds = v.split(",").map(Number);
@@ -183,32 +178,6 @@ function runEngine(src: string) {
   }
 }
 
-function runToday(src: string) {
-  let node;
-  try {
-    node = compileExpression(src, {});
-  } catch (err) {
-    return { status: "error" as const, reason: String(err instanceof Error ? err.message : err).slice(0, 120), ms: 0 };
-  }
-  const tc = performance.now();
-  try {
-    const rep = exactReport(node, {}, { maxNodes: MAX_NODES, deadline: tc + DEADLINE_MS });
-    const ms = performance.now() - tc;
-    if (rep.unverified) return { status: "unverified" as const, ms };
-    const text = formatExact(rep.value).replace(/​/g, "");
-    return {
-      status: rep.singular !== null ? ("singular" as const) : ("certified" as const),
-      singular: rep.singular,
-      text,
-      re: s(rep.value.re, 40),
-      im: s(rep.value.im, 40),
-      ms,
-    };
-  } catch (err) {
-    return { status: "error" as const, reason: String(err instanceof Error ? err.name + ":" + err.message : err).slice(0, 120), ms: performance.now() - tc };
-  }
-}
-
 const f = flags(process.argv.slice(2));
 if (f.ball !== "as-is" && f.ball !== "pure" && f.ball !== "engine") {
   console.error(`measure.ts: unknown --ball ${f.ball} (as-is, pure, or engine)`);
@@ -224,7 +193,7 @@ cases = cases.filter((_, k) => k % shardN === shardK);
 const rows: any[] = [];
 const t0 = performance.now();
 for (const [k, c] of cases.entries()) {
-  const today = f.today ? runToday(c.source) : { status: "skipped" as const, ms: 0 };
+  const today = { status: "skipped" as const, ms: 0 };
   const ball = f.ball === "engine" ? runEngine(c.source) : runBall(c.source);
   rows.push({ ...c, today, ball });
   if ((k + 1) % 100 === 0) console.error(`${f.corpus} ${k + 1}/${cases.length} ${Math.round((performance.now() - t0) / 1000)}s`);

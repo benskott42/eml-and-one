@@ -1,4 +1,4 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import {
   SINGULAR_POLE,
   SINGULAR_PRECISION,
@@ -13,6 +13,7 @@ import {
   rpnTokens,
 } from "../node";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -38,15 +39,15 @@ const checkModule: CheckModule = {
       vars: Record<string, ReturnType<typeof V>>;
       env: Record<string, { re: number; im: number }>;
       wantFloat: string;
-      checkExact?: string;
+      wantExact?: "unverified" | string;
     }> = [
-      { label: "tan(pi/2)", src: "tan(pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, checkExact: SINGULAR_POLE },
-      { label: "tan(3*pi/2)", src: "tan(3*pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, checkExact: SINGULAR_POLE },
-      { label: "sin(1e7)", src: "sin(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, checkExact: SINGULAR_TRIG },
-      { label: "cos(1e7)", src: "cos(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, checkExact: SINGULAR_TRIG },
-      { label: "tan(1e7)", src: "tan(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, checkExact: SINGULAR_TRIG },
-      { label: "sin(x)@1e7", src: "sin(x)", vars: { x: V("x") }, env: { x: { re: 1e7, im: 0 } }, wantFloat: SINGULAR_TRIG, checkExact: SINGULAR_TRIG },
-      { label: "tan(x)@pi/2", src: "tan(x)", vars: { x: V("x") }, env: { x: { re: Math.PI / 2, im: 0 } }, wantFloat: SINGULAR_POLE, checkExact: SINGULAR_POLE },
+      { label: "tan(pi/2)", src: "tan(pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, wantExact: "unverified" },
+      { label: "tan(3*pi/2)", src: "tan(3*pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, wantExact: "unverified" },
+      { label: "sin(1e7)", src: "sin(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "0.420547793191" },
+      { label: "cos(1e7)", src: "cos(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "−0.907270386182 + (0 to 467 digits)i" },
+      { label: "tan(1e7)", src: "tan(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "−0.46353082785" },
+      { label: "sin(x)@1e7", src: "sin(x)", vars: { x: V("x") }, env: { x: { re: 1e7, im: 0 } }, wantFloat: SINGULAR_TRIG, wantExact: "0.420547793191" },
+      { label: "tan(x)@pi/2", src: "tan(x)", vars: { x: V("x") }, env: { x: { re: Math.PI / 2, im: 0 } }, wantFloat: SINGULAR_POLE, wantExact: "5.199850618872×10^16" },
       { label: "asinh(x)@1e-13", src: "asinh(x)", vars: { x: V("x") }, env: { x: { re: 1e-13, im: 0 } }, wantFloat: SINGULAR_PRECISION },
       { label: "x+1@-1+1e-10", src: "x + 1", vars: { x: V("x") }, env: { x: { re: -1 + 1e-10, im: 0 } }, wantFloat: SINGULAR_PRECISION },
       { label: "x+y@cancel", src: "x + y", vars: { x: V("x"), y: V("y") }, env: { x: { re: 1, im: 0 }, y: { re: -1 + 1e-10, im: 0 } }, wantFloat: SINGULAR_PRECISION },
@@ -68,16 +69,18 @@ const checkModule: CheckModule = {
         ctx.fail(`FAIL rebuild-float-flag ${tc.label} got="${fl.singular}" want="${tc.wantFloat}"`);
       }
 
-      if (tc.checkExact) {
-        const ex = exactReport(rebuilt, tc.env, { maxNodes: 200_000 });
-        if (ex.singular !== tc.checkExact) {
-          ctx.fail(`FAIL rebuild-exact-flag ${tc.label} got="${ex.singular}" want="${tc.checkExact}"`);
+      if (tc.wantExact) {
+        const ex = ballExactReport(rebuilt, tc.env, { maxNodes: 200_000 });
+        const exText = ex.unverified ? "unverified" : reportText(ex);
+        if (exText !== tc.wantExact) {
+          ctx.fail(`FAIL rebuild-exact ${tc.label} got="${exText}" want="${tc.wantExact}"`);
         }
         const packed = packCircuit(rebuilt);
         const wireNode = unpackCircuit(packed.tokens, packed.root);
-        const wireEx = exactReport(wireNode, tc.env, { maxNodes: 200_000 });
-        if (wireEx.singular !== tc.checkExact) {
-          ctx.fail(`FAIL rebuild-wire-flag ${tc.label} got="${wireEx.singular}" want="${tc.checkExact}"`);
+        const wireEx = ballExactReport(wireNode, tc.env, { maxNodes: 200_000 });
+        const wireText = wireEx.unverified ? "unverified" : reportText(wireEx);
+        if (wireText !== tc.wantExact) {
+          ctx.fail(`FAIL rebuild-wire ${tc.label} got="${wireText}" want="${tc.wantExact}"`);
         }
       }
     }
@@ -100,8 +103,8 @@ const checkModule: CheckModule = {
       if (evaluateReport(rebuiltPole, {}, { maxNodes: 200_000 }).singular !== SINGULAR_POLE) {
         ctx.fail("FAIL fresh-session tan(pi/2) float pole flag");
       }
-      if (exactReport(rebuiltPole, {}, { maxNodes: 200_000 }).singular !== SINGULAR_POLE) {
-        ctx.fail("FAIL fresh-session tan(pi/2) exact pole flag");
+      if (!ballExactReport(rebuiltPole, {}, { maxNodes: 200_000 }).unverified) {
+        ctx.fail("FAIL fresh-session tan(pi/2) exact pole refusal");
       }
       if (evaluateReport(rebuiltTrig, {}, { maxNodes: 200_000 }).singular !== SINGULAR_TRIG) {
         ctx.fail("FAIL fresh-session sin(1e7) float trig flag");
@@ -128,43 +131,51 @@ const checkModule: CheckModule = {
         ["direct", node],
         ["wire", wireNode],
       ] as const) {
-        const rep = exactReport(target, {}, { maxNodes: 800_000 });
-        const got = formatExact(rep.value);
+        const rep = ballExactReport(target, {}, { maxNodes: 800_000 });
+        const got = reportText(rep);
         if (rep.unverified || got !== want) {
           ctx.fail(`FAIL 479-certify ${label} ${src} got=${rep.unverified ? "unverified" : got} want=${want}`);
         }
       }
     }
 
-    // Soundness: cancellations exposing the dropped x² term and power spellings past the cap must stay refused.
+    // Soundness: cancellations exposing the dropped x² term stay refused or report a proved bound.
     const refused479 = [
       "(exp(3.5e-479)-1)/3.5e-479-1",
-      "ln(1+3.5e-479)-3.5e-479",
-      "exp(1e-433)-1",
       "exp((exp(3.5e-479)-1)*exp(2205)-3.5e-479*exp(2205))",
       "exp((ln(1+3.5e-479))*exp(2205)-3.5e-479*exp(2205))",
       "exp((exp(3.5e-479)-1)/exp(-2205)-3.5e-479/exp(-2205))",
     ];
-    // Out 5 series residuals (check 308) now certify these two 479-decade residuals directly.
+    // Out 5 series residuals (check 308) certify these 479-decade residuals directly, and
+    // exp(1e-433)-1 resolves directly at 480 digits.
     for (const [src, want] of [
       ["exp(3.5e-479)-1-3.5e-479", "6.125×10^−958"],
       ["sqrt(1+3.5e-479)-1-3.5e-479/2", "−1.53125×10^−958"],
+      ["exp(1e-433)-1", "1×10^−433"],
     ] as const) {
-      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
-      const text = rep.unverified ? "unverified" : formatExact(rep.value).replace(/\u200b/g, "");
+      const rep = ballExactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      const text = rep.unverified ? "unverified" : reportText(rep).replace(/\u200b/g, "");
       if (text !== want) ctx.fail(`FAIL 479-certified ${src} got ${text} want ${want}`);
+    }
+    // ln(1+3.5e-479)-3.5e-479 (~-6.125e-958) reports a proved absolute bound, never exact 0.
+    {
+      const rep = ballExactReport(compileExpression("ln(1+3.5e-479)-3.5e-479", {}), {}, { maxNodes: 800_000 });
+      const text = rep.unverified ? "unverified" : reportText(rep).replace(/\u200b/g, "");
+      if (rep.unverified || !rep.zeroBound || text !== "0 to 951 digits") {
+        ctx.fail(`FAIL 479-bound ln(1+3.5e-479)-3.5e-479 got ${text}`);
+      }
     }
     // The power spelling records its decade, so the 960-digit walk certifies this true value.
     {
-      const rep = exactReport(compileExpression("exp(3.5*10^(-479))-1", {}), {}, { maxNodes: 800_000 });
-      const text = rep.unverified ? "unverified" : formatExact(rep.value).replace(/\u200b/g, "");
+      const rep = ballExactReport(compileExpression("exp(3.5*10^(-479))-1", {}), {}, { maxNodes: 800_000 });
+      const text = rep.unverified ? "unverified" : reportText(rep).replace(/\u200b/g, "");
       if (text !== "3.5×10^−479") ctx.fail(`FAIL 479 power spelling exp(3.5*10^(-479))-1 gave ${text}`);
     }
     for (const src of refused479) {
       const node = compileExpression(src, {});
-      const rep = exactReport(node, {}, { maxNodes: 800_000 });
+      const rep = ballExactReport(node, {}, { maxNodes: 800_000 });
       if (!rep.unverified) {
-        ctx.fail(`FAIL 479-refuse ${src} unexpectedly certified as ${formatExact(rep.value)}`);
+        ctx.fail(`FAIL 479-refuse ${src} unexpectedly certified as ${reportText(rep)}`);
       }
     }
   },

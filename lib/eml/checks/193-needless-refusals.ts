@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import Decimal from "decimal.js";
 import { E, ONE, V, isolateCircuit, nodeFromRpn, type Node } from "../node";
 import * as lib from "../library";
-import { exactParts, exactReport, type ExactReport } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactParts } from "../exact-format";
+import type { ExactReport } from "../report";
 import { packCircuit } from "../wire";
 import { reportUnpacked } from "../packed-eval";
 import type { CheckModule } from "./_types";
@@ -60,9 +62,9 @@ function t3(): Node {
 }
 
 function evaluate(node: Node, env: Record<string, ReturnType<typeof exactParts>>, wire: boolean): ExactReport {
-  if (!wire) return isolateCircuit(() => exactReport(node, env));
+  if (!wire) return isolateCircuit(() => ballExactReport(node, env));
   const packed = packCircuit(node);
-  return isolateCircuit(() => reportUnpacked(packed.tokens, packed.root, 80_000, env, undefined, "point").report);
+  return isolateCircuit(() => reportUnpacked(packed.tokens, packed.root, 80_000, env).report);
 }
 
 function matches(report: ExactReport, truth: Ref): boolean {

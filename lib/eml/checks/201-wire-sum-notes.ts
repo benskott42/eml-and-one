@@ -1,5 +1,4 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport } from "../exact";
 import { builtSubOf, builtSumOf } from "../facts";
 import { precisionNoteOf, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
@@ -81,17 +80,6 @@ const checkModule: CheckModule = {
       const wire = shown(reportUnpacked(packed.tokens, packed.root, 80_000, {}, undefined, "ball").report);
       if (app !== want) ctx.fail("FAIL check 201 app-ball", source, "got", app ?? "refused", "want", want ?? "refused");
       if (wire !== want) ctx.fail("FAIL check 201 wire-ball", source, "got", wire ?? "refused", "want", want ?? "refused");
-    }
-    // Both ball and point engines certify tan(±∞i) = ±i (including inf/i and -inf*i).
-    for (const [source, want] of [
-      ["tan(inf/i)", "−i"],
-      ["tan(-inf*i)", "−i"],
-      ["tan(inf*i)", "i"],
-      ["tan(-inf/i)", "i"],
-    ] as const) {
-      const node = compileExpression(source, {});
-      const pt = shown(exactReport(node, {}, { maxNodes: 80_000 }));
-      if (pt !== want) ctx.fail("FAIL check 201 app-point", source, "got", pt ?? "refused", "want", want);
     }
     // The notes themselves survive the round trip.
     const node = compileExpression("inf+inf", {});

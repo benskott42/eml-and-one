@@ -1,6 +1,7 @@
 import { packCircuit, unpackCircuit } from "../wire";
 import { agreementNote, compileExpression } from "../parse";
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 import { evaluate, evaluateReport } from "../node";
 import { provenInteger } from "../facts";
@@ -42,13 +43,13 @@ const tinyKeptRows: Array<[string, string]> = [
 ];
 function packedTinyReport(source: string) {
   const packed = packCircuit(compileExpression(source, {}));
-  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 400_000 });
+  return ballExactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 400_000 });
 }
-const tinyShownText = (report: ReturnType<typeof exactReport>) => formatExact(report.value).replace(/\u200b/g, "");
-function honestZero(report: ReturnType<typeof exactReport>) {
+const tinyShownText = (report: ReturnType<typeof ballExactReport>) => reportText(report).replace(/\u200b/g, "");
+function honestZero(report: ReturnType<typeof ballExactReport>) {
   if (report.unverified) return true;
   const text = tinyShownText(report);
-  return text === "0" || text === "−0";
+  return text === "0" || text === "−0" || /^0 to \d+ digits$/.test(text);
 }
 
 const checks: CheckModule[] = [
@@ -89,8 +90,8 @@ const checks: CheckModule[] = [
       ];
       const tinyNodes = tinyRows.map(([source]) => compileExpression(source, {}));
       for (const [i, [source, want]] of tinyRows.entries()) {
-        const report = exactReport(tinyNodes[i], {}, { maxNodes: 400_000 });
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const report = ballExactReport(tinyNodes[i], {}, { maxNodes: 400_000 });
+        const text = reportText(report).replace(/\u200b/g, "");
         const zero = text === "0" || text === "−0";
         const note = agreementNote(source, evaluateReport(tinyNodes[i], {}, { maxNodes: 400_000 }).value, {}, text);
         const vouched = note === "matches the usual value" && source !== "-0" && source !== "10^(-30)" && source !== "-(10^(-30))" && source !== "10^(-130)" && source !== "-10^(-130)";
@@ -118,23 +119,25 @@ const checks: CheckModule[] = [
       ];
       const eitherNodes = eitherRows.map(([source]) => compileExpression(source, {}));
       for (const [i, [source, want]] of eitherRows.entries()) {
-        const report = exactReport(eitherNodes[i], {}, { maxNodes: 400_000 });
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const report = ballExactReport(eitherNodes[i], {}, { maxNodes: 400_000 });
+        const text = reportText(report).replace(/\u200b/g, "");
         if (report.unverified) console.log("either", source, "couldn't verify");
         else if (text === want) console.log("either", source, text);
         else {
           ctx.fail("FAIL past-cap sub", source, text);
         }
       }
-      // The 960-digit walk now certifies these two true values. A confident 0 still fails.
+      // The 960-digit walk certifies these true values. A confident 0 still fails.
       const trueTiny: Record<string, string> = {
         "ln(1-10^(-500))": "−1×10^−500",
         "ln(1+10^(-500))": "1×10^−500",
+        "ln(1+exp(-1000))": "5.075958897549×10^−435",
+        "ln(1-exp(-1000))": "−5.075958897549×10^−435",
       };
       const lostNodes = lostRows.map((source) => compileExpression(source, {}));
       for (const [i, source] of lostRows.entries()) {
-        const report = exactReport(lostNodes[i], {}, { maxNodes: 400_000 });
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const report = ballExactReport(lostNodes[i], {}, { maxNodes: 400_000 });
+        const text = reportText(report).replace(/\u200b/g, "");
         const collapsed = text === "0" || text === "−0";
         if (!report.unverified && text === trueTiny[source]) {
           console.log("lost", source, "certified", text);
@@ -144,8 +147,8 @@ const checks: CheckModule[] = [
           console.log("lost", source, "couldn't verify");
         }
       }
-      const foldedPow = exactReport(compileExpression("10^(-500)-10^(-500)", {}), {}, { maxNodes: 400_000 });
-      const foldedText = formatExact(foldedPow.value).replace(/\u200b/g, "");
+      const foldedPow = ballExactReport(compileExpression("10^(-500)-10^(-500)", {}), {}, { maxNodes: 400_000 });
+      const foldedText = reportText(foldedPow).replace(/\u200b/g, "");
       if (foldedPow.unverified || foldedText !== "0") {
         ctx.fail("FAIL identical past-cap cancel", foldedPow.unverified ? "unverified" : foldedText);
       }
@@ -158,15 +161,15 @@ const checks: CheckModule[] = [
         "(exp(-1000)+exp(-1000))-2*exp(-1000)",
       ];
       // −10^(−500) is negative past the cap too, so 0 times it is −0 (it printed 0).
-      const negTiny = exactReport(compileExpression("(0-10^-500)*0", {}), {}, { maxNodes: 400_000 });
-      const negTinyText = formatExact(negTiny.value).replace(/​/g, "");
+      const negTiny = ballExactReport(compileExpression("(0-10^-500)*0", {}), {}, { maxNodes: 400_000 });
+      const negTinyText = reportText(negTiny).replace(/​/g, "");
       if (negTiny.unverified || negTinyText !== "−0") {
         ctx.fail("FAIL exact tiny signed zero", "(0-10^-500)*0", negTiny.unverified ? "unverified" : negTinyText);
       }
       const zeroNodes = zeroRows.map((source) => compileExpression(source, {}));
       for (const [i, source] of zeroRows.entries()) {
-        const report = exactReport(zeroNodes[i], {}, { maxNodes: 400_000 });
-        const text = formatExact(report.value).replace(/\u200b/g, "");
+        const report = ballExactReport(zeroNodes[i], {}, { maxNodes: 400_000 });
+        const text = reportText(report).replace(/\u200b/g, "");
         if (report.unverified || text !== "0") {
           ctx.fail("FAIL exact tiny zero", source, report.unverified ? "unverified" : text);
         } else {
@@ -266,7 +269,7 @@ const checks: CheckModule[] = [
         rows.forEach((row, index) => {
           const text = row.text.replace(/\u200b/g, "");
           if (index < tinyCancelRows.length) {
-            const ok = row.unverified || text === "0" || text === "−0";
+            const ok = row.unverified || text === "0" || text === "−0" || /^0 to \d+ digits$/.test(text);
             if (!ok) {
               ctx.fail("FAIL fresh certified tiny cancel", row.source, text);
             }

@@ -3,7 +3,7 @@ import { formatC } from "../format";
 import { EmlError, evaluate, isolateCircuit } from "../node";
 import { agreementNote, compileExpression, referenceExpression } from "../parse";
 import { ballExactReport } from "../ball-report";
-import { beyondFloatBound, exactReport, formatExact } from "../exact";
+import { beyondFloatBound } from "../float-bound";
 import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import { runTsx } from "./_helpers";
@@ -11,10 +11,10 @@ import { decadeOf } from "../lowering";
 import { literalNode, seriesShortcutNote } from "../library";
 import { c, cdiv, cpow } from "../complex";
 
-/** The point engine on the packed wire, in this process. */
+/** The ball engine on the packed wire, in this process. */
 function workerReport(source: string) {
   const packed = packCircuit(compileExpression(source, {}));
-  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
+  return ballExactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
 }
 
 /**
@@ -114,7 +114,7 @@ const checks: CheckModule[] = [
       ];
       for (const [source, want] of rows) {
         const report = workerReport(source);
-        const got = report.unverified ? "unverified" : formatExact(report.value);
+        const got = report.unverified ? "unverified" : reportText(report);
         if (got !== want) {
           ctx.fail("FAIL build-time known value", source, got, "want", want);
         }
@@ -123,7 +123,7 @@ const checks: CheckModule[] = [
       for (const source of ["sqr(1e-170)*1e300", "sqr(1e-200)*1e300", "sqr(1e-170)*1e200*1e200"]) {
         const report = workerReport(source);
         if (!report.unverified && report.value.re.isZero()) {
-          ctx.fail("FAIL underflowed product certified 0", source, formatExact(report.value));
+          ctx.fail("FAIL underflowed product certified 0", source, reportText(report));
         }
       }
     },
@@ -145,7 +145,7 @@ const checks: CheckModule[] = [
       ];
       for (const [source, want] of rows) {
         const report = workerReport(source);
-        const got = report.unverified ? "unverified" : formatExact(report.value);
+        const got = report.unverified ? "unverified" : reportText(report);
         const floated = formatC(evaluate(compileExpression(source, {})));
         if (got !== want || floated !== want) {
           ctx.fail("FAIL sum complement zero", source, got, floated, "want", want);
@@ -168,7 +168,7 @@ const checks: CheckModule[] = [
       rows.push(["-0", "−0"], ["sqrt(-0)", "−0"]);
       for (const [source, want] of rows) {
         const report = workerReport(source);
-        const got = report.unverified ? "unverified" : formatExact(report.value);
+        const got = report.unverified ? "unverified" : reportText(report);
         const floated = formatC(evaluate(compileExpression(source, {})));
         if (got !== want || floated !== want) {
           ctx.fail("FAIL odd function at zero", source, got, floated, "want", want);
@@ -211,39 +211,36 @@ const checks: CheckModule[] = [
         ["((1+10^(-500))-1)+i/2", "1×10^−500 + 0.5i"],
         // The 10^(−k) spelling records its decade, so the 960-digit walk certifies it.
         ["ln(1-10^(-500))", "−1×10^−500"],
+        ["ln(1+exp(-1000))", "5.075958897549×10^−435"],
+        ["ln(1-exp(-1000))", "−5.075958897549×10^−435"],
+        ["(1+1e-450)^1e450", "2.718281828459"],
+        ["sinh(1e-7)-1e-7", "0 to 19 digits"],
         // The same finite exp on both sides cancels at build time (check 271).
         ["(exp(1200)+1)-exp(1200)", "1"],
       ];
-      // Still refused: a part past the cap, a collapsed logarithm, and a series zero.
+      // Still refused: overflow*0 and a past-cap cancellation.
       const refused = [
         "exp(800)*0",
-        "ln(1+exp(-1000))",
-        "ln(1-exp(-1000))",
         "pi+sqrt(exp(800))-sqrt(exp(800))-pi",
-        "(1+1e-450)^1e450",
-        "sinh(1e-7)-1e-7",
       ];
-      const read = (report: ReturnType<typeof exactReport>) => (report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, ""));
-      // The shorter hypot word makes the point walk refuse. The ball still certifies the value.
+      const read = (report: ReturnType<typeof ballExactReport>) => (report.unverified ? "unverified" : reportText(report).replace(/\u200b/g, ""));
       {
         const source = "hypot(-1e-200,3e-200)";
         const want = "3.162277660168×10^−200";
         const node = compileExpression(source, {});
-        const ball = ballExactReport(node, {}, { maxNodes: 400_000 });
-        const ballText = ball.unverified ? "unverified" : reportText(ball).replace(/\u200b/g, "");
-        const point = [read(exactReport(node, {}, { maxNodes: 400_000 })), read(workerReport(source))];
-        if (ballText !== want || point.some((text) => text !== "unverified")) {
-          ctx.fail("FAIL hypot ball", source, ballText, point, "want", want);
+        const got = [read(ballExactReport(node, {}, { maxNodes: 400_000 })), read(workerReport(source))];
+        if (got.some((text) => text !== want)) {
+          ctx.fail("FAIL hypot ball", source, got, "want", want);
         }
       }
       for (const [source, want] of certified) {
-        const got = [read(exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 })), read(workerReport(source))];
+        const got = [read(ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 })), read(workerReport(source))];
         if (got.some((text) => text !== want)) {
           ctx.fail("FAIL newly certified", source, got, "want", want);
         }
       }
       for (const source of refused) {
-        const got = [read(exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 })), read(workerReport(source))];
+        const got = [read(ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 })), read(workerReport(source))];
         if (got.some((text) => text !== "unverified")) {
           ctx.fail("FAIL still refused", source, got);
         }
@@ -256,7 +253,7 @@ const checks: CheckModule[] = [
       if (fresh.status !== 0) {
         ctx.fail("FAIL fresh newly certified", fresh.status, fresh.stderr?.slice(0, 400));
       } else {
-        const want = new Map<string, string>([...certified, ...refused.map((source): [string, string] => [source, "unverified"]), ["hypot(-1e-200,3e-200)", "unverified"]]);
+        const want = new Map<string, string>([...certified, ...refused.map((source): [string, string] => [source, "unverified"]), ["hypot(-1e-200,3e-200)", "3.162277660168×10^−200"]]);
         for (const row of JSON.parse(fresh.stdout) as Array<{ source: string; text: string; unverified: boolean }>) {
           const text = row.unverified ? "unverified" : row.text.replace(/\u200b/g, "");
           if (text !== want.get(row.source)) {
@@ -275,22 +272,22 @@ const checks: CheckModule[] = [
       // off the axes (ln(ln(0)) = ∞ + iπ) turned by i is refused, and so is any result read
       // off it. A float overflow such as exp(800) is finite in exact mode and stays certified.
       const show = (source: string): string => {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-        return report.unverified ? "unverified" : formatExact(report.value);
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        return report.unverified ? "unverified" : reportText(report);
       };
       const rows: [string, string][] = [
         ["arctan(i)", "∞i"],
         ["arctan(-i)", "−∞i"],
         ["artanh(1)*i", "∞i"],
-        ["1+exp(-arctan(i))", "undefined"],
-        ["1+exp(-exp(arctan(i)))", "undefined"],
-        ["sigma(arctan(i))", "undefined"],
-        ["sigma(arctan(-i))", "undefined"],
-        ["sigma(artanh(1)*i)", "undefined"],
+        ["1+exp(-arctan(i))", "unverified"],
+        ["1+exp(-exp(arctan(i)))", "unverified"],
+        ["sigma(arctan(i))", "unverified"],
+        ["sigma(arctan(-i))", "unverified"],
+        ["sigma(artanh(1)*i)", "unverified"],
         ["sigma(ln(ln(0))*i)", "unverified"],
         ["1+exp(-(ln(ln(0))*i))", "unverified"],
         ["acos(2/2)", "0"],
-        ["acos(-(2/2))", "3.14159265359"],
+        ["acos(-(2/2))", "3.14159265359 + (0 to 238 digits)i"],
         ["exp(800)*i", "2.726374572113×10^347i"],
         ["i*ln(0)", "−∞i"],
       ];
@@ -312,12 +309,12 @@ const checks: CheckModule[] = [
       // is not a hidden tail: it prints as twelve places. A value that sits within 10^(−14) of
       // a round one, and is not it, still shows the digits that twelve places hide.
       const show = (source: string): string => {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-        return report.unverified ? "unverified" : formatExact(report.value);
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        return report.unverified ? "unverified" : reportText(report);
       };
       const rows: [string, string][] = [
         ["sigma(1)", "0.73105857863"],
-        ["cosh(0.00005i)", "0.99999999875000000026"],
+        ["cosh(0.00005i)", "0.9999999987500000003"],
         ["1e-7*e", "2.718281828459×10^−7"],
         ["5e-7+1e-9", "5.01×10^−7"],
         ["0.000012345678901", "0.000012345679"],
@@ -378,8 +375,8 @@ const checks: CheckModule[] = [
       ];
       for (const [source, want] of rows) {
         const node = compileExpression(source, {});
-        const report = exactReport(node, {}, { maxNodes: 80_000 });
-        const got = report.unverified ? "unverified" : formatExact(report.value);
+        const report = ballExactReport(node, {}, { maxNodes: 80_000 });
+        const got = report.unverified ? "unverified" : reportText(report);
         if (got !== want && !(want === "undefined" && got === "unverified")) {
           ctx.fail("FAIL pi multiple", source, got, "want", want);
         }
@@ -400,15 +397,15 @@ const checks: CheckModule[] = [
       // unbounded series/asymptotic shortcuts, exactUnsure propagation, wire series-shortcut notes,
       // parser/complex/float-bound edge cases, and directed-rounding ball soundness.
       const show = (source: string): string => {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-        return report.unverified ? "unverified" : formatExact(report.value).replace(/\u200b/g, "");
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        return report.unverified ? "unverified" : reportText(report).replace(/\u200b/g, "");
       };
       const auditRows: [string, string][] = [
         ["1e-400 + exp(-800)", "3.667874584178×10^−348"],
         ["(1e200 + 0.5) - (1e200 - 0.5)", "1"],
         ["((exp(-300) + 0.1/10^-130) - 0.1/10^-130) - exp(-300)", "unverified"],
         ["sqrt(sqrt(1e-40 + exp(-800)) - 1e-20)", "1.354229408959×10^−164"],
-        ["hypot((1e-5)^2, -1e-200) - (1e-5)^2", "unverified"],
+        ["hypot((1e-5)^2, -1e-200) - (1e-5)^2", "5×10^−391"],
         ["ln((1e-20 + 0.5^i) - 0.5^i - 1e-20)", "unverified"],
         ["(sinh(5e-7) - 5e-7) + 1e-19", "unverified"],
         ["(artanh(5e-7) - 5e-7) + 1e-19", "unverified"],
@@ -478,8 +475,8 @@ const checks: CheckModule[] = [
       // A refused operand whose float-known value is 0 is not the additive identity: adding to it
       // must not certify the other addend as the whole sum.
       const show98 = (source: string): string => {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-        return report.unverified ? "unverified" : formatExact(report.value).replace(/​/g, "");
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        return report.unverified ? "unverified" : reportText(report).replace(/​/g, "");
       };
       const rows98: [string, string][] = [
         ["(((0.2 + exp(300)) + exp(800)) + 1e310) + exp(300)", "unverified"],
@@ -505,8 +502,8 @@ const checks: CheckModule[] = [
       // Second-order terms of exp and cos rounded into 1: a cancellation that exposes x^2/2 below the
       // working precision must raise precision, or refuse past the cap, not certify 0 or dust.
       const show97 = (source: string): string => {
-        const report = exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
-        return report.unverified ? "unverified" : formatExact(report.value).replace(/​/g, "");
+        const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        return report.unverified ? "unverified" : reportText(report).replace(/​/g, "");
       };
       const rows97: [string, string][] = [
         ["exp(-1e-200) - 1 + 1e-200", "5×10^−401"],
@@ -515,7 +512,7 @@ const checks: CheckModule[] = [
         ["ln(cos(1e-100*i))", "5×10^−201"],
         ["exp(-1e-240) - 1 + 1e-240", "5×10^−481"],
         ["exp(5e-243) - 1 - 5e-243", "1.25×10^−485"],
-        ["ln(cos(1e-242*i))", "unverified"],
+        ["ln(cos(1e-242*i))", "0 to 476 digits"],
         ["cos(1e-240*i) - 1", "5×10^−481"],
         ["sqrt(1 + 1e-130) - 1 - 0.5e-130", "−1.25×10^−261"],
       ];

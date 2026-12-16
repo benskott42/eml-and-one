@@ -1,6 +1,7 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { EmlLimitError } from "../node";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 
 /**
@@ -51,12 +52,12 @@ const checkModule: CheckModule = {
     for (const source of [...rows, ...tailRows]) {
       // A fresh circuit per run: the pure-subcircuit cache would otherwise skip the walk.
       const fresh = () => compileExpression(source, {});
-      const full = exactReport(fresh());
-      const want = full.unverified ? "unverified" : formatExact(full.value);
+      const full = ballExactReport(fresh());
+      const want = full.unverified ? "unverified" : reportText(full);
       // Count the clock reads of a full run, then cut at geometric points below it.
       let reads = 0;
       withFakeClock(() => {
-        exactReport(fresh(), {}, { deadline: Number.MAX_SAFE_INTEGER });
+        ballExactReport(fresh(), {}, { deadline: Number.MAX_SAFE_INTEGER });
         reads = performance.now();
       });
       const cuts = new Set<number>();
@@ -67,8 +68,8 @@ const checkModule: CheckModule = {
         let got: string;
         try {
           const node = fresh();
-          const r = withFakeClock(() => exactReport(node, {}, { deadline: k }));
-          got = r.unverified ? "unverified" : formatExact(r.value);
+          const r = withFakeClock(() => ballExactReport(node, {}, { deadline: k }));
+          got = r.unverified ? "unverified" : reportText(r);
         } catch (err) {
           if (err instanceof EmlLimitError) {
             limited += 1;

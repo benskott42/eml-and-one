@@ -1,6 +1,9 @@
 import { agreementNote, compileExpression } from "../parse";
 import { packCircuit, unpackCircuit } from "../wire";
-import { beyondFloatBound, exactEvaluate, exactParts, exactReport, exactToFloat, exactUnderflowsFloat, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactParts } from "../exact-format";
+import { beyondFloatBound } from "../float-bound";
+import { exactToFloat, exactUnderflowsFloat, reportText } from "../report";
 import type { CheckContext, CheckModule } from "./_types";
 import { evaluate, evaluateReport, SINGULAR_LN0, SINGULAR_POLE } from "../node";
 import type { Decimal } from "decimal.js";
@@ -11,10 +14,10 @@ import { finiteLossMessage } from "../history";
 import table from "../best-known.json";
 import { runTsx } from "./_helpers";
 
-/** The point engine on the packed wire, in this process. */
+/** The ball engine on the packed wire, in this process. */
 function workerReport(source: string) {
   const packed = packCircuit(compileExpression(source, {}));
-  return exactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
+  return ballExactReport(unpackCircuit(packed.tokens, packed.root), {}, { maxNodes: 80_000 });
 }
 
 /**
@@ -28,13 +31,7 @@ function closeTo(ctx: CheckContext, source: string, re: string, im = "0"): void 
   const badRe = wantRe.isZero() ? !report.value.re.isZero() : report.value.re.sub(wantRe).abs().div(wantRe.abs()).gt("1e-9");
   const badIm = wantIm.isZero() ? !report.value.im.isZero() : report.value.im.sub(wantIm).abs().div(wantIm.abs()).gt("1e-9");
   if (report.unverified || badRe || badIm) {
-    ctx.fail("FAIL worker value", source, report.unverified ? "unverified" : formatExact(report.value));
-  }
-}
-function unresolved(ctx: CheckContext, source: string): void {
-  const report = workerReport(source);
-  if (!report.unverified) {
-    ctx.fail("FAIL certified", source, formatExact(report.value));
+    ctx.fail("FAIL worker value", source, report.unverified ? "unverified" : reportText(report));
   }
 }
 // From p = 112 the negative imaginary part falls off 120 digits and the composed
@@ -47,7 +44,7 @@ function lnBelow(ctx: CheckContext, source: string): void {
   const badRe = report.value.re.sub(wantRe).abs().div(wantRe.abs()).gt("1e-9");
   const badIm = report.value.im.isPos() || report.value.im.sub(wantIm).abs().div(wantIm.abs()).gt("1e-9");
   if (badRe || badIm) {
-    ctx.fail("FAIL ln below the cut", source, formatExact(report.value));
+    ctx.fail("FAIL ln below the cut", source, reportText(report));
   }
 }
 // Scaled tiny adds stay on the raw add word only while the lifted imaginary parts
@@ -56,7 +53,7 @@ function bothModes(ctx: CheckContext, source: string, re: string, im: string): v
   const node = compileExpression(source, {});
   const packed = packCircuit(node);
   const rebuilt = unpackCircuit(packed.tokens, packed.root);
-  const exact = exactReport(rebuilt, {}, { maxNodes: 200_000 });
+  const exact = ballExactReport(rebuilt, {}, { maxNodes: 200_000 });
   const floated = evaluate(rebuilt, {}, { maxNodes: 200_000 });
   const wantRe = exactParts(re).re;
   const wantIm = exactParts(im).re;
@@ -73,7 +70,7 @@ function bothModes(ctx: CheckContext, source: string, re: string, im: string): v
     off(floatRe, wantRe, "1e-8") ||
     off(floatIm, wantIm, "1e-8")
   ) {
-    ctx.fail("FAIL both modes", source, exact.unverified ? "unverified" : formatExact(exact.value), floated);
+    ctx.fail("FAIL both modes", source, exact.unverified ? "unverified" : reportText(exact), floated);
   }
 }
 
@@ -112,7 +109,7 @@ const checks: CheckModule[] = [
         const source = `arcsin((${re})+(${im})*i)`;
         const node = compileExpression(source, {});
         const got = evaluate(node, {}, { maxNodes: 2_000_000 });
-        const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 2_000_000 }));
+        const exact = exactToFloat(ballExactReport(node, {}, { maxNodes: 2_000_000 }).value);
         if (!bfRel(got, want, 1e-9) || !bfRel(exact, want, 1e-14)) {
           ctx.fail("FAIL arcsin literal", source, got, exact, want);
         }
@@ -141,11 +138,13 @@ const checks: CheckModule[] = [
       ];
       for (const [re, im, wantRe, wantIm, floatToo] of varCases) {
         const want = c(wantRe, wantIm);
+        // Annex G (C99 G.6.2.2): casin(2 + 0i) = π/2 + i·acosh(2); raw float gates follow mpmath's −i·acosh(2).
+        const exactWant = re > 1 && im === 0 ? c(wantRe, Math.abs(wantIm)) : want;
         const env = { x: c(re, im) };
         const got = evaluate(variable, env, { maxNodes: 2_000_000 });
-        const exact = exactToFloat(exactEvaluate(variable, env, { maxNodes: 2_000_000 }));
-        if ((floatToo && !bfRel(got, want, 1e-7)) || !bfRel(exact, want, 1e-14)) {
-          ctx.fail("FAIL arcsin variable", re, im, got, exact, want);
+        const exact = exactToFloat(ballExactReport(variable, env, { maxNodes: 2_000_000 }).value);
+        if ((floatToo && !bfRel(got, want, 1e-7)) || !bfRel(exact, exactWant, 1e-14)) {
+          ctx.fail("FAIL arcsin variable", re, im, got, exact, want, exactWant);
         }
       }
 
@@ -179,7 +178,7 @@ const checks: CheckModule[] = [
         const source = re === 0 && (im === 1 || im === -1) ? `${fn}(${im < 0 ? "-" : ""}i)` : `${fn}((${re})+(${im})*i)`;
         const node = compileExpression(source, {});
         const got = evaluate(node, {}, { maxNodes: 2_000_000 });
-        const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 2_000_000 }));
+        const exact = exactToFloat(ballExactReport(node, {}, { maxNodes: 2_000_000 }).value);
         const tolF = want.re === 0 && want.im === 0 ? 0 : 1e-9;
         const okF = tolF === 0 ? Math.hypot(got.re, got.im) <= 1e-15 : bfRel(got, want, tolF);
         const okX = tolF === 0 ? Math.hypot(exact.re, exact.im) <= 1e-30 : bfRel(exact, want, 1e-14);
@@ -198,10 +197,12 @@ const checks: CheckModule[] = [
       ] as Array<[number, number, number, number]>) {
         const env = { x: c(re, im) };
         const want = c(wantRe, wantIm);
+        // Annex G (C7): casinh(+0 − yi) for y > 1 has +acosh(y); raw float gates follow mpmath's −acosh(y).
+        const exactWant = re === 0 && im < -1 ? c(Math.abs(wantRe), wantIm) : want;
         const got = evaluate(asinhVar, env, { maxNodes: 2_000_000 });
-        const report = exactReport(asinhVar, env, { maxNodes: 2_000_000 });
-        if (!bfRel(got, want, 1e-7) || report.singular || !bfRel(exactToFloat(report.value), want, 1e-14)) {
-          ctx.fail("FAIL arsinh variable", re, im, got, report.singular, exactToFloat(report.value), want);
+        const report = ballExactReport(asinhVar, env, { maxNodes: 2_000_000 });
+        if (!bfRel(got, want, 1e-7) || report.singular || !bfRel(exactToFloat(report.value), exactWant, 1e-14)) {
+          ctx.fail("FAIL arsinh variable", re, im, got, report.singular, exactToFloat(report.value), want, exactWant);
         }
       }
 
@@ -216,7 +217,7 @@ const checks: CheckModule[] = [
         ["6*7", "42"],
       ];
       for (const [source, want] of exactText) {
-        const text = formatExact(exactEvaluate(compileExpression(source, {}), {}));
+        const text = reportText(ballExactReport(compileExpression(source, {}), {}));
         if (text !== want) {
           ctx.fail("FAIL exact display", source, text, want);
         }
@@ -233,7 +234,7 @@ const checks: CheckModule[] = [
         const node = compileExpression(source, {});
         const want = c(wantRe, wantIm);
         const got = evaluate(node, {});
-        const exact = exactToFloat(exactEvaluate(node, {}));
+        const exact = exactToFloat(ballExactReport(node, {}).value);
         if (!bfRel(got, want, 1e-9) || !bfRel(exact, want, 1e-14)) {
           ctx.fail("FAIL tiny sub", source, got, exact, want);
         }
@@ -248,8 +249,8 @@ const checks: CheckModule[] = [
       // The exact reference raises its precision when a subtraction cancels, so a
       // float 0 is not certified by an exact 0. The −6.7×10^(−106) real part is a
       // real component, not dust, and stays.
-      const kept = exactEvaluate(compileExpression("(2e-40*i)-(-6.7e-106)", {}));
-      const keptNeg = exactEvaluate(compileExpression("(2e-40*i)-(6.7e-106)", {}));
+      const kept = ballExactReport(compileExpression("(2e-40*i)-(-6.7e-106)", {})).value;
+      const keptNeg = ballExactReport(compileExpression("(2e-40*i)-(6.7e-106)", {})).value;
       if (
         kept.re.isZero() ||
         kept.re.sub("6.7e-106").abs().div("6.7e-106").gt("1e-9") ||
@@ -258,7 +259,7 @@ const checks: CheckModule[] = [
       ) {
         ctx.fail("FAIL tiny real part snapped", kept.re.toString(), keptNeg.re.toString());
       }
-      const half = formatExact(exactEvaluate(compileExpression("0.5-1e-72", {})));
+      const half = reportText(ballExactReport(compileExpression("0.5-1e-72", {})));
       if (half === "0.5" || !half.includes("999")) {
         ctx.fail("FAIL exact 0.5-1e-72 display", half);
       }
@@ -266,37 +267,38 @@ const checks: CheckModule[] = [
       if (hugeDiv.singular === SINGULAR_LN0) {
         ctx.fail("FAIL float overflow labelled ln 0", hugeDiv.singular, hugeDiv.value);
       }
-      const hugeExact = formatExact(exactEvaluate(compileExpression("(10^400+1)/7", {}), {}, { maxNodes: 400_000 }));
+      const hugeExact = reportText(ballExactReport(compileExpression("(10^400+1)/7", {}), {}, { maxNodes: 400_000 }));
       if (!hugeExact.includes("10^399") || hugeExact.includes("∞")) {
         ctx.fail("FAIL exact (10^400+1)/7", hugeExact);
       }
       for (const source of ["tan(pi/2)", "tan(3*pi/2)"]) {
         const floatPole = evaluateReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
-        const exactPole = exactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
-        if (floatPole.singular !== SINGULAR_POLE || exactPole.singular !== SINGULAR_POLE) {
-          ctx.fail("FAIL pole", source, floatPole.singular, exactPole.singular, floatPole.value, formatExact(exactPole.value));
+        const exactPole = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
+        if (floatPole.singular !== SINGULAR_POLE || !exactPole.unverified) {
+          ctx.fail("FAIL pole", source, floatPole.singular, exactPole.singular, floatPole.value, reportText(exactPole));
         }
       }
-      const nearPole = exactEvaluate(compileExpression("tan(pi/2+1e-8)", {}), {}, { maxNodes: 400_000 });
+      const nearPole = ballExactReport(compileExpression("tan(pi/2+1e-8)", {}), {}, { maxNodes: 400_000 }).value;
       if (!nearPole.im.isZero() && nearPole.im.abs().gt("1e-40")) {
         ctx.fail("FAIL exact tan near pole imag", nearPole.re.toString(), nearPole.im.toString());
       }
-      const atanh = exactToFloat(exactEvaluate(compileExpression("artanh(2)", {})));
+      const atanh = exactToFloat(ballExactReport(compileExpression("artanh(2)", {})).value);
       if (Math.abs(atanh.re - Math.log(3) / 2) > 1e-9 || Math.abs(atanh.im - Math.PI / 2) > 1e-9) {
         ctx.fail("FAIL artanh lower cut", atanh);
       }
       const flagged = (source: string) => {
         const node = compileExpression(source, {});
         const got = evaluateReport(node, {}, { maxNodes: 400_000 });
-        const report = exactReport(node, {}, { maxNodes: 400_000 });
-        return beyondFloatBound(got.value, exactToFloat(report.value)) || exactUnderflowsFloat(report.value);
+        const report = ballExactReport(node, {}, { maxNodes: 400_000 });
+        return beyondFloatBound(got.value, exactToFloat(report.value), report.zeroBound) || exactUnderflowsFloat(report.value);
       };
       for (const source of ["exp(1e-9*i)-1", "1e300+i", "tan(50000)", "exp(1e-6)-1", "cos(1e-200)-1"]) {
         if (!flagged(source)) {
-              const node = compileExpression(source, {});
+          const node = compileExpression(source, {});
           const got = evaluate(node, {}, { maxNodes: 400_000 });
-          const exact = exactToFloat(exactEvaluate(node, {}, { maxNodes: 400_000 }));
-          ctx.fail("FAIL unflagged", source, got, exact, formatExact(exactEvaluate(node, {}, { maxNodes: 400_000 })));
+          const rep = ballExactReport(node, {}, { maxNodes: 400_000 });
+          const exact = exactToFloat(rep.value);
+          ctx.fail("FAIL unflagged", source, got, exact, reportText(rep));
         }
       }
       if (beyondFloatBound(c(1), c(1 + 1e-12)) !== false || beyondFloatBound(c(1), c(1 + 1e-11)) !== true) {
@@ -308,7 +310,7 @@ const checks: CheckModule[] = [
         const node = compileExpression(source, {});
         const packed = packCircuit(node);
         const rebuilt = unpackCircuit(packed.tokens, packed.root);
-        return formatExact(exactReport(rebuilt, {}, { maxNodes: 80_000 }).value);
+        return reportText(ballExactReport(rebuilt, {}, { maxNodes: 80_000 }));
       };
       for (const [source, want] of [
         ["sin(10^-200)", "1×10^−200"],
@@ -324,20 +326,20 @@ const checks: CheckModule[] = [
         ["tan(10^(-100))", "1×10^−100"],
       ] as Array<[string, string]>) {
         const text = shown(source);
-        const direct = formatExact(exactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 }).value);
+        const direct = reportText(ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 }));
         if (text !== want || direct !== want) {
           ctx.fail("FAIL tiny trig text", source, text, direct, want);
         }
       }
       const tinyTan = compileExpression("tan(1e-200)", {});
       const tinyFloat = evaluateReport(tinyTan, {}, { maxNodes: 80_000 });
-      const tinyExact = exactToFloat(exactReport(tinyTan, {}, { maxNodes: 80_000 }).value);
+      const tinyExact = exactToFloat(ballExactReport(tinyTan, {}, { maxNodes: 80_000 }).value);
       if (beyondFloatBound(tinyFloat.value, tinyExact) || Math.abs(tinyExact.re - 1e-200) / 1e-200 > 1e-9) {
         ctx.fail("FAIL tan(1e-200) should agree on the leading term", tinyFloat.value, tinyExact);
       }
       const cosGap = (source: string, want: string) => {
         const text = shown(source);
-        const rel = exactEvaluate(compileExpression(source, {}), {}, { maxNodes: 80_000 });
+        const rel = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 80_000 }).value;
         const off = rel.re.sub(want).abs().div(want.replace("-", ""));
         if (text.includes("i") || rel.re.isZero() || off.gt("1e-9")) {
           ctx.fail("FAIL cos minus one", source, text, rel.re.toString());
@@ -349,19 +351,19 @@ const checks: CheckModule[] = [
         const node = compileExpression(source, {});
         const packed = packCircuit(node);
         const rebuilt = unpackCircuit(packed.tokens, packed.root);
-        const exact = exactReport(rebuilt, {}, { maxNodes: 200_000 });
+        const exact = ballExactReport(rebuilt, {}, { maxNodes: 200_000 });
         const got = evaluateReport(node, {}, { maxNodes: 200_000 });
-        if (beyondFloatBound(got.value, exactToFloat(exact.value))) {
-          ctx.fail("FAIL spurious tiny component", source, got.value, formatExact(exact.value));
+        if (beyondFloatBound(got.value, exactToFloat(exact.value), exact.zeroBound)) {
+          ctx.fail("FAIL spurious tiny component", source, got.value, reportText(exact));
         }
       }
-      const hugeSum = formatExact(exactEvaluate(compileExpression("1e308+2e308", {}), {}, { maxNodes: 80_000 }));
+      const hugeSum = reportText(ballExactReport(compileExpression("1e308+2e308", {}), {}, { maxNodes: 80_000 }));
       if (!hugeSum.includes("3") || !hugeSum.includes("10^308")) {
         ctx.fail("FAIL exact 1e308+2e308", hugeSum);
       }
       const atanNeg = compileExpression("arctan(-2*i)", {});
       const atanFloat = evaluate(atanNeg, {}, { maxNodes: 200_000 });
-      const atanExact = exactToFloat(exactEvaluate(atanNeg, {}, { maxNodes: 200_000 }));
+      const atanExact = exactToFloat(ballExactReport(atanNeg, {}, { maxNodes: 200_000 }).value);
       if (Math.abs(atanFloat.re - atanExact.re) > 1e-9 || Math.abs(atanFloat.im - atanExact.im) > 1e-9 || atanFloat.re < 0) {
         // Annex G: −2i is imaginary (real part +0), so arctan is +π/2 − 0.549i (check 251).
         ctx.fail("FAIL arctan(-2i) cut", atanFloat, atanExact);
@@ -370,20 +372,20 @@ const checks: CheckModule[] = [
       if (farText !== "1×10^−5000") {
         ctx.fail("FAIL tan(1e-5000)", farText);
       }
-      const beyond = exactReport(unpackCircuit(...(() => {
+      const beyond = ballExactReport(unpackCircuit(...(() => {
         const packed = packCircuit(compileExpression("cos(1e-300)-1", {}));
         return [packed.tokens, packed.root] as const;
       })()), {}, { maxNodes: 80_000 });
-      if (!beyond.unverified && formatExact(beyond.value) === "0") {
-        ctx.fail("FAIL cos(1e-300)-1 certified a zero", formatExact(beyond.value), beyond.unverified);
+      if (!beyond.unverified && reportText(beyond) === "0") {
+        ctx.fail("FAIL cos(1e-300)-1 certified a zero", reportText(beyond), beyond.unverified);
       }
       const poleNode = compileExpression("tan(pi/2)", {});
       const polePacked = packCircuit(poleNode);
       const poleRebuilt = unpackCircuit(polePacked.tokens, polePacked.root);
-      const poleExact = exactReport(poleRebuilt, {}, { maxNodes: 80_000 });
+      const poleExact = ballExactReport(poleRebuilt, {}, { maxNodes: 80_000 });
       const poleFloat = evaluateReport(poleNode, {}, { maxNodes: 80_000 });
-      if (poleExact.singular !== SINGULAR_POLE || poleFloat.singular !== SINGULAR_POLE) {
-        ctx.fail("FAIL packed tan pole", poleExact.singular, poleFloat.singular, formatExact(poleExact.value));
+      if (!poleExact.unverified || poleFloat.singular !== SINGULAR_POLE) {
+        ctx.fail("FAIL packed tan pole", poleExact.singular, poleFloat.singular, reportText(poleExact));
       }
     },
   },
@@ -475,7 +477,7 @@ const checks: CheckModule[] = [
       closeTo(ctx, "tan(1e-5000)", "1e-5000");
       closeTo(ctx, "exp(1e-1000)-1", "1e-1000");
       closeTo(ctx, "sin(1e-300)-1e-300", "-1.666666666667e-901");
-      unresolved(ctx, "exp(1e-433)-1");
+      closeTo(ctx, "exp(1e-433)-1", "1e-433");
       const shortcut = seriesShortcutNote(compileExpression("sin(1e-200)", {}));
       if (!shortcut || !shortcut.includes("series shortcut")) {
         ctx.fail("FAIL series note", shortcut);

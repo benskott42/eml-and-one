@@ -1,9 +1,10 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { nodeToLatex, nodeToLean4 } from "../export";
 import { clearProvenInt, isUnverified, learn, markUnverified, provenInteger } from "../facts";
 import { E, ONE, nodeFromRpn } from "../node";
 import { compileExpression } from "../parse";
 import { deriveProof } from "../proof";
+import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 
 /**
@@ -29,17 +30,17 @@ const checkModule: CheckModule = {
       ["atan(i - 2*i)", "−∞i"],
       ["atan(exp(i*pi/2))", "∞i"],
     ] as const) {
-      const rep = exactReport(compileExpression(expr, {}));
-      const text = formatExact(rep.value);
+      const rep = ballExactReport(compileExpression(expr, {}));
+      const text = reportText(rep);
       assert(`${expr} => ${want}`, text === want, `got ${text} unv=${rep.unverified}`);
     }
 
     // 1 + exp(-atan(sqrt(-1))) must NOT certify 1 (exp(-∞i) has no limit!)
-    const badExp = exactReport(compileExpression("1 + exp(-atan(sqrt(-1)))", {}));
+    const badExp = ballExactReport(compileExpression("1 + exp(-atan(sqrt(-1)))", {}));
     assert(
       "1 + exp(-atan(sqrt(-1))) must not certify 1",
       Boolean(badExp.unverified || badExp.singular || !badExp.value.re.isFinite()),
-      `got ${formatExact(badExp.value)} unv=${badExp.unverified} sing=${badExp.singular}`,
+      `got ${reportText(badExp)} unv=${badExp.unverified} sing=${badExp.singular}`,
     );
 
     // 2. Lean 4 and LaTeX exports use ASCII '-' rather than Unicode '−'
@@ -58,12 +59,12 @@ const checkModule: CheckModule = {
     const tinyNode = compileExpression("1e-999999", {});
     const hugeNode = compileExpression("1e999999", {});
     const compileMs = performance.now() - t0;
-    const tinyRep = exactReport(tinyNode);
-    const hugeRep = exactReport(hugeNode);
+    const tinyRep = ballExactReport(tinyNode);
+    const hugeRep = ballExactReport(hugeNode);
     assert(
       "1e-999999 & 1e999999 compile fast and evaluate accurately",
-      compileMs < 5000 && formatExact(tinyRep.value) === "1×10^−999999" && formatExact(hugeRep.value) === "1×10^999999",
-      `compileMs=${Math.round(compileMs)}ms tiny=${formatExact(tinyRep.value)} huge=${formatExact(hugeRep.value)}`,
+      compileMs < 5000 && reportText(tinyRep) === "1×10^−999999" && reportText(hugeRep) === "1×10^999999",
+      `compileMs=${Math.round(compileMs)}ms tiny=${reportText(tinyRep)} huge=${reportText(hugeRep)}`,
     );
 
     // 5. clearProvenInt preserves non-integer facts such as unverified
@@ -76,22 +77,32 @@ const checkModule: CheckModule = {
       provenInteger(probe) === undefined && isUnverified(probe) === true,
     );
 
-    // 6. Series-shortcut error bounds survive algebraic cancellation AND scale amplification (*, /, exp, pow, ln, asin)
+    // 6. Series-shortcut error bounds survive algebraic cancellation AND scale amplification (*, /, exp, pow, ln, asin):
+    // either refused or reported as a proved absolute bound ("0 to N digits"), never certifying the dropped-term offset.
+    for (const [expr, wantBound] of [
+      ["sinh(1e-7) - (1e-7 + 1e-25)", "0 to 19 digits"],
+      ["atanh(1e-7) - (1e-7 + 1e-25)", "0 to 19 digits"],
+      ["(sinh(1e-7) + 1e-25) - 1e-7", "0 to 19 digits"],
+      ["(atanh(1e-7) + 1e-25) - 1e-7", "0 to 19 digits"],
+      ["asin(1e-65) - (1e-65 + 1e-198)", "0 to 193 digits"],
+    ] as const) {
+      const rep = ballExactReport(compileExpression(expr, {}));
+      assert(
+        `${expr} must report proved bound ${wantBound}`,
+        !rep.unverified && rep.zeroBound !== undefined && reportText(rep) === wantBound,
+        `got ${rep.unverified ? "unverified" : reportText(rep)}`,
+      );
+    }
     for (const expr of [
-      "sinh(1e-7) - (1e-7 + 1e-25)",
-      "atanh(1e-7) - (1e-7 + 1e-25)",
-      "(sinh(1e-7) + 1e-25) - 1e-7",
-      "(atanh(1e-7) + 1e-25) - 1e-7",
       "(sinh(1e-7) - (1e-7 + 1e-25)) * 1e20",
       "(sinh(1e-7) * 1e20) - (1e13 + 1e-5)",
       "exp(sinh(1e-7) * 1e20)",
       "2^(sinh(1e-7) * 1e20)",
       "ln(sinh(1e-7) - (1e-7 + 1e-25))",
       "(1 + sinh(1e-7))^(1e20)",
-      "asin(1e-65) - (1e-65 + 1e-198)",
     ]) {
-      const rep = exactReport(compileExpression(expr, {}));
-      assert(`${expr} must be refused (contaminated by dropped z^3 term)`, rep.unverified === true, `got ${formatExact(rep.value)}`);
+      const rep = ballExactReport(compileExpression(expr, {}));
+      assert(`${expr} must be refused (contaminated by dropped z^3 term)`, rep.unverified === true, `got ${reportText(rep)}`);
     }
   },
 };

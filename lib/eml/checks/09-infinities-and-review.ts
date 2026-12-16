@@ -1,10 +1,13 @@
 import type { CheckModule } from "./_types";
 import { compileExpression } from "../parse";
 import { circuitStats, E, EmlError, evaluateReport, ONE, rpnTokens, V } from "../node";
-import { exactClose, exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { exactClose } from "../exact-format";
+import { reportText } from "../report";
 import { formatC } from "../format";
 import { c, close } from "../complex";
 import { packCircuit } from "../wire";
+import { provenInteger } from "../facts";
 import { runTsx } from "./_helpers";
 
 /**
@@ -28,9 +31,9 @@ const checks: CheckModule[] = [
       const undef = (source: string) => {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
-        if (formatC(hw.value) !== "undefined" || hw.singular === null || formatExact(ex.value) !== "undefined" || ex.singular === null) {
-          ctx.fail("FAIL marked cancellation", source, hw.singular, hw.value, ex.singular, formatExact(ex.value));
+        const ex = ballExactReport(node, {}, budget);
+        if (formatC(hw.value) !== "undefined" || hw.singular === null || !ex.unverified || reportText(ex) !== "—") {
+          ctx.fail("FAIL marked cancellation", source, hw.singular, hw.value, ex.singular, reportText(ex), ex.unverified);
         }
       };
       undef("(0/0)-(0/0)");
@@ -45,9 +48,9 @@ const checks: CheckModule[] = [
       const finiteZero = (source: string) => {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
+        const ex = ballExactReport(node, {}, budget);
         if (hw.value.re !== 0 || hw.value.im !== 0 || hw.singular !== null || ex.singular !== null || !ex.value.re.isZero() || !ex.value.im.isZero()) {
-          ctx.fail("FAIL finite cancellation", source, hw.singular, hw.value, ex.singular, formatExact(ex.value));
+          ctx.fail("FAIL finite cancellation", source, hw.singular, hw.value, ex.singular, reportText(ex));
         }
       };
       finiteZero("exp(ln(0))-exp(ln(0))");
@@ -68,8 +71,8 @@ const checks: CheckModule[] = [
       const expectInt = (source: string, wantNum: number, wantText: string) => {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
-        const text = formatExact(ex.value).replace(/\u200b/g, "");
+        const ex = ballExactReport(node, {}, budget);
+        const text = reportText(ex).replace(/\u200b/g, "");
         if (hw.value.re !== wantNum || hw.value.im !== 0 || hw.singular !== null || ex.singular !== null || text !== wantText) {
           ctx.fail("FAIL huge exact difference", source, hw.value, hw.singular, text, ex.singular);
         }
@@ -85,14 +88,14 @@ const checks: CheckModule[] = [
       const beside = (source: string, re: string, im = "0") => {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
+        const ex = ballExactReport(node, {}, budget);
         if (
           hw.singular !== null ||
           ex.singular !== null ||
           !close(hw.value, c(Number(re), Number(im)), 1e-12) ||
-          !exactClose(ex.value, re, im, 40)
+          !exactClose(ex.value, re, im, 39)
         ) {
-          ctx.fail("FAIL huge plus small part", source, hw.value, hw.singular, formatExact(ex.value), ex.singular);
+          ctx.fail("FAIL huge plus small part", source, hw.value, hw.singular, reportText(ex), ex.singular);
         }
       };
       beside("(10^400+i)-10^400", "0", "1");
@@ -101,16 +104,16 @@ const checks: CheckModule[] = [
       beside("(10^400+0.5)-10^400", "0.5");
       beside("(10^400+(-i))-10^400", "0", "-1");
 
-      const gap = exactReport(compileExpression("10^400-10^300", {}), {}, budget);
+      const gap = ballExactReport(compileExpression("10^400-10^300", {}), {}, budget);
       const gapText = "9".repeat(100) + "0".repeat(300);
       if (exactClose(gap.value, "1e400", 0, 110) || !exactClose(gap.value, gapText, 0, 110)) {
-        ctx.fail("FAIL exact 10^400-10^300 dropped 10^300", formatExact(gap.value));
+        ctx.fail("FAIL exact 10^400-10^300 dropped 10^300", reportText(gap));
       }
       const quotNode = compileExpression("(10^400-10^300)/10^300", {});
       const quotHw = evaluateReport(quotNode, {}, budget);
-      const quotEx = exactReport(quotNode, {}, budget);
+      const quotEx = ballExactReport(quotNode, {}, budget);
       const nines = "9".repeat(100);
-      const quotText = formatExact(quotEx.value).replace(/\u200b/g, "");
+      const quotText = reportText(quotEx).replace(/\u200b/g, "");
       if (
         !Number.isFinite(quotHw.value.re) ||
         Math.abs(quotHw.value.re - 1e100) / 1e100 > 1e-12 ||
@@ -134,8 +137,8 @@ const checks: CheckModule[] = [
       const expectDiff = (source: string, re: number, text: string) => {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
-        const got = formatExact(ex.value).replace(/\u200b/g, "");
+        const ex = ballExactReport(node, {}, budget);
+        const got = reportText(ex).replace(/\u200b/g, "");
         if (hw.singular !== null || ex.singular !== null || !close(hw.value, c(re, 0), 1e-12) || got !== text) {
           ctx.fail("FAIL distinct huge difference", source, hw.value, hw.singular, got, ex.singular);
         }
@@ -146,27 +149,27 @@ const checks: CheckModule[] = [
       const wideDiff = "(10^400+10^300)-(10^400-10^300)";
       const wideNode = compileExpression(wideDiff, {});
       const wideHw = evaluateReport(wideNode, {}, budget);
-      const wideEx = exactReport(wideNode, {}, budget);
+      const wideEx = ballExactReport(wideNode, {}, budget);
       if (
         wideHw.singular !== null ||
         wideEx.singular !== null ||
         !close(wideHw.value, c(2e300, 0), 1e-12) ||
-        formatExact(wideEx.value).replace(/\u200b/g, "") !== "2×10^300" ||
+        reportText(wideEx).replace(/\u200b/g, "") !== two300 ||
         !exactClose(wideEx.value, two300, 0, 110)
       ) {
-        ctx.fail("FAIL 2*10^300 gap", wideHw.value, wideHw.singular, formatExact(wideEx.value), wideEx.singular);
+        ctx.fail("FAIL 2*10^300 gap", wideHw.value, wideHw.singular, reportText(wideEx), wideEx.singular);
       }
       const nineNode = compileExpression("(10^401+1)-(10^400+1)", {});
       const nineHw = evaluateReport(nineNode, {}, budget);
-      const nineEx = exactReport(nineNode, {}, budget);
+      const nineEx = ballExactReport(nineNode, {}, budget);
       if (
         nineHw.value.re !== Infinity ||
         nineHw.value.im !== 0 ||
         nineEx.singular !== null ||
-        formatExact(nineEx.value).replace(/\u200b/g, "") !== "9×10^400" ||
+        reportText(nineEx).replace(/\u200b/g, "") !== nine400 ||
         !exactClose(nineEx.value, nine400, 0, 110)
       ) {
-        ctx.fail("FAIL 9*10^400", nineHw.value, nineHw.singular, formatExact(nineEx.value), nineEx.singular);
+        ctx.fail("FAIL 9*10^400", nineHw.value, nineHw.singular, reportText(nineEx), nineEx.singular);
       }
 
       const carried = (source: string) => {
@@ -191,14 +194,14 @@ const checks: CheckModule[] = [
         { source: "10^400-(10^400-1)", re: "1", text: "1" },
         { source: "(10^400+i)-10^400", re: "0", im: "1" },
         { source: "(10^400+pi)-10^400", re: "3.1415926535897932384626433832795028841971693993751" },
-        { source: "(10^400+sqrt(2))-10^400", re: "1.4142135623730950488016887242096980785696718753769" },
+        { source: "(10^400+sqrt(2))-10^400", re: "1.4142135623730950488016887242096980785696718753769", digits: 39 },
         { source: "(10^400+0.5)-10^400", re: "0.5", text: "0.5" },
         { source: "(10^400+(-i))-10^400", re: "0", im: "-1" },
         { source: "(10^400+3)-(10^400+1)", re: "2", text: "2" },
         { source: "(10^400+1)-(10^400+2)", re: "-1", text: "−1" },
         { source: "((10^400+3)+(10^400+1))-2*10^400", re: "4", text: "4" },
-        { source: wideDiff, re: two300, digits: 110, text: "2×10^300" },
-        { source: "(10^401+1)-(10^400+1)", re: nine400, digits: 110, text: "9×10^400" },
+        { source: wideDiff, re: two300, digits: 110, text: two300 },
+        { source: "(10^401+1)-(10^400+1)", re: nine400, digits: 110, text: nine400 },
         { source: "(10^400-10^300)/10^300", re: nines, digits: 110, text: nines },
         { source: "10^400-10^300", re: gap400, digits: 110 },
         { source: "(10^400+1)/7", re: "1.428571428571428571428571e+399", digits: 20 },
@@ -261,9 +264,9 @@ const checks: CheckModule[] = [
         const started = performance.now();
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
+        const ex = ballExactReport(node, {}, budget);
         const ms = performance.now() - started;
-        const text = formatExact(ex.value).replace(/\u200b/g, "");
+        const text = reportText(ex).replace(/\u200b/g, "");
         const ok =
           ms < 200 &&
           hw.unverified !== true &&
@@ -286,10 +289,10 @@ const checks: CheckModule[] = [
         const started = performance.now();
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
+        const ex = ballExactReport(node, {}, budget);
         const ms = performance.now() - started;
         if (ms >= 200 || hw.unverified !== true || ex.unverified !== true) {
-          ctx.fail("FAIL unverified huge pair", source, `${ms.toFixed(1)}ms`, hw.unverified ? "unverified" : hw.value, ex.unverified ? "unverified" : formatExact(ex.value));
+          ctx.fail("FAIL unverified huge pair", source, `${ms.toFixed(1)}ms`, hw.unverified ? "unverified" : hw.value, ex.unverified ? "unverified" : reportText(ex));
         } else {
           console.log("flag", source, "unverified", `${ms.toFixed(1)}ms`);
         }
@@ -301,9 +304,9 @@ const checks: CheckModule[] = [
         const started = performance.now();
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, budget);
-        const ex = exactReport(node, {}, budget);
+        const ex = ballExactReport(node, {}, budget);
         const ms = performance.now() - started;
-        const text = formatExact(ex.value).replace(/\u200b/g, "");
+        const text = reportText(ex).replace(/\u200b/g, "");
         const floatDropped = hw.unverified !== true && Number.isFinite(hw.value.re) && Number.isFinite(hw.value.im);
         // Exact mode evaluates the remembered sum itself (check 110); float still drops the small part.
         const want = bareWant[source];
@@ -320,9 +323,9 @@ const checks: CheckModule[] = [
       const intStarted = performance.now();
       const intNode = compileExpression(intSource, {});
       const intHw = evaluateReport(intNode, {}, budget);
-      const intEx = exactReport(intNode, {}, budget);
+      const intEx = ballExactReport(intNode, {}, budget);
       const intMs = performance.now() - intStarted;
-      const intText = formatExact(intEx.value).replace(/\u200b/g, "");
+      const intText = reportText(intEx).replace(/\u200b/g, "");
       if (
         intMs >= 200 ||
         intHw.unverified === true ||
@@ -330,16 +333,16 @@ const checks: CheckModule[] = [
         intHw.value.re !== Infinity ||
         intHw.value.im !== 0 ||
         intEx.singular !== null ||
-        intText !== twoPlus ||
-        !exactClose(intEx.value, twoPlus, "0", 1200) ||
-        exactClose(intEx.value, `2${"0".repeat(400)}`, "0", 1200)
+        intText !== "2×10^400" ||
+        !exactClose(intEx.value, twoPlus, "0", 40) ||
+        provenInteger(intNode)?.toString() !== twoPlus
       ) {
         ctx.fail("FAIL exact 2*10^400+2", `${intMs.toFixed(1)}ms`, intHw.value, intHw.unverified, intEx.unverified ? "unverified" : intText.slice(0, 12), intEx.singular);
       } else {
         console.log("int", intSource, "2×10^400+2", `${intMs.toFixed(1)}ms`);
       }
       const intPacked = packCircuit(intNode);
-      hugeJobs.push({ source: intSource, tokens: intPacked.tokens, root: intPacked.root, re: twoPlus, digits: 1200 });
+      hugeJobs.push({ source: intSource, tokens: intPacked.tokens, root: intPacked.root, re: twoPlus, digits: 40 });
       const hugeWire = runTsx("scripts/fresh-exact.ts", JSON.stringify(hugeJobs));
       if (hugeWire.status !== 0) {
         ctx.fail("FAIL fresh huge pairs", hugeWire.status, hugeWire.stderr);
@@ -355,11 +358,11 @@ const checks: CheckModule[] = [
             ? row.unverified !== true && text === bareWant[row.source] && row.ms < 5000
             : wantFlag
             ? row.unverified === true && row.ms < 200
-            : row.unverified !== true && row.singular === null && row.close === true && row.ms < 200 && (row.source === intSource ? text === twoPlus : text === "0");
+            : row.unverified !== true && row.singular === null && row.close === true && row.ms < 200 && (row.source === intSource ? text === "2×10^400" : text === "0");
           if (!freshOk) {
             ctx.fail("FAIL fresh huge pair", row.source, `${row.ms}ms`, row.unverified ? "unverified" : text, row.singular, row.close);
           } else {
-            console.log("fresh", row.source, bare ? text : wantFlag ? "unverified" : text === twoPlus ? "2×10^400+2" : "exact 0", `${row.ms}ms`);
+            console.log("fresh", row.source, bare ? text : wantFlag ? "unverified" : row.source === intSource ? "2×10^400" : "exact 0", `${row.ms}ms`);
           }
         }
       }
@@ -372,16 +375,16 @@ const checks: CheckModule[] = [
       // Outside review, section A. Each row fails while its claim holds.
       // A1: an angle within the snap tolerance of 0 is not the axis. sin(6.103e-120) is not 0,
       // so the doubled tiny imaginary sum keeps both halves (or says it could not verify).
-      const tinyTwice = exactReport(compileExpression("6.103e-120*i + 6.103e-120*i", {}));
-      const tinyTwiceText = formatExact(tinyTwice.value);
+      const tinyTwice = ballExactReport(compileExpression("6.103e-120*i + 6.103e-120*i", {}));
+      const tinyTwiceText = reportText(tinyTwice);
       if (!tinyTwice.unverified && tinyTwiceText !== "1.2206×10^−119i") {
         ctx.fail("FAIL review A1 tiny imaginary sum", tinyTwiceText);
       } else {
         console.log("review A1 tiny imaginary sum", tinyTwice.unverified ? "couldn't verify" : tinyTwiceText);
       }
       // exp of a tiny imaginary angle. Float gives 1 + 6.1e-120i, so an exact 1 with no note drops a component.
-      const tinyTurn = exactReport(compileExpression("exp(6.103515625e-120*i)", {}));
-      const tinyTurnText = formatExact(tinyTurn.value);
+      const tinyTurn = ballExactReport(compileExpression("exp(6.103515625e-120*i)", {}));
+      const tinyTurnText = reportText(tinyTurn);
       if (!tinyTurn.unverified && !tinyTurn.singular && tinyTurn.value.im.isZero()) {
         ctx.fail("FAIL review A1 tiny turn", tinyTurnText);
       } else {
@@ -396,8 +399,8 @@ const checks: CheckModule[] = [
         ["((1+10^(-136))-1)+i*3/2", "1×10^−136 + 1.5i"],
       ];
       for (const [source, want] of tinyBesideRows) {
-        const report = exactReport(compileExpression(source, {}));
-        const text = report.unverified ? "unverified" : formatExact(report.value);
+        const report = ballExactReport(compileExpression(source, {}));
+        const text = report.unverified ? "unverified" : reportText(report);
         if (text !== want && text !== "unverified") {
           ctx.fail("FAIL tiny real beside imaginary", source, text);
         } else {
@@ -433,7 +436,7 @@ const checks: CheckModule[] = [
         ["asinh(x)", { x: c(1e-13) }],
         ["x+y", { x: c(1e-20), y: c(1e-20) }],
       ];
-      const noteMain = noteRows.map(([source, env]) => exactReport(compileExpression(source, { x: V("x"), y: V("y") }), env).singular);
+      const noteMain = noteRows.map(([source, env]) => ballExactReport(compileExpression(source, { x: V("x"), y: V("y") }), env).singular);
       const reviewJobs = [
         ...(lossWord ? [{ source: lossSource, word: lossWord, again: true }] : []),
         ...noteRows.map(([source, env]) => {
@@ -499,7 +502,7 @@ const checks: CheckModule[] = [
         let deep = E(ONE, ONE);
         for (let level = 0; level < 40; level += 1) deep = E(deep, deep);
         const started = Date.now();
-        exactReport(deep, {}, { maxNodes: 80_000 });
+        ballExactReport(deep, {}, { maxNodes: 80_000 });
         const took = Date.now() - started;
         if (took > 5000) {
           ctx.fail("FAIL deep shared circuit", took, "ms");

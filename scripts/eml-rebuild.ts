@@ -8,8 +8,8 @@
  * restored the same way evaluate restores it.
  */
 import { readFileSync } from "node:fs";
+import { ballExactReport } from "../lib/eml/ball-report";
 import { eml, restoreLostRealSubtrahend } from "../lib/eml/complex";
-import { exactEvaluate } from "../lib/eml/exact";
 import { E, ONE, V, evaluate, input, type Node } from "../lib/eml/node";
 
 type Packed = { k: "n"; v: number; s: 0 | 1 } | { k: "inf"; s: 0 | 1 } | { k: "nan" };
@@ -100,7 +100,7 @@ const results = cases.map((item) => {
     const node = build(item.tokens);
     const value = evaluate(node, env, { maxNodes: 400_000 });
     const raw = rawValue(item.tokens, env);
-    const exact = exactEvaluate(node, env, { maxNodes: 400_000 });
+    const exact = ballExactReport(node, env, { maxNodes: 400_000 }).value;
     return {
       id: item.id,
       float: { re: pack(value.re), im: pack(value.im) },

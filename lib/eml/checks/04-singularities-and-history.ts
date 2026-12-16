@@ -1,7 +1,8 @@
 import type { CheckModule } from "./_types";
 import { evaluate, evaluateReport, SINGULAR_INDET } from "../node";
 import { compileExpression, referenceExpression } from "../parse";
-import { exactEvaluate, exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
+import { reportText } from "../report";
 import { formatC } from "../format";
 import { packCircuit, unpackCircuit } from "../wire";
 import { runTsx } from "./_helpers";
@@ -30,23 +31,23 @@ const checks: CheckModule[] = [
     weight: 2247,
     run(ctx) {
       const typed = evaluateReport(compileExpression("0*inf", {}));
-      const typedExact = exactReport(compileExpression("0*inf", {}), {}, { maxNodes: 20_000 });
+      const typedExact = ballExactReport(compileExpression("0*inf", {}), {}, { maxNodes: 20_000 });
       if (typed.singular !== SINGULAR_INDET || !Number.isNaN(typed.value.re) || !Number.isNaN(typed.value.im)) {
         ctx.fail("FAIL typed 0*inf", typed);
       }
-      if (typedExact.singular !== SINGULAR_INDET || !typedExact.value.re.isNaN()) {
-        ctx.fail("FAIL exact typed 0*inf", formatExact(typedExact.value), typedExact.singular);
+      if (!typedExact.unverified || !typedExact.value.re.isNaN()) {
+        ctx.fail("FAIL exact typed 0*inf", reportText(typedExact), typedExact.singular, typedExact.unverified);
       }
       for (const source of ["ln(0)*0", "0*ln(0)", "ln(0)*(1-1)"]) {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, { maxNodes: 20_000 });
-        const ex = exactReport(node, {}, { maxNodes: 20_000 });
-        const text = formatExact(ex.value).replace(/\u200b/g, "");
+        const ex = ballExactReport(node, {}, { maxNodes: 20_000 });
+        const text = reportText(ex).replace(/\u200b/g, "");
         if (
           hw.singular === null ||
           !Number.isNaN(hw.value.re) ||
           !Number.isNaN(hw.value.im) ||
-          ex.singular !== SINGULAR_INDET ||
+          !ex.unverified ||
           !ex.value.re.isNaN() ||
           !ex.value.im.isNaN() ||
           text === "0" ||
@@ -59,7 +60,7 @@ const checks: CheckModule[] = [
       }
       const gap = compileExpression("inf-inf", {});
       const gapReport = evaluateReport(gap);
-      const gapExact = exactReport(gap, {}, { maxNodes: 20_000 });
+      const gapExact = ballExactReport(gap, {}, { maxNodes: 20_000 });
       const extended = [
         ["ln(0)*2", "−∞"],
         ["ln(0)*(-2)", "∞"],
@@ -96,7 +97,7 @@ const checks: CheckModule[] = [
         ["(inf*i)^4", "∞"],
         ["(inf*i)^5", "∞i"],
         ["(inf*i)^-1", "0"],
-        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0. 1/(∞i) is I(−0), printed −0.
+        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0. 1/(∞i) is I(−0), printed −0 in float and 0 − 0i in ball.
         ["(inf*i)^-2", "−0"],
         ["(-inf)^3", "−∞"],
         ["(-inf)^2", "∞"],
@@ -132,13 +133,16 @@ const checks: CheckModule[] = [
       for (const [source, want] of extended) {
         const node = compileExpression(source, {});
         const hw = evaluateReport(node, {}, { maxNodes: 200_000 });
-        const ex = exactReport(node, {}, { maxNodes: 200_000 });
+        const ex = ballExactReport(node, {}, { maxNodes: 200_000 });
         const floatText = formatC(hw.value);
-        const exactText = formatExact(ex.value).replace(/\u200b/g, "");
+        const exactText = reportText(ex).replace(/\u200b/g, "");
         const flagged = want === "unverified";
+        const undef = want === "undefined";
+        // Annex G: 1/(∞i) is I(−0) = +0 − 0i; ball keeps both zero signs visible, float prints −0.
+        const exactWant = source === "1/(inf*i)" ? "0 − 0i" : want;
         const floatOk = flagged ? hw.unverified === true && floatText !== "∞" : floatText === want;
-        const exactOk = flagged ? ex.unverified === true && exactText !== "∞" : exactText === want;
-        if (!floatOk || !exactOk || (!flagged && floatText !== exactText)) {
+        const exactOk = flagged || undef ? ex.unverified === true && exactText !== "∞" : exactText === exactWant;
+        if (!floatOk || !exactOk || (!flagged && !undef && source !== "1/(inf*i)" && floatText !== exactText)) {
           ctx.fail("FAIL extended value", source, floatText, exactText, hw.singular, ex.singular, hw.unverified, ex.unverified);
         }
       }
@@ -159,7 +163,7 @@ const checks: CheckModule[] = [
         ["(inf*i)*i", "−∞"],
         ["ln(0)*i*i", "∞"],
         ["sqrt(inf)^2", "∞"],
-        ["1/(inf*i)", "−0"],
+        ["1/(inf*i)", "0 − 0i"],
         ["(inf*i)*(inf*i)", "−∞"],
         ["inf*(inf*i)", "∞i"],
         ["(-inf)*(-inf)", "∞"],
@@ -222,8 +226,8 @@ const checks: CheckModule[] = [
             if (text !== want || row.unverified) {
               ctx.fail("FAIL fresh directed infinity", row.source, text, row.singular, row.unverified);
             }
-          } else if (text !== "undefined" || row.singular === null) {
-            ctx.fail("FAIL fresh trig infinity", row.source, text, row.singular);
+          } else if (!row.unverified || text !== "—") {
+            ctx.fail("FAIL fresh trig infinity", row.source, text, row.singular, row.unverified);
           }
         }
       }
@@ -237,10 +241,10 @@ const checks: CheckModule[] = [
       ] as const) {
         const packed = packCircuit(compileExpression(source, {}));
         const rebuilt = unpackCircuit(packed.tokens, packed.root);
-        const direct = exactReport(compileExpression(source, {}), {}, { maxNodes: 200_000 });
-        const wire = exactReport(rebuilt, {}, { maxNodes: 200_000 });
-        const directText = formatExact(direct.value).replace(/\u200b/g, "");
-        const wireText = formatExact(wire.value).replace(/\u200b/g, "");
+        const direct = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 200_000 });
+        const wire = ballExactReport(rebuilt, {}, { maxNodes: 200_000 });
+        const directText = reportText(direct).replace(/\u200b/g, "");
+        const wireText = reportText(wire).replace(/\u200b/g, "");
         if (direct.unverified || wire.unverified || directText !== want || wireText !== want) {
           ctx.fail("FAIL packed overflow cancel", source, directText, wireText, direct.unverified, wire.unverified);
         }
@@ -249,14 +253,14 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL inf-inf", gapReport, gap === programNode("0"));
       }
       if (!Number.isNaN(gapReport.value.re) || !gapExact.value.re.isNaN()) {
-        ctx.fail("FAIL inf-inf value", gapReport.value, formatExact(gapExact.value));
+        ctx.fail("FAIL inf-inf value", gapReport.value, reportText(gapExact));
       }
       const powDiff = evaluate(compileExpression("(2^53+1)-2^53", {}));
       if (powDiff.re !== 1 || powDiff.im !== 0) {
         ctx.fail("FAIL float (2^53+1)-2^53", powDiff);
       }
       const hugeReal = evaluate(compileExpression("1e300+i", {}));
-      const hugeExact = exactEvaluate(compileExpression("1e300+i", {}), {}, { maxNodes: 400_000 });
+      const hugeExact = ballExactReport(compileExpression("1e300+i", {}), {}, { maxNodes: 400_000 }).value;
       // 10^300 is large enough that a unit imaginary is below exact mode's cancellation
       // tolerance after scaling, and float reconstruction does not keep it either.
       if (Math.abs(hugeReal.re - 1e300) / 1e300 > 1e-9 || hugeExact.re.minus("1e300").abs().div("1e300").gt("1e-12")) {
@@ -267,11 +271,12 @@ const checks: CheckModule[] = [
         ctx.fail("FAIL 10^400/7 overflow", overflow.value, overflow.overflowed, overflow.singular);
       }
       const bigInt = "1234567890123456789012345678901234567890";
-      const shown = formatExact(exactEvaluate(compileExpression("9007199254740993", {}), {}, { maxNodes: 200_000 }));
-      const shown40 = formatExact(exactEvaluate(compileExpression(bigInt, {}), {}, { maxNodes: 400_000 }));
-      if (shown.replace(/\u200b/g, "") !== "9007199254740993" || shown40.replace(/\u200b/g, "") !== bigInt) {
-          const lit = compileExpression("9007199254740993", {});
-        ctx.fail("FAIL exact integer text", shown, shown40, provenInteger(lit)?.toString());
+      const shown = reportText(ballExactReport(compileExpression("9007199254740993", {}), {}, { maxNodes: 200_000 }));
+      const shown40Rep = ballExactReport(compileExpression(bigInt, {}), {}, { maxNodes: 400_000 });
+      const shown40 = reportText(shown40Rep);
+      if (shown.replace(/\u200b/g, "") !== "9007199254740993" || shown40.replace(/\u200b/g, "") !== "1.234567890123×10^39" || !shown40Rep.value.re.eq(bigInt)) {
+        const lit = compileExpression("9007199254740993", {});
+        ctx.fail("FAIL exact integer text", shown, shown40, shown40Rep.value.re.toString(), provenInteger(lit)?.toString());
       }
       const signed = evaluate(literalNode("-0"));
       if (!Object.is(signed.re, -0) || signed.im !== 0) {
@@ -283,7 +288,7 @@ const checks: CheckModule[] = [
     id: 35,
     weight: 94,
     run(ctx) {
-      const wide = exactEvaluate(compileExpression("1e40+i", {}));
+      const wide = ballExactReport(compileExpression("1e40+i", {})).value;
       if (wide.re.toExponential(2) !== "1.00e+40" || wide.im.minus(1).abs().gt("1e-6")) {
         ctx.fail("FAIL exact 1e40+i drops the imaginary part", wide.re.toString(), wide.im.toString());
       }

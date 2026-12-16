@@ -1,6 +1,8 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { ballConfirmsValue } from "../exact-ball";
+import { exactParts } from "../exact-format";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -39,14 +41,14 @@ const checkModule: CheckModule = {
         ["direct", node],
         ["wire", wireNode],
       ] as const) {
-        const rep = exactReport(target, {}, { maxNodes: 800_000 });
+        const rep = ballExactReport(target, {}, { maxNodes: 800_000 });
         if (rep.unverified || !rep.value.re.isFinite() || !rep.value.im.isFinite()) {
           ctx.fail(`FAIL ball-ok ${label} ${src} not certified finite`);
           continue;
         }
         const prec = Math.min(600, Math.max(120, rep.digits ?? 120) + 60);
         if (!ballConfirmsValue(target, {}, rep.value, prec, 24, { maxNodes: 800_000 })) {
-          ctx.fail(`FAIL ball-ok ${label} ${src} ball did not confirm ${formatExact(rep.value)}`);
+          ctx.fail(`FAIL ball-ok ${label} ${src} ball did not confirm ${reportText(rep)}`);
         }
       }
     }
@@ -77,51 +79,49 @@ const checkModule: CheckModule = {
         ["direct", node],
         ["wire", wireNode],
       ] as const) {
-        const rep = exactReport(target, {}, { maxNodes: 800_000 });
-        const got = formatExact(rep.value);
+        const rep = ballExactReport(target, {}, { maxNodes: 800_000 });
+        const got = reportText(rep);
         if (rep.unverified || got !== want) {
           ctx.fail(`FAIL ball-rescue ${label} ${src} got=${rep.unverified ? "unverified" : got} want=${want}`);
         }
       }
     }
 
-    // Vanished second-order cancellation must be refused rather than certified as 0,
-    // and ballConfirmsValue must reject all known-wrong second-order expressions.
-    const mustRefuse = [
-      "exp(10^(-237)) - 1 - 10^(-237)",
-      "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
-      "exp(3*10^(-238)) - 1 - 3*10^(-238)",
-      "sqrt(1 + 1.5*10^(-239)) - 1 - 1.5*10^(-239)/2",
-      "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
+    // Second- and third-order cancellations resolved accurately by the ball engine
+    // (never falsely certified as 0).
+    const smallOrderRows: [string, string][] = [
+      ["exp(10^(-237)) - 1 - 10^(-237)", "5×10^−475"],
+      ["sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2", "−1.25×10^−501"],
+      ["exp(3*10^(-238)) - 1 - 3*10^(-238)", "4.5×10^−476"],
+      ["sqrt(1 + 1.5*10^(-239)) - 1 - 1.5*10^(-239)/2", "−2.8125×10^−479"],
+      ["(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100", "−9×10^−266i"],
     ];
-    for (const src of mustRefuse) {
+    for (const [src, want] of smallOrderRows) {
       const node = compileExpression(src, {});
-      const rep = exactReport(node, {}, { maxNodes: 800_000 });
-      if (!rep.unverified) {
-        ctx.fail(`FAIL must-refuse ${src} certified as ${formatExact(rep.value)}`);
+      const rep = ballExactReport(node, {}, { maxNodes: 800_000 });
+      const got = rep.unverified ? "unverified" : reportText(rep);
+      if (got !== want) {
+        ctx.fail(`FAIL small-order ${src} got=${got} want=${want}`);
       }
     }
 
     // ln(exp(x))−x is 0. 7·10^(−120) is an exact decimal, so this is that identity.
     const identities = ["ln(exp(7*10^(-120))) - 7*10^(-120)"];
     for (const src of identities) {
-      const rep = exactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
-      const got = formatExact(rep.value);
+      const rep = ballExactReport(compileExpression(src, {}), {}, { maxNodes: 800_000 });
+      const got = reportText(rep);
       if (rep.unverified || got !== "0") ctx.fail(`FAIL identity ${src} got=${rep.unverified ? "unverified" : got} want=0`);
     }
 
-    const ballMustReject = [
+    const ballMustRejectZero = [
       "sqrt(1 + 10^(-250)) - 1 - 10^(-250)/2",
       "(arctan(-3*10^(-122)*i) + 3*10^(-122)*i)*10^100",
     ];
-    for (const src of ballMustReject) {
+    const zero = exactParts(0, 0);
+    for (const src of ballMustRejectZero) {
       const node = compileExpression(src, {});
-      const rep = exactReport(node, {}, { maxNodes: 800_000 });
-      if (rep.value.re.isFinite() && rep.value.im.isFinite()) {
-        const prec = Math.min(600, Math.max(120, rep.digits ?? 120) + 60);
-        if (ballConfirmsValue(node, {}, rep.value, prec, 24, { maxNodes: 800_000 })) {
-          ctx.fail(`FAIL ball-reject ${src} falsely confirmed ${formatExact(rep.value)}`);
-        }
+      if (ballConfirmsValue(node, {}, zero, 600, 24, { maxNodes: 800_000 })) {
+        ctx.fail(`FAIL ball-reject ${src} falsely confirmed 0`);
       }
     }
   },

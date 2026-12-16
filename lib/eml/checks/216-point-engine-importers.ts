@@ -1,82 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { repoRoot } from "./_helpers";
 import type { CheckModule } from "./_types";
 
 /**
- * The point engine (lib/eml/exact.ts) is not shipped and is being removed. These
- * two lists name every file still tied to it. They only shrink: a new file fails,
- * and so does an entry that no longer applies.
+ * Guard ensuring the retired legacy point engine (`lib/eml/exact.ts`) does not
+ * return and no file imports it or passes `"point"` alongside `packed-eval.ts`.
  */
-
-/** Files that import lib/eml/exact.ts in any form, types included. */
-const IMPORTS_EXACT: readonly string[] = [
-  "lib/eml/check-certify.ts",
-  "lib/eml/check-properties.ts",
-  "lib/eml/checks/01-core-and-format.ts",
-  "lib/eml/checks/02-golf-and-programs.ts",
-  "lib/eml/checks/03-exact-cancellation.ts",
-  "lib/eml/checks/04-singularities-and-history.ts",
-  "lib/eml/checks/05-fuzz-and-isolation.ts",
-  "lib/eml/checks/07-float-bounds-and-series.ts",
-  "lib/eml/checks/08-underflow-and-tiny-cancel.ts",
-  "lib/eml/checks/09-infinities-and-review.ts",
-  "lib/eml/checks/10-release-and-repeatability.ts",
-  "lib/eml/checks/100-ball-enclosure.ts",
-  "lib/eml/checks/104-binary-representation.ts",
-  "lib/eml/checks/107-bug-hunt-regressions.ts",
-  "lib/eml/checks/108-silent-certify-and-branch-cut.ts",
-  "lib/eml/checks/109-rebuild-flags-and-479-cap.ts",
-  "lib/eml/checks/11-audit-regressions.ts",
-  "lib/eml/checks/110-huge-sums-and-part-accuracy.ts",
-  "lib/eml/checks/113-budget-never-certifies.ts",
-  "lib/eml/checks/117-signed-zero-products.ts",
-  "lib/eml/checks/118-x-minus-one-square.ts",
-  "lib/eml/checks/119-signed-zero-probes.ts",
-  "lib/eml/checks/130-arcosh-negative-real.ts",
-  "lib/eml/checks/132-pure-word-snap-infinity.ts",
-  "lib/eml/checks/134-wire-acos-zero.ts",
-  "lib/eml/checks/141-signed-zero-blockers.ts",
-  "lib/eml/checks/150-x-minus-one-exact.ts",
-  "lib/eml/checks/160-tan-near-pole.ts",
-  "lib/eml/checks/164-tan-real-near-pole.ts",
-  "lib/eml/checks/181-ball-engine-rows.ts",
-  "lib/eml/checks/182-lead-shortcut-fold.ts",
-  "lib/eml/checks/183-arcsin-tiny-series-bound.ts",
-  "lib/eml/checks/186-lifted-exp-raise.ts",
-  "lib/eml/checks/190-lost-square-log-digits.ts",
-  "lib/eml/checks/191-second-order-deeper-term.ts",
-  "lib/eml/checks/192-tiny-set-bound.ts",
-  "lib/eml/checks/193-needless-refusals.ts",
-  "lib/eml/checks/195-asin-cosh-imag-drop.ts",
-  "lib/eml/checks/196-trailing-digit-cert.ts",
-  "lib/eml/checks/199-timeouts-and-signed-zero.ts",
-  "lib/eml/checks/201-wire-sum-notes.ts",
-  "scripts/eml-rebuild.ts",
-  "scripts/fresh-exact.ts",
-  "tools/ball-measure/measure.ts",
-];
-
-/** Files that select the point engine: a "point" literal beside an import of packed-eval. */
-const PASSES_POINT: readonly string[] = [
-  "lib/eml/checks/117-signed-zero-products.ts",
-  "lib/eml/checks/119-signed-zero-probes.ts",
-  "lib/eml/checks/130-arcosh-negative-real.ts",
-  "lib/eml/checks/132-pure-word-snap-infinity.ts",
-  "lib/eml/checks/134-wire-acos-zero.ts",
-  "lib/eml/checks/141-signed-zero-blockers.ts",
-  "lib/eml/checks/160-tan-near-pole.ts",
-  "lib/eml/checks/164-tan-real-near-pole.ts",
-  "lib/eml/checks/181-ball-engine-rows.ts",
-  "lib/eml/checks/190-lost-square-log-digits.ts",
-  "lib/eml/checks/191-second-order-deeper-term.ts",
-  "lib/eml/checks/193-needless-refusals.ts",
-  "lib/eml/checks/195-asin-cosh-imag-drop.ts",
-  "lib/eml/checks/196-trailing-digit-cert.ts",
-  "lib/eml/checks/199-timeouts-and-signed-zero.ts",
-];
-
 const SKIP_DIRS = new Set(["node_modules", "out", "build", "coverage"]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -117,24 +48,14 @@ const checkModule: CheckModule = {
   id: 216,
   weight: 1500,
   run(ctx) {
-    const importsExact: string[] = [];
-    const passesPoint: string[] = [];
+    if (existsSync(path.join(repoRoot, "lib/eml/exact.ts"))) {
+      ctx.fail("FAIL check 216 lib/eml/exact.ts still exists; the legacy point engine is retired");
+    }
     for (const file of sourceFiles(repoRoot)) {
       const name = path.relative(repoRoot, file).replace(/\\/g, "/");
       const found = scan(file, readFileSync(file, "utf8"));
-      if (found.importsExact) importsExact.push(name);
-      if (found.passesPoint) passesPoint.push(name);
-    }
-    for (const [what, found, allowed] of [
-      ["imports lib/eml/exact.ts", importsExact, IMPORTS_EXACT],
-      ['passes the "point" engine', passesPoint, PASSES_POINT],
-    ] as const) {
-      for (const name of found) {
-        if (!allowed.includes(name)) ctx.fail(`FAIL check 216 ${name} ${what}; use the ball engine and lib/eml/report.ts`);
-      }
-      for (const name of allowed) {
-        if (!found.includes(name)) ctx.fail(`FAIL check 216 stale entry: ${name} no longer ${what}; remove it from the list`);
-      }
+      if (found.importsExact) ctx.fail(`FAIL check 216 ${name} imports lib/eml/exact.ts; use the ball engine and lib/eml/report.ts`);
+      if (found.passesPoint) ctx.fail(`FAIL check 216 ${name} passes the "point" engine; use the ball engine`);
     }
   },
 };

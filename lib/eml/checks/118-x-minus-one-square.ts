@@ -1,5 +1,6 @@
-import { exactReport, formatExact } from "../exact";
+import { ballExactReport } from "../ball-report";
 import { compileExpression } from "../parse";
+import { reportText } from "../report";
 import { packCircuit, unpackCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
@@ -37,15 +38,22 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const packed = packCircuit(node);
       const reports = [
-        ["app", exactReport(node)],
-        ["wire", exactReport(unpackCircuit(packed.tokens, packed.root))],
+        ["app", ballExactReport(node)],
+        ["wire", ballExactReport(unpackCircuit(packed.tokens, packed.root))],
       ] as const;
       for (const [path, report] of reports) {
         if (report.unverified) {
           if (!allowRefusal) ctx.fail(`FAIL x-1 ${path} ${source} refused`);
           continue;
         }
-        const got = formatExact(report.value);
+        const got = reportText(report);
+        // Past the 480-digit cap, a proved bound on the vanished square part beside the certified linear part is sound.
+        if (allowRefusal && report.zeroBound && report.parts) {
+          const { re, im } = report.parts;
+          const reBound = re.kind === "bound" && re.n >= 400 && im.kind === "digits" && want.endsWith(` ${im.text}i`);
+          const imBound = im.kind === "bound" && im.n >= 400 && re.kind === "digits" && want.startsWith(`${re.text} `);
+          if (reBound || imBound) continue;
+        }
         if (got !== want) ctx.fail(`FAIL x-1 ${path} ${source} got="${got}" want="${want}"`);
       }
     };

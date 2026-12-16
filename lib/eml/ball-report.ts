@@ -16,10 +16,13 @@
  */
 import Decimal from "decimal.js";
 import { LEAD_SHORTCUT, engineEnclose, type BallCompOut, type BallEncloseResult, type BallOut, type BallValue } from "./ball-engine";
-import type { ExactReport } from "./report";
+import { formatExact } from "./exact-format";
+import { registerFormatExact, type ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
 import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, freshInput, type EvalBudget, type Node } from "./node";
+
+registerFormatExact(formatExact);
 
 export const BALL_LADDER = [120, 240, 480] as const;
 const DEFAULT_DEADLINE_MS = 15_000;

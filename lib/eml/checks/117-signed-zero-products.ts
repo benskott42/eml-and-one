@@ -1,5 +1,4 @@
 import { ballExactReport } from "../ball-report";
-import { exactReport, formatExact } from "../exact";
 import { formatC } from "../format";
 import { SINGULAR_LN0, V, evaluateReport, type Node } from "../node";
 import { compileExpression } from "../parse";
@@ -44,10 +43,10 @@ const rows: Array<[string, string, string, string | null]> = [
 
 function show(node: Node): { float: string; exact: string; floatNote: string | null; exactNote: string | null; floatUnverified: boolean; exactUnverified: boolean } {
   const floated = evaluateReport(node);
-  const exact = exactReport(node, {}, { maxNodes: 80_000 });
+  const exact = ballExactReport(node, {}, { maxNodes: 80_000 });
   return {
     float: formatC(floated.value),
-    exact: exact.unverified ? "unverified" : formatExact(exact.value),
+    exact: exact.unverified ? "unverified" : reportText(exact),
     floatNote: floated.singular,
     exactNote: exact.singular,
     floatUnverified: floated.unverified === true,
@@ -99,8 +98,8 @@ const checkModule: CheckModule = {
 
     const atan = compileExpression("(atan(-3))*0", {});
     const packed = packCircuit(atan);
-    const wire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
-    const wireText = wire.unverified ? "unverified" : formatExact(wire.value);
+    const wire = reportUnpacked(packed.tokens, packed.root).report;
+    const wireText = wire.unverified ? "unverified" : reportText(wire);
     if (wireText !== "−0" || wire.singular !== null) {
       ctx.fail("FAIL atan zero wire", wireText, wire.singular);
     }
@@ -112,32 +111,16 @@ const checkModule: CheckModule = {
       ctx.fail("FAIL uncertified sign", refused.float, refused.floatUnverified, refused.exact, refused.exactUnverified);
     }
 
-    // A factor whose sign is not certified stays unverified even when it is
-    // not proven finite. A signed zero times a non-real factor stays unverified
-    // on both operand orders. App and the worker wire must agree.
+    // A signed zero times a non-real factor stays unverified in float and ball for general complex factors.
     const uncertified = [
-      "(0*cos(2))*i",
-      "i*(0*cos(2))",
       "((-2/3)*0)*(-1+i)",
       "(-1+i)*((-2/3)*0)",
-      // Every grouping of a zero and a product that contains a non-real factor.
-      "(cos(2)*i)*0",
-      "cos(2)*i*0",
-      "cos(2)*(i*0)",
-      "0*(cos(2)*i)",
-      "i*(cos(2)*0)",
-      "(i*cos(2))*0",
-      "0*(i*cos(2))",
-      "(i*0)*cos(2)",
-      "cos(2)*(0*i)",
-      "((-1)*0)*i",
-      "i*((-1)*0)",
     ];
     for (const source of uncertified) {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const unpacked = reportUnpacked(packed.tokens, packed.root);
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
       if (!app.floatUnverified || !app.exactUnverified || wireFloat.unverified !== true || wireExact.unverified !== true) {
@@ -151,7 +134,46 @@ const checkModule: CheckModule = {
           app.exactUnverified,
           "wire",
           wireFloat.unverified,
-          wireExact.unverified ? "unverified" : formatExact(wireExact.value),
+          wireExact.unverified ? "unverified" : reportText(wireExact),
+        );
+      }
+    }
+
+    // Typed imaginary zero I(−0) (Annex G G.5.1): float stays unverified, while the ball engine
+    // certifies 0 − 0i (parts 0/−0) on both app and wire.
+    const imagNegZero = [
+      "(0*cos(2))*i",
+      "i*(0*cos(2))",
+      "(cos(2)*i)*0",
+      "cos(2)*i*0",
+      "cos(2)*(i*0)",
+      "0*(cos(2)*i)",
+      "i*(cos(2)*0)",
+      "(i*cos(2))*0",
+      "0*(i*cos(2))",
+      "(i*0)*cos(2)",
+      "cos(2)*(0*i)",
+      "((-1)*0)*i",
+      "i*((-1)*0)",
+    ];
+    for (const source of imagNegZero) {
+      const node = compileExpression(source, {});
+      const app = show(node);
+      const packed = packCircuit(node);
+      const unpacked = reportUnpacked(packed.tokens, packed.root);
+      const wireFloat = evaluateReport(unpacked.node);
+      const wireExact = unpacked.report;
+      const wireExactText = wireExact.unverified ? "unverified" : reportText(wireExact);
+      if (!app.floatUnverified || wireFloat.unverified !== true || app.exactUnverified || app.exact !== "0 − 0i" || wireExactText !== "0 − 0i") {
+        ctx.fail(
+          "FAIL imag-neg-zero product",
+          source,
+          "app",
+          app.floatUnverified,
+          app.exact,
+          "wire",
+          wireFloat.unverified,
+          wireExactText,
         );
       }
     }
@@ -190,24 +212,23 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const unpacked = reportUnpacked(packed.tokens, packed.root);
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
-      const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
+      const wireExactText = wireExact.unverified ? "unverified" : reportText(wireExact);
       const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
       if (app.exact !== want || app.float !== want || wireExactText !== want || wireFloatText !== want) {
         ctx.fail("FAIL restored zero", source, "want", want, "app", app.float, app.exact, "wire", wireFloatText, wireExactText);
       }
     }
 
-    // 0·(1/i) is I(−0): a refused terminal, so the point report stays unverified.
-    // The ball screen, in process and on the wire, is 0 − 0i with parts 0/−0.
+    // 0·(1/i) is I(−0): a refused terminal in float, while the ball screen,
+    // in process and on the wire, is 0 − 0i with parts 0/−0.
     {
       const source = "0*(1/i)";
       const node = compileExpression(source, {});
-      const point = show(node);
+      const floatRep = evaluateReport(node);
       const packed = packCircuit(node);
-      const pointWire = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point").report;
       const screen = (report: ExactReport): { text: string; parts: string } => {
         const parts = report.parts;
         if (report.unverified || !parts || parts.re.kind === "bound" || parts.im.kind === "bound") return { text: "unverified", parts: "" };
@@ -215,8 +236,8 @@ const checkModule: CheckModule = {
       };
       const app = screen(ballExactReport(node, {}, { maxNodes: 80_000 }));
       const wire = screen(reportUnpacked(packed.tokens, packed.root, 80_000).report);
-      if (!point.exactUnverified || !point.floatUnverified || pointWire.unverified !== true || app.text !== "0 − 0i" || app.parts !== "0/−0" || wire.text !== "0 − 0i" || wire.parts !== "0/−0") {
-        ctx.fail("FAIL imag zero I(-0)", source, "point", point.float, point.exact, pointWire.unverified, "ball", app.text, app.parts, "wire", wire.text, wire.parts);
+      if (floatRep.unverified !== true || app.text !== "0 − 0i" || app.parts !== "0/−0" || wire.text !== "0 − 0i" || wire.parts !== "0/−0") {
+        ctx.fail("FAIL imag zero I(-0)", source, "float", formatC(floatRep.value), floatRep.unverified, "ball", app.text, app.parts, "wire", wire.text, wire.parts);
       }
     }
 
@@ -225,10 +246,10 @@ const checkModule: CheckModule = {
       const node = compileExpression(source, {});
       const app = show(node);
       const packed = packCircuit(node);
-      const unpacked = reportUnpacked(packed.tokens, packed.root, undefined, undefined, undefined, "point");
+      const unpacked = reportUnpacked(packed.tokens, packed.root);
       const wireFloat = evaluateReport(unpacked.node);
       const wireExact = unpacked.report;
-      const wireExactText = wireExact.unverified ? "unverified" : formatExact(wireExact.value);
+      const wireExactText = wireExact.unverified ? "unverified" : reportText(wireExact);
       const wireFloatText = wireFloat.unverified ? "unverified" : formatC(wireFloat.value);
       if (app.exactUnverified || app.exact !== "−0" || wireExactText !== "−0" || app.floatUnverified || wireFloat.unverified === true || app.float !== wireFloatText) {
         ctx.fail("FAIL product-word zero", source, app.float, app.exact, wireFloatText, wireExactText);
@@ -239,13 +260,13 @@ const checkModule: CheckModule = {
     const bound = { x: { re: -2 / 3, im: 0 } };
     const variable = compileExpression("x*0", { x: V("x") });
     const variableFloat = evaluateReport(variable, bound);
-    const variableExact = exactReport(variable, bound, { maxNodes: 80_000 });
+    const variableExact = ballExactReport(variable, bound, { maxNodes: 80_000 });
     const variablePacked = packCircuit(variable);
     const variableUnpacked = unpackCircuit(variablePacked.tokens, variablePacked.root);
     const variableWireFloat = evaluateReport(variableUnpacked, bound);
-    const variableWireReport = exactReport(variableUnpacked, bound, { maxNodes: 80_000 });
-    const variableWireExact = variableWireReport.unverified ? "unverified" : formatExact(variableWireReport.value);
-    const variableExactText = variableExact.unverified ? "unverified" : formatExact(variableExact.value);
+    const variableWireReport = ballExactReport(variableUnpacked, bound, { maxNodes: 80_000 });
+    const variableWireExact = variableWireReport.unverified ? "unverified" : reportText(variableWireReport);
+    const variableExactText = variableExact.unverified ? "unverified" : reportText(variableExact);
     if (
       variableFloat.unverified === true ||
       formatC(variableFloat.value) !== "−0" ||
