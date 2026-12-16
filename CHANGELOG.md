@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2 — 2026-12-15
+
+- **Ball-engine performance (`#283`)**: output-neutral optimizations in `ball-elem.ts`, `ball-engine.ts`, `ball-report.ts`, and `gaussian-lane.ts` (`fastHypot`, `fastLog10Floor`, direct base-10 rational extraction, precision-doubling `isqrt`, optimized `fastExp`/`fastLn`, `WeakMap` `memoElem1`, native multiply below `P = 360`, limb-truncated directed `up`/`dn`, redundant `signed` pass skip, and hoisted closures). Cut golden-corpus eval sum by 2.79× (median 28.5ms → 8.8ms, p95 101ms → 37.5ms) with zero golden diffs.
+- **Legacy point engine retired (`#282`, check 216)**: deleted `lib/eml/exact.ts` (net −3,619 lines) per `docs/design/ball-engine.md` §6(c), moved pure formatting helpers (`formatExact`, `exactParts`, `exactClose`) into `lib/eml/exact-format.ts`, removed `registerPointReport` and `registerArcoshExact`, rewrote check 216 as a permanent guard, and migrated all 44 former importers to the ball engine (zero ball-vs-mpmath mismatches).
+- **Maintenance mode & final docs pass (`#281`)**: switched `fuzz.yml` to weekly (Mondays), removed nightly schedules from `near-cut.yml` and `fact-tripwires.yml`, switched Dependabot to monthly, and aligned `README.md` and `docs/`.
+
 ## 1.4.1 — 2026-12-15
 
 - **Out 7 engineering & quality (`#278`, check 314)**:
