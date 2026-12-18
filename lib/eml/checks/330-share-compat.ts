@@ -143,6 +143,11 @@ const checkModule: CheckModule = {
         else ctx.fail("FAIL check 330 old refusal now reads another value", label, what, "old", old, "now", now, "typed", typed(r));
       } else ctx.fail("FAIL check 330 old link or word reads a different value", label, what, "old", old, "now", now);
     }
+    // A broken loader would refuse everything and pass: pin the shape of the result.
+    const total = (key: "same" | "refused" | "lifted" | "corrected") => Object.values(counts).reduce((n, c) => n + c[key], 0);
+    if (total("corrected") !== 3) ctx.fail("FAIL check 330 corrected readings", total("corrected"), "want 3");
+    if (total("same") + total("lifted") < 380) ctx.fail("FAIL check 330 too few readings carried over", total("same") + total("lifted"), "want at least 380");
+    if (total("refused") > 20) ctx.fail("FAIL check 330 too many clean refusals", total("refused"), "want at most 20");
     console.log("check 330 share compat:", JSON.stringify(counts));
 
     // Damaged packed links fail cleanly: no throw out of the parser, no program from a bad payload.
