@@ -74,6 +74,8 @@ import {
   isImagAxisZero,
   hasExplicitImagZero,
   noteParsedRealSign,
+  hugeRealBounds,
+  provenAboveOne,
   refusedForSign,
   signStamped,
 } from "./library";
@@ -1624,6 +1626,8 @@ function divTyped(a: Typed, b: Typed): Typed {
 }
 
 /** Real functions of a real, and the odd ones that keep a zero's sign. */
+/** The inverse trigonometric and hyperbolic functions, by the library's names. */
+const INVERSE_FNS = new Set(["arcsin", "arccos", "arsinh", "arcosh", "artanh", "arctan"]);
 const KEEP_REAL = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "sqr", "inv", "half", "minus", "sigma", "abs"]);
 const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus"]);
 
@@ -1703,7 +1707,8 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
     return refineTyped({ t: "C", re: "+0", im: "pos" }, node);
   }
   // cacos(x + 0i) past 1 is +0 − i·acosh x.
-  if (x && name === "arccos" && x.lo > 1) return { t: "C", re: "+0", im: "neg" };
+  // An argument with no float (exp(800)) is past 1 when the library proves it so.
+  if (name === "arccos" && (x ? x.lo > 1 : provenAboveOne(argNode))) return { t: "C", re: "+0", im: "neg" };
   // G.7: a real operand on a real function's domain keeps the real function. The result is real, and a
   // later operation that leaves the reals promotes it with +0 (acos(acos(0)) is cacos(pi/2 + 0i)).
   const zeroKept = zeroSign(arg.re) ? arg.re : "?";
@@ -1732,7 +1737,8 @@ function wellInsideUnit(node: Node): boolean {
 function realBounds(node: Node): { lo: number; hi: number } | null {
   const known = knownValue(node);
   if (known) return { lo: known.re, hi: known.re };
-  return rangeOf(node).re ?? null;
+  // A float that overflowed says nothing, but an exact integer, decimal or rational has its sign and size.
+  return rangeOf(node).re ?? hugeRealBounds(node);
 }
 
 /** The library's own name for a node's function meaning, for a leaf the keys built. */
@@ -2821,6 +2827,17 @@ function foldAstBuild(ast: Ast): Node {
     const args = ast.args.map(foldAst);
     const fn = UNARY_ALIAS[ast.name] ?? ast.name;
     const only = ast.args[0];
+    // An argument whose float overflowed has no range, so the library cannot place it. The parser can:
+    // a real the AST proves (sqrt(10^800), 10^400/3) is Im +0 (Annex G), and an exact Gaussian has the sign of its
+    // imaginary part (10^400·(1 + i), i·10^400).
+    if (INVERSE_FNS.has(fn) && args.length === 1 && only && args[0]) {
+      const a0 = args[0];
+      if (!isUnverified(a0) && !isExactUnsure(a0) && !dependsOnUnverified(a0) && !rangeOf(a0).im) {
+        const exact = gaussianOfAst(only);
+        if (exact && (exact.im.n !== BigInt(0) || realAst(only).real)) learn(a0, { gaussian: exact });
+        else if (realAst(only).real) markProvenReal(a0);
+      }
+    }
     if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh" || fn === "artanh") && args.length === 1 && only && args[0]) {
       const arg = fn === "arcosh" ? acoshArgument(typedOf.get(only) ?? FREE, args[0]) : cutArgument(typedOf.get(only) ?? FREE, args[0]);
       if (!arg) return refusedLeaf();
