@@ -3207,6 +3207,19 @@ export function tDiv(a: Node, b: Node): Node {
   return out;
 }
 
+function holdsNode(root: Node, target: Node): boolean {
+  const seen = new Set<Node>();
+  const stack: Node[] = [root];
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (n === target) return true;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    if (n.type === "eml") stack.push(n.a, n.b);
+  }
+  return false;
+}
+
 /** −i∞ made by a positive real over +0i: its real zero is +0. */
 const plainImagInfinity = new WeakSet<Node>();
 
@@ -3259,6 +3272,13 @@ function tDivBuild(a: Node, b: Node): Node {
     const v = floatOf(node);
     return !!v && Number.isFinite(v.re) && Number.isFinite(v.im);
   };
+  // (1/0)·i reads a real +∞ in float, and the quotient's zero signs were taken from that: (2·i)/((1/0)·i)
+  // printed −0 for +0, and so did −2 over it. An imaginary or negative real numerator over such a divisor is refused.
+  if (mayBeInfinite(b) && !directionOf(b) && !hasVar(a) && !hasVar(b) && (pureImagFactor(a) || nonzeroRealSign(a) === -1) && holdsNode(b, tI()) && floatOf(b)?.im === 0) return refusedForSign(markUnverified(rawDiv(a, b)));
+  // A small decimal over an off-axis leaf is built as a reciprocal and its zero's sign is lost: 10^(−5)/(−∞ + i)
+  // printed +0 for −0 − 0i. Refused; a corrected zero here would be read by later roots and logs.
+  const small = offAxisInfLeaf(b) !== null && provenInteger(a) === undefined ? exactDecimalOf(a) : null;
+  if (small && small.n !== BigInt(0) && Math.abs(Number(small.n) / 10 ** small.s) < 0.01) return refusedForSign(markUnverified(rawDiv(a, b)));
   if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && (provenFinite(a) || numFloatFinite(a)) && factsOf(b).infinity?.kind !== "overflow") {
     const annexed = annexInfQuotient(a, b);
     if (annexed) return annexed;
