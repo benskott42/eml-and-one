@@ -559,6 +559,14 @@ const SERIES_POLY = -61;
  */
 const SERIES_WIDE = -20;
 const SERIES_REL = -479;
+/**
+ * The odd tails (f(z) − z for sin, sinh, tan, tanh, asin, asinh, atan, atanh) are a ball over the
+ * Taylor series of f with its own proved remainder for |z| ≤ 1/2 (ball-series.ts), so they apply from
+ * |z| ≤ 10^(−8), not only from 10^(−20). The linear sinh and atanh shortcuts start at 10^(−6); the golden rows at 10^(−7) and
+ * 5·10^(−7) keep their recorded bounds until that range is taken up.
+ */
+const SERIES_ODD_TAIL = -8;
+const ODD_TAIL_FNS: ReadonlySet<string> = new Set(["sin3", "sinh3", "tan3", "tanh3", "atan3", "atanh3", "asin3", "asinh3"]);
 const LEAD_NOTE = "series shortcut: the leading term, for |x| ≤ 10^(−241)";
 const POLY_NOTE = "series shortcut: odd powers kept until the remainder is past the 480-digit cap";
 const SMALL_NOTE = "series shortcut: the leading term z, for a small |z|";
@@ -751,14 +759,16 @@ function structurallyTiny(z: Node, limit: number): boolean {
 }
 
 /** Both parts sit in [−10^(−20), 10^(−20)], or a recorded decade does and no part sticks out. */
-function tinyResidualArg(z: Node): boolean {
-  if (structurallyTiny(z, SERIES_WIDE)) return true;
+function tinyResidualArg(z: Node, decadeLimit: number = SERIES_WIDE): boolean {
+  // The odd tails' wider limit 10^d is held to 1.5·10^d, so the float a hair above the literal 1e-d is inside it.
+  const top = decadeLimit === SERIES_WIDE ? 1e-20 : 1.5 * 10 ** decadeLimit;
+  if (structurallyTiny(z, decadeLimit)) return true;
   const range = rangeOf(z);
-  if (partAtMost(range.re, 1e-20) && partAtMost(range.im, 1e-20)) return true;
+  if (partAtMost(range.re, top) && partAtMost(range.im, top)) return true;
   const decade = decadeOf(z);
-  if (decade === undefined || decade > -20) return false;
-  if (range.re && !partAtMost(range.re, 1e-20)) return false;
-  if (range.im && !(range.im.lo === 0 && range.im.hi === 0) && !partAtMost(range.im, 1e-20)) return false;
+  if (decade === undefined || decade > decadeLimit) return false;
+  if (range.re && !partAtMost(range.re, top)) return false;
+  if (range.im && !(range.im.lo === 0 && range.im.hi === 0) && !partAtMost(range.im, top)) return false;
   return true;
 }
 
@@ -870,7 +880,7 @@ function exactZeroArg(z: Node): boolean {
 
 function admitResidual(hit: { fn: ResidualFn; z: Node }): boolean {
   if (isLostTiny(hit.z) && decadeOf(hit.z) === undefined && !structurallyTiny(hit.z, SERIES_WIDE)) return false;
-  if (!tinyResidualArg(hit.z)) return false;
+  if (!tinyResidualArg(hit.z, ODD_TAIL_FNS.has(hit.fn) ? SERIES_ODD_TAIL : SERIES_WIDE)) return false;
   if ((hit.fn === "expm1" || hit.fn === "sqrtm1") && keepRealMidCircuit(hit.z)) return false;
   return true;
 }
