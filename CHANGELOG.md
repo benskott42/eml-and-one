@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Odd-function residual tails recovered for 10^(−20) < |z| ≤ 10^(−8) (check 316, `docs/design/refusal-classes.md`)**: `f(z) − z`, `z − f(z)` and `(f(z) − z)/z³` for sin, sinh, tan, tanh, asin, asinh, atan, atanh now read their proved Taylor tail from |z| ≤ 10^(−8) (was 10^(−20)); 0 wrong on 1,320 mpmath-judged rows. The refusal classes are written up in `docs/design/refusal-classes.md`.
+- **Calculator UI polish (no engine or golden change)**: the function gallery plot axes are rounded to 2 decimals so server and client print identical `y1`/`y2` (no dev-mode hydration warning); a row that exact could not finish because the circuit hit the node limit or the time limit now says plainly under "couldn't verify" that it is too large to finish checking (`Entry.why`, display only, never in the notes or any refusal decision); chips, fields and fold headings reach 40px tap height on narrow or touch screens.
 - **Final documentation pass (docs only)**: `docs/known-limitations.md` is now a short final list (guarantees, float caveats, refused-on-purpose classes, inherent limits); the earlier per-PR narratives and measurement listings moved unchanged to `docs/history/known-limitations-history.md`; added `docs/what-is-certified.md`; README and `docs/verification.md` counts and routes re-counted from the repository (152 check modules, 224 golden rows in each of `golden.txt` and `golden-wire.txt`, 11 entry routes in check 218).
 
 ## 1.4.4 — 2026-12-16
