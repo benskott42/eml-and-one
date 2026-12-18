@@ -3149,15 +3149,9 @@ function annexZero(reNeg: boolean, imNeg: boolean): Node {
 }
 
 function annexInfQuotient(a: Node, b: Node): Node | null {
-  let va = a.type === "one" ? { re: 1, im: 0 } : a.type === "input" ? a.value : floatOf(a);
+  const va = a.type === "one" ? { re: 1, im: 0 } : a.type === "input" ? a.value : floatOf(a);
   const vb = b.type === "input" ? b.value : floatOf(b);
   if (!va || !vb) return null;
-  // Over an off-axis leaf (−∞ − i) a real numerator has no imaginary part and an imaginary one no real
-  // part: the −0 or the dust the gates hold there (−2, −10^(−5), 2·i) is not an addend.
-  if (offAxisInfLeaf(b) !== null) {
-    if (pureImagFactor(a)) va = { re: 0, im: va.im };
-    else if (factorIsReal(a)) va = { re: va.re, im: 0 };
-  }
   if (!Number.isFinite(va.re) || !Number.isFinite(va.im)) return null;
   if (Number.isNaN(vb.re) || Number.isNaN(vb.im)) return null;
   const cInf = !Number.isFinite(vb.re);
@@ -3184,12 +3178,8 @@ function annexInfQuotient(a: Node, b: Node): Node | null {
     if (va.im === 0 && !Object.is(va.im, -0)) return Object.is(re, -0) ? negativeZero() : tZero();
     return annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
   }
-  // Annex G's recovery keeps each part's sign: copysign(isinf ? 1 : 0, part), so −∞ − i has d = −0.
-  const boxed = (v: number, inf: boolean) => (inf ? Math.sign(v) : v < 0 || Object.is(v, -0) ? -0 : 0);
-  const cPrime = boxed(vb.re, cInf);
-  const dPrime = boxed(vb.im, dInf);
-  // Over an off-axis leaf (−∞ − i) a real numerator has no imaginary part and an imaginary one no real
-  // part: the −0 the gates hold there (−2, 2·i) is not an addend.
+  const cPrime = cInf ? Math.sign(vb.re) : Object.is(vb.re, -0) ? -0 : 0;
+  const dPrime = dInf ? Math.sign(vb.im) : Object.is(vb.im, -0) ? -0 : 0;
   const reComb = va.re * cPrime + va.im * dPrime;
   const imComb = va.im * cPrime - va.re * dPrime;
   if (!Number.isFinite(reComb) || !Number.isFinite(imComb)) return null;
@@ -3285,8 +3275,11 @@ function tDivBuild(a: Node, b: Node): Node {
   // (1/0)·i reads a real +∞ in float, and the quotient's zero signs were taken from that: (2·i)/((1/0)·i)
   // printed −0 for +0, and so did −2 over it. An imaginary or negative real numerator over such a divisor is refused.
   if (mayBeInfinite(b) && !directionOf(b) && !hasVar(a) && !hasVar(b) && (pureImagFactor(a) || nonzeroRealSign(a) === -1) && holdsNode(b, tI()) && floatOf(b)?.im === 0) return refusedForSign(markUnverified(rawDiv(a, b)));
-  // −∞ + i is a leaf with no infinity mark: 10^(−5)/(−∞ + i) printed +0 for −0 − 0i.
-  if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null || offAxisInfLeaf(b) !== null) && !hasVar(a) && !hasVar(b) && (provenFinite(a) || numFloatFinite(a)) && factsOf(b).infinity?.kind !== "overflow") {
+  // A small decimal over an off-axis leaf is built as a reciprocal and its zero's sign is lost: 10^(−5)/(−∞ + i)
+  // printed +0 for −0 − 0i. Refused; a corrected zero here would be read by later roots and logs.
+  const small = offAxisInfLeaf(b) !== null && provenInteger(a) === undefined ? exactDecimalOf(a) : null;
+  if (small && small.n !== BigInt(0) && Math.abs(Number(small.n) / 10 ** small.s) < 0.01) return refusedForSign(markUnverified(rawDiv(a, b)));
+  if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && (provenFinite(a) || numFloatFinite(a)) && factsOf(b).infinity?.kind !== "overflow") {
     const annexed = annexInfQuotient(a, b);
     if (annexed) return annexed;
     let vb: { re: number; im: number } | null = null;
