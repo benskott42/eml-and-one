@@ -115,6 +115,38 @@ const checkModule: CheckModule = {
     exact("2*asin(10^400*(1+i))+1", "2*asin(10^400*(1+i))+1", "2.570796326795 + 1844.147515936916i");
     exact("2*atanh(10^400)+1", "2*atanh(10^400)+1", "1 + 3.14159265359i");
     orRefuse("asinh(10^400/3)", "asinh(10^400/3)", "920.62857208951");
+
+    // Off the real axis past float range: the value or a refusal, never an infinity.
+    orRefuse("2*asin(10^400+i)+1", "2*asin(10^400+i)+1", "4.14159265359 + 1843.454368756356i");
+    orRefuse("2*asin(10^400-i)+1", "2*asin(10^400-i)+1", "4.14159265359 − 1843.454368756356i");
+    orRefuse("2*asin(-10^400+i)+1", "2*asin(-10^400+i)+1", "−2.14159265359 + 1843.454368756356i");
+    orRefuse("2*asin(-10^400-i)+1", "2*asin(-10^400-i)+1", "−2.14159265359 − 1843.454368756356i");
+    orRefuse("2*asin(1e400+i)+1", "2*asin(1e400+i)+1", "4.14159265359 + 1843.454368756356i");
+    orRefuse("2*asin(i+10^400)+1", "2*asin(i+10^400)+1", "4.14159265359 + 1843.454368756356i");
+    orRefuse("2*asin(10^400+2*i)+1", "2*asin(10^400+2*i)+1", "4.14159265359 + 1843.454368756356i");
+    orRefuse("2*asin(10^400+i/2)+1", "2*asin(10^400+i/2)+1", "4.14159265359 + 1843.454368756356i");
+    for (const a of ["10^309+i", "10^400+10^400*i"]) typedWire(a, `2*asin(${a})+1`, (got) => !got.includes("∞"), "no infinity");
+    for (const source of ["ln(asin(10^400+i))", "sqrt(asin(10^400+i))"]) typedWire(source, source, (got) => !got.includes("∞"), "no infinity");
+
+    // Arguments that certified before this fix and still must.
+    exact("asinh(pi^1000)", "asinh(pi^1000)", "1145.42303302996");
+    exact("asinh(sqrt(10^800))", "asinh(sqrt(10^800))", "921.727184378178");
+    exact("asin(sqrt(10^800)*i)", "asin(sqrt(10^800)*i)", "921.727184378178i");
+    exact("2*acos(1/sqrt(10^800))+1", "2*acos(1/sqrt(10^800))+1", "4.14159265359");
+    exact("2*asinh(1+10^400*i)+1", "2*asinh(1+10^400*i)+1", "1844.454368756356 + 3.14159265359i");
+    exact("2*asinh(-1+10^400*i)+1", "2*asinh(-1+10^400*i)+1", "−1842.454368756356 + 3.14159265359i");
+    exact("asin(10^400/3*i)*3", "asin(10^400/3*i)*3", "2761.88571626853i");
+    exact("asin(10^400/3*i)*3 keys", "asin(10^400/3*i)*3", "2761.88571626853i", B("mul", U("arcsin", B("mul", B("div", p10("400"), P("3")), P("i"))), P("3")));
+
+    // The same reals arriving through a field.
+    for (const [source, field, want] of [
+      ["-1*asin(x)--1", "sqrt(10^800)", "−0.570796326795 − 921.727184378178i"],
+      ["asin(x)", "10^400/3", "1.570796326795 + 920.62857208951i"],
+    ] as const) {
+      const got = isolateCircuit(() => pair(compileExpression(source, { x: compileExpression(field, {}) })));
+      if (got.app !== want && got.app !== R) ctx.fail("FAIL check 332 field typed", source, field, got.app, "want", want);
+      if (got.wire !== want && got.wire !== R) ctx.fail("FAIL check 332 field wire", source, field, got.wire, "want", want);
+    }
   },
 };
 
