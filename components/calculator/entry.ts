@@ -108,8 +108,8 @@ function programText(node: Node): string | null {
   return summary;
 }
 
-/** Shown under "couldn't verify" when the circuit was too large to finish checking. */
-export const NODE_LIMIT_WHY = "This circuit is too large to finish checking, so no answer is claimed.";
+/** Shown under "couldn't verify" when the circuit was too large or too slow to finish checking. */
+export const NODE_LIMIT_WHY = "This circuit is too large, or takes too long, to finish checking, so no answer is claimed.";
 
 function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entry, "value" | "text" | "singular" | "mode" | "touchedLn0" | "overflowed" | "underflowed" | "nearCut" | "pendingExact" | "unverified" | "notice"> & { why?: string } {
   if (node.type === "one") {

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Calculator UI polish (no engine or golden change)**: the function gallery plot axes are rounded to 2 decimals so server and client print identical `y1`/`y2` (no dev-mode hydration warning); a row that exact could not finish because the circuit hit the node limit now says plainly under "couldn't verify" that it is too large to finish checking (`Entry.why`, display only, never in the notes or any refusal decision); chips, fields and fold headings reach 40px tap height on narrow or touch screens.
+- **Calculator UI polish (no engine or golden change)**: the function gallery plot axes are rounded to 2 decimals so server and client print identical `y1`/`y2` (no dev-mode hydration warning); a row that exact could not finish because the circuit hit the node limit or the time limit now says plainly under "couldn't verify" that it is too large to finish checking (`Entry.why`, display only, never in the notes or any refusal decision); chips, fields and fold headings reach 40px tap height on narrow or touch screens.
 
 ## 1.4.4 — 2026-12-16
 

@@ -1076,8 +1076,6 @@ html.ti-two-buttons .ti-btn-eml {
   }
 
   .ti-fold summary {
-    display: flex;
-    align-items: center;
-    min-height: 40px;
+    padding-block: 10px;
   }
 }
