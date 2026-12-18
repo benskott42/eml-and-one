@@ -1066,3 +1066,16 @@ html.ti-two-buttons .ti-btn-eml {
 .ti-ball-ladder-row-active {
   background: rgba(29, 78, 137, 0.28);
 }
+
+/* Touch targets: chips, fields, fold headings and the copy-link chip reach 40px on narrow or touch screens. */
+@media (max-width: 820px), (pointer: coarse) {
+  .ti-chip,
+  .ti-chip-small,
+  .ti-field {
+    min-height: 40px;
+  }
+
+  .ti-fold summary {
+    padding-block: 10px;
+  }
+}
