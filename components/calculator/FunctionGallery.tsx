@@ -84,8 +84,9 @@ function Plot({ entry }: { entry: Entry }) {
     });
     return d;
   };
-  const zeroY = sy(0);
-  const zeroX = sx((XS.length - 1) / 2);
+  // Rounded so the server and the client print the same attribute text.
+  const zeroY = Number(sy(0).toFixed(2));
+  const zeroX = Number(sx((XS.length - 1) / 2).toFixed(2));
   return (
     <svg className="ti-gallery-plot" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`plot of ${entry.formula} for x from −3 to 3`}>
       <line x1={0} x2={w} y1={zeroY} y2={zeroY} className="ti-gallery-axis" />

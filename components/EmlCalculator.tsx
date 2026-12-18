@@ -24,6 +24,7 @@ import {
   entry,
   failure,
   floatUnreliable,
+  isUnverifiedEntry,
   mergeFieldTexts,
   noteFor,
   programDigits,
@@ -869,6 +870,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
             </p>
             {top?.floatDiffers && top.exactBeside ? <p className="ti-lcd-flag" aria-live="polite">{FLOAT_DIFFERS} · {top.exactBeside}</p> : null}
             {top && floatUnreliable(top) ? <p className="ti-lcd-flag" aria-live="polite">{FLOAT_UNVERIFIED}</p> : null}
+            {top && isUnverifiedEntry(top) && top.why ? <p className="ti-lcd-flag" aria-live="polite">{top.why}</p> : null}
             {top && shownSingular(top) ? <p className="ti-lcd-flag" aria-live="polite">{shownSingular(top)}</p> : null}
             {model.note ? (
               <div className="ti-lcd-note">

@@ -9,7 +9,7 @@ import { formatC } from "@/lib/eml/format";
 import { EmlLimitError, substituteFields, type Node } from "@/lib/eml/node";
 import type { PackedEnvNodes } from "@/lib/eml/packed-eval";
 import { packCircuit } from "@/lib/eml/wire";
-import { type Entry, failure, isUnverifiedEntry } from "@/components/calculator/entry";
+import { type Entry, NODE_LIMIT_WHY, failure, isUnverifiedEntry } from "@/components/calculator/entry";
 import { type ExactEngine, loadExactEngine, loadedExactEngine } from "@/components/calculator/exactEngine";
 import type { CalcAction, CalcState } from "@/components/calculator/reducer";
 
@@ -81,6 +81,7 @@ export function useExactJobs({
             text: "—",
             value: { re: Number.NaN, im: Number.NaN },
             unverified: true,
+            why: NODE_LIMIT_WHY,
           });
           return;
         }
