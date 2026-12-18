@@ -797,15 +797,36 @@ function settleTypedAddSub(ast: Ast, args: Ast[], parts: Node[]): Node | null {
   return noteCutImag(realVal, imNeg ? -1 : 1);
 }
 
-/** ln, exp, and sqrt of a typed imaginary zero I(±0), Annex G G.6.3 / G.6.4. */
+/** Odd functions with f(i·y) = i·g(y), g odd and real-analytic at 0: sin, sinh, tan, tanh, asin, asinh, atan, atanh. */
+const IMAG_ZERO_ODD = new Set(["sin", "sinh", "tan", "tanh", "arcsin", "arsinh", "arctan", "artanh"]);
+
+/** ln, exp, sqrt, cos, cosh and the odd functions of a typed imaginary zero I(±0), Annex G G.6.3 / G.6.4. */
 function settleTypedUnary(ast: Ast, args: Ast[], parts: Node[]): Node | null {
   const fn = ast.k === "pre" ? "sqrt" : ast.k === "call" ? (UNARY_ALIAS[ast.name] ?? ast.name) : "";
-  if (fn !== "ln" && fn !== "exp" && fn !== "sqrt") return null;
+  const keepsImag = IMAG_ZERO_ODD.has(fn);
+  if (fn !== "ln" && fn !== "exp" && fn !== "sqrt" && fn !== "cos" && fn !== "cosh" && !keepsImag) return null;
   const argNode = parts[0];
-  if (!argNode || !typedZeroOf.has(argNode)) return null;
-  const argType = keyGuardDepth > 0 ? keyPressedType(argNode) : operandTyped(args[0], argNode);
+  if (!argNode) return null;
+  let argType: Typed | null | undefined;
+  if (typedZeroOf.has(argNode)) {
+    argType = keyGuardDepth > 0 ? keyPressedType(argNode) : operandTyped(args[0], argNode);
+  } else {
+    // An imaginary +0 the product or quotient rules left on the live 0 leaf (0·i, i·0, 0/i) carries no stamp.
+    // Only asin, atan, asinh, atanh and sqrt, which refused it, read it, from its recorded lattice type, never from a cancellation.
+    // sin, sinh, tan, tanh, cos and cosh of the live +0 already read their value; they keep that path, and anything built on it.
+    if (fn === "ln" || fn === "exp" || fn === "sin" || fn === "sinh" || fn === "tan" || fn === "tanh" || fn === "cos" || fn === "cosh" || keyGuardDepth > 0) return null;
+    const argAst = args[0];
+    if (!argAst || !complexZeros.has(argAst) || touchesCancellation(argAst) || !finiteOperand(argNode)) return null;
+    if (certifiedZeroSign(argNode) === null) return null;
+    argType = operandTyped(argAst, argNode);
+  }
   if (!argType || argType.t !== "I" || !axisPart(argType.im)) return null;
   const imNeg = argType.im === "-0";
+  // Annex G: the odd functions of i·s0 return the complex +0 + i·s0 (a C result, not an I). It is the root answer only:
+  // the refused terminal of markFollowedImagZero, so a sum, product or power built on it refuses and no sign is guessed.
+  // cos and cosh of it are the real 1.
+  if (keepsImag || (fn === "sqrt" && !typedZeroOf.has(argNode))) return markFollowedImagZero(imNeg ? "-0" : "+0");
+  if (fn === "cos" || fn === "cosh") return freshOne();
   if (fn === "ln") {
     const res = realInfinityImag(tLn(tZero()), imNeg);
     lnOfComplexZeroRows.add(res);

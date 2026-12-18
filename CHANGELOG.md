@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Two refusals of correct values recovered (check 316, `docs/design/refusal-classes.md`)**: `sin`, `sinh`, `tan`, `tanh`, `asin`, `asinh`, `atan`, `atanh`, `sqrt`, `cos` and `cosh` of a typed imaginary zero (`atan(0*i)`, `asin(-0*i)`, `sqrt(i*0)`) read the Annex G zero, and the odd tails `sinh(x) − x`, `atanh(x) − x`, `tan(x) − x` read their Taylor tail for 10^(−20) < |x| ≤ 10^(−8); each new value matches 2,500-digit mpmath and the Annex G oracle on the typed route and the wire (0 wrong), and the controls stay refused.
+
 ## 1.4.4 — 2026-12-16
 
 - **Lean 4 C99 Annex G real-axis `catanh`, `casin`, and `cacos` cut rules (`#289`)**: extended `formal/lean/Eml/AnnexGZero.lean` (+15 declarations) with machine-checked real-axis branch-cut definitions and proofs for `annexGAtanhReal` (conjugate and odd symmetry, `Im(catanh(x + 0i)) ≥ 0` and `Im(catanh(x − 0i)) ≤ 0` invariants matching `ball-engine.ts` `applyMeanings`, `annexGAtanhReal_cosh_pos` formalizing the `provenAboveOne` `coshArg` rule from `#288`, and `tanh_annexGAtanhReal`), `annexGAsinReal`, and `annexGAcosReal` (`cacos = π/2 − casin`, conjugate/odd symmetry, `sin`/`cos` inversions); `AxiomCheck.lean` audits `2,946` declarations across `Eml.*` with zero `sorry` and standard axioms only.
