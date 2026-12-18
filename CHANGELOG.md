@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Two refusals of correct values recovered (check 316, `docs/design/refusal-classes.md`)**: `sin`, `sinh`, `tan`, `tanh`, `asin`, `asinh`, `atan`, `atanh`, `sqrt`, `cos` and `cosh` of a typed imaginary zero (`atan(0*i)`, `asin(-0*i)`, `sqrt(i*0)`) read the Annex G zero, and the odd tails `sinh(x) − x`, `atanh(x) − x`, `tan(x) − x` read their Taylor tail for 10^(−20) < |x| ≤ 10^(−8); each new value matches 2,500-digit mpmath and the Annex G oracle on the typed route and the wire (0 wrong), and the controls stay refused.
+- **Odd-function residual tails recovered for 10^(−20) < |z| ≤ 10^(−8) (check 316, `docs/design/refusal-classes.md`)**: `f(z) − z`, `z − f(z)` and `(f(z) − z)/z³` for sin, sinh, tan, tanh, asin, asinh, atan, atanh now read their proved Taylor tail from |z| ≤ 10^(−8) (was 10^(−20)); 0 wrong on 1,320 mpmath-judged rows. The refusal classes are written up in `docs/design/refusal-classes.md`.
+- **Final documentation pass (docs only)**: `docs/known-limitations.md` is now a short final list (guarantees, float caveats, refused-on-purpose classes, inherent limits); the earlier per-PR narratives and measurement listings moved unchanged to `docs/history/known-limitations-history.md`; added `docs/what-is-certified.md`; README and `docs/verification.md` counts and routes re-counted from the repository (152 check modules, 224 golden rows in each of `golden.txt` and `golden-wire.txt`, 11 entry routes in check 218).
 
 ## 1.4.4 — 2026-12-16
 
