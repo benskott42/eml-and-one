@@ -37,7 +37,7 @@ Stripping these changed no certified value. Counts are same, weaker, refined, re
 | exact-unsure | exact-unsure mark | 300 | 0 | 0 | 0 | 89 | 21 |
 | depends-unverified | depends-unverified mark | 300 | 0 | 0 | 0 | 89 | 59 |
 | complex-zero | complex-zero mark | 300 | 0 | 0 | 0 | 89 | 1 |
-| proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 2 |
+| proven-real | proven real | 300 | 0 | 0 | 0 | 89 | 12 |
 | series-shortcut | series shortcut | 300 | 0 | 0 | 0 | 89 | 63 |
 | series-error | series error | 300 | 0 | 0 | 0 | 89 | 58 |
 | lost-tiny | lost tiny | 300 | 0 | 0 | 0 | 89 | 276 |

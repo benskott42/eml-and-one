@@ -4213,7 +4213,12 @@ function cutSide(t: Node): 1 | -1 | 0 | null {
   return cutImagOf(t) === -1 ? -1 : provenImagSign(t);
 }
 
+/** i·t for a proven real t of known sign (arsinh's argument): its imaginary sign, which a float that overflowed cannot show. */
+const pureImag = new WeakMap<Node, 1 | -1>();
+
 function provenImagSign(t: Node): 1 | -1 | 0 | null {
+  const pure = pureImag.get(t);
+  if (pure !== undefined && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return pure;
   if (provenInteger(t) !== undefined || exactDecimalOf(t) !== null || exactRationalOf(t) !== null || factsOf(t).real || realSigns.has(t)) return 0;
   const range = rangeOf(t);
   if (range.im) {
@@ -4230,11 +4235,69 @@ function provenImagSign(t: Node): 1 | -1 | 0 | null {
   return null;
 }
 
+/**
+ * The sign of a proven real that has no float range (exp(800) + 0.1, −exp(1000)), from how it was built: past ±1,
+ * an exp of a real, a sum of two of one sign, a negation. 0 when the build does not say.
+ */
+function provenRealSign(t: Node, depth: number): -1 | 0 | 1 {
+  if (depth > 8 || isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t) || provenImagSign(t) !== 0) return 0;
+  const rb = realBounds(t);
+  if (rb && rb.lo > 0) return 1;
+  if (rb && rb.hi < 0) return -1;
+  if (provenAboveOne(t)) return 1;
+  if (provenBelowNegOne(t)) return -1;
+  const f = factsOf(t).builtFrom;
+  if (f?.expArg && provenImagSign(f.expArg) === 0) return 1;
+  const neg = f?.negOf ?? f?.negationOf;
+  if (neg) return (-provenRealSign(neg, depth + 1)) as -1 | 0 | 1;
+  const sum = f?.realSum;
+  if (sum) {
+    const l = provenRealSign(sum.left, depth + 1);
+    return l !== 0 && l === provenRealSign(sum.right, depth + 1) ? l : 0;
+  }
+  return 0;
+}
+
+/**
+ * The float reading of t is infinite because it overflowed (10^400, sqrt(10^800), exp(800)). Every
+ * rule added for such arguments asks this first: a variable or an ordinary value with no range is
+ * not one, and keeps the reading it always had.
+ */
+export function floatOverflowed(t: Node): boolean {
+  const infinite = factsOf(t).infinity;
+  if (infinite && infinite.kind !== "overflow") return false;
+  const v = readingOf(t);
+  return !!v && (Math.abs(v.re) === Number.POSITIVE_INFINITY || Math.abs(v.im) === Number.POSITIVE_INFINITY);
+}
+
+/**
+ * Overflowed, or finite and past 10^65 (sqrt(10^200)): far past ±1 with no range to show it. Used
+ * only to give such a real its Im +0 bank, never to refuse.
+ */
+export function floatHuge(t: Node): boolean {
+  if (floatOverflowed(t)) return true;
+  const v = readingOf(t);
+  return !!v && Math.hypot(v.re, v.im) > 1e65;
+}
+
+/** A proven real past the float64 range (10^400, 1/10^(−400)): its exact sign, past ±MAX, or null. */
+export function hugeRealBounds(t: Node): { lo: number; hi: number } | null {
+  if (isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) return null;
+  const int = provenInteger(t);
+  if (int !== undefined) return Number.isFinite(Number(int)) ? null : pastFloat(int < BigInt(0) ? -1 : 1);
+  const dec = exactDecimalOf(t);
+  if (dec && dec.n !== BigInt(0) && !Number.isFinite(Number(dec.n) * 10 ** -dec.s) && digitCount(dec.n) - dec.s > 309) return pastFloat(dec.n < BigInt(0) ? -1 : 1);
+  const gauss = factsOf(t).gaussian;
+  const rat = exactRationalOf(t) ?? (gauss && gauss.im.n === BigInt(0) ? gauss.re : null);
+  if (rat && rat.n !== BigInt(0) && !Number.isFinite(Number(rat.n) / Number(rat.d)) && digitCount(rat.n) - digitCount(rat.d) > 310) return pastFloat(rat.n < BigInt(0) ? -1 : 1);
+  return null;
+}
+
 function realBounds(t: Node): { lo: number; hi: number } | null {
   const int = provenInteger(t);
   if (int !== undefined) {
     const n = Number(int);
-    return Number.isFinite(n) ? { lo: n, hi: n } : null;
+    return Number.isFinite(n) ? { lo: n, hi: n } : hugeRealBounds(t);
   }
   const re = rangeOf(t).re;
   if (re) return re;
@@ -4248,7 +4311,21 @@ function realBounds(t: Node): { lo: number; hi: number } | null {
     const v = Number(rat.n) / Number(rat.d);
     if (Number.isFinite(v)) return roundedOut(v, v, 4);
   }
-  return null;
+  // An exact value whose float is infinite (10^400) has a proved sign and magnitude.
+  return hugeRealBounds(t);
+}
+
+function digitCount(n: bigint): number {
+  return (n < BigInt(0) ? -n : n).toString().length;
+}
+
+/**
+ * A real proved beyond the float64 range: past +MAX (or below −MAX), with no finite upper
+ * bound. The float reading of such a value is ±∞ and says nothing, so the sign and the
+ * magnitude come from the exact value, as they do for 10^300.
+ */
+function pastFloat(sign: 1 | -1): { lo: number; hi: number } {
+  return sign > 0 ? { lo: Number.MAX_VALUE, hi: Number.POSITIVE_INFINITY } : { lo: Number.NEGATIVE_INFINITY, hi: -Number.MAX_VALUE };
 }
 
 /** The raw sub program keeps a tiny imaginary part. It needs a moderate real subtrahend. */
@@ -4263,7 +4340,8 @@ function rawSubtrahendOk(t: Node): boolean {
 
 function minMagnitude(t: Node): number {
   const re = realBounds(t);
-  const im = provenInteger(t) !== undefined ? { lo: 0, hi: 0 } : rangeOf(t).im;
+  // An exact real past float range has no imaginary range to read.
+  const im = provenInteger(t) !== undefined || hugeRealBounds(t) ? { lo: 0, hi: 0 } : rangeOf(t).im;
   if (!re || !im) return 0;
   const gap = (iv: { lo: number; hi: number }) => (iv.lo > 0 ? iv.lo : iv.hi < 0 ? -iv.hi : 0);
   return Math.hypot(gap(re), gap(im));
@@ -4280,7 +4358,7 @@ function realAxisSign(node: Node): -1 | 0 | 1 | null {
   return null;
 }
 
-function provenAboveOne(t: Node): boolean {
+export function provenAboveOne(t: Node): boolean {
   const base = cutUnwrapped.get(t) ?? t;
   if (provenImagSign(base) !== 0) return false;
   const re = realBounds(base);
@@ -4344,6 +4422,9 @@ function sqrtOneMinus(t: Node): Node {
   // Real, and too close to 1 to prove a side: −i·√(t − 1) is √(1 − t) on both sides
   // of 1 for Im +0. √(−1·(t − 1)) took the other bank just past 1, and a sum read it.
   if (side === 0 && re && re.lo > 0.999 && re.hi >= 1 && !provenAtMostOne(base)) return tMul(tNeg(tI()), tSqrt(naiveSub(base, ONE)));
+  // A proven real of unknown size (a float that overflowed: sqrt(10^800), 10^400/3) is the
+  // same: −i·√(t − 1) is √(1 − t) for Im +0 on both sides of 1, so no sign of t − 1 is read.
+  if (side === 0 && !re && floatHuge(base)) return tMul(tNeg(tI()), tSqrt(naiveSub(base, ONE)));
   return tSqrt(rawMul(tMinusOne(), naiveSub(base, ONE)));
 }
 
@@ -4450,7 +4531,11 @@ export function tArcsin(t: Node): Node {
   const side = cutSide(t);
   const above = provenAboveOne(t);
   // side === 0 is Im +0. On x > 1 that is the above bank, the same formula as Im > 0.
-  const lower = side === 1 || (side === 0 && ((!!re && re.hi < 0) || above));
+  // A proven real with no float bound (it overflowed) takes the same bank on the whole real
+  // line: i·Log(√(1−t)·√(1+t) − it) is Annex G's Im +0 reading for any real t, and nothing
+  // in it cancels. The generic sign-picking formula below read the other bank through a sum.
+  const unbounded = side === 0 && !re && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t) && floatHuge(t);
+  const lower = side === 1 || (side === 0 && ((!!re && re.hi < 0) || above)) || unbounded;
   // Asymptotic ±i(ln 2 + ln(∓iz)) drops O(1/z²); only switch once 1/z² is past 120 digits (|z| > 10^65).
   const minMag = minMagnitude(base);
   if (side !== null && minMag > 1e65) {
@@ -4464,7 +4549,7 @@ export function tArcsin(t: Node): Node {
   const upper = side === -1 || (side === 0 && !!re && re.lo >= 0 && !above);
   // Off the real axis the sign of the imaginary part picks the bank, and x past 1 or a
   // negative x was proved above. Anything else may be a real past 1 in either formula.
-  const proved = side === 1 || side === -1 || above || (side === 0 && !!re && re.hi < 0) || provenAtMostOne(t);
+  const proved = side === 1 || side === -1 || above || unbounded || (side === 0 && !!re && re.hi < 0) || provenAtMostOne(t);
   const open = (out: Node): Node => {
     if (!proved) bankUnproved.set(out, { arg: base, negativeAgrees: side === 0 });
     return out;
@@ -4681,6 +4766,11 @@ export function tArsinh(t: Node): Node {
   const re = realBounds(t);
   const im = rangeOf(t).im;
   const scaled = tMul(tI(), t);
+  if (provenImagSign(t) === 0 && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t) && cutImagOf(t) !== -1 && floatHuge(t)) {
+    const rb = realBounds(t);
+    const sgn = rb && rb.lo > 0 ? 1 : rb && rb.hi < 0 ? -1 : provenRealSign(t, 0);
+    if (sgn !== 0) pureImag.set(scaled, sgn);
+  }
   let asinArg = scaled;
   // ±i themselves are branch points, not on the cut: an exact |Im| ≤ 1 is off it.
   const kv = knownValue(t);
