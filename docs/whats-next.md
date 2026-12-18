@@ -67,7 +67,7 @@ History is in [CHANGELOG.md](../CHANGELOG.md). This page lists only what is open
    list did not change.
 2. **Display wording for a tiny part.** A part that is only small prints `0 to N digits`. Whether to
    write `|Im| < 10^−N` instead is undecided (Ben's call).
-3. **Where the ball engine says less.** [known-limitations.md](known-limitations.md) keeps the
+3. **Where the ball engine says less.** [history/known-limitations-history.md](history/known-limitations-history.md) keeps the
    2026-12-01 listing: 3,275 rows, 1 W1, 56 W2, and 10 W3 (67 rows). That block has not been
    re-measured. v1.3.0 prints a proved exact 0 as `0` (check 252), which closed that W2 cluster
    (`4i + 0.5i` reads `4.5i`). Of the W1 and W2 sources, four still print a bound; they are named
