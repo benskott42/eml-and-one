@@ -1483,26 +1483,58 @@ function axisSumInput(a: Node, b: Node, sub: boolean): Node | null {
 }
 
 /**
- * The exact value of a finite operand that is glued beside an infinity, or null. Only a recorded
- * exact value counts: a literal, one, or an exact Gaussian rational. A float evaluation does not.
+ * One part of a finite operand glued beside an infinity. `v` is the double to print (null: no
+ * usable value, e.g. a nonzero part that rounds to 0). `exact` says the double IS the value, so
+ * it may be added to or cancelled against another part.
+ */
+type ReadPart = { v: number | null; exact: boolean };
+
+const exactZeroPart: ReadPart = { v: 0, exact: true };
+
+function readRational(q: { n: bigint; d: bigint }): ReadPart {
+  const v = Number(q.n) / Number(q.d);
+  if (!Number.isFinite(v) || (v === 0 && q.n !== BigInt(0))) return { v: null, exact: false };
+  let m = v;
+  let k = 0;
+  while (!Number.isInteger(m) && k < 1100) {
+    m *= 2;
+    k += 1;
+  }
+  return { v, exact: Number.isInteger(m) && BigInt(m) * q.d === q.n << BigInt(k) };
+}
+
+/** Componentwise sum of two read parts. Two nonzero parts must both be exact and add exactly. */
+function addReadParts(l: ReadPart, r: ReadPart, sign: 1 | -1): ReadPart {
+  if (l.v === null || r.v === null) return { v: null, exact: false };
+  if (r.v === 0 && r.exact) return l;
+  if (l.v === 0 && l.exact) return { v: sign * r.v, exact: r.exact };
+  const s = l.exact && r.exact ? exactFloatSum(l.v, sign * r.v) : null;
+  return s === null ? { v: null, exact: false } : { v: s, exact: true };
+}
+
+/**
+ * The value of a finite operand that is glued beside an infinity, or null. Only a recorded exact
+ * value counts: one, a unit, or an exact rational / Gaussian. A float evaluation does not.
  * (1+i)^2/(2i) − 1 is exactly 0, but its float reading is −6.66×10^−16i, and a part read from that
  * would be printed beside the infinity as if it were the value.
  */
-function exactReadOf(node: Node): { re: number; im: number } | null {
+function exactReadOf(node: Node): { re: ReadPart; im: ReadPart } | null {
   if (isUnverified(node) || isExactUnsure(node)) return null;
-  if (node.type === "one") return { re: 1, im: 0 };
-  if (node.type === "input") return Number.isFinite(node.value.re) && Number.isFinite(node.value.im) ? node.value : null;
-  const g = exactGaussianOf(node);
-  const rat = (q: { n: bigint; d: bigint }): number => Number(q.n) / Number(q.d);
-  if (g) {
-    const re = rat(g.re);
-    const im = rat(g.im);
-    return Number.isFinite(re) && Number.isFinite(im) ? { re, im } : null;
+  if (node.type === "one") return { re: { v: 1, exact: true }, im: exactZeroPart };
+  // A leaf's float may be a rounding of what was typed: it can be shown or absorbed, never cancelled.
+  if (node.type === "input") {
+    if (!Number.isFinite(node.value.re) || !Number.isFinite(node.value.im)) return null;
+    const part = (v: number): ReadPart => ({ v, exact: v === 0 });
+    return { re: part(node.value.re), im: part(node.value.im) };
   }
+  const g = exactGaussianOf(node);
+  if (g) return { re: readRational(g.re), im: readRational(g.im) };
   const unit = factsOf(node).imaginaryUnit;
-  if (unit) return { re: 0, im: unit };
-  // A sum or difference of two exactly read operands whose float parts add without rounding:
-  // 2i + 10^−20 reads {10^−20, 2}, while 2i + 10^−20i is not read.
+  if (unit) return { re: exactZeroPart, im: { v: unit, exact: true } };
+  const iq = factsOf(node).imagRational;
+  if (iq) return { re: exactZeroPart, im: readRational(iq) };
+  const q = exactRationalOf(node);
+  if (q) return { re: readRational(q), im: exactZeroPart };
   const sumOf = sumOperandsOf(node);
   const subOf = subOperandsOf(node);
   const arms = sumOf ?? subOf;
@@ -1511,19 +1543,7 @@ function exactReadOf(node: Node): { re: number; im: number } | null {
     const r = exactReadOf(arms.right);
     if (!l || !r) return null;
     const sign = sumOf ? 1 : -1;
-    const re = exactFloatSum(l.re, sign * r.re);
-    const im = exactFloatSum(l.im, sign * r.im);
-    return re === null || im === null ? null : { re, im };
-  }
-  const iq = factsOf(node).imagRational;
-  if (iq) {
-    const im = rat(iq);
-    return Number.isFinite(im) ? { re: 0, im } : null;
-  }
-  const q = exactRationalOf(node);
-  if (q) {
-    const re = rat(q);
-    return Number.isFinite(re) ? { re, im: 0 } : null;
+    return { re: addReadParts(l.re, r.re, sign), im: addReadParts(l.im, r.im, sign) };
   }
   return null;
 }
@@ -1535,6 +1555,9 @@ function exactFloatSum(x: number, y: number): number | null {
   const bb = s - x;
   return x - (s - bb) + (y - bb) === 0 ? s : null;
 }
+
+/** Infinity leaves whose finite part is exactly the value, so another part may be added to it. */
+const exactInfPart = new WeakSet<Node>();
 
 /** A leaf with one infinite part and a finite nonzero other part: ∞ + 2i, −3 + ∞i. */
 function offAxisInfLeaf(node: Node): { re: number; im: number } | null {
@@ -1578,18 +1601,22 @@ function glueFiniteOntoOffAxisInf(a: Node, b: Node, sub: boolean): Node | "refus
     if (!Number.isFinite(leaf.im)) explicitImagOnInf.add(out);
     return noteNonfinite(out, (Number.isFinite(leaf.re) ? leafSign * leaf.im : leafSign * leaf.re) < 0 ? -1 : 1);
   }
-  const part = (lp: number, op: number): number | null => {
+  // The other operand's part on the infinite axis is absorbed. On the finite axis, an exact 0
+  // keeps the leaf's part; anything else needs both parts exact and an exact float sum.
+  const exact = exactInfPart.has(leafNode);
+  const part = (lp: number, op: ReadPart): number | null => {
     const l = leafSign * lp;
     if (!Number.isFinite(l)) return l;
-    if (op === 0) return l;
-    return exactFloatSum(l, otherSign * op);
+    if (op.v === 0 && op.exact) return l;
+    if (!exact || !op.exact || op.v === null) return null;
+    return exactFloatSum(l, otherSign * op.v);
   };
   const re = part(leaf.re, other.re);
   const im = part(leaf.im, other.im);
   if (re === null || im === null) return "refuse";
   const out = freshInput({ re, im }, "inf");
   if (!Number.isFinite(im)) explicitImagOnInf.add(out);
-  void leafNode;
+  if (exact) exactInfPart.add(out);
   return noteNonfinite(out, (Number.isFinite(re) ? im : re) < 0 ? -1 : 1);
 }
 
@@ -1598,11 +1625,12 @@ function glueImagOntoInf(real: Node, imag: Node, sub: boolean): Node | null {
   const sign = realInfinitySign(real);
   if (sign === null || explicitImagOnInf.has(real)) return null;
   const v = exactReadOf(imag);
-  if (!v || !Number.isFinite(v.im) || v.im === 0 || Object.is(v.im, -0)) return null;
-  if (v.re !== 0 && !Object.is(v.re, -0) && Math.abs(v.re) > Math.abs(v.im) * 1e-12) return null;
-  const im = sub ? -v.im : v.im;
-  if (!Number.isFinite(im)) return null;
-  return noteNonfinite(freshInput({ re: sign < 0 ? -Infinity : Infinity, im }, "inf"), sign);
+  // Its real part is on the infinite axis, so the infinity absorbs it whatever it is.
+  if (!v || v.im.v === null || v.im.v === 0) return null;
+  const im = sub ? -v.im.v : v.im.v;
+  const leaf = freshInput({ re: sign < 0 ? -Infinity : Infinity, im }, "inf");
+  if (v.im.exact) exactInfPart.add(leaf);
+  return noteNonfinite(leaf, sign);
 }
 
 /** A finite real beside ±∞i (3 + ∞i, 3 − ∞i). A real zero is left to the zero identities. */
@@ -1610,12 +1638,12 @@ function glueRealOntoImagInf(imag: Node, real: Node, negateReal: boolean, flipIm
   const q = axisQuarterOf(imag);
   if (q !== 1 && q !== 3) return null;
   const v = exactReadOf(real);
-  if (!v || !Number.isFinite(v.re) || v.re === 0 || Object.is(v.re, -0)) return null;
-  if (v.im !== 0 && !Object.is(v.im, -0)) return null;
-  const re = negateReal ? -v.re : v.re;
+  if (!v || v.re.v === null || v.re.v === 0 || !(v.im.v === 0 && v.im.exact)) return null;
+  const re = negateReal ? -v.re.v : v.re.v;
   const im = (q === 1) !== flipImag ? Infinity : -Infinity;
   const leaf = freshInput({ re, im }, "inf");
   explicitImagOnInf.add(leaf);
+  if (v.re.exact) exactInfPart.add(leaf);
   return noteNonfinite(leaf, re < 0 ? -1 : 1);
 }
 

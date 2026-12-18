@@ -72,6 +72,17 @@ const checkModule: CheckModule = {
       if (r.typed !== R) ctx.fail("FAIL check 331 typed", source, r.typed, "want", R);
       if (r.wire !== R) ctx.fail("FAIL check 331 wire", source, r.wire, "want", R);
     };
+    // A rounded double is not the value: a part that nearly cancels would be lost.
+    exactRefused("(1/0-i)+((1+1e-17)*i)");
+    exactRefused("(1/0+i)-(1+1e-17)*i");
+    exactRefused("((1+1e-20)*i)-(-1/0+i)");
+    exactRefused("(1/0+i)-(1+2^-60)*i");
+    exactRefused("(1/0+0.1*i)-0.10000000000000000001*i");
+    exactRefused("(ln(0)-0.1*i)+((0.1+2^-54)*i)");
+    exactRefused("-((i*(123456789+1e-17))+(-ln(0)-123456789*i))");
+    exactRefused("(1/0+i)-1.0000000000000002*i");
+    exactRefused("(1.00000000000000000001)-(((ln(0))*i)+0.99999999999999999999)");
+    exactRefused("(((1/0-123456789*i)+(i*(123456789+1e-30)))*i)");
     exactRefused("(1+i)^2/(2*i)-1+(1/0)");
     exactRefused("(1+i)^2/(2*i)-1+ln(0)");
     exactRefused("(1+i)^2/(2*i)-1+(-1/0)");
@@ -107,7 +118,7 @@ const checkModule: CheckModule = {
     exactValue("(-1/0-3*i)+sqrt(2)", "−∞ − 3i");
     // Not read exactly, or a part that would round: refused, never a digit of the float.
     exactRefused("(1/0+i)+((1+i)^2/(2*i)-1)");
-    exactRefused("(1/0+2*i)+1e-20*i");
+    exactValue("(1/0+2*i)+1e-20*i", "∞ + 2i");
     exactRefused("(1e400)-(ln(0)+i)");
     exactRefused("(1/0+2*i)-exp(800)");
     exactRefused("(1/0+2*i)+(sqrt(2)^2-2)");
