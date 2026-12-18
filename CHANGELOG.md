@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Share links and copied words from earlier releases are checked against this build (check 330)**: `lib/eml/checks/probes/share-compat.json` holds 445 links and words (63 for v1.1.1, 127 for v1.2.0, 127 for v1.3.0, 128 for v1.4.0) and 36 link-switch variants that the code of `v1.1.1` (words only; share links start at `v1.2.0`), `v1.2.0`, `v1.3.0` and `v1.4.0` made themselves, with the reading each tag gave. Each is opened with the current loader (`parseShareParams`, `compileSubmission`, `parseProgramInput`) and must read the same value, be refused cleanly, or, where the old tag refused, read the value typed input reads now. No old link reads a different wrong value. The only readings that differ are the three `v1.2.0` expression links `asin(2)`, `acos(2)` and `atanh(2)`, which were on the wrong Annex G bank in `v1.2.0` and are pinned to the corrected value. Parameters (`mode`, `engine`, `inspector`, `ball`, `prec`, `ladder`) parse identically, and damaged `~1` payloads open nothing.
+
 ## 1.4.4 — 2026-12-16
 
 - **Lean 4 C99 Annex G real-axis `catanh`, `casin`, and `cacos` cut rules (`#289`)**: extended `formal/lean/Eml/AnnexGZero.lean` (+15 declarations) with machine-checked real-axis branch-cut definitions and proofs for `annexGAtanhReal` (conjugate and odd symmetry, `Im(catanh(x + 0i)) ≥ 0` and `Im(catanh(x − 0i)) ≤ 0` invariants matching `ball-engine.ts` `applyMeanings`, `annexGAtanhReal_cosh_pos` formalizing the `provenAboveOne` `coshArg` rule from `#288`, and `tanh_annexGAtanhReal`), `annexGAsinReal`, and `annexGAcosReal` (`cacos = π/2 − casin`, conjugate/odd symmetry, `sin`/`cos` inversions); `AxiomCheck.lean` audits `2,946` declarations across `Eml.*` with zero `sorry` and standard axioms only.
