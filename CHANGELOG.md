@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Share links and copied words from earlier releases are checked against this build (check 330)**: `lib/eml/checks/probes/share-compat.json` holds 445 links and words (63 for v1.1.1, 127 for v1.2.0, 127 for v1.3.0, 128 for v1.4.0) and 36 link-switch variants that the code of `v1.1.1` (words only; share links start at `v1.2.0`), `v1.2.0`, `v1.3.0` and `v1.4.0` made themselves, with the reading each tag gave. Each is opened with the current loader (`parseShareParams`, `compileSubmission`, `parseProgramInput`) and must read the same value, be refused cleanly, or, where the old tag refused, read the value typed input reads now. No old link reads a different wrong value. The only readings that differ are the three `v1.2.0` expression links `asin(2)`, `acos(2)` and `atanh(2)`, which were on the wrong Annex G bank in `v1.2.0` and are pinned to the corrected value. Parameters (`mode`, `engine`, `inspector`, `ball`, `prec`, `ladder`) parse identically, and damaged `~1` payloads open nothing.
+- **Final documentation pass (docs only)**: `docs/known-limitations.md` is now a short final list (guarantees, float caveats, refused-on-purpose classes, inherent limits); the earlier per-PR narratives and measurement listings moved unchanged to `docs/history/known-limitations-history.md`; added `docs/what-is-certified.md`; README and `docs/verification.md` counts and routes re-counted from the repository (152 check modules, 224 golden rows in each of `golden.txt` and `golden-wire.txt`, 11 entry routes in check 218).
 
 ## 1.4.4 — 2026-12-16
 
