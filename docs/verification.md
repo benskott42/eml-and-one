@@ -15,34 +15,43 @@ the cases each mode still gets wrong or refuses.
 
 ## The layers
 
-1. **Two engines on one circuit.** Exact mode and float mode run the same word. Exact mode uses
-   the ball engine, below. The float result is never patched toward the exact one; a
-   disagreement is shown.
+1. **Two views of one circuit.** Exact mode and float mode run the same word. Exact mode uses
+   the ball engine, below, the only exact engine. The float result is never patched toward the
+   exact one; a disagreement is shown. Float is a hardware view and is not certified
+   ([what-is-certified.md](what-is-certified.md)).
 2. **The check suite** (`npm run eml:check`, 152 modules in `lib/eml/checks/`: every `*.ts`
    that does not start with `_`, so `_helpers.ts`, `_shown.ts`, and `_types.ts` are not checks;
    run in CI in six shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
-   regressions from every review and fuzz round.
-3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 224 expressions with
+   regressions from every review and fuzz round. Check 218 runs 68 expressions through the same
+   11 entry routes (748 readings) and fails if two routes certify different values: `typed`,
+   `wire`, `loaded`, `loaded-wire`, `keys`, `keys-wire`, `late` (read after other circuits were
+   compiled), `late-wire`, `share-typed`, `share-keys`, and `share-loaded` (a refusal on one route
+   next to an answer on another is not a disagreement). Checks 277, 282, and 294 add a
+   `fresh-session` route (the word copied from a keys result, loaded into an isolated session with no precision notes).
+3. **The golden corpus** (`npm run eml:golden`, [golden.md](golden.md)): 224 expressions
+   (224 rows in `lib/eml/golden/golden.txt` and 224 in `golden-wire.txt`) with
    their exact and float output and their press counts, compared in-process and through the
    worker wire. A change to any of them fails CI until it is reviewed.
 4. **Fuzzers** ([tools/fuzz](../tools/fuzz/README.md)). Random expression trees, huge and tiny
    scales, points next to cuts and poles: every certified value is compared with 2,500-digit
-   mpmath, weekly on fresh seeds. A parse fuzzer sends malformed and extreme input at the parser.
+   mpmath, weekly: 4 seeds (1 fixed, 3 fresh) of 1,000 expressions each, plus 200 generated sums
+   per seed, 250 random-precision containment cases per seed, and 20,000 parse-fuzz inputs per
+   seed (`.github/workflows/fuzz.yml`). A parse fuzzer sends malformed and extreme input at the parser.
 5. **Lean 4 proofs** ([formal/lean](../formal/lean/README.md)), below.
 
 ## The ball engine
 
 Since PR #149 (v1.1.0) the default exact engine is the ball engine (`lib/eml/ball-engine.ts`,
-reported by `ballExactReport`). It keeps an outward-rounded interval for each value and prints a
+reported by `ballExactReport`). It is the only exact engine. It keeps an outward-rounded interval for each value and prints a
 digit only when that interval proves it. A part whose interval contains 0, and which is not an
 exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The legacy
 point engine (`lib/eml/exact.ts`) has been retired (guarded by check 216).
 
-The check suite, the golden corpus, and the weekly fuzz run the ball engine by default:
+The check suite, the golden corpus, and the weekly fuzz all run the ball engine:
 
 - **The check suite** pins ball rows, including the fuzz fixes in checks 201 (wire sum notes and
-  `tan(inf/i)` / `tan(-inf*i)` → `−i` on both engines), 202 (inverse-trig keys), 203 (the branch
+  `tan(inf/i)` / `tan(-inf*i)` → `−i` in-process and over the wire), 202 (inverse-trig keys), 203 (the branch
   cut just below −1), 204 (`tArcosh(sqrt(1))` fact-cycle OOM guard), 205 (`atan` imaginary-cut
   outward rounding and `distDown` bounds), 206 (`tPow` integer-power expansion cap against huge
   `BigInt` hangs), and 207 (`P`-digit `π` / `±π/2` branch-point Hölder disc centers in
@@ -66,7 +75,9 @@ The check suite, the golden corpus, and the weekly fuzz run the ball engine by d
   runs 20,000 malformed/extreme inputs per slot. `fuzz.yml` run `46884539985` at `8e0dec1`
   (recorded in the 1.2.0 changelog) passed 4/4: 4,000 differential fuzz cases with 0 wrong
   and 0 wire mismatches, 1,000 random-precision containment cases with 0 violations, and
-  80,000 parse-fuzz inputs with 0 findings. The same `oracle.py` scores the corpus listings
+  80,000 parse-fuzz inputs with 0 findings. The latest recorded gate, in the 1.4.4 changelog
+  entry, was 20 fresh seeds (`1001`-`1020`): 20,000 expressions, 4,000 sum-note cases, and 5,000
+  containment checks, with 0 wrong certified values, 0 wire or late mismatches, and 0 violations. The same `oracle.py` scores the corpus listings
   under `docs/design/`.
 
 ## What Lean proves

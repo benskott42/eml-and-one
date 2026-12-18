@@ -44,6 +44,8 @@ export type Entry = {
   skipAgreement?: boolean;
   /** True when exact/float evaluation refused to certify this entry (kept separate from user notices like rotation). */
   unverified?: boolean;
+  /** Plain-language reason for `unverified`, when the screen knows it. Display only: never part of the notes or any decision. */
+  why?: string;
   /** Exact-mode true ±∞ flags from Decimal (distinct from float64 overflow in `value`). */
   exactInfRe?: -1 | 0 | 1;
   exactInfIm?: -1 | 0 | 1;
@@ -106,7 +108,10 @@ function programText(node: Node): string | null {
   return summary;
 }
 
-function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entry, "value" | "text" | "singular" | "mode" | "touchedLn0" | "overflowed" | "underflowed" | "nearCut" | "pendingExact" | "unverified" | "notice"> {
+/** Shown under "couldn't verify" when the circuit was too large or too slow to finish checking. */
+export const NODE_LIMIT_WHY = "This circuit is too large, or takes too long, to finish checking, so no answer is claimed.";
+
+function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entry, "value" | "text" | "singular" | "mode" | "touchedLn0" | "overflowed" | "underflowed" | "nearCut" | "pendingExact" | "unverified" | "notice"> & { why?: string } {
   if (node.type === "one") {
     return { value: { re: 1, im: 0 }, text: "1", singular: null, mode, touchedLn0: false, overflowed: false, underflowed: false, nearCut: false, pendingExact: false, unverified: false, notice: null };
   }
@@ -174,6 +179,7 @@ function runNode(node: Node, mode: Mode, env: Record<string, C> = {}): Pick<Entr
       pendingExact: false,
       unverified: true,
       notice: null,
+      why: NODE_LIMIT_WHY,
     };
   }
 }

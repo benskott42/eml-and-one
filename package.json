@@ -13,7 +13,8 @@
     "eml:site": "node scripts/site-check.mjs",
     "eml:golf": "tsx scripts/eml-golf-slow.ts",
     "eml:bench": "tsx scripts/bench-ball.ts",
-    "lean:bridge": "tsx scripts/lean-bridge-check.ts"
+    "lean:bridge": "tsx scripts/lean-bridge-check.ts",
+    "release:gate": "node scripts/release-gate.mjs"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
