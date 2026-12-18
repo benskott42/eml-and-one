@@ -83,6 +83,10 @@ const checkModule: CheckModule = {
     exactRefused("(1/0+i)-1.0000000000000002*i");
     exactRefused("(1.00000000000000000001)-(((ln(0))*i)+0.99999999999999999999)");
     exactRefused("(((1/0-123456789*i)+(i*(123456789+1e-30)))*i)");
+    exactRefused("((10^400-i)-(1/0)*i)/1+(-1/0-0.1*i)");
+    exactRefused("((10^400-2*i)-(1/0)*i)*1+(-1/0-0.1*i)");
+    exactRefused("((1e308*10-2*i)-(1/0)*i)/1+(-1/0-0.1*i)");
+    exactRefused("(((10^400-2*i)-(1/0)*i)/1)+(1/0+2*i)");
     exactRefused("(1+i)^2/(2*i)-1+(1/0)");
     exactRefused("(1+i)^2/(2*i)-1+ln(0)");
     exactRefused("(1+i)^2/(2*i)-1+(-1/0)");
@@ -113,9 +117,9 @@ const checkModule: CheckModule = {
     exactValue("1e-5-(-1/0-3*i)", "∞ + 3i");
     exactValue("0.5*i-(1/0+2*i)", "−∞ − 1.5i");
     // A finite real proven by range (π, √2) has no part on the leaf's imaginary axis: it is absorbed.
-    exactValue("(1/0+2*i)-pi", "∞ + 2i");
-    exactValue("pi-(1/0+2*i)", "−∞ − 2i");
-    exactValue("(-1/0-3*i)+sqrt(2)", "−∞ − 3i");
+    exactRefused("(1/0+2*i)-pi");
+    exactRefused("pi-(1/0+2*i)");
+    exactRefused("(-1/0-3*i)+sqrt(2)");
     // Not read exactly, or a part that would round: refused, never a digit of the float.
     exactRefused("(1/0+i)+((1+i)^2/(2*i)-1)");
     exactValue("(1/0+2*i)+1e-20*i", "∞ + 2i");

@@ -1519,6 +1519,9 @@ function addReadParts(l: ReadPart, r: ReadPart, sign: 1 | -1): ReadPart {
  * would be printed beside the infinity as if it were the value.
  */
 function exactReadOf(node: Node): { re: ReadPart; im: ReadPart } | null {
+  // A node recorded as infinite is never a finite operand: (10^400 − i) − (1/0)·i has an infinite
+  // imaginary part that its sum of arms would not show.
+  if (isNonfiniteNode(node)) return null;
   if (isUnverified(node) || isExactUnsure(node)) return null;
   if (node.type === "one") return { re: { v: 1, exact: true }, im: exactZeroPart };
   // A leaf's float may be a rounding of what was typed: it can be shown or absorbed, never cancelled.
@@ -1587,20 +1590,8 @@ function glueFiniteOntoOffAxisInf(a: Node, b: Node, sub: boolean): Node | "refus
   // Signs: a + b, a − b with the leaf on the left (leaf − other) or the right (other − leaf).
   const leafSign = !la && sub ? -1 : 1;
   const otherSign = la && sub ? -1 : 1;
-  if (!other) {
-    // An operand not read exactly may still be proven finite with no part on the leaf's finite
-    // axis (π − 3.14… is real, so ∞ + 2i + it is ∞ + 2i): that part is copied from the leaf, and
-    // the infinite part absorbs the other's. The interval range is the proof.
-    const range = rangeOf(otherNode);
-    const bounded = (r: { lo: number; hi: number } | null | undefined): r is { lo: number; hi: number } => !!r && Number.isFinite(r.lo) && Number.isFinite(r.hi);
-    const zero = (r: { lo: number; hi: number } | null | undefined): boolean => !!r && r.lo === 0 && r.hi === 0;
-    if (!bounded(range.re) || !bounded(range.im)) return "refuse";
-    const finiteAxisZero = Number.isFinite(leaf.im) ? zero(range.im) : zero(range.re);
-    if (!finiteAxisZero) return "refuse";
-    const out = freshInput({ re: leafSign * leaf.re, im: leafSign * leaf.im }, "inf");
-    if (!Number.isFinite(leaf.im)) explicitImagOnInf.add(out);
-    return noteNonfinite(out, (Number.isFinite(leaf.re) ? leafSign * leaf.im : leafSign * leaf.re) < 0 ? -1 : 1);
-  }
+  // Not read exactly: refused. A float range is not a proof beside an overflow (10^400 − (1/0)·i).
+  if (!other) return "refuse";
   // The other operand's part on the infinite axis is absorbed. On the finite axis, an exact 0
   // keeps the leaf's part; anything else needs both parts exact and an exact float sum.
   const exact = exactInfPart.has(leafNode);
