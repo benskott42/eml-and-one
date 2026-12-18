@@ -1,5 +1,5 @@
 import { APP_SUB_WORD, APP_WORDS } from "./export";
-import { dependsOnUnverified, exactRationalOf, isComplexZero, isUnverified, markComplexZero, provenInteger, subOperandsOf, sumOperandsOf } from "./facts";
+import { dependsOnUnverified, exactDecimalOf, exactRationalOf, factsOf, isComplexZero, isUnverified, markComplexZero, provenInteger, subOperandsOf, sumOperandsOf } from "./facts";
 import { evaluateReport, input, type Node } from "./node";
 
 let privateZeroId = 0;
@@ -376,7 +376,11 @@ export function axisField(bound: Node): boolean {
     const report = evaluateReport(bound);
     if (report.unverified) return false;
     const { re, im } = report.value;
-    if (!Number.isFinite(re) || !Number.isFinite(im)) return false;
+    if (!Number.isFinite(re) || !Number.isFinite(im)) {
+      // A finite value whose float overflowed (10^400, exp(800)) says nothing about which part is 0, and a real
+      // that large is on the axis: atanh(x) at x = 10^400 read 1 − x = −10^400 with the gates' +0 and printed −iπ/2.
+      return provenInteger(bound) !== undefined || exactDecimalOf(bound) !== null || exactRationalOf(bound) !== null || factsOf(bound).infinity?.kind === "overflow";
+    }
     const big = Math.max(Math.abs(re), Math.abs(im));
     // A float 0 that a cancellation left says nothing: i·((e^40 + 3) − (e^40 + ½)) is 2.5i.
     if (big === 0) return cancels(bound);
