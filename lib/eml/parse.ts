@@ -80,7 +80,7 @@ import {
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, negativeZero, rangeOf, rawDiv, rawMul } from "./lowering";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, freshOne, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
-import { type Gaussian, cutImagOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isNonfiniteNode, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markRecognized, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
+import { type Gaussian, cutImagOf, exactDecimalOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isNonfiniteNode, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markRecognized, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
 import { isNegImagComplexZero, markNegImagComplexZero, markNegRealField } from "./field-sign";
 
 /** Short names for the same unary program. log is unary ln, and binary log below. */
@@ -1263,6 +1263,9 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     typedOf.set(constant, { t: "R", re: "pos" });
     ast = name === "sqr" ? { k: "bin", name: "^", args: [first, constant] } : { k: "bin", name: "/", args: [constant, first] };
   }
+  // The typed guards for a cut read past an overflowed float, and for a power of a complex infinity (foldAstBuild).
+  if (args.length === 1 && CUT_FNS.has(UNARY_ALIAS[name] ?? name) && unresolvedImagBank(UNARY_ALIAS[name] ?? name, typedOf.get(first), args[0] as Node)) return refusedForSign(refusedLeaf());
+  if (name === "pow" && args.length === 2 && complexInfiniteExponent(args[0] as Node, second, args[1] as Node)) return refusedForSign(refusedLeaf());
   // x^0 is 1 even when the exponent's sign was refused (foldAstBuild).
   const taken = name === "pow" && isZeroExponent(args[1] as Node) ? out : refuseFrom(args, out);
   const guarded = guardComplexZero(ast, taken);
@@ -1449,6 +1452,14 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   if ((isUnverified(pushed) || dependsOnUnverified(pushed) || isExactUnsure(pushed)) && args.some((arg) => isComplexZero(arg) || signStamped(arg))) refusedForSign(pushed);
   const exact = gaussianOfAst(ast);
   if (exact) nodeGaussian.set(pushed, exact);
+  // The typed root's cancelled imaginary −0 (compileParsed), pressed with keys.
+  if (noted.t === "I" && noted.im === "-0" && certifiedZeroSign(pushed) === null && !isUnverified(pushed) && !isExactUnsure(pushed) && !dependsOnUnverified(pushed) && hasCancellationDust(pushed)) {
+    const marked = markTypedZero(noted);
+    if (marked) {
+      noteKeyType(marked, noted);
+      return marked;
+    }
+  }
   // 0/i is I(−0). The live +0 leaf prints 0 with parts 0/0; the press type is the imag sign.
   if (
     noted.t === "I" &&
@@ -1623,6 +1634,34 @@ function divTyped(a: Typed, b: Typed): Typed {
   return UNKNOWN_C;
 }
 
+function complexInfiniteExponent(base: Node, ast: Ast | undefined, exponent: Node): boolean {
+  if (base === tE() || isUnverified(exponent)) return false;
+  // A real base past 1 has a defined power: 2^(−∞ + 0i) is 0.
+  const b = readingOf(base);
+  if (b && b.im === 0 && b.re > 1) return false;
+  if (lnOfComplexZeroRows.has(exponent) || complexInfiniteRows.has(exponent)) return true;
+  // ln(2·i − 2·i): its argument is the shared 0 leaf, typed imaginary.
+  if (!ast || ast.k !== "call" || ast.args.length !== 1 || (ast.name !== "ln" && ast.name !== "log")) return false;
+  const arg = ast.args[0] as Ast;
+  const t = typedOf.get(arg);
+  const node = foldedNodes.get(arg);
+  return !!t && (t.t === "I" || t.t === "C") && !!node && (certifiedZeroSign(node) !== null || (t.t === "I" && zeroSign(t.im)));
+}
+
+/** The functions with a cut along the real axis. */
+const CUT_FNS = new Set(["ln", "sqrt", "arcsin", "arccos", "arcosh", "artanh"]);
+
+/**
+ * (sqrt(10^800) − i) + i is 1×10^400 + 0i, but its imaginary part is a sum of nonzeros the types do not
+ * follow, and a float that overflowed cannot show that it cancelled. On a cut that zero picks the bank:
+ * sqrt of the negation is −1×10^200i and printed +1×10^200i. A finite value's zero is read from the value.
+ */
+function unresolvedImagBank(fn: string, t: Typed | undefined, node: Node): boolean {
+  // ln, √ and arcosh have no cut on the right half.
+  const rightHalfIsOffCut = !["ln", "sqrt", "arcosh"].includes(fn);
+  return t?.t === "C" && t.im === "x" && (rightHalfIsOffCut || t.re !== "pos") && !isUnverified(node) && !rangeOf(node).im && overflowedFloat(node);
+}
+
 /** Real functions of a real, and the odd ones that keep a zero's sign. */
 const KEEP_REAL = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "sqr", "inv", "half", "minus", "sigma", "abs"]);
 const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus"]);
@@ -1704,6 +1743,9 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   }
   // cacos(x + 0i) past 1 is +0 − i·acosh x.
   if (x && name === "arccos" && x.lo > 1) return { t: "C", re: "+0", im: "neg" };
+  // exp(800) + 0.1 is positive and its float overflowed: past 1, so the same +0 − i·acosh x. Left untyped,
+  // arctan read the real zero of acos as −0 and printed −π/2.
+  if (!x && name === "arccos" && arg.re === "pos" && overflowedFloat(argNode)) return { t: "C", re: "+0", im: "neg" };
   // G.7: a real operand on a real function's domain keeps the real function. The result is real, and a
   // later operation that leaves the reals promotes it with +0 (acos(acos(0)) is cacos(pi/2 + 0i)).
   const zeroKept = zeroSign(arg.re) ? arg.re : "?";
@@ -1723,6 +1765,12 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   return refineTyped(UNKNOWN_C, node);
 }
 
+/** A float reading with an infinite part: exp(800) reads ∞, and exp(800) + 0.1 reads −∞i. */
+function overflowedFloat(node: Node): boolean {
+  const v = readingOf(node);
+  return !!v && (Math.abs(v.re) === Number.POSITIVE_INFINITY || Math.abs(v.im) === Number.POSITIVE_INFINITY);
+}
+
 /** With no range (−√2/2 has none), a float comfortably between −1 and 1. */
 function wellInsideUnit(node: Node): boolean {
   const v = readingOf(node);
@@ -1731,8 +1779,30 @@ function wellInsideUnit(node: Node): boolean {
 
 function realBounds(node: Node): { lo: number; hi: number } | null {
   const known = knownValue(node);
-  if (known) return { lo: known.re, hi: known.re };
-  return rangeOf(node).re ?? null;
+  const iv = known ? { lo: known.re, hi: known.re } : (rangeOf(node).re ?? null);
+  return iv && besideUnit(node, iv);
+}
+
+/**
+ * The float box of an exact 1 + 10^(−300) is [1 − ulp, 1 + ulp] (or the point 1), so acos of it was
+ * typed as neither side of ±1 and sqrt(−i·acos(1 + 10^(−300))) printed the other bank. An exact
+ * rational or decimal says which side of ±1 the value is on.
+ */
+function besideUnit(node: Node, iv: { lo: number; hi: number }): { lo: number; hi: number } {
+  let { lo, hi } = iv;
+  for (const c of [-1, 1]) {
+    if (lo > c || hi < c) continue;
+    const q = exactRationalOf(node);
+    const dec = q ? null : exactDecimalOf(node);
+    if (!q && !dec) break;
+    const gap = q ? q.n - BigInt(c) * q.d : dec!.n - BigInt(c) * BigInt(10) ** BigInt(dec!.s);
+    const zero = BigInt(0);
+    if (gap === zero) return { lo: c, hi: c };
+    const step = Math.abs(c) * Number.EPSILON;
+    if (gap > zero) [lo, hi] = [c + step, Math.max(hi, c + step)];
+    else [lo, hi] = [Math.min(lo, c - step), c - step];
+  }
+  return { lo, hi };
 }
 
 /** The library's own name for a node's function meaning, for a leaf the keys built. */
@@ -2815,12 +2885,14 @@ function foldAstBuild(ast: Ast): Node {
   }
   if (ast.k === "pre") {
     const arg = foldAst(ast.arg);
+    if (ast.name === "sqrt" && unresolvedImagBank("sqrt", typedOf.get(ast.arg), arg)) return refusedForSign(refusedLeaf());
     return refuseFrom([arg], ast.name === "neg" ? userNeg(arg) : tSqrt(lowerBankArgument(typedOf.get(ast.arg), arg)));
   }
   if (ast.k === "call") {
     const args = ast.args.map(foldAst);
     const fn = UNARY_ALIAS[ast.name] ?? ast.name;
     const only = ast.args[0];
+    if (CUT_FNS.has(fn) && args.length === 1 && only && args[0] && unresolvedImagBank(fn, typedOf.get(only), args[0])) return refusedForSign(refusedLeaf());
     if ((fn === "arcsin" || fn === "arccos" || fn === "arcosh" || fn === "artanh") && args.length === 1 && only && args[0]) {
       const arg = fn === "arcosh" ? acoshArgument(typedOf.get(only) ?? FREE, args[0]) : cutArgument(typedOf.get(only) ?? FREE, args[0]);
       if (!arg) return refusedLeaf();
@@ -2847,6 +2919,9 @@ function foldAstBuild(ast: Ast): Node {
     noteNumeratorSign(ast.args[0], left, right);
     return refuseFrom(pair, tDiv(overflowAsSign(ast.args[0], left, right), right));
   }
+  // ln of a complex or imaginary zero is the complex infinity −∞ ± 0i, and cpow of it is not defined: 0^ln(−0·i)
+  // printed 0 and 0.5^ln(2·i − 2·i) printed ∞. e^ of it is exp, which is defined (+0).
+  if (ast.name === "^" && complexInfiniteExponent(left, ast.args[1], right)) return refusedForSign(refusedLeaf());
   // C99 Annex G: cpow(0, ±0i) and cpow(±0i, ±0i) are NaN, never 1.
   if (isNonRealZeroOperand(ast.args[1], right) && isZeroOrBadBase(ast.args[0], left)) {
     return refusedForSign(refusedLeaf());
@@ -3006,6 +3081,8 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
     }
     return refusedLeaf();
   }
+  // −2·((0.1 + 0.2)·i − 0.3·i) is 0 − 0i. No leaf certifies that zero and the engine printed −0, a −0 real part.
+  if (rootType.t === "I" && rootType.im === "-0" && certifiedZeroSign(node) === null && !isUnverified(node) && !isExactUnsure(node) && !dependsOnUnverified(node) && hasCancellationDust(node)) return markFollowedImagZero("-0");
   if (rootType.t === "I" && (rootType.im === "+0" || rootType.im === "-0") && certifiedZeroSign(node) !== null && !isUnverified(node)) {
     const showsNegImag = rootType.im === "-0" && (cutImagOf(node) === -1 || (node.type === "input" && Object.is(node.value.im, -0)));
     if (rootType.im === "-0" && !showsNegImag) return markFollowedImagZero("-0");
@@ -3029,6 +3106,12 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
 /** A real or complex zero typed with real part +0 whose node is the −0 leaf. */
 function printsNegativeForPositiveZero(t: Typed, node: Node): boolean {
   return (t.t === "R" || t.t === "C") && t.re === "+0" && imaginaryZeroOnNegativeLeaf(node);
+}
+
+/** A float reading that is not exactly 0: the zero came from a cancellation, whose sign the gates made up. */
+function hasCancellationDust(node: Node): boolean {
+  const v = readingOf(node);
+  return !!v && (v.re !== 0 || v.im !== 0);
 }
 
 /** A certified zero that prints −0 (a −0 leaf), for a value whose type says it is imaginary with real part +0. */

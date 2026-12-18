@@ -4451,7 +4451,7 @@ export function engineEnclose(
           // power's gates has a finite one and its exp reads back right.
           if (
             (op.op === "mul" || op.op === "twoMul" || op.op === "mulTwo") &&
-            (n === root ? operandInfinite(xs) || operandInfinite(ys) : imagInfinite(xs) || imagInfinite(ys))
+            (n === root ? operandInfinite(xs) || operandInfinite(ys) : imagInfinite(xs) || imagInfinite(ys) || (!negWord && (!!xs?.some(offAxisRealInf) || !!ys?.some(offAxisRealInf))))
           ) {
             fail("infinite-product");
           }
