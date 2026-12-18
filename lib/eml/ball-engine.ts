@@ -4531,6 +4531,33 @@ export function engineEnclose(
     }
     return undefined;
   }
+  /**
+   * The gates alone can leave −0 where a real argument has +0: π/(−1) is exp(ln π − iπ), and
+   * arccos of it then read the far side of its cut. A function on such an argument keeps its gate
+   * value only when the parser stamped the argument, or the operation words read the same value.
+   */
+  function gatesReadUnprovedZero(): boolean {
+    const near = (x: Comp, y: Comp): boolean =>
+      x.v.isFinite() && y.v.isFinite()
+        ? x.v.minus(y.v).abs().lte(x.v.abs().plus(y.v.abs()).times("1e-30").plus(x.r.toString()).plus(y.r.toString()))
+        : x.v.toString() === y.v.toString();
+    for (const [n, balls] of memo) {
+      if (!balls) continue;
+      for (const m of [...invMeaningsOf(n), ...meaningsOf(n)]) {
+        if (m.arg === n || cutImagOf(m.arg) !== null) continue;
+        const onCut =
+          m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" ? (re: Decimal) => re.abs().gt(1)
+          : m.fn === "acosh" ? (re: Decimal) => re.lt(1)
+          : null;
+        if (!onCut) continue;
+        const below = (b: Ball) => isExactZero(b.im) && b.im.v.isNeg() && b.re.v.isFinite() && onCut(b.re.v);
+        if (!memo.get(m.arg)?.some(below)) continue;
+        const words = engineEnclose(n, env, precision, { maxNodes: budget.maxNodes, deadline: budget.deadline, words: true });
+        if (!words.ok || !balls.every((g) => words.balls.some((w) => near(g.re, w.re) && near(g.im, w.im)))) return true;
+      }
+    }
+    return false;
+  }
   const signedTag = (): { signedDiff?: boolean } => (useWords && !carryZero ? { signedDiff } : {});
   try {
     if (budget.keyProbe) {
@@ -4553,6 +4580,7 @@ export function engineEnclose(
     }
     const gaveUp = walk(root);
     if (gaveUp) return gaveUp;
+    if (!useWords && !traceCut && gatesReadUnprovedZero()) fail("zero-sign");
     // The root was built from the inside of an abs word, so it is ±z rather than
     // the modulus. A lone abs word is exempt: its own gates are |x| for a real.
     if (useWords && absTainted.has(root) && !isAbsShape(root)) fail("abs");

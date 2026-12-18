@@ -77,6 +77,9 @@ import {
   hugeRealBounds,
   provenAboveOne,
   floatHuge,
+  noteWordUnsafe,
+  offAxisInfLeaf,
+  provenImagSign,
   refusedForSign,
   signStamped,
 } from "./library";
@@ -567,7 +570,7 @@ function builtOn(root: Node, part: Node): boolean {
  * recorded value (library.ts constantWord): pi*i is the K 21 word, 2*pi*i K 31.
  */
 function foldAst(ast: Ast): Node {
-  const node = constantWord(foldAstBuild(ast));
+  const node = guardTypedLossy(ast, constantWord(foldAstBuild(ast)));
   // tan of a real is real, and so is any real expression built on it. Exact mode
   // reads that off the node: the exp form near a pole leaves a stray imaginary
   // part whose sign picks a branch (atanh(tan(π/2 + 10^(−30))) took −π/2·i).
@@ -580,6 +583,161 @@ function foldAst(ast: Ast): Node {
   // A typed zero is an unverified terminal, so typedHere would drop its lattice type.
   typedOf.set(ast, carried ?? computed);
   return guarded;
+}
+
+/*
+ * The guards below only refuse, or keep a word from being offered. Each names a value the
+ * circuit printed wrong and reads the print back where the true sign is known.
+ */
+
+type Sign = 1 | -1;
+/** A quotient by an off-axis infinity (−∞ + i): the Annex G signs of its two zero parts. */
+const zeroQuotient = new WeakMap<Node, { re: Sign; im: Sign }>();
+/** ln of the real −0 is −∞ + πi, and what is built on it: as an exponent it has no defined power. */
+const lnNegZero = new WeakSet<Node>();
+
+const signBit = (x: number): Sign => (x < 0 || Object.is(x, -0) ? -1 : 1);
+
+/** The Annex G signs of a / b for a finite a over an off-axis infinity b, or null when a is not read. */
+function quotientSigns(a: Node, b: { re: number; im: number }): { re: Sign; im: Sign } | null {
+  const v = readingOf(a);
+  if (!v || !Number.isFinite(v.re) || !Number.isFinite(v.im)) return null;
+  // Annex G recovery boxes the divisor: ±1 for the infinite part, a signed 0 for the other. A real
+  // or imaginary numerator is promoted with +0 (only z / x is mixed-mode, G.5.1).
+  const box = (x: number) => (Number.isFinite(x) ? signBit(x) * 0 : Math.sign(x));
+  const c = box(b.re);
+  const d = box(b.im);
+  const re = v.re === 0 ? 0 : v.re;
+  const im = v.im === 0 ? 0 : v.im;
+  return { re: signBit(re * c + im * d), im: signBit(im * c - re * d) };
+}
+
+/**
+ * A zero whose real part is −0 in Annex G, when no leaf certifies that −0: the gates print what
+ * their last step made (100/(−∞ + i) read "0"). The exact engine is not loaded here, so the
+ * certificate is what is read.
+ */
+function unsignedRealZero(node: Node, re: Sign): boolean {
+  return re < 0 && certifiedZeroSign(node) !== -1;
+}
+
+function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node {
+  const fn = UNARY_ALIAS[name] ?? name;
+  const [a, b] = args as [Node, Node | undefined];
+  const refuse = () => refusedForSign(refusedLeaf());
+  const arithmetic = fn === "add" || fn === "sub" || fn === "mul" || fn === "minus" || fn === "neg";
+
+  // ln(−0.0) as an exponent: 0.5^(−∞ + πi) printed −∞ − ∞i, and e^ of it −0.
+  if ((fn === "pow" && b && lnNegZero.has(b)) || (fn === "exp" && lnNegZero.has(a))) return refuse();
+  const first = types[0];
+  if (args.length === 1 && (fn === "ln" || fn === "log") && first?.t === "R" && first.re === "-0") lnNegZero.add(out);
+  if (arithmetic && args.some((arg) => lnNegZero.has(arg))) lnNegZero.add(out);
+
+  // A fractional power reads √'s cut: (−((e^800 + i) − i))^0.5 printed +i for −i.
+  if (fn === "pow" && b && provenInteger(b) === undefined && (unresolvedImagBank("sqrt", types[0], a) || keyCutUnread("sqrt", [a]))) return refuse();
+
+  const over = fn === "div" && b ? offAxisInfLeaf(b) : null;
+  if (over && a.type !== "var") {
+    const signs = quotientSigns(a, over);
+    if (!signs || unsignedRealZero(out, signs.re)) return refuse();
+    zeroQuotient.set(out, signs);
+  } else if (args.some((arg) => zeroQuotient.has(arg))) {
+    const q = zeroQuotient.get(a) ?? (zeroQuotient.get(b as Node) as { re: Sign; im: Sign });
+    const other = zeroQuotient.has(a) ? b : a;
+    const w = other ? readingOf(other) : null;
+    if (args.length === 1) {
+      if (fn === "minus" || fn === "neg") zeroQuotient.set(out, { re: -q.re as Sign, im: -q.im as Sign });
+      // ln(−0 + 0i) is −∞ + πi: the keys took the other bank.
+      if (keyGuardDepth > 0 && (fn === "ln" || fn === "log") && q.re < 0) return refuse();
+    } else if (fn === "mul" || fn === "div") {
+      if (!w || (w.re !== 0 && w.im !== 0)) return refuse();
+      if (w.im === 0) {
+        if (w.re !== 0) zeroQuotient.set(out, { re: (q.re * signBit(w.re)) as Sign, im: (q.im * signBit(w.re)) as Sign });
+      } else if (fn === "mul" || other === b) {
+        // By k·i: (x + yi)·ki is −yk + xki, and over ki it is y/k − (x/k)i.
+        const turn = ((fn === "mul" ? -1 : 1) * signBit(w.im)) as Sign;
+        const signs = { re: (q.im * turn) as Sign, im: (-q.re * turn) as Sign };
+        if (unsignedRealZero(out, signs.re)) return refuse();
+        zeroQuotient.set(out, signs);
+      }
+    }
+  }
+
+  // atanh(−((1 + i)·(1 − i)·10^67)): the types put it on the lower bank, and the gates alone hold
+  // cancellation dust where the imaginary zero is, so a word copied from them reads the upper one.
+  if (args.length === 1 && (fn === "artanh" || fn === "arcosh") && first?.t === "C" && (first.im === "-0" || first.im === "x" || first.im === "?")) {
+    const v = readingOf(a);
+    if (v && Math.abs(v.im) <= Math.abs(v.re) * 1e-9 && (fn === "arcosh" ? v.re < 1 : Math.abs(v.re) > 1)) wordSuspect.add(out);
+  }
+  noteSuspect(args, out);
+  return out;
+}
+
+/** Rows whose copied word would take the other bank, and what is built on them: no word is offered. */
+const wordSuspect = new WeakSet<Node>();
+
+function noteSuspect(args: Node[], out: Node): void {
+  if (!wordSuspect.has(out) && !args.some((arg) => wordSuspect.has(arg))) return;
+  wordSuspect.add(out);
+  noteWordUnsafe(out);
+}
+
+function guardTypedLossy(ast: Ast, node: Node): Node {
+  if (ast.k === "n") return node;
+  const kids = ast.k === "pre" ? [ast.arg] : ast.k === "bin" ? [ast.args[0], ast.args[1]] : ast.args;
+  // A sum or product of many terms is folded at once: read it two at a time only when it has two.
+  if ((ast.k === "+" || ast.k === "*") && kids.length !== 2) {
+    noteSuspect((kids as Ast[]).map((kid) => foldedNodes.get(kid) as Node), node);
+    return node;
+  }
+  const name =
+    ast.k === "+" ? "add" : ast.k === "*" ? "mul" : ast.k === "pre" ? ast.name
+    : ast.k === "call" ? ast.name
+    : ast.name === "-" ? "sub" : ast.name === "/" ? "div" : ast.name === "^" ? "pow" : ast.name;
+  const args = (kids as Ast[]).map((kid) => foldedNodes.get(kid));
+  if (args.some((arg) => !arg)) return node;
+  return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
+}
+
+/** Rows built from i on the keys: past float range their imaginary zero may be untyped. */
+const keyImag = new WeakSet<Node>();
+
+function noteKeyImag(args: Node[], out: Node): void {
+  if (args.some((arg) => arg === tI() || keyImag.has(arg) || ["I", "C"].includes(nodeTyped(arg).t))) keyImag.add(out);
+}
+
+/**
+ * −((e^800 + i) − i) has no type and no range on the keys, so nothing says which bank a cut
+ * reads: √ of it printed +i·√(e^800) for −i. A positive one reads right.
+ */
+function keyCutUnread(name: string, args: Node[]): boolean {
+  const fn = UNARY_ALIAS[name] ?? name;
+  const [node] = args as [Node];
+  if (args.length !== 1 || !CUT_FNS.has(fn) || !keyImag.has(node) || nodeTyped(node).t !== "free") return false;
+  if (mayBeInfinite(node) || realInfinitySign(node) !== null || infiniteLeaf(node)) return false;
+  const v = readingOf(node);
+  return !!v && !rangeOf(node).im && overflowedFloat(node) && !(v.re > 0);
+}
+
+/**
+ * arcsin, on the keys, of a real whose float overflowed: alone it reads Im +0, and so does one step of
+ * arithmetic on it, but a sum over a product folded its gates on the other bank (2·asin(10^400/3) + 1).
+ * A second step on such a row is refused.
+ */
+const keyAsin = new WeakMap<Node, "asin" | "used">();
+
+function guardKeyAsin(name: string, args: Node[], types: Typed[], out: Node): Node {
+  const fn = UNARY_ALIAS[name] ?? name;
+  const [a] = args as [Node];
+  if (fn === "arcsin" && args.length === 1 && types[0]?.t !== "I" && floatHuge(a) && !rangeOf(a).im && provenImagSign(a) === null) {
+    keyAsin.set(out, "asin");
+    return out;
+  }
+  const marks = args.map((arg) => keyAsin.get(arg)).filter((mark) => mark !== undefined);
+  if (!marks.length) return out;
+  if (marks.includes("used")) return refusedForSign(refusedLeaf());
+  keyAsin.set(out, "used");
+  return out;
 }
 
 /**
@@ -1246,7 +1404,11 @@ function withNegRealZero(t: Typed, node: Node): Node {
 export function guardKey(name: string, args: Node[], out: Node): Node {
   keyGuardDepth += 1;
   try {
-    return guardKeyNow(name, args, out);
+    if (keyCutUnread(name, args)) return refusedForSign(refusedLeaf());
+    const built = guardKeyNow(name, args, out);
+    noteKeyImag(args, built);
+    const types = args.map((arg) => nodeTyped(arg));
+    return guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
   } finally {
     keyGuardDepth -= 1;
   }

@@ -1,0 +1,117 @@
+import { entry, type Entry } from "../../../components/calculator/entry";
+import { pressBinary, pressUnary } from "../../../components/calculator/operands";
+import { readScalar } from "../../../components/keyTables";
+import { engineEnclose } from "../ball-engine";
+import { ballExactReport } from "../ball-report";
+import { signStamped } from "../library";
+import { isolateCircuit, type Node } from "../node";
+import { compileExpression } from "../parse";
+import { reportUnpacked } from "../packed-eval";
+import { reportText, type ExactReport } from "../report";
+import { packCircuit } from "../wire";
+import type { CheckModule } from "./_types";
+
+/**
+ * Rows that printed a wrong value (fuzz seed 3009 and the open-row list), each now refused:
+ * the gate walk past a failed word walk took the other side of a cut for π/(−1); 2·asin(x) + 1 of
+ * an overflowed real on the keys; −((e^800 + i) − i) on a cut on the keys; zero quotients by an
+ * off-axis infinity; ln(−0.0) as an exponent; and copied words that read the upper bank.
+ */
+const R = "refused";
+
+const cert = (report: ExactReport): string => (report.unverified ? R : reportText(report).replace(/\u200b/g, ""));
+
+function both(node: Node): [string, string] {
+  const packed = packCircuit(node);
+  return [cert(ballExactReport(node, {}, { maxNodes: 100_000 })), cert(reportUnpacked(packed.tokens, packed.root, 100_000).report)];
+}
+
+const push = (text: string): Entry => entry(readScalar(text, "x"), text, "exact");
+type Build = () => Entry;
+const P = (text: string): Build => () => push(text);
+const U = (name: string, a: Build): Build => () => {
+  const arg = a();
+  const p = pressUnary(name, arg);
+  return entry(p.node, name, "exact", arg.bound, arg.boundNodes, arg.skipAgreement, p.target);
+};
+const B = (name: string, a: Build, b: Build): Build => () => {
+  const p = pressBinary(name, a(), b());
+  return entry(p.node, name, "exact", p.bound, p.boundNodes, p.skipAgreement, p.target);
+};
+
+const p10 = (k: string): Build => B("pow", P("10"), P(k));
+const twice = (arg: Build): Build => B("add", B("mul", P("2"), U("arcsin", arg)), P("1"));
+const cancelled = U("minus", B("sub", B("add", U("exp", P("800")), P("i")), P("i")));
+
+/** [label, keys, the one value it may read; a refusal is always allowed past a value]. */
+const KEYS: [string, Build, string][] = [
+  ["2*asin(10^400/3)+1", twice(B("div", p10("400"), P("3"))), R],
+  ["2*asin(sqrt(10^800))+1", twice(U("sqrt", p10("800"))), R],
+  ["2*asin(sinh(800))+1", twice(U("sinh", P("800"))), R],
+  ["asin(10^400/3)+1", B("add", U("arcsin", B("div", p10("400"), P("3"))), P("1")), "2.570796326795 + 920.62857208951i"],
+  ["sqrt(-((e^800+i)-i))", U("sqrt", cancelled), R],
+  ["ln(-((e^800+i)-i))", U("ln", cancelled), R],
+  ["acos(-((e^800+i)-i))", U("arccos", cancelled), R],
+  ["(-((e^800+i)-i))^0.5", B("pow", cancelled, P("0.5")), R],
+  ["sqrt(-e^800)", U("sqrt", U("minus", U("exp", P("800")))), "5.221469689764×10^173i"],
+];
+
+const TYPED: [string, string][] = [
+  ["acos(pi/(-1))+cos(i)", R],
+  ["asin(pi/(-1))+cos(i)", R],
+  ["acosh(pi/(-1))+cos(i)", R],
+  ["atanh((pi/2)/(-1))+cos(i)", R],
+  ["acos(pi/(-1))*cos(i)", R],
+  ["acos(2*pi/(-2))+cos(i)", R],
+  ["acos(pi/(0-1))+cos(i)", R],
+  ["acos(pi/(-1))", "3.14159265359 − 1.811526272461i"],
+  ["acos(-pi)+cos(i)", "4.684673288405 − 1.811526272461i"],
+  ["1e5/(-1/0+i)", R],
+  ["100/(-1/0+i)", R],
+  ["(1/(1/0+i))*i", R],
+  ["(-1/(-1/0+i))*i", R],
+  ["(pi/(1/0-i))*i", R],
+  ["(1/(1/0-0.5*i))*i", R],
+  ["1/(-1/0+i)", R],
+  ["0.5^ln(-0.0)", R],
+  ["2^(-ln(-0.0))", R],
+  ["e^ln(-0.0)", R],
+  ["0.5^ln(0)", "∞"],
+  ["(-((exp(800)+i)-i))^0.5", R],
+  ["((-1/0+i)*1e300)-1", R],
+];
+
+/** Typed circuits whose gates alone read the upper bank: no word may be copied from them. */
+const NO_WORD = [
+  "atanh(-((1+i)*(1-i)*10^67))",
+  "atanh(-((1+i)*(1-i)*10^67))+1",
+  "acosh(-((1+i)*(1-i)*10))+1",
+];
+
+const checkModule: CheckModule = {
+  id: 334,
+  weight: 6000,
+  run(ctx) {
+    for (const [source, want] of TYPED) {
+      const [typed, wire] = isolateCircuit(() => both(compileExpression(source, {})));
+      if (typed !== want) ctx.fail("FAIL check 334 typed", source, typed, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 334 wire", source, wire, "want", want);
+    }
+    for (const [label, keys, want] of KEYS) {
+      const [app, wire] = isolateCircuit(() => {
+        const item = keys();
+        return both(item.target ?? item.node);
+      });
+      if (app !== want) ctx.fail("FAIL check 334 keys", label, app, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 334 keys-wire", label, wire, "want", want);
+    }
+    for (const source of NO_WORD) {
+      if (!isolateCircuit(() => signStamped(compileExpression(source, {})))) ctx.fail("FAIL check 334 word offered", source);
+    }
+    // The gate walk itself (fuzz seed 3009): a refusal, not the other bank.
+    const gate = isolateCircuit(() => engineEnclose(compileExpression("atanh(((pi/2)/(-1)))", {}), {}, 320, { words: false, maxNodes: 80_000 }));
+    if (gate.ok && gate.balls.some((b) => b.im.v.isNegative())) ctx.fail("FAIL check 334 gate walk", "atanh((pi/2)/(-1))", "negative imaginary part");
+  },
+};
+
+export default checkModule;
