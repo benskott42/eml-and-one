@@ -12,8 +12,8 @@ import type { CheckModule } from "./_types";
  * Out 5, three families the 960-digit walk refused (check 271).
  *
  * (1+u)^v with |u| tiny and |v| huge is exp of a Taylor ball for v·ln(1+u).
- * 1 − tanh(x) for a proved real x in (100, 1.036×10^16) is 2e^(−2x)/(1+e^(−2x));
- * past that limit the row stays refused, because a zero would be wrong.
+ * 1 − tanh(x) for a proved real x in (100, 1.036×10^16) is 2e^(−2x)/(1+e^(−2x)).
+ * Past that limit check 335 prints the scientific tail; a zero would be wrong.
  * (A+b) − A, when both copies of a finite A are the same node, is b.
  *
  * 1 − tanh(1000) is 2·exp(−2000) = 5.153071745922×10^−869.
@@ -66,7 +66,7 @@ const checkModule: CheckModule = {
     eq("1-tanh(1000)", "5.153071745922×10^−869");
     eq("1+tanh(-1000)", "5.153071745922×10^−869");
     eq("1-tanh(10^6)", "2.173819558983×10^−868589");
-    eq("1-tanh(10^100)", "REFUSED:structural:exact-unsure");
+    eq("1-tanh(10^100)", "8.450995311577×10^−8685889638065036553022578378332101645887940116073331322289075663317292984177415494584498986768634967");
     eq("1-tanh(1000+10^(-300)*i)", "REFUSED:structural:exact-unsure");
     eq("1+tanh(1000)", "REFUSED:structural:exact-unsure");
     eq("tanh(400)", "REFUSED:structural:exact-unsure");

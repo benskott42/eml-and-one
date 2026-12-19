@@ -136,16 +136,22 @@ function readImmediate(cases: readonly { category: string; source: string }[], p
         status: direct.status as FuzzRow["status"],
         exact: direct.exact,
         ...(direct.parts ? { parts: direct.parts } : {}),
-        ...(direct.status === "certified" && directRep.value.re.isFinite() && directRep.value.im.isFinite()
-          ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
-          : {}),
+        ...(direct.status === "certified" && directRep.wide
+          ? { re: directRep.wide.re, im: directRep.wide.im }
+          : direct.status === "certified" && directRep.value.re.isFinite() && directRep.value.im.isFinite()
+            ? { re: directRep.value.re.toSignificantDigits(30).toString(), im: directRep.value.im.toSignificantDigits(30).toString() }
+            : {}),
         ...(directRep.singular ? { singular: directRep.singular } : {}),
         ...(refusalOnly
           ? {
               refusalDiff: (direct.status === "unverified" ? "direct" : "wire") as "direct" | "wire",
               wireStatus: wire.status,
               wireExact: wire.exact,
-              ...(wireFinite ? { wireRe: wireRep.value.re.toSignificantDigits(30).toString(), wireIm: wireRep.value.im.toSignificantDigits(30).toString() } : {}),
+              ...(wireRep.wide
+                ? { wireRe: wireRep.wide.re, wireIm: wireRep.wide.im }
+                : wireFinite
+                  ? { wireRe: wireRep.value.re.toSignificantDigits(30).toString(), wireIm: wireRep.value.im.toSignificantDigits(30).toString() }
+                  : {}),
               ...(wire.parts ? { wireParts: wire.parts } : {}),
             }
           : {}),
