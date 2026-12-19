@@ -3156,9 +3156,8 @@ function annexZero(reNeg: boolean, imNeg: boolean): Node {
 }
 
 /**
- * sin, tan, asin, atan, asinh and atanh of an imaginary number that stay on the imaginary axis.
- * They are imaginary like i itself, with real part +0, though the circuit's float can read −0 there
- * (asin is −i·ln(…)). Over a real ∞ they take the same word i does: asin(i)/∞ printed −0.
+ * sin, tan, asin, atan, asinh and atanh of an imaginary number that stay on the imaginary axis. Their
+ * float real part can read −0 where the value's is +0 (asin is −i·ln(…)).
  */
 function imagOddImage(node: Node): boolean {
   return meaningsOf(node).some((m) => {
@@ -3196,15 +3195,9 @@ function annexInfQuotient(a: Node, b: Node): Node | null {
   if ((numReal && denPureImag) || (isUnitImag(a) && denPureReal) || (cInf && dInf)) return null;
   const quot = (p: number, u: number): number => ((p < 0 || Object.is(p, -0)) !== (u < 0) ? -0 : 0);
   if (cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0) && !explicitImagOnInf.has(b)) {
-    // An odd function of an imaginary number has real part +0 whatever its float reads.
-    const odd = imagOddImage(a);
-    const re = quot(odd ? 0 : va.re, vb.re);
-    if (odd && va.im !== 0) {
-      // A complex zero, not a real one: negating it moves the imaginary zero too.
-      const leaf = annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
-      markComplexZero(leaf);
-      return leaf;
-    }
+    const re = quot(va.re, vb.re);
+    // That −0 would print as the whole quotient (asin(i)/∞ read −0 for 0): refused.
+    if (Object.is(re, -0) && !Object.is(quot(va.im, vb.re), -0) && imagOddImage(a)) return refusedForSign(markUnverified(freshInput({ re: Number.NaN, im: Number.NaN }, "unverified-from:imag-odd-over-inf")));
     if (va.im === 0 && !Object.is(va.im, -0)) return Object.is(re, -0) ? negativeZero() : tZero();
     return annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
   }

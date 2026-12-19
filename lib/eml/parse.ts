@@ -699,6 +699,61 @@ function dividesByInfinity(fn: string, args: Node[], typeOf: (k: number) => Type
 /** Zero and one are shared by every expression. */
 const sharedRow = (row: Node) => row === tZero() || row === ONE || row === negativeZero() || row.type === "one";
 
+/**
+ * Rows whose zeros ln may not read, since the zero's leaf does not hold the value's signs: ln(−1),
+ * e to a downward imaginary number, and what arithmetic makes of them.
+ */
+const cutRows = new WeakSet<Node>();
+/** 0 over sqrt of a negative: only the keys misread it, and only after a sum ((0/√−1)+0 read −0i). */
+const rootQuotientRows = new WeakSet<Node>();
+const rootQuotientSums = new WeakSet<Node>();
+
+const zeroBelowCut = (arg: Node): boolean => cutRows.has(arg) && certifiedZeroSign(arg) !== null;
+
+/** A private copy of a shared row, so a mark on it does not reach the same leaf written elsewhere. */
+function ownRow0(node: Node): Node {
+  if (!sharedRow(node) && node.type !== "input") return node;
+  let copy = node;
+  if (node.type === "input") copy = freshInput(node.value, node.label);
+  else if (node.type === "eml") {
+    copy = freshE(node.a, node.b);
+    learn(copy, factsOf(node));
+  }
+  if (isComplexZero(node)) markComplexZero(copy);
+  if (isNegImagComplexZero(node)) markNegImagComplexZero(copy);
+  // The copy does not carry every mark the shared leaf's word was held back by: offer none.
+  noteWordUnsafe(copy);
+  return copy;
+}
+
+function markCutRows(fn: string, args: Node[], out: Node): Node {
+  const [a, b] = args as [Node, Node | undefined];
+  const arithmetic = ["mul", "add", "sub", "minus", "neg"].includes(fn);
+  const mark = (set: WeakSet<Node>): Node => {
+    const row = ownRow0(out);
+    set.add(row);
+    return row;
+  };
+  if (arithmetic) {
+    if (args.some((x) => cutRows.has(x))) return certifiedZeroSign(out) === null && sharedRow(out) ? out : mark(cutRows);
+    if ((fn === "add" || fn === "sub") && args.some((x) => rootQuotientRows.has(x) || rootQuotientSums.has(x))) return mark(rootQuotientSums);
+    return out;
+  }
+  if (fn === "div") {
+    const num = readingOf(a);
+    const root = !!b && meaningsOf(b).some((m) => m.fn === "sqrt" && m.arg !== b && (readingOf(m.arg)?.re ?? 0) < 0 && readingOf(m.arg)?.im === 0);
+    return root && num && num.re === 0 && num.im === 0 ? mark(rootQuotientRows) : out;
+  }
+  if (args.length !== 1) return out;
+  const v = readingOf(a);
+  if (!v) return out;
+  const imaginary = Math.abs(v.re) < 1e-12;
+  const cut =
+    ((fn === "ln" || fn === "log") && v.re === -1 && v.im === 0) ||
+    (fn === "exp" && imaginary && v.im < 0 && v.im >= -Math.PI - 1e-12);
+  return cut ? mark(cutRows) : out;
+}
+
 function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node {
   const fn = UNARY_ALIAS[name] ?? name;
   const [a, b] = args as [Node, Node | undefined];
@@ -721,12 +776,7 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
     if (v && Math.abs(v.im) <= Math.abs(v.re) * 1e-9 && (fn === "arcosh" ? v.re < 1 : Math.abs(v.re) > 1)) wordSuspect.add(out);
   }
   noteSuspect(args, out);
-  if (!["mul", "add", "sub", "minus", "neg"].includes(fn) || !args.some((x) => downwardExpRows.has(x))) return out;
-  // A shared zero leaf is copied first: the mark must not reach a later ln(−0) written by itself.
-  if (sharedRow(out) && certifiedZeroSign(out) === null) return out;
-  const row = certifiedZeroSign(out) !== null && !isUnverified(out) && (sharedRow(out) || out.type === "input") ? ownZero(out) : out;
-  downwardExpRows.add(row);
-  return row;
+  return markCutRows(fn, args, out);
 }
 
 /** Rows whose copied word would take the other bank, and what is built on them: no word is offered. */
@@ -781,8 +831,7 @@ function lnZeroUnproved(t: Typed | undefined, node: Node, written = false): bool
   if (isUnverified(node) || certifiedZeroSign(node) === null) return false;
   const signed = (p: PartSign) => p === "+0" || p === "-0";
   const proved = !!t && (t.t === "R" ? signed(t.re) : t.t === "I" ? signed(t.im) : t.t === "C" && signed(t.re) && signed(t.im));
-  // A product with an imaginary −0 and an unproved real part: the leaf prints no −0i.
-  if (!proved) return written || withI.has(node) || node === tI() || (!!t && t.t === "C" && t.im === "-0");
+  if (!proved) return written || withI.has(node) || node === tI();
   const t2 = t as Exclude<Typed, { t: "free" }>;
   if (t2.t !== "R" && t2.im === "-0" && !isNegImagComplexZero(node) && cutImagOf(node) !== -1 && !(node.type === "input" && Object.is(node.value.im, -0))) return true;
   return t2.t === "C" && t2.re === "-0" && certifiedZeroSign(node) === 1;
@@ -1540,8 +1589,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if ((fn === "ln" || fn === "log") && args.some((arg) => lnZeroUnproved(nodeTyped(arg), arg))) return refusedForSign(refusedLeaf());
-    // A zero built on e^(downward imaginary): its leaf holds +πi or +0i where the value has −πi or −0i.
-    if ((fn === "ln" || fn === "log") && args.some(zeroBelowCut)) return refusedForSign(refusedLeaf());
+    if ((fn === "ln" || fn === "log") && args.some((arg) => zeroBelowCut(arg) || (rootQuotientSums.has(arg) && certifiedZeroSign(arg) !== null))) return refusedForSign(refusedLeaf());
     return row;
   } finally {
     keyGuardDepth -= 1;
@@ -1619,7 +1667,6 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   const noted = complexZeros.has(ast) && lnOfComplexZeroRows.has(args[args.length - 1] as Node) && (name === "div" || name === "inv") && certifiedZeroSign(kept) !== null ? UNKNOWN_C : typed;
   // A sum or difference with that zero keeps an imaginary part whose sign nothing follows: the row would read as a real.
   if ((name === "add" || name === "sub") && args.some((arg) => lnOfZeroQuotients.has(arg) && !isUnverified(arg)) && !isUnverified(kept)) return refusedForSign(refusedLeaf());
-  const fromDownwardExp = downwardExpRows.has(kept) || args.some((x) => downwardExpRows.has(x));
   // A negated imaginary zero is an imaginary −0i with real part +0, not the −0 leaf's; a row's type can come from a folded complex operand ((i − i)·(2 − 0i)), so the press is refused.
   // Only a negation: a quotient by a row can be complex (x − 0·i folds to x's node), a complex zero whose parts the type does not follow.
   // A quotient's divisor can be complex, so its imaginary zero is not followed: the −0 leaf would print the wrong real part, and the row is refused.
@@ -1700,7 +1747,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   if ((name === "div" || name === "inv") && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x)) && unfollowedZero(typed, kept, name === "div" ? typedOf.get(second) : undefined, sqrtOfInfinity.has(args[1] as Node))) return refusedLeaf();
   // A row's type is read from its operands' rows, which keep less than the parser's own: a −0 real
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
-  if (withNegRealZero(typed, kept) !== kept && !fromDownwardExp) return refusedForSign(refusedLeaf());
+  if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
   // A zero from an infinity operand whose type no rule followed: its signs print as 0 by chance.
   if ((typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => (!mayBeInfinite(x) && !sqrtOfInfinity.has(x)) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
     const v = readingOf(kept);
@@ -1711,7 +1758,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     if (v && Object.is(v.re, 0) && v.im === 0) return refusedForSign(refusedLeaf());
   }
   // A zero with a −0 part that no leaf can hold prints 0 ((exp(−800)/(i·∞))·(−1 − i) is −0 + 0i).
-  if (typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept) && !fromDownwardExp) {
+  if (typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept)) {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
   }
@@ -1945,8 +1992,6 @@ function divTyped(a: Typed, b: Typed): Typed {
     if (a.t === "I") return { t: "R", re: divSign(a.im, b.im) };
     return { t: "C", re: divSign(a.im, b.im), im: negSign(divSign(a.re, b.im)) };
   }
-  // +0 over +0 + iy (sqrt(−1)) is an imaginary zero, as +0 over i·y is.
-  if (a.t === "R" && a.re === "+0" && b.re === "+0" && (b.im === "pos" || b.im === "neg")) return { t: "I", im: b.im === "pos" ? "-0" : "+0" };
   // Over c ± 0i with c nonzero, the quotient is z·conj(w) over the positive c²:
   // 1/(−¼ + 0i) is −4 − 0i, and its square root is −2i.
   if (zeroSign(b.im) && (b.re === "pos" || b.re === "neg")) {
@@ -1990,27 +2035,6 @@ const INVERSE_FNS = new Set(["arcsin", "arccos", "arsinh", "arcosh", "artanh", "
 /** Real functions of a real, and the odd ones that keep a zero's sign. */
 const KEEP_REAL = new Set(["exp", "sin", "cos", "tan", "sinh", "cosh", "tanh", "arctan", "sqr", "inv", "half", "minus", "sigma", "abs"]);
 const ODD_REAL = new Set(["sin", "tan", "sinh", "tanh", "arctan", "half", "minus"]);
-
-const zeroBelowCut = (arg: Node): boolean => downwardExpRows.has(arg) && certifiedZeroSign(arg) !== null;
-
-/** A private copy of a zero row, with the marks it had. */
-function ownZero(node: Node): Node {
-  let copy = node;
-  if (node.type === "input") copy = freshInput(node.value, node.label);
-  else if (node.type === "eml") {
-    copy = freshE(node.a, node.b);
-    learn(copy, factsOf(node));
-  }
-  if (isComplexZero(node)) markComplexZero(copy);
-  if (isNegImagComplexZero(node)) markNegImagComplexZero(copy);
-  return copy;
-}
-
-/**
- * ln(−1), e to a downward imaginary number, and what arithmetic makes of it. Its type tells ln which side of
- * the cut a zero product is on. A key does not refuse the zero itself for it: the leaf prints 0 or −0.
- */
-const downwardExpRows = new WeakSet<Node>();
 
 /**
  * f(arg) by Annex G for a real argument: ln and sqrt of a positive and the
@@ -2068,18 +2092,6 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
       }
     }
   }
-  // cexp(±0 + iy) is cos y + i·sin y. Down to −π the imaginary part keeps y's sign, a zero one too
-  // (e^(−iπ) is −1 − 0i), so ln(exp(−i·π)·0) is −∞ − πi and ln(exp(−i·π/2)·0) is −∞ − 0i.
-  if (name === "exp" && (arg.t === "I" || (arg.t === "C" && zeroSign(arg.re))) && arg.im === "neg") {
-    const v = readingOf(argNode);
-    const y = v ? Math.abs(v.im) : Number.NaN;
-    if (y <= Math.PI + 1e-12) {
-      const re: PartSign = Math.abs(y - Math.PI / 2) < 1e-12 ? "+0" : y < Math.PI / 2 ? "pos" : "neg";
-      const im: PartSign = Math.abs(y - Math.PI) < 1e-12 ? "-0" : "neg";
-      downwardExpRows.add(node);
-      return { t: "C", re, im };
-    }
-  }
   if (arg.t !== "R") return refineTyped(UNKNOWN_C, node);
   if (KEEP_REAL.has(name)) {
     if (name === "abs") return refineTyped({ t: "R", re: "?" }, node);
@@ -2096,8 +2108,6 @@ function callTyped(name: string, arg: Typed, node: Node, argNode: Node): Typed {
   if ((name === "ln" || name === "log") && (arg.re === "+0" || (x && x.lo === 0 && x.hi === 0 && arg.re !== "-0"))) {
     return { t: "R", re: "neg" };
   }
-  // clog(−1 + 0i) is +0 + πi, so −ln(−1)·0 is −0 − 0i: marked for ln.
-  if ((name === "ln" || name === "log") && x && x.lo === -1 && x.hi === -1) downwardExpRows.add(node);
   if (name === "sqrt" && (arg.re === "neg" || (x && x.hi < 0))) {
     return refineTyped({ t: "C", re: "+0", im: "pos" }, node);
   }
