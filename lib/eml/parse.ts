@@ -660,9 +660,7 @@ function noteOffAxis(fn: string, args: Node[], out: Node): void {
   // The reading does not show it for an infinity off the positive real axis: ln(∞i) = ∞ + π/2·i, √(∞i) = ∞ + ∞i.
   const root = fn === "pow" ? provenInteger(args[1]!) === undefined : fn === "sqrt" || fn === "ln" || fn === "log";
   const onAxis = (arg: Node) => realInfinitySign(arg) === 1 || (fn === "sqrt" && realInfinitySign(arg) === -1);
-  // A power leaves the axes through its base: 2^(−1/0) is the real 0.
-  const rooted = fn === "pow" ? args.slice(0, 1) : args;
-  if (root && unbounded(out) && rooted.some((arg) => holdsInfinity(arg) && !onAxis(arg))) offAxisBuilt.add(out);
+  if (root && unbounded(out) && args.some((arg) => holdsInfinity(arg) && !onAxis(arg))) offAxisBuilt.add(out);
 }
 
 /** a / b, 1/b or a negative power of an off-axis infinity, and exp, e^ or a power to one. */

@@ -108,10 +108,11 @@ const TYPED: [string, string][] = [
   ["1/(i/0)", R],
   ["2*i/(i/0)", "0"],
   ["sqrt(1/(i*inf)-4)", "−2i"],
-  // A finite base to an infinite power stays on the axes.
-  ["1/(2^(-1/0))", "∞"],
-  ["exp(2^(-1/0))", "1"],
-  ["1/(2^ln(0))", "∞"],
+  // Restoring these printed 2 for 1/(2^(-1/0))+2 on loaded words, so they stay refused.
+  ["1/(2^(-1/0))", R],
+  ["1/(2^(-1/0))+2", R],
+  ["1/(1/(2^(-1/0))+2)", R],
+  ["atan(1/(2^(-1/0))+2)", R],
   ["0.5^(-ln(-0.0)/1)", R],
   ["0.5^(-ln(-0.0)*1*1)", R],
   ["(-1/(-1/0+i))*i", R],
