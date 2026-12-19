@@ -18,12 +18,13 @@ const REFUSED: string[] = [
   "0^(-2*i)",
   "(-0)^i",
   "((-0))^i",
+  // A power of a non-real infinity (check 334).
+  "(ln(0)*i)^3",
   "exp(ln(0)*i)",
 ];
 
 const KEPT: Array<[string, string]> = [
   ["ln(0)*i", "−∞i"],
-  ["(ln(0)*i)^3", "∞i"],
   ["ln(0)/0", "−∞"],
   ["0^2", "0"],
   ["0^(-1)", "∞"],

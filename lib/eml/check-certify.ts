@@ -72,8 +72,8 @@ const refusedRows = [
 /** Directed and extended values that lose nothing stay certified, with these texts. */
 const keptRows: Array<[string, string]> = [
   ["ln(0)*i", "−∞i"],
-  ["(ln(0)*i)^3", "∞i"],
-  ["(inf*i)^3", "−∞i"],
+  ["(ln(0)*i)^3", "unverified"],
+  ["(inf*i)^3", "unverified"],
   ["inf*i*i", "−∞"],
   ["sqrt(ln(0))", "∞i"],
   // sqrt of a directed −∞ is +∞i. The product keeps that quarter. A real ∞ here was the square-root word dropping it.
