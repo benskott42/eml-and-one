@@ -640,7 +640,8 @@ function unbounded(n: Node): boolean {
 }
 
 // A finite row is never marked: zero and one are shared by every expression.
-const holdsInfinity = (n: Node): boolean => unbounded(n) && (fromInfinity.has(n) || mayBeInfinite(n) || realInfinitySign(n) !== null || !!infiniteLeaf(n));
+// The marks are asked first: unbounded evaluates the whole row, and asked of every step a long chain is quadratic.
+const holdsInfinity = (n: Node): boolean => (fromInfinity.has(n) || mayBeInfinite(n) || realInfinitySign(n) !== null || !!infiniteLeaf(n)) && unbounded(n);
 
 /** An infinity that reads off the axes: ∞ + πi (ln(−∞ + i)), ∞ + ∞i (√(∞i)). */
 function readsOffAxis(node: Node): boolean {
@@ -747,9 +748,11 @@ function noteImagInfinity(fn: string, args: Node[], out: Node): void {
   // A literal ±inf only: i·exp(inf) and ln(0)·i lose the signs.
   const literal = (n: Node) => isInf(n) || negatedInf.has(n);
   if (fn === "mul" && args.length === 2 && ((unit(a) && literal(b!)) || (unit(b!) && literal(a)))) plainImag.add(out);
-  if (!unbounded(out)) return;
-  const zero = fn === "div" && b && readingOf(b);
-  if ((zero && zero.re === 0 && zero.im === 0) || args.some((arg) => poleBuilt.has(arg))) poleBuilt.add(out);
+  // Only a quotient or a row on a pole can be marked, so no other row is evaluated here.
+  const onPole = args.some((arg) => poleBuilt.has(arg));
+  if ((!onPole && !(fn === "div" && b)) || !unbounded(out)) return;
+  const zero = !onPole && readingOf(b!);
+  if (onPole || (zero && zero.re === 0 && zero.im === 0)) poleBuilt.add(out);
 }
 
 /**
