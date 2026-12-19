@@ -90,11 +90,11 @@ const checkModule: CheckModule = {
       ["exp(800)/(-inf)", "−0"],
       ["(1/ln(0))^2", "0"],
       // 3. Finite complex over atan(±i).
-      ["(1+i)/atan(i)", "refused"],
-      ["(1+i)/atan(-i)", "refused"],
-      ["(-1+i)/atan(i)", "refused"],
-      ["(1-i)/atan(i)", "refused"],
-      ["(-1-i)/atan(i)", "refused"],
+      ["(1+i)/atan(i)", "0 − 0i"],
+      ["(1+i)/atan(-i)", "−0"],
+      ["(-1+i)/atan(i)", "0"],
+      ["(1-i)/atan(i)", "−0"],
+      ["(-1-i)/atan(i)", "−0"],
       // 4. Complex inverse-trig zero-sign tracking (Annex G).
       ["acos(0+0*i)", "1.570796326795"],
       ["acos(0-0*i)", "1.570796326795"],
@@ -124,7 +124,7 @@ const checkModule: CheckModule = {
       ["(sqrt(1/0))^2", ["∞"]],
       ["exp(800)/inf", ["0"]],
       ["(1/ln(0))^2", ["0"]],
-      ["(1+i)/atan(i)", []],
+      ["(1+i)/atan(i)", ["0 − 0i"]],
       ["acos(acos(0+0*i))", ["1.023227478548i", "(0 to 474 digits) + 1.023227478548i"]],
       ["asin(acos(0.5+0*i))", ["1.570796326795 − 0.306042108613i"]],
     ] as const) {

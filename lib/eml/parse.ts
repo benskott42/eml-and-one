@@ -599,6 +599,16 @@ function foldAst(ast: Ast): Node {
 const offAxisRefused = new WeakSet<Node>();
 /** The places in the expression being folded that would make one. */
 let offAxisZeros: Ast[] = [];
+/** Directed-infinity zeros recovered as a whole answer; a reader of one is refused. */
+let directedRecoveries: { ast: Ast; fn: string; args: Node[] }[] = [];
+/** Set when the last compile recovered such a zero, so a field that reads it refuses. */
+let lastDirectedRecovery = false;
+/** Key rows whose recovered zero a later press must not reread. */
+const recoveredZeros = new WeakSet<Node>();
+/** √ of an infinity (+0 + ∞i): a quotient by one stays refused, as it was before the blunt rule. */
+const sqrtBuiltInfinity = new WeakSet<Node>();
+/** A sum that holds an imaginary infinity (0 − inf·i), and what is built on it: a quotient stays refused. */
+const sumBuiltInfinity = new WeakSet<Node>();
 
 function refusedOffAxis(): Node {
   const node = refusedForSign(refusedLeaf());
@@ -696,6 +706,102 @@ function dividesByInfinity(fn: string, args: Node[], typeOf: (k: number) => Type
   return !!over && holdsInfinity(over) && !plainRealInf(over, typeOf(k));
 }
 
+/** A finite numerator whose float is surely not zero; cancellation dust counts as zero. */
+function finiteNonzeroRead(n: Node): boolean {
+  const v = readingOf(n);
+  return !!v && Number.isFinite(v.re) && Number.isFinite(v.im) && Math.hypot(v.re, v.im) > 1e-6;
+}
+
+/** An imaginary pole such as i/0: real part 0, imaginary part infinite, no recorded direction. */
+function imagPole(node: Node): boolean {
+  if (recordedDirection(node) !== null || realInfinitySign(node) !== null) return false;
+  const v = readingOf(node);
+  return !!v && (v.re === 0 || Object.is(v.re, -0)) && !Number.isFinite(v.im) && !Number.isNaN(v.im);
+}
+
+/** Annex G box of a finite numerator over an infinity: which zero parts are −0, or null. */
+function annexQuotientSigns(num: Node, den: Node): { reNeg: boolean; imNeg: boolean } | null {
+  const a = readingOf(num);
+  const b = readingOf(den);
+  if (!a || !b) return null;
+  if (!Number.isFinite(a.re) || !Number.isFinite(a.im)) return null;
+  if (Number.isNaN(b.re) || Number.isNaN(b.im)) return null;
+  const cInf = !Number.isFinite(b.re);
+  const dInf = !Number.isFinite(b.im);
+  if (!cInf && !dInf) return null;
+  const cPrime = cInf ? Math.sign(b.re) : 0;
+  const dPrime = dInf ? Math.sign(b.im) : 0;
+  const reComb = a.re * cPrime + a.im * dPrime;
+  const imComb = a.im * cPrime - a.re * dPrime;
+  if (!Number.isFinite(reComb) || !Number.isFinite(imComb)) return null;
+  if ((reComb !== 0 && Math.abs(reComb) < 1e-6) || (imComb !== 0 && Math.abs(imComb) < 1e-6)) return null;
+  const neg = (x: number) => x < 0 || Object.is(x, -0);
+  return { reNeg: neg(reComb), imNeg: neg(imComb) };
+}
+
+/**
+ * A quotient, reciprocal, or negative integer power of a recorded directed infinity, or of an
+ * imaginary pole whose Annex G zero is +0 + 0i, with a finite nonzero numerator. The library
+ * already prints the Annex G zero; the blunt refusal hid it. A log base stays refused.
+ */
+function recoverableDirectedOp(fn: string, args: Node[], typeOf: (k: number) => Typed["t"] | undefined): boolean {
+  if (fn === "log") return false;
+  if (!dividesByInfinity(fn, args, typeOf)) return false;
+  const over = fn === "div" ? args[1] : args[0];
+  const num = fn === "div" ? args[0] : ONE;
+  if (!over || !num || !finiteNonzeroRead(num)) return false;
+  if (sqrtBuiltInfinity.has(over) || sumBuiltInfinity.has(over)) return false;
+  // A real numerator over atan(±i) (1/atan(i)) stays refused: check 310.
+  if (sqrtOfInfinity.has(over)) {
+    const nv = readingOf(num);
+    if (!nv || nv.re === 0 || nv.im === 0) return false;
+  }
+  const directed = recordedDirection(over) !== null;
+  const pole = imagPole(over);
+  if (!directed && !pole) return false;
+  if (fn === "pow") {
+    if (!directed) return false;
+    const exp = provenInteger(args[1] as Node);
+    if (exp === undefined || exp >= BigInt(0)) return false;
+  }
+  const signs = annexQuotientSigns(fn === "pow" ? ONE : num, over);
+  if (!signs) return false;
+  // i/0 keeps a whole-answer zero only when both parts are +0 (2i/(i/0)); 1/(i/0) is +0 − 0i and stays refused.
+  if (pole && (signs.reNeg || signs.imNeg)) return false;
+  return true;
+}
+
+/** The recovered zero's printed parts agree with Annex G, or with the directed-power quarter rule. */
+function recoveredZeroSound(fn: string, args: Node[], out: Node): boolean {
+  if (isUnverified(out) || isExactUnsure(out) || dependsOnUnverified(out)) return false;
+  const v = readingOf(out);
+  if (!v || v.re !== 0 || v.im !== 0) return false;
+  if (fn === "pow") {
+    const dir = recordedDirection(args[0] as Node);
+    const exp = provenInteger(args[1] as Node);
+    if (!dir || exp === undefined || exp >= BigInt(0)) return false;
+    const turn = Number((exp % BigInt(4) + BigInt(4)) % BigInt(4));
+    const q = ((((dir.quarter % 4) + 4) % 4) * turn) % 4;
+    if (q === 2) return Object.is(v.re, -0);
+    return !Object.is(v.re, -0);
+  }
+  const num = fn === "div" ? (args[0] as Node) : ONE;
+  const den = fn === "div" ? (args[1] as Node) : (args[0] as Node);
+  const signs = annexQuotientSigns(num, den);
+  if (!signs) return false;
+  if (isUnsignedZero(out)) return !signs.reNeg && !signs.imNeg;
+  if (signs.reNeg !== Object.is(v.re, -0)) return false;
+  if (signs.imNeg !== Object.is(v.im, -0)) return false;
+  return true;
+}
+
+/** A shared 0, −0 or unsigned 0 cannot carry a recovered-zero mark: copy it. */
+function markRecoveredZero(row: Node): Node {
+  const kept = sharedRow(row) || isUnsignedZero(row) || row === negativeZero() ? ownCopy(row) : row;
+  recoveredZeros.add(kept);
+  return kept;
+}
+
 /** Zero and one are shared by every expression. */
 const sharedRow = (row: Node) => row === tZero() || row === ONE || row === negativeZero() || row.type === "one";
 
@@ -748,6 +854,9 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
     noteSuspect(terms, node);
     noteOffAxis(ast.k === "+" ? "add" : "mul", terms, node);
     if (terms.some((term) => lnNegZero.has(term))) lnNegZero.add(node);
+    if (ast.k === "+" && terms.some((term) => holdsInfinity(term) || sumBuiltInfinity.has(term))) sumBuiltInfinity.add(node);
+    if (terms.some((term) => sumBuiltInfinity.has(term))) sumBuiltInfinity.add(node);
+    if (terms.some((term) => sqrtBuiltInfinity.has(term))) sqrtBuiltInfinity.add(node);
     if (nonRealInfinityBuilt(ast.k === "*" ? "mul" : "add", terms, (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
     return node;
   }
@@ -760,7 +869,12 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   if (zeroFromOffAxis(UNARY_ALIAS[name] ?? name, args as Node[])) offAxisZeros.push(ast);
   const fn = UNARY_ALIAS[name] ?? name;
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
-  if (dividesByInfinity(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
+  if ((fn === "sqrt" && args.some((arg) => holdsInfinity(arg as Node))) || (args as Node[]).some((arg) => sqrtBuiltInfinity.has(arg))) sqrtBuiltInfinity.add(node);
+  if (((fn === "add" || fn === "sub") && (args as Node[]).some((arg) => holdsInfinity(arg as Node))) || (args as Node[]).some((arg) => sumBuiltInfinity.has(arg))) sumBuiltInfinity.add(node);
+  if (dividesByInfinity(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) {
+    if (recoverableDirectedOp(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) directedRecoveries.push({ ast, fn, args: args as Node[] });
+    else offAxisZeros.push(ast);
+  }
   if (nonRealInfinityBuilt(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
   if ((fn === "ln" || fn === "log") && (args as Node[]).some((arg, k) => lnZeroUnproved(typedOf.get((kids as Ast[])[k] as Ast), arg, isWrittenI((kids as Ast[])[k] as Ast)))) return refusedForSign(refusedLeaf());
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
@@ -1488,7 +1602,9 @@ const withI = new WeakSet<Node>();
 function nonRealInfinityBuilt(fn: string, args: Node[], typeOf: (k: number) => Typed["t"] | undefined): boolean {
   if (fn === "pow" || fn === "sqr") {
     const base = args[0] as Node;
-    return holdsInfinity(base) && !plainRealInf(base, typeOf(0));
+    if (!holdsInfinity(base) || plainRealInf(base, typeOf(0))) return false;
+    // A negative integer power of a recorded directed infinity is a proved Annex G zero as the whole answer.
+    return !(fn === "pow" && recoverableDirectedOp("pow", args, typeOf));
   }
   if (fn !== "mul" || args.filter(holdsInfinity).length < 2) return false;
   return args.some((a, k) => {
@@ -1522,7 +1638,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   keyGuardDepth += 1;
   try {
     const fn = UNARY_ALIAS[name] ?? name;
-    if (args.some((arg) => offAxisRefused.has(arg)) || zeroFromOffAxis(fn, args)) return refusedOffAxis();
+    if (args.some((arg) => offAxisRefused.has(arg) || recoveredZeros.has(arg)) || zeroFromOffAxis(fn, args)) return refusedOffAxis();
     if (keyCutUnread(name, args)) return refusedForSign(refusedLeaf());
     const built = guardKeyNow(name, args, out);
     noteKeyImag(args, built);
@@ -1531,7 +1647,14 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     noteOffAxis(fn, args, row);
     noteSuspect(args, row);
     if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
-    if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
+    if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) {
+      if (!recoverableDirectedOp(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
+      // guardKeyNow may replace a live I(−0) leaf with a refused typed-zero terminal (0/i). The library
+      // quotient already holds the Annex G signs, so the whole-answer row keeps that leaf.
+      const kept = recoveredZeroSound(fn, args, row) ? row : recoveredZeroSound(fn, args, out) ? out : null;
+      if (!kept) return refusedOffAxis();
+      return markRecoveredZero(kept);
+    }
     if ((fn === "ln" || fn === "log") && args.some((arg) => lnZeroUnproved(nodeTyped(arg), arg))) return refusedForSign(refusedLeaf());
     return row;
   } finally {
@@ -1606,6 +1729,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   unfollowedInfinityQuotient = false;
   infiniteTimesZeroPart = false;
   const typed = typedHere(ast, kept);
+  const directedRecovery = recoverableDirectedOp(UNARY_ALIAS[name] ?? name, args, (k) => nodeTyped(args[k] as Node).t);
   // The zero over ln of an imaginary zero has parts whose signs are not followed: its row keeps no real type.
   const noted = complexZeros.has(ast) && lnOfComplexZeroRows.has(args[args.length - 1] as Node) && (name === "div" || name === "inv") && certifiedZeroSign(kept) !== null ? UNKNOWN_C : typed;
   // A sum or difference with that zero keeps an imaginary part whose sign nothing follows: the row would read as a real.
@@ -1680,28 +1804,28 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     if ((sqrtOfInfinity.has(x) && !sqrtOfInfinity.has(y) && infinite(y)) || (sqrtOfInfinity.has(y) && !sqrtOfInfinity.has(x) && infinite(x)) || (lnOfComplexZeroRows.has(x) && infinite(y)) || (lnOfComplexZeroRows.has(y) && infinite(x))) return refusedLeaf();
   }
   // A zero over a root of an infinity (2/(0 + ∞i) is +0 − 0i): both parts are signed, and no row follows them.
-  if ((name === "div" || name === "inv") && sqrtOfInfinity.has(args[args.length - 1] as Node) && !isUnverified(kept) && !isExactUnsure(kept)) return refusedForSign(refusedLeaf());
+  if ((name === "div" || name === "inv") && sqrtOfInfinity.has(args[args.length - 1] as Node) && !directedRecovery && !isUnverified(kept) && !isExactUnsure(kept)) return refusedForSign(refusedLeaf());
   const refusedZero = refusedUnfollowedZero(typed, kept);
   if (refusedZero) return refusedForSign(refusedZero);
   // A zero sign the guard refused is not one a copied word can read.
   if (isUnverified(kept) && !isUnverified(taken)) refusedForSign(kept);
   // An infinite row with a −0 imaginary part (ln(0) − 0·i) has no node of its own to hold that type: refused.
   if (infParts.has(ast) && typed.t === "C" && typed.im === "-0" && typed.re !== "pos" && mayBeInfinite(kept) && !isUnverified(kept) && realInfinitySign(kept) === null) return refusedLeaf();
-  if ((name === "div" || name === "inv") && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x)) && unfollowedZero(typed, kept, name === "div" ? typedOf.get(second) : undefined, sqrtOfInfinity.has(args[1] as Node))) return refusedLeaf();
+  if ((name === "div" || name === "inv") && !directedRecovery && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x)) && unfollowedZero(typed, kept, name === "div" ? typedOf.get(second) : undefined, sqrtOfInfinity.has(args[1] as Node))) return refusedLeaf();
   // A row's type is read from its operands' rows, which keep less than the parser's own: a −0 real
   // zero is not moved onto a leaf here (it was wrong for (i − i) + i·0), the press is refused.
   if (withNegRealZero(typed, kept) !== kept) return refusedForSign(refusedLeaf());
   // A zero from an infinity operand whose type no rule followed: its signs print as 0 by chance.
-  if ((typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => (!mayBeInfinite(x) && !sqrtOfInfinity.has(x)) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
+  if (!directedRecovery && (typed.t === "free" || (typed.t === "C" && (unfollowedPart(typed.re) || unfollowedPart(typed.im)))) && ast.k !== "call" && args.some((x) => mayBeInfinite(x) || sqrtOfInfinity.has(x)) && !args.every((x) => (!mayBeInfinite(x) && !sqrtOfInfinity.has(x)) || realInfinitySign(x) !== null) && !isUnverified(kept)) {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
   }
-  if (typed.t === "R" && typed.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
+  if (!directedRecovery && typed.t === "R" && typed.re === "-0" && !isUnverified(kept) && !isExactUnsure(kept)) {
     const v = readingOf(kept);
     if (v && Object.is(v.re, 0) && v.im === 0) return refusedForSign(refusedLeaf());
   }
   // A zero with a −0 part that no leaf can hold prints 0 ((exp(−800)/(i·∞))·(−1 − i) is −0 + 0i).
-  if (typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept)) {
+  if (!directedRecovery && typed.t === "C" && (typed.re === "-0" || typed.im === "-0") && (typed.re === "+0" || typed.re === "-0") && (typed.im === "+0" || typed.im === "-0") && !isUnverified(kept)) {
     const v = readingOf(kept);
     if (v && v.re === 0 && v.im === 0) return refusedForSign(refusedLeaf());
   }
@@ -1742,6 +1866,8 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   if ((name === "ln" || name === "log") && !isUnverified(args[0] as Node) && certifiedZeroSign(args[0] as Node) !== null) infiniteRows.add(pushed);
   if ((UNARY_ALIAS[name] ?? name) === "arctan" && !isUnverified(pushed) && !isExactUnsure(pushed) && (mayBeInfinite(pushed) || recordedDirection(pushed) !== null)) sqrtOfInfinity.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x) || infiniteLeaf(x) !== null || infiniteRows.has(x)))) sqrtOfInfinity.add(pushed);
+  if ((name === "sqrt" && args.some((x) => mayBeInfinite(x) || infiniteLeaf(x) !== null || infiniteRows.has(x) || holdsInfinity(x))) || args.some((x) => sqrtBuiltInfinity.has(x))) sqrtBuiltInfinity.add(pushed);
+  if (((name === "add" || name === "sub") && args.some((x) => mayBeInfinite(x) || infiniteRows.has(x) || infiniteLeaf(x) !== null || holdsInfinity(x))) || args.some((x) => sumBuiltInfinity.has(x))) sumBuiltInfinity.add(pushed);
   if (imaginaryOddCall(ast) || (name === "minus" && oddImaginaryRows.has(args[0] as Node))) oddImaginaryRows.add(pushed);
   if (noted !== typed) lnOfZeroQuotients.add(pushed);
   if (name === "div" || name === "inv" || (name === "minus" && quotientRows.has(args[0] as Node))) quotientRows.add(pushed);
@@ -3096,6 +3222,8 @@ export function compileField(source: string): Node {
   lastRootTyped = FREE;
   zeroOverInfinity = false;
   const node = compileExpression(source, {});
+  // A field is read by what is built on it.
+  if (lastDirectedRecovery) return refusedOffAxis();
   const t = lastRootTyped;
   // A field on the imaginary axis keeps its type beside the node, so its exact facts
   // stay: x·x at the field i is −1 with imaginary +0, and asinh(2·x) knows the real
@@ -3378,8 +3506,15 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   zeroOverInfinity = false;
   infiniteTimesZeroPart = false;
   offAxisZeros = [];
+  directedRecoveries = [];
+  lastDirectedRecovery = false;
   const node = foldAst(root);
   if (offAxisZeros.length || offAxisRefused.has(node)) return refusedOffAxis();
+  if (directedRecoveries.length) {
+    const only = directedRecoveries.length === 1 ? directedRecoveries[0] : undefined;
+    if (!only || only.ast !== root || !recoveredZeroSound(only.fn, only.args, node)) return refusedOffAxis();
+    lastDirectedRecovery = true;
+  }
   noteHugeReal(root, node);
   if (infiniteTimesZeroPart) return refusedForSign(refusedLeaf());
   lastRootTyped = typedOf.get(root) ?? FREE;
