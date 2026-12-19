@@ -53,6 +53,8 @@ const KEYS: [string, Build, string][] = [
   ["ln(-((e^800+i)-i))", U("ln", cancelled), R],
   ["acos(-((e^800+i)-i))", U("arccos", cancelled), R],
   ["(-((e^800+i)-i))^0.5", B("pow", cancelled, P("0.5")), R],
+  ["atanh(2+(-i/(1/0+i)))", U("artanh", B("add", P("2"), B("div", U("minus", P("i")), B("add", P("inf"), P("i"))))), R],
+  ["asin((i/(-1/0+i))+2)", U("arcsin", B("add", B("div", P("i"), B("add", U("minus", P("inf")), P("i"))), P("2"))), R],
   ["sqrt(-e^800)", U("sqrt", U("minus", U("exp", P("800")))), "5.221469689764×10^173i"],
 ];
 
@@ -69,6 +71,17 @@ const TYPED: [string, string][] = [
   ["1e5/(-1/0+i)", R],
   ["100/(-1/0+i)", R],
   ["(1/(1/0+i))*i", R],
+  // The mirror: real part +0, imaginary part −0, read by a later cut.
+  ["sqrt((-1/(-1/0-0.5*i))-4)", R],
+  ["sqrt((2*i/(ln(0)+i))-4)", R],
+  ["sqrt(-1+(i/(ln(0)+i)))", R],
+  ["-i/(1/0+i)", R],
+  ["atanh(2+(-i/(1/0+i)))", R],
+  ["asin((i/(-1/0+i))+2)", R],
+  ["sqrt((-1/(-1/0+i))*(-1)-4)", R],
+  ["sqrt(-4-(-1/(-1/0+i)))", R],
+  ["0.5^(-ln(-0.0)/1)", R],
+  ["0.5^(-ln(-0.0)*1*1)", R],
   ["(-1/(-1/0+i))*i", R],
   ["(pi/(1/0-i))*i", R],
   ["(1/(1/0-0.5*i))*i", R],

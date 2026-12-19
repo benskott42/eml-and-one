@@ -591,8 +591,8 @@ function foldAst(ast: Ast): Node {
  */
 
 type Sign = 1 | -1;
-/** A quotient by an off-axis infinity (−∞ + i): the Annex G signs of its two zero parts. */
-const zeroQuotient = new WeakMap<Node, { re: Sign; im: Sign }>();
+/** A quotient by an off-axis infinity (−∞ + i) with both zero parts +0, and what keeps those signs. */
+const zeroQuotient = new WeakSet<Node>();
 /** ln of the real −0 is −∞ + πi, and what is built on it: as an exponent it has no defined power. */
 const lnNegZero = new WeakSet<Node>();
 
@@ -612,20 +612,37 @@ function quotientSigns(a: Node, b: { re: number; im: number }): { re: Sign; im: 
   return { re: signBit(re * c + im * d), im: signBit(im * c - re * d) };
 }
 
-/**
- * A zero whose real part is −0 in Annex G, when no leaf certifies that −0: the gates print what
- * their last step made (100/(−∞ + i) read "0"). The exact engine is not loaded here, so the
- * certificate is what is read.
- */
-function unsignedRealZero(node: Node, re: Sign): boolean {
-  return re < 0 && certifiedZeroSign(node) !== -1;
+/** An operation on a +0 + 0i quotient that leaves a −0 part: anything but +, q − x and a positive real factor. */
+function turnsZero(fn: string, args: Node[]): boolean {
+  const [a, b] = args as [Node, Node | undefined];
+  if (fn === "minus" || fn === "neg") return true;
+  // x − (0 + 0i) is x − 0i.
+  if (fn === "sub") return !!b && zeroQuotient.has(b);
+  if (fn !== "mul" && fn !== "div") return false;
+  if (fn === "div" && b && zeroQuotient.has(b)) return true;
+  return !positiveReal(zeroQuotient.has(a) ? b : a);
+}
+
+function keepsZero(fn: string, args: Node[]): boolean {
+  if (fn === "mul" || fn === "div") return true;
+  if (fn !== "add" && fn !== "sub") return false;
+  return args.every((arg) => {
+    if (zeroQuotient.has(arg)) return true;
+    const v = readingOf(arg);
+    return !!v && v.re === 0 && v.im === 0;
+  });
+}
+
+function positiveReal(node: Node | undefined): boolean {
+  const v = node ? readingOf(node) : null;
+  return !!v && v.im === 0 && v.re > 0;
 }
 
 function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node {
   const fn = UNARY_ALIAS[name] ?? name;
   const [a, b] = args as [Node, Node | undefined];
   const refuse = () => refusedForSign(refusedLeaf());
-  const arithmetic = fn === "add" || fn === "sub" || fn === "mul" || fn === "minus" || fn === "neg";
+  const arithmetic = fn === "add" || fn === "sub" || fn === "mul" || fn === "minus" || fn === "neg" || (fn === "div" && lnNegZero.has(a));
 
   // ln(−0.0) as an exponent: 0.5^(−∞ + πi) printed −∞ − ∞i, and e^ of it −0.
   if ((fn === "pow" && b && lnNegZero.has(b)) || (fn === "exp" && lnNegZero.has(a))) return refuse();
@@ -636,31 +653,16 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   // A fractional power reads √'s cut: (−((e^800 + i) − i))^0.5 printed +i for −i.
   if (fn === "pow" && b && provenInteger(b) === undefined && (unresolvedImagBank("sqrt", types[0], a) || keyCutUnread("sqrt", [a]))) return refuse();
 
+  // The gates do not hold the signs of such a zero, so one with a −0 part is refused: 100/(−∞ + i)
+  // printed 0 for −0 − 0i, and √((i/(∞ + i)) − 1) read the upper bank.
   const over = fn === "div" && b ? offAxisInfLeaf(b) : null;
   if (over && a.type !== "var") {
     const signs = quotientSigns(a, over);
-    if (!signs || unsignedRealZero(out, signs.re)) return refuse();
-    zeroQuotient.set(out, signs);
+    if (!signs || signs.re < 0 || signs.im < 0) return refuse();
+    zeroQuotient.add(out);
   } else if (args.some((arg) => zeroQuotient.has(arg))) {
-    const q = zeroQuotient.get(a) ?? (zeroQuotient.get(b as Node) as { re: Sign; im: Sign });
-    const other = zeroQuotient.has(a) ? b : a;
-    const w = other ? readingOf(other) : null;
-    if (args.length === 1) {
-      if (fn === "minus" || fn === "neg") zeroQuotient.set(out, { re: -q.re as Sign, im: -q.im as Sign });
-      // ln(−0 + 0i) is −∞ + πi: the keys took the other bank.
-      if (keyGuardDepth > 0 && (fn === "ln" || fn === "log") && q.re < 0) return refuse();
-    } else if (fn === "mul" || fn === "div") {
-      if (!w || (w.re !== 0 && w.im !== 0)) return refuse();
-      if (w.im === 0) {
-        if (w.re !== 0) zeroQuotient.set(out, { re: (q.re * signBit(w.re)) as Sign, im: (q.im * signBit(w.re)) as Sign });
-      } else if (fn === "mul" || other === b) {
-        // By k·i: (x + yi)·ki is −yk + xki, and over ki it is y/k − (x/k)i.
-        const turn = ((fn === "mul" ? -1 : 1) * signBit(w.im)) as Sign;
-        const signs = { re: (q.im * turn) as Sign, im: (-q.re * turn) as Sign };
-        if (unsignedRealZero(out, signs.re)) return refuse();
-        zeroQuotient.set(out, signs);
-      }
-    }
+    if (turnsZero(fn, args)) return refuse();
+    if (keepsZero(fn, args)) zeroQuotient.add(out);
   }
 
   // atanh(−((1 + i)·(1 − i)·10^67)): the types put it on the lower bank, and the gates alone hold
@@ -684,11 +686,15 @@ function noteSuspect(args: Node[], out: Node): void {
 
 function guardTypedLossy(ast: Ast, node: Node): Node {
   if (ast.k === "n") return node;
-  const kids = ast.k === "pre" ? [ast.arg] : ast.k === "bin" ? [ast.args[0], ast.args[1]] : ast.args;
+  // A sum or product is folded flat, so its leaves are the folded operands.
+  const kids = ast.k === "pre" ? [ast.arg] : ast.k === "bin" ? [ast.args[0], ast.args[1]] : ast.k === "+" || ast.k === "*" ? flattenAssoc(ast, ast.k) : ast.args;
   // A sum or product of many terms is folded at once: read it two at a time only when it has two.
   if ((ast.k === "+" || ast.k === "*") && kids.length !== 2) {
-    noteSuspect((kids as Ast[]).map((kid) => foldedNodes.get(kid) as Node), node);
-    return node;
+    const terms = (kids as Ast[]).map((kid) => foldedNodes.get(kid) as Node);
+    noteSuspect(terms, node);
+    if (terms.some((term) => lnNegZero.has(term))) lnNegZero.add(node);
+    // A long product is not followed; a long sum keeps the quotient's signs or loses them to +0.
+    return ast.k === "*" && terms.some((term) => zeroQuotient.has(term)) ? refusedForSign(refusedLeaf()) : node;
   }
   const name =
     ast.k === "+" ? "add" : ast.k === "*" ? "mul" : ast.k === "pre" ? ast.name
