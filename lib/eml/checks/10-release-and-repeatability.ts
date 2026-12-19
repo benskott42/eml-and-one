@@ -226,7 +226,7 @@ const checks: CheckModule[] = [
       // True parts 2×10^(−500) i and 5×10^(−601) i: past the cap, so ball reports a proved bound (never exact 0).
       for (const source of ["cos(2*10^(-250))^(-i)", "cosh(10^(-300))^i"]) {
         const report = ballExactReport(compileExpression(source, {}), {}, { maxNodes: 400_000 });
-        if (!report.zeroBound || report.singular !== null || !/^1 \+ \(\|Im\| < 10[−-]\d+\)$/.test(reportText(report))) {
+        if (!report.zeroBound || report.singular !== null || !/^1 \+ \(\|Im\| < 10\^[−-]\d+\)$/.test(reportText(report))) {
           ctx.fail("FAIL bounded tiny imag part", source, reportText(report), report.singular);
         } else console.log("bounded", source, reportText(report));
       }

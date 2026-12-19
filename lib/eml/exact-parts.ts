@@ -22,13 +22,13 @@ export function boundLabel(part: "Re" | "Im", n: number): string {
 
 /** Drop the digit count from a printed bound, for checks that ignore N. */
 export function maskBoundDigits(text: string): string {
-  return text.replace(/\|(Re|Im)\| < 10[−-]\d+/g, "|$1| < 10^−N");
+  return text.replace(/\|(Re|Im)\| < 10\^[−-]\d+/g, "|$1| < 10^−N");
 }
 
 /** A whole-value bound: one tiny part beside an exact 0, or both parts tiny. */
 export function isWholeBoundText(text: string): boolean {
   const s = text.trim();
-  return /^\|(?:Re|Im)\| < 10[−-]\d+$/.test(s) || /^\|Re\| < 10[−-]\d+, \|Im\| < 10[−-]\d+$/.test(s);
+  return /^\|(?:Re|Im)\| < 10\^[−-]\d+$/.test(s) || /^\|Re\| < 10\^[−-]\d+, \|Im\| < 10\^[−-]\d+$/.test(s);
 }
 
 function isZeroText(p: ExactPart): boolean {

@@ -54,10 +54,10 @@ function sameReading(old: string, now: string): boolean {
   const canon = (text: string): string => {
     let s = text;
     s = s.replace(/ \+ \(0 to \d+ digits\)i$/, " + IMBOUND");
-    s = s.replace(/ \+ \(\|Im\| < 10[−-]\d+\)$/, " + IMBOUND");
+    s = s.replace(/ \+ \(\|Im\| < 10\^[−-]\d+\)$/, " + IMBOUND");
     s = s.replace(/^\(0 to \d+ digits\)/, "REBOUND");
-    s = s.replace(/^\(\|Re\| < 10[−-]\d+\)/, "REBOUND");
-    if (/^0 to \d+ digits$/.test(text) || /^\|(?:Re|Im)\| < 10[−-]\d+(?:, \|Im\| < 10[−-]\d+)?$/.test(text)) return "WHOLEBOUND";
+    s = s.replace(/^\(\|Re\| < 10\^[−-]\d+\)/, "REBOUND");
+    if (/^0 to \d+ digits$/.test(text) || /^\|(?:Re|Im)\| < 10\^[−-]\d+(?:, \|Im\| < 10\^[−-]\d+)?$/.test(text)) return "WHOLEBOUND";
     return s;
   };
   const a = canon(old);

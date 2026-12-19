@@ -28,8 +28,8 @@ const text = (r: ReturnType<typeof ballExactReport>) =>
     ? "refused"
     : (() => {
         const raw = reportText(r).replace(/​/g, "");
-        if (/^\|(?:Re|Im)\| < 10[−-]\d+(?:, \|Im\| < 10[−-]\d+)?$/.test(raw)) return "~0";
-        return raw.replace(/\(\|(?:Re|Im)\| < 10[−-]\d+\)/g, "~0");
+        if (/^\|(?:Re|Im)\| < 10\^[−-]\d+(?:, \|Im\| < 10\^[−-]\d+)?$/.test(raw)) return "~0";
+        return raw.replace(/\(\|(?:Re|Im)\| < 10\^[−-]\d+\)/g, "~0");
       })();
 const app = (n: Node) => text(ballExactReport(n, {}, { maxNodes: 40_000 }));
 const wire = (n: Node) => {

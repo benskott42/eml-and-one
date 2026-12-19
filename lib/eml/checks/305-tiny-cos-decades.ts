@@ -94,13 +94,13 @@ function sound(text: string, t: C): "digits" | "bound" | "refused" | "WRONG" {
   if (text === valueText(t)) return "digits";
   // A bound part: "|Re| < 10^−N" / "|Im| < 10^−N" (whole value) or "(|Re| < 10^−N) ± part".
   const bound = (v: Decimal, n: number) => v.isZero() || v.abs().lt(new D(10).pow(-n));
-  const both = /^\|Re\| < 10[−-](\d+), \|Im\| < 10[−-](\d+)$/.exec(text);
+  const both = /^\|Re\| < 10\^[−-](\d+), \|Im\| < 10\^[−-](\d+)$/.exec(text);
   if (both) return bound(t.re, Number(both[1])) && bound(t.im, Number(both[2])) ? "bound" : "WRONG";
-  const wholeRe = /^\|Re\| < 10[−-](\d+)$/.exec(text);
+  const wholeRe = /^\|Re\| < 10\^[−-](\d+)$/.exec(text);
   if (wholeRe) return bound(t.re, Number(wholeRe[1])) && t.im.isZero() ? "bound" : "WRONG";
-  const wholeIm = /^\|Im\| < 10[−-](\d+)$/.exec(text);
+  const wholeIm = /^\|Im\| < 10\^[−-](\d+)$/.exec(text);
   if (wholeIm) return t.re.isZero() && bound(t.im, Number(wholeIm[1])) ? "bound" : "WRONG";
-  const reBound = /^\(\|Re\| < 10[−-](\d+)\) ([+−]) (.+)i$/.exec(text);
+  const reBound = /^\(\|Re\| < 10\^[−-](\d+)\) ([+−]) (.+)i$/.exec(text);
   if (reBound) {
     const imWant = `${t.im.isNeg() ? "−" : "+"}`;
     const good = bound(t.re, Number(reBound[1])) && reBound[2] === imWant && reBound[3] === sci(t.im);
