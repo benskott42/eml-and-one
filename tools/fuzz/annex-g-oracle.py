@@ -1210,7 +1210,7 @@ IM_BOUND_PART_RE = re.compile(r"^\(\|Im\| < 10\^[−-](\d+)\)$")
 OLD_WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
 OLD_RE_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)$")
 OLD_IM_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)i$")
-SPLIT_COMPLEX_RE = re.compile(r"^(.+?)\s+([+-])\s+(\S*i|\(\|Im\| < 10\^[−-]\d+\))$")
+SPLIT_COMPLEX_RE = re.compile(r"^(.+?)\s+([+-])\s+(\S*i|\(\|Im\| < 10\^[−-]\d+\)|\(0 to \d+ digits\)i)$")
 
 
 @dataclass
