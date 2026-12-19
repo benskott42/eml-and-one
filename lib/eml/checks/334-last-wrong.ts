@@ -5,7 +5,7 @@ import { engineEnclose } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
 import { signStamped } from "../library";
 import { isolateCircuit, type Node } from "../node";
-import { compileExpression } from "../parse";
+import { compileExpression, compileField } from "../parse";
 import { reportUnpacked } from "../packed-eval";
 import { reportText, type ExactReport } from "../report";
 import { packCircuit } from "../wire";
@@ -53,6 +53,10 @@ const KEYS: [string, Build, string][] = [
   ["ln(-((e^800+i)-i))", U("ln", cancelled), R],
   ["acos(-((e^800+i)-i))", U("arccos", cancelled), R],
   ["(-((e^800+i)-i))^0.5", B("pow", cancelled, P("0.5")), R],
+  ["atanh(2+(-i/(1/0+i)))", U("artanh", B("add", P("2"), B("div", U("minus", P("i")), B("add", P("inf"), P("i"))))), R],
+  ["asin((i/(-1/0+i))+2)", U("arcsin", B("add", B("div", P("i"), B("add", U("minus", P("inf")), P("i"))), P("2"))), R],
+  ["sqrt(-sin(1/(1/0-i))-4)", U("sqrt", B("sub", U("minus", U("sin", B("div", P("1"), B("sub", P("inf"), P("i"))))), P("4"))), R],
+  ["atanh(-((1/(1/0-i))+2))", U("artanh", U("minus", B("add", B("div", P("1"), B("sub", P("inf"), P("i"))), P("2")))), R],
   ["sqrt(-e^800)", U("sqrt", U("minus", U("exp", P("800")))), "5.221469689764×10^173i"],
 ];
 
@@ -69,6 +73,29 @@ const TYPED: [string, string][] = [
   ["1e5/(-1/0+i)", R],
   ["100/(-1/0+i)", R],
   ["(1/(1/0+i))*i", R],
+  // The mirror: real part +0, imaginary part −0, read by a later cut.
+  ["sqrt((-1/(-1/0-0.5*i))-4)", R],
+  ["sqrt((2*i/(ln(0)+i))-4)", R],
+  ["sqrt(-1+(i/(ln(0)+i)))", R],
+  ["-i/(1/0+i)", R],
+  ["atanh(2+(-i/(1/0+i)))", R],
+  ["asin((i/(-1/0+i))+2)", R],
+  ["sqrt((-1/(-1/0+i))*(-1)-4)", R],
+  ["sqrt(-4-(-1/(-1/0+i)))", R],
+  // Anything that reads such a quotient, however far up the expression.
+  ["sqrt(-((1/(1/0-i))+2)-2)", R],
+  ["sqrt(-4*(1+(i/(1/0+i))))", R],
+  ["sqrt(-4-(1+i/(1/0+i)))", R],
+  ["ln(-((1/(1/0-i))+2))", R],
+  ["sqrt(-avg((1/(1/0-i)),(1/(1/0-i)))-4)", R],
+  ["sqrt((1/-(1/0+i))-4)", R],
+  ["sqrt((1/((1/0+i)*2))-4)", R],
+  ["sqrt(inv(1/0+i)-4)", R],
+  ["1/-(1/0+i)", R],
+  ["1/(1/0+i)+1", R],
+  ["1/(1/0+i)", "0"],
+  ["0.5^(-ln(-0.0)/1)", R],
+  ["0.5^(-ln(-0.0)*1*1)", R],
   ["(-1/(-1/0+i))*i", R],
   ["(pi/(1/0-i))*i", R],
   ["(1/(1/0-0.5*i))*i", R],
@@ -80,6 +107,9 @@ const TYPED: [string, string][] = [
   ["(-((exp(800)+i)-i))^0.5", R],
   ["((-1/0+i)*1e300)-1", R],
 ];
+
+/** A field that is such a quotient is read by what is built on it, so it is refused. */
+const FIELD = ["sqrt(x-4)", "x+2"];
 
 /** Typed circuits whose gates alone read the upper bank: no word may be copied from them. */
 const NO_WORD = [
@@ -104,6 +134,10 @@ const checkModule: CheckModule = {
       });
       if (app !== want) ctx.fail("FAIL check 334 keys", label, app, "want", want);
       if (wire !== want && wire !== R) ctx.fail("FAIL check 334 keys-wire", label, wire, "want", want);
+    }
+    for (const source of FIELD) {
+      const [typed, wire] = isolateCircuit(() => both(compileExpression(source, { x: compileField("1/(1/0+i)") })));
+      if (typed !== R || wire !== R) ctx.fail("FAIL check 334 field", source, typed, wire);
     }
     for (const source of NO_WORD) {
       if (!isolateCircuit(() => signStamped(compileExpression(source, {})))) ctx.fail("FAIL check 334 word offered", source);
