@@ -81,7 +81,7 @@ const checkModule: CheckModule = {
     const two = push("2");
     const product = binary("mul", root, two);
     expect("keys sqrt(-inf)*2", keys(product), "∞i");
-    expect("keys sqrt(-inf)*sqrt(-inf)", keys(binary("mul", root, root)), "−∞");
+    expect("keys sqrt(-inf)*sqrt(-inf)", keys(binary("mul", root, root)), "refused");
     expect("keys exp(-(sqrt(-inf)*2))", keys(unary("exp", unary("minus", product))), "refused");
     expect("keys exp(i*(sqrt(-inf)*2))", keys(unary("exp", binary("mul", push("i"), product))), "0");
   },

@@ -43,6 +43,9 @@ const p10 = (k: string): Build => B("pow", P("10"), P(k));
 const twice = (arg: Build): Build => B("add", B("mul", P("2"), U("arcsin", arg)), P("1"));
 const cancelled = U("minus", B("sub", B("add", U("exp", P("800")), P("i")), P("i")));
 
+const rootNegInf = U("sqrt", P("-inf"));
+const zeroLessInfI = B("sub", P("0"), B("mul", P("inf"), P("i")));
+
 /** [label, keys, the one value it may read; a refusal is always allowed past a value]. */
 const KEYS: [string, Build, string][] = [
   ["2*asin(10^400/3)+1", twice(B("div", p10("400"), P("3"))), R],
@@ -57,6 +60,18 @@ const KEYS: [string, Build, string][] = [
   ["asin((i/(-1/0+i))+2)", U("arcsin", B("add", B("div", P("i"), B("add", U("minus", P("inf")), P("i"))), P("2"))), R],
   ["sqrt(-sin(1/(1/0-i))-4)", U("sqrt", B("sub", U("minus", U("sin", B("div", P("1"), B("sub", P("inf"), P("i"))))), P("4"))), R],
   ["atanh(-((1/(1/0-i))+2))", U("artanh", U("minus", B("add", B("div", P("1"), B("sub", P("inf"), P("i"))), P("2")))), R],
+  // (0 + ∞i)² is −∞ + NaN·i, not −∞.
+  ["sqrt(-inf)*sqrt(-inf)", B("mul", rootNegInf, rootNegInf), R],
+  ["sqrt(-inf)*sqrt(-inf)*2", B("mul", B("mul", rootNegInf, rootNegInf), P("2")), R],
+  ["-(sqrt(-inf))*sqrt(-inf)", B("mul", U("minus", rootNegInf), rootNegInf), R],
+  ["sqrt(inf)*sqrt(inf)", B("mul", U("sqrt", P("inf")), U("sqrt", P("inf"))), "∞"],
+  // A sum with an imaginary infinity under a negative numerator: 0 − 0i was printed.
+  ["(-1)/(0-inf*i)", B("div", P("-1"), zeroLessInfI), R],
+  ["(-3)/(0-inf*i)", B("div", P("-3"), zeroLessInfI), R],
+  ["(2*i)/(-0-inf*i)", B("div", B("mul", P("2"), P("i")), B("sub", P("-0"), B("mul", P("inf"), P("i")))), R],
+  ["(-1)/(0-i*inf)", B("div", P("-1"), B("sub", P("0"), B("mul", P("i"), P("inf")))), R],
+  ["ln(0/i)", U("ln", B("div", P("0"), P("i"))), "−∞ − 0i"],
+  ["ln((-i)*0)", U("ln", B("mul", U("minus", P("i")), P("0"))), "−∞ − 0i"],
   ["sqrt(-e^800)", U("sqrt", U("minus", U("exp", P("800")))), "5.221469689764×10^173i"],
 ];
 
@@ -126,6 +141,24 @@ const TYPED: [string, string][] = [
   ["e^ln(-0.0)", R],
   ["0.5^ln(0)", "∞"],
   ["(-((exp(800)+i)-i))^0.5", R],
+  // ln of 0 − 0i printed −∞ with no −0i.
+  // The same families under +0, *1 and -(-x).
+  ["(sqrt(-inf)+0)*(sqrt(-inf)+0)", R],
+  ["-(-((sqrt(-inf)+0)*(sqrt(-inf)+0)))*1", R],
+  ["sqrt(inf)*sqrt(-inf)+0", R],
+  ["sqrt(-inf)*inf", R],
+  ["sqrt(inf)*sqrt(inf)", "∞"],
+  ["(-1)/((0-inf*i)*1)", R],
+  ["(-3)/((0-inf*i)*1)+0", R],
+  ["(2*i)/(-(-((0-inf*i)*1)))", R],
+  ["ln(0/i)", R],
+  ["ln((1-1)/i)", R],
+  ["ln((-i)*0)", R],
+  ["log(0/i)", R],
+  ["ln(0*(-i))+1", R],
+  ["ln(i*(-0))", "−∞ − 0i"],
+  ["ln(0*i)", "−∞"],
+  ["ln(0)", "−∞"],
   ["((-1/0+i)*1e300)-1", R],
 ];
 
@@ -134,6 +167,10 @@ const FIELD = ["sqrt(x-4)", "x+2"];
 
 /** Typed circuits whose gates alone read the upper bank: no word may be copied from them. */
 const NO_WORD = [
+  // Loaded, ln of these read −∞ ± πi/2.
+  "ln(0/(-i)+0)",
+  "ln(0/(i*2)+0)*1",
+  "-(-(ln((1-1)/(-i)+0)))",
   "atanh(-((1+i)*(1-i)*10^67))",
   "atanh(-((1+i)*(1-i)*10^67))+1",
   "acosh(-((1+i)*(1-i)*10))+1",
