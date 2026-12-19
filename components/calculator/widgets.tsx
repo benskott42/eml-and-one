@@ -49,7 +49,7 @@ export function PressLine({ node }: { node: Node | null }) {
   return (
     <div>
       <p className="ti-press">
-        {pressWord(view.preview)} ({view.presses.toString()} presses)
+        {pressWord(view.preview)} ({view.presses.toString()} {view.presses === BigInt(1) ? "press" : "presses"})
       </p>
       <div className="ti-press-meta">
         <span>1 is the 1 key and E is the EML key. In binary, 1 is 1 and E is 0, so within one length a higher program number is a lower binary value.</span>
@@ -335,6 +335,8 @@ export function GolfPanel({ onLoadProgram }: { onLoadProgram?: (program: string)
   function startNearest() {
     const parsed = parseTargetInput(targetText);
     if (!parsed) {
+      // Hits for an earlier target are not left beside this message with live Load buttons.
+      setNearest([]);
       setLine("Enter a real or complex number (e.g. 1.6180339887, pi, phi, 0.5772, 1+2i).");
       return;
     }

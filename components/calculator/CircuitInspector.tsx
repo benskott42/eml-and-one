@@ -383,7 +383,7 @@ function CircuitInspectorBody({
 
           {dyckPoints ? (
             <figure className="ti-svg-box">
-              <figcaption>Dyck path · stack height over {maxStep} presses (max {maxStack})</figcaption>
+              <figcaption>Dyck path · stack height over {maxStep} {maxStep === 1 ? "press" : "presses"} (max {maxStack})</figcaption>
               <svg viewBox={`0 0 ${dyckW} ${dyckH}`} className="ti-svg" role="img" aria-label={`Dyck path stack height profile up to ${maxStack}`}>
                 <polyline
                   points={dyckPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
