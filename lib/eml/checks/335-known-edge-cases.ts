@@ -13,8 +13,8 @@ import type { CheckModule } from "./_types";
  * Known signed-zero and infinity edges:
  * acos of a real 1 is the real +0 (G.7), not 0 − 0i;
  * 1/tan(π) and 1/(exp(iπ)+1) are unsigned infinities and refuse;
- * ln(0/√(−1)+0) and ln(cos(i)·0) agree on typed and keys;
- * √∞ · i · √∞ is ∞i.
+ * ln(0/√(−1)+0) agrees on typed and keys; ln(cos(i)·0) refuses on both;
+ * √∞ · i · √∞ refuses on both.
  */
 const R = "refused";
 
@@ -55,8 +55,8 @@ const TYPED: [string, string][] = [
   ["1/(0*i)", "−∞i"],
   ["ln(0/sqrt(-1)+0)", "−∞"],
   ["0/sqrt(-1)+0", "0"],
-  ["ln(cos(i)*0)", "−∞"],
-  ["sqrt(inf)*i*sqrt(inf)", "∞i"],
+  ["ln(cos(i)*0)", R],
+  ["sqrt(inf)*i*sqrt(inf)", R],
 ];
 
 const KEYS: [string, Build, string][] = [
@@ -68,8 +68,8 @@ const KEYS: [string, Build, string][] = [
   ["exp(i*pi)+1", B("add", U("exp", B("mul", P("i"), P("pi"))), P("1")), "0"],
   ["ln(0/sqrt(-1)+0)", U("ln", B("add", B("div", P("0"), U("sqrt", P("-1"))), P("0"))), "−∞"],
   ["0/sqrt(-1)+0", B("add", B("div", P("0"), U("sqrt", P("-1"))), P("0")), "0"],
-  ["ln(cos(i)*0)", U("ln", B("mul", U("cos", P("i")), P("0"))), "−∞"],
-  ["sqrt(inf)*i*sqrt(inf)", B("mul", B("mul", U("sqrt", P("inf")), P("i")), U("sqrt", P("inf"))), "∞i"],
+  ["ln(cos(i)*0)", U("ln", B("mul", U("cos", P("i")), P("0"))), R],
+  ["sqrt(inf)*i*sqrt(inf)", B("mul", B("mul", U("sqrt", P("inf")), P("i")), U("sqrt", P("inf"))), R],
   ["ln(0/i)", U("ln", B("div", P("0"), P("i"))), "−∞ − 0i"],
 ];
 
@@ -98,7 +98,7 @@ const TYPED_THEN_KEYS: [string, string, (inner: Entry) => Entry, string][] = [
   ["cos(i)*0", "ln", (inner) => {
     const p = pressUnary("ln", inner);
     return entry(p.node, "ln", "exact", inner.bound, inner.boundNodes, inner.skipAgreement, p.target);
-  }, "−∞"],
+  }, R],
 ];
 
 const checkModule: CheckModule = {

@@ -4616,6 +4616,15 @@ export function tArccos(t: Node): Node {
   if (exact && imagZero(exact) && exact.re === -1) {
     return negZeroIm ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
   }
+  // 2/2 is the exact rational 1, but it has no float knownValue, so the near-1
+  // form ran and a loaded word printed 0 − 0i. The real function is +0.
+  const rat = exactRationalOf(base);
+  if (rat && rat.n === rat.d) {
+    return negZeroIm ? recognized(tZero()) : noteInvMeaning(recognized(tZero()), "acos", t);
+  }
+  if (rat && rat.n === -rat.d) {
+    return negZeroIm ? recognized(tPi()) : noteInvMeaning(recognized(tPi()), "acos", t);
+  }
   if (exact && imagZero(exact) && exact.re === 0) {
     return noteFn(noteInvMeaning(tHalfOf(tPi()), "acos", t), "acos", t);
   }

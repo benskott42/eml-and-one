@@ -1535,7 +1535,12 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     noteSuspect(args, row);
     if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
-    if ((fn === "ln" || fn === "log") && args.some((arg) => lnZeroUnproved(nodeTyped(arg), arg))) return refusedForSign(refusedLeaf());
+    if ((fn === "ln" || fn === "log") && args.some((arg) => {
+      const t = nodeTyped(arg);
+      // cos(i)·0 is C(+0, ?): the real zero is proved and the imag sign is not. A quotient such as 0/√(−1)+0 is C(?, ?), and ln of it stays −∞.
+      const imagUnproved = t.t === "C" && t.re === "+0" && t.im !== "+0" && t.im !== "-0";
+      return unprovedLnZeros.has(arg) || lnZeroUnproved(t, arg, withI.has(arg) || (keyImag.has(arg) && imagUnproved));
+    })) return refusedForSign(refusedLeaf());
     return row;
   } finally {
     keyGuardDepth -= 1;
@@ -2526,6 +2531,9 @@ const trigZeroRows = new WeakSet<Node>();
 /** A typed zero that cancelled an i (exp(iπ)+1): its reciprocal is a complex infinity. */
 const cancelledComplexZeroRows = new WeakSet<Node>();
 
+/** A typed zero written with i whose signs are not proved: ln of it refuses, as the typed expression does. */
+const unprovedLnZeros = new WeakSet<Node>();
+
 /** Key rows that are such a call (sin i), or its negation: a zero real part the row's float does not show. */
 const oddImaginaryRows = new WeakSet<Node>();
 
@@ -3478,6 +3486,7 @@ function noteCompiledZeroForKeys(root: Ast, node: Node): Node {
   }
   const rootT = typedOf.get(root);
   if (holdsNonReal(root) && rootT?.t !== "I") cancelledComplexZeroRows.add(out);
+  if (holdsNonReal(root) && lnZeroUnproved(rootT, out, true)) unprovedLnZeros.add(out);
   return out;
 }
 
