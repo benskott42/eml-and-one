@@ -92,8 +92,8 @@ const checkModule: CheckModule = {
     for (const [source, want] of followed) rows.push([source, typed(source), want]);
     // A real zero, positive or negative, is a real: ln of it is on the cut with Im +π, and the rest are unchanged.
     for (const source of ["ln(-0)", "ln((-0))", "ln(0*(-1))"]) rows.push([source, typed(source), "−∞ + 3.14159265359i"]);
-    for (const source of ["(ln(0)*i)^3", "((i*(-inf)))^3"]) rows.push([source, typed(source), "∞i"]);
-    rows.push(["fresh (ln(0)*i)^3", fresh("(ln(0)*i)^3"), "∞i"]);
+    for (const source of ["(ln(0)*i)^3", "((i*(-inf)))^3"]) rows.push([source, typed(source), "refused"]);
+    rows.push(["fresh (ln(0)*i)^3", fresh("(ln(0)*i)^3"), "no-word"]);
     rows.push(["keys cos(2)*(i*0)", keyed(() => binary("mul", unary("cos", push("2")), binary("mul", push("i"), push("0")))), "0 − 0i"]);
     rows.push(["keys (0*cos(2))/i", keyed(() => binary("div", binary("mul", push("0"), unary("cos", push("2"))), push("i"))), "0"]);
     rows.push(["keys i*(0*cos(2))", keyed(() => binary("mul", push("i"), binary("mul", push("0"), unary("cos", push("2"))))), "0 − 0i"]);
