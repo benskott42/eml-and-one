@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { engineEnclose } from "../ball-engine";
 import { seriesEnclose } from "../ball-series";
 import { ballExactReport } from "../ball-report";
+import { isWholeBoundText } from "../exact-parts";
 import { decadeOf, seriesMeaningsOf } from "../facts";
 import { tCosh, tSin, tTan } from "../library";
 import { input, type Node } from "../node";
@@ -13,7 +14,7 @@ import type { CheckModule } from "./_types";
 
 /**
  * Tiny-argument residuals (out5, check 278). The tail is a fresh exclusive series,
- * so a cancellation that used to refuse or print "0 to N digits" is the tail's value.
+ * so a cancellation that used to refuse or print "|Re| < 10^−N" / "|Im| < 10^−N" is the tail's value.
  * Screen text was checked against the Taylor term the remainder proof keeps.
  */
 
@@ -86,12 +87,12 @@ const checkModule: CheckModule = {
       const got = both(source);
       for (const text of [got.app, got.wire]) {
         if (text === "0" || text === "−0") ctx.fail(`FAIL tiny-series edge exact 0: ${source} ${text}`);
-        if (text !== "refused" && !text.startsWith("0 to ")) {
+        if (text !== "refused" && !isWholeBoundText(text)) {
           const want = `5×10^−${(BigInt(k) * BigInt(2) + BigInt(1)).toString()}`;
           if (text !== want) ctx.fail(`FAIL tiny-series edge ${source}: ${text} want ${want} or refused`);
         }
       }
-      if (k === "4500000000000001" && (got.app !== "refused" || got.wire !== "refused") && !got.app.startsWith("0 to ")) {
+      if (k === "4500000000000001" && (got.app !== "refused" || got.wire !== "refused") && !isWholeBoundText(got.app)) {
         ctx.fail(`FAIL tiny-series underflow certified: ${got.app}`);
       }
     }

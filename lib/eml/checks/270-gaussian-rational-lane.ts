@@ -71,14 +71,14 @@ const checkModule: CheckModule = {
     eq("sqrt(-1)", "i");
     eq("sqrt((1+i)*(1-i))", "1.414213562373");
     eq("(1+2*i)/(3+4*i)+pi", "3.58159265359 + 0.08i");
-    eq("acos(((pi)/(pi)))", "0 to 238 digits");
+    eq("acos(((pi)/(pi)))", "|Re| < 10^−238, |Im| < 10^−238");
     eq("10^233/(10^233+sqrt(-1))-1", "−1×10^−466 − 1×10^−233i");
 
     // AC-4. An exact 0 is not certified by the lane, and a refusal stays a refusal.
     eq("(1+i)*(1-i)-2", "REFUSED:fail");
     eq("i*0", "0");
     eq("(0+0*i)*i", "REFUSED:structural:unverified");
-    eq("6*i+(-6*i)", "0 to 474 digits");
+    eq("6*i+(-6*i)", "|Re| < 10^−474, |Im| < 10^−474");
     // The cancelled real part is the exact decimal. The lane prints it; a bound would hide it.
     eq("((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i");
     eq("(10^(-600)+i)+i", "1×10^−600 + 2i");
@@ -86,10 +86,10 @@ const checkModule: CheckModule = {
     // AC-7. Past the digit cap, or a literal past DECIMAL_SCALE_MAX with no
     // recorded decimal, the lane stays off and the row is what it was.
     eq("(10^600+i)*(10^600-i)/10^1200-1", "REFUSED:fail");
-    eq("1e-1100+i", "(0 to 476 digits) + i");
+    eq("1e-1100+i", "(|Re| < 10^−476) + i");
     eq("1e1100+i", "1×10^1100 + i");
-    eq("1/(10^-900+10^900*i)", "(0 to 1371 digits) − 1×10^−900i");
-    eq("1/(1e-900+1e900*i)", "(0 to 1371 digits) − 1×10^−900i");
+    eq("1/(10^-900+10^900*i)", "(|Re| < 10^−1371) − 1×10^−900i");
+    eq("1/(1e-900+1e900*i)", "(|Re| < 10^−1371) − 1×10^−900i");
     eq("1/(0)", "∞");
     eq("(1+i)/(0)", "∞ + ∞i");
     eq("1/(0+0*i)", "REFUSED:structural:unverified");

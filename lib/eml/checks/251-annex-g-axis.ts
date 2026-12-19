@@ -125,7 +125,7 @@ const checkModule: CheckModule = {
       ["literal i*acos(real just past 1)+1", literal("i*acos((1+exp(-50))*(1+0*i))+1"), ["1.00000000002"]],
       ["literal asinh(-4*i/2)+1", literal("asinh(-4*i/2)+1"), ["2.316957896925 − 1.570796326795i", R]],
       // Wrong bank until the sign was followed through an exact cancellation, a −0 type with no float, or a square.
-      ["literal sqrt(-((1-i)*(1+i)))", literal("sqrt(-((1-i)*(1+i)))"), ["−1.414213562373i", "(0 to 477 digits) − 1.414213562373i", R]],
+      ["literal sqrt(-((1-i)*(1+i)))", literal("sqrt(-((1-i)*(1+i)))"), ["−1.414213562373i", "(|Re| < 10^−477) − 1.414213562373i", R]],
       ["literal ln(-((2+i)*(2-i)))", literal("ln(-((2+i)*(2-i)))"), ["1.609437912434 − 3.14159265359i", R]],
       ["literal sqrt(-acos(3)*i)", literal("sqrt(-acos(3)*i)"), ["−1.3276848926i", R]],
       ["typed sqrt(x^2) at -0+2*i", typed("sqrt(x^2)", "-0+2*i"), ["−2i", R]],

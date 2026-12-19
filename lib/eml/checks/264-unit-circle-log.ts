@@ -1,5 +1,6 @@
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
+import { maskBoundDigits } from "../exact-parts";
 import { variableRpnFromNode } from "../export";
 import { nodeFromRpn, type Node } from "../node";
 import { reportUnpacked } from "../packed-eval";
@@ -12,13 +13,13 @@ import type { CheckModule } from "./_types";
  * A point on the unit circle has the real part 0 in its logarithm (zero-part.ts), and a part
  * that is only small does not.
  *
- * ln((−i)^0.5) read "(0 to 476 digits) − 0.785398163397i": the argument is exp(−iπ/4), whose
+ * ln((−i)^0.5) read "(|Re| < 10^−476) − 0.785398163397i": the argument is exp(−iπ/4), whose
  * modulus is 1 because cos² + sin² = 1 for the one real angle. Each row runs typed, over the
  * wire, and as a fresh word. A modulus that differs from 1 by 10^(−600), or a log that is 0 in
  * both parts, keeps its bound.
  */
 function cert(report: ExactReport): string {
-  return report.unverified ? "refused" : reportText(report).replace(/​/g, "").replace(/0 to \d+ digits/g, "0 to N digits");
+  return report.unverified ? "refused" : maskBoundDigits(reportText(report).replace(/​/g, ""));
 }
 
 function routes(node: Node): { app: string; wire: string } {
@@ -53,11 +54,11 @@ const checkModule: CheckModule = {
       ["ln((3+4*i)/(3-4*i))", "1.854590436003i"],
       ["sqrt(ln((-i)^0.5))", "0.626657068658 − 0.626657068658i"],
       // A modulus off 1 by 10^(−600) leaves a real part of that size: it stays a bound.
-      ["ln(i^0.5*(1+10^(-600)))", "(0 to N digits) + 0.785398163397i"],
-      ["ln((3+4*i)/(5+10^(-600)))", "(0 to N digits) + 0.927295218002i"],
-      ["ln(i^0.5+10^(-600))", "(0 to N digits) + 0.785398163397i"],
+      ["ln(i^0.5*(1+10^(-600)))", "(|Re| < 10^−N) + 0.785398163397i"],
+      ["ln((3+4*i)/(5+10^(-600)))", "(|Re| < 10^−N) + 0.927295218002i"],
+      ["ln(i^0.5+10^(-600))", "(|Re| < 10^−N) + 0.785398163397i"],
       // 0 in both parts: no sign is claimed.
-      ["ln(i^0.5)+ln((-i)^0.5)", "0 to N digits"],
+      ["ln(i^0.5)+ln((-i)^0.5)", "|Re| < 10^−N, |Im| < 10^−N"],
     ];
     for (const [source, w] of want) {
       rows.push([source, typed(source), w]);

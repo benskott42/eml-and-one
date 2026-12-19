@@ -937,7 +937,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
         </div>
         <p className="ti-case-note">
           {mode === "exact"
-            ? "Exact mode (ball engine): each part shows only the digits its interval proves. A part that may be 0 shows “0 to N digits”: |part| < 10^−N, not an exact 0. Cancel stops a long calculation."
+            ? "Exact mode (ball engine): each part shows only the digits its interval proves. A part that may be 0 shows “|Re| < 10^−N” or “|Im| < 10^−N”, not an exact 0. Cancel stops a long calculation."
             : "Hardware view: the raw 64-bit float value of these gates. A disagreement is flagged, with the exact value beside it."}
         </p>
           {twoButtons ? null : (

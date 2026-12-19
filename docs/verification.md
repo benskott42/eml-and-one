@@ -45,7 +45,7 @@ the cases each mode still gets wrong or refuses.
 Since PR #149 (v1.1.0) the default exact engine is the ball engine (`lib/eml/ball-engine.ts`,
 reported by `ballExactReport`). It is the only exact engine. It keeps an outward-rounded interval for each value and prints a
 digit only when that interval proves it. A part whose interval contains 0, and which is not an
-exact 0 by a closed rule, is shown as a bound (`0 to N digits`), not as an exact 0. The legacy
+exact 0 by a closed rule, is shown as a bound (`|Re| < 10^−N` or `|Im| < 10^−N`), not as an exact 0. The legacy
 point engine (`lib/eml/exact.ts`) has been retired (guarded by check 216).
 
 The check suite, the golden corpus, and the weekly fuzz all run the ball engine:

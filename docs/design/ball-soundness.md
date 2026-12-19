@@ -147,7 +147,7 @@ For the certify cases:
 
 **Rule.**
 - **A ball certifies only these:** "this part is nonzero" (its interval excludes 0), "this part has sign s" (its interval lies in a half-line), and "these N digits" (both ends round to the same text).
-- **A ball that contains 0** gives a labelled bound ("0 to N digits") or undecided, at every precision including the cap.
+- **A ball that contains 0** gives a labelled bound ("|Re| < 10^−N / |Im| < 10^−N") or undecided, at every precision including the cap.
 - **Exact 0 comes only from the exact layer.** I confirm the PR's list:
   - a structural zero of radius 0;
   - an imaginary part the builder has proved is exactly zero;
@@ -238,9 +238,9 @@ Each must be either right in every certified digit, or undecided. On top of that
 
 ## 8. Q8: per-component claims (not blocking; recommendation)
 
-Allowed, if the ball isn't `cut` or `overflow`. Each part's interval encloses that part, so certifying one part's digits or sign is sound even when the other part contains 0. The other part is printed as "0 to N digits" or undecided, **never as exact 0**. That's the #33 failure: `0.5i` printed with a real 10^(−130) dropped. A cut or overflow refuses both parts.
+Allowed, if the ball isn't `cut` or `overflow`. Each part's interval encloses that part, so certifying one part's digits or sign is sound even when the other part contains 0. The other part is printed as "|Re| < 10^−N / |Im| < 10^−N" or undecided, **never as exact 0**. That's the #33 failure: `0.5i` printed with a real 10^(−130) dropped. A cut or overflow refuses both parts.
 
-**Test.** `((1+10^(-130))-1)+i/2` prints 0.5i only next to a real part labelled "0 to N digits" or undecided, never exact 0.
+**Test.** `((1+10^(-130))-1)+i/2` prints 0.5i only next to a real part labelled "|Re| < 10^−N / |Im| < 10^−N" or undecided, never exact 0.
 
 ## 9. Summary of blocking status
 

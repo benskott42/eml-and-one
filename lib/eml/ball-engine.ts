@@ -2114,7 +2114,7 @@ export function engineEnclose(
       }
     }
     // |z| ≤ |re| + |im|. A disk of radius under 1 that the log cannot root is
-    // still that bound: the screen prints "0 to N digits", which contains |z|.
+    // still that bound: the screen prints "|Re| < 10^−N" / "|Im| < 10^−N", which contains |z|.
     const nearZeroModulus = (): Comp | null => {
       const upper = up(x.re.v).add(x.re.r).add(up(x.im.v)).add(x.im.r);
       if (!upper.isFinite() || !upper.lt(1)) return null;

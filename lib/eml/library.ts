@@ -1423,7 +1423,7 @@ function userSum(a: Node, b: Node, sub: boolean): Node {
   // dropped the shortcut node from the resulting DAG.
   // An operand passed straight through (a + 0, 0 + a) already carries its own bounds in
   // its gates. Marking its top node would widen it, here and wherever else it is held:
-  // asin(10^(−240))^3 + 0 read "0 to 718 digits" instead of 1×10^−720.
+  // asin(10^(−240))^3 + 0 read "|Re| < 10^−718" instead of 1×10^−720.
   // An exclusive tail is the function, not a dropped term: the operand's crude bound would
   // hide the tail (tan(10^(−300)) − 10^(−300) is 10^(−901), under the cubic error mark).
   const passed = node === a || node === b;

@@ -1,6 +1,6 @@
 /**
  * Proofs that one part of a circuit's value is exactly 0, for a printed part the ball
- * could only bound (4i + 0.5i printed "(0 to 475 digits) + 4.5i").
+ * could only bound (4i + 0.5i printed "(|Re| < 10^−475) + 4.5i").
  *
  * This reads no digits near 0. Each node's real and imaginary part is written as a
  * polynomial with rational coefficients over atoms, each atom one definite real number:

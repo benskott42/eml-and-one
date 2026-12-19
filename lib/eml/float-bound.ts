@@ -10,7 +10,7 @@ import type { C } from "./complex";
  */
 /**
  * `bounds` names the exact parts that are only a ball bound |part| < 10^(−n) (the ball
- * engine's "0 to n digits"); their exact slot holds a 0 placeholder. A float part inside
+ * engine's "|Re| < 10^−n" / "|Im| < 10^−n"); their exact slot holds a 0 placeholder. A float part inside
  * that bound cannot disagree with it: the ball cannot settle it (design §4). A float part
  * outside it is compared against 0 as before, so dust below the screen's digits still agrees.
  */

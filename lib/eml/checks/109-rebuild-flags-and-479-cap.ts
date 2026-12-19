@@ -44,7 +44,7 @@ const checkModule: CheckModule = {
       { label: "tan(pi/2)", src: "tan(pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, wantExact: "unverified" },
       { label: "tan(3*pi/2)", src: "tan(3*pi/2)", vars: {}, env: {}, wantFloat: SINGULAR_POLE, wantExact: "unverified" },
       { label: "sin(1e7)", src: "sin(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "0.420547793191" },
-      { label: "cos(1e7)", src: "cos(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "−0.907270386182 + (0 to 467 digits)i" },
+      { label: "cos(1e7)", src: "cos(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "−0.907270386182 + (|Im| < 10^−467)" },
       { label: "tan(1e7)", src: "tan(1e7)", vars: {}, env: {}, wantFloat: SINGULAR_TRIG, wantExact: "−0.46353082785" },
       { label: "sin(x)@1e7", src: "sin(x)", vars: { x: V("x") }, env: { x: { re: 1e7, im: 0 } }, wantFloat: SINGULAR_TRIG, wantExact: "0.420547793191" },
       { label: "tan(x)@pi/2", src: "tan(x)", vars: { x: V("x") }, env: { x: { re: Math.PI / 2, im: 0 } }, wantFloat: SINGULAR_POLE, wantExact: "5.199850618872×10^16" },
@@ -161,7 +161,7 @@ const checkModule: CheckModule = {
     {
       const rep = ballExactReport(compileExpression("ln(1+3.5e-479)-3.5e-479", {}), {}, { maxNodes: 800_000 });
       const text = rep.unverified ? "unverified" : reportText(rep).replace(/\u200b/g, "");
-      if (rep.unverified || !rep.zeroBound || text !== "0 to 951 digits") {
+      if (rep.unverified || !rep.zeroBound || text !== "|Re| < 10^−951, |Im| < 10^−951") {
         ctx.fail(`FAIL 479-bound ln(1+3.5e-479)-3.5e-479 got ${text}`);
       }
     }

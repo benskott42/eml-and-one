@@ -17,7 +17,7 @@ import type { CheckModule } from "./_types";
  * - A pinned text must come back exactly, on both paths.
  * - A pinned refusal may stay refused. A new certificate fails until it is checked
  *   against the oracle and pinned: exact mode never certifies a value nobody checked.
- * - A part shown as "0 to N digits" never prints as a bare 0.
+ * - A part shown as "|Re| < 10^−N" / "|Im| < 10^−N" never prints as a bare 0.
  */
 type Pin = { text: string } | { refused: true };
 

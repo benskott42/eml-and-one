@@ -13,7 +13,7 @@ import type { CheckModule } from "./_types";
  * walk cannot decide gets one more rung.
  *
  * 10^(−k) with k a proven integer is exactly the decade −k. It used to record that decade
- * only while k + 48 fit in 480 digits, so tan(10^(−5000)) said "0 to 476 digits" and
+ * only while k + 48 fit in 480 digits, so tan(10^(−5000)) said "|Re| < 10^−476" and
  * exp(10^(−1000)) − 1, sin(10^(−478)) and exp(3.5·10^(−479)) − 1 were refused, where the
  * literal spelling 1e-5000 gave the value. The decade and the exact decimal are recorded at any k, so
  * the shortcuts and their remainders apply to it as they do to 1e-k.

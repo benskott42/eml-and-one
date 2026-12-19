@@ -19,15 +19,15 @@ This is a design rule with strong testing behind it, not a mathematical proof of
 the weekly fuzz compares every certified value with 2,500-digit mpmath, and Lean proves the
 algorithms and the circuits, not the TypeScript code ([verification.md](verification.md)).
 
-## A bound such as "0 to 478 digits"
+## A bound such as "|Re| < 10^−478"
 
 Sometimes a part is so small that the rectangle contains 0 but the calculator cannot prove it is
-exactly 0. Then it shows a bound instead of a number: `0 to 478 digits` means the absolute value
-of that part is less than 10^(−478), and the true value may be 0 or any tiny number of that
-size. It is not a bare `0` on purpose. If the circuit proves a part is exactly 0 (for example
-`pi-pi`), you see `0`. Some exact zeros are still shown as a bound, for example `6*i+(-6*i)`,
-because printing `0` would claim a zero sign the calculator does not follow. The number of
-digits depends on the working precision that decided it, so a smaller N means less precision
+exactly 0. Then it shows a bound instead of a number: `|Re| < 10^−478` or `|Im| < 10^−478` means
+the absolute value of that part is less than 10^(−478), and the true value may be 0 or any tiny
+number of that size. It is not a bare `0` on purpose. If the circuit proves a part is exactly 0
+(for example `pi-pi`), you see `0`. Some exact zeros are still shown as a bound, for example
+`6*i+(-6*i)`, because printing `0` would claim a zero sign the calculator does not follow. The
+exponent depends on the working precision that decided it, so a smaller N means less precision
 was used, not a different value.
 
 ## "Couldn't verify"

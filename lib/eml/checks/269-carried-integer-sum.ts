@@ -19,7 +19,7 @@ import type { CheckModule } from "./_types";
  * 1 − 10^400 is kept as an exact integer whose gates hold only the bare power 10^400.
  * A sum built on those gates read the power, not the integer: the ball of
  * (1−10^400)+exp(−1000) was −10^400 ± 10^(−73), with the 1 outside it, and adding
- * 10^400 back printed "0 to 72 digits" where the value is 1 + e^−1000 (every route).
+ * 10^400 back printed "|Re| < 10^−72" where the value is 1 + e^−1000 (every route).
  * The ball now holds the operands' own sum, and a value that was built on the bare
  * gates is refused. Each row wants the right value or a refusal, never another value.
  */

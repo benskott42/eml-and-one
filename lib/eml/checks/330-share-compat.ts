@@ -49,12 +49,20 @@ const CORRECTED: { t: string; s: string; old: string; now: string }[] = [
   { t: "v1.2.0", s: "atanh(2)", old: "0.549306144334 − 1.570796326795i", now: "0.549306144334 + 1.570796326795i" },
 ];
 
-/** Same digits. The wording "(0 to N digits)" may name another N, and a bound on a zero part may now be a plain real. */
+/** Same digits. Bound wording may name another N or the newer |Re|/|Im| label, and a bound on a zero part may now be a plain real. */
 function sameReading(old: string, now: string): boolean {
-  const norm = (text: string) => text.replace(/\(0 to \d+ digits\)/g, "(0 to N digits)");
-  const a = norm(old);
-  const b = norm(now);
-  return a === b || a.replace(/ [+−] \(0 to N digits\)i$/, "") === b;
+  const canon = (text: string): string => {
+    let s = text;
+    s = s.replace(/ \+ \(0 to \d+ digits\)i$/, " + IMBOUND");
+    s = s.replace(/ \+ \(\|Im\| < 10[−-]\d+\)$/, " + IMBOUND");
+    s = s.replace(/^\(0 to \d+ digits\)/, "REBOUND");
+    s = s.replace(/^\(\|Re\| < 10[−-]\d+\)/, "REBOUND");
+    if (/^0 to \d+ digits$/.test(text) || /^\|(?:Re|Im)\| < 10[−-]\d+(?:, \|Im\| < 10[−-]\d+)?$/.test(text)) return "WHOLEBOUND";
+    return s;
+  };
+  const a = canon(old);
+  const b = canon(now);
+  return a === b || a.replace(/ \+ IMBOUND$/, "") === b;
 }
 
 const read = (node: Parameters<typeof ballExactReport>[0]): string => {

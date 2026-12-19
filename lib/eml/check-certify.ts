@@ -84,7 +84,7 @@ const keptRows: Array<[string, string]> = [
   ["ln(0)^2", "∞"],
   ["exp(ln(0))", "0"],
   ["0^2", "0"],
-  ["6*i+(-6*i)", "0 to 474 digits"],
+  ["6*i+(-6*i)", "|Re| < 10^−474, |Im| < 10^−474"],
   ["4*i+0.5*i", "4.5i"],
   ["exp(ln(0)*i)", "undefined"],
   ["exp(inf*i)", "undefined"],

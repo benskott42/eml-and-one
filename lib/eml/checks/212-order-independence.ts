@@ -14,7 +14,7 @@ import type { CheckModule } from "./_types";
  *    wire read them through that expiry. A node evaluated after any other compile lost
  *    them: (1/0)−(π/3+3π/2), which a fresh evaluation refuses, was certified −∞i.
  * 2. a + 0 and 0 + a return a itself, and then marked a with its series-shortcut error
- *    bound: asin(10^(−240))^3 read "0 to 718 digits" instead of 1×10^−720, typed with
+ *    bound: asin(10^(−240))^3 read "|Re| < 10^−718" instead of 1×10^−720, typed with
  *    "+0", or as an earlier stack row after adding a 0 to it.
  */
 const text = (r: ReturnType<typeof ballExactReport>) => (r.unverified ? "refused" : reportText(r).replace(/​/g, ""));

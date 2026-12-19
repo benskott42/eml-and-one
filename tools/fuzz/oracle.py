@@ -73,20 +73,35 @@ ENV = {
 
 
 NUM_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_])")
-WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
-RE_BOUND_RE = re.compile(r"^\(0 to (\d+) digits\)\s+")
-IM_BOUND_RE = re.compile(r"\(0 to (\d+) digits\)i$")
+BOTH_BOUND_RE = re.compile(r"^\|Re\| < 10\^[−-](\d+), \|Im\| < 10\^[−-](\d+)$")
+WHOLE_RE_BOUND_RE = re.compile(r"^\|Re\| < 10\^[−-](\d+)$")
+WHOLE_IM_BOUND_RE = re.compile(r"^\|Im\| < 10\^[−-](\d+)$")
+RE_BOUND_RE = re.compile(r"^\(\|Re\| < 10\^[−-](\d+)\)\s+")
+IM_BOUND_RE = re.compile(r"\(\|Im\| < 10\^[−-](\d+)\)$")
+# Older readings, still accepted so a mixed report stays parseable.
+OLD_WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
+OLD_RE_BOUND_RE = re.compile(r"^\(0 to (\d+) digits\)\s+")
+OLD_IM_BOUND_RE = re.compile(r"\(0 to (\d+) digits\)i$")
 
 
 def parse_bounds(exact: str):
-    """Return (re_bound, im_bound) digit counts if `exact` contains `0 to N digits` ball bounds."""
+    """Return (re_bound, im_bound) digit counts if `exact` contains a tiny-part ball bound."""
     s = exact.strip()
-    m = WHOLE_BOUND_RE.match(s)
+    m = BOTH_BOUND_RE.match(s)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = WHOLE_RE_BOUND_RE.match(s)
+    if m:
+        return int(m.group(1)), None
+    m = WHOLE_IM_BOUND_RE.match(s)
+    if m:
+        return None, int(m.group(1))
+    m = OLD_WHOLE_BOUND_RE.match(s)
     if m:
         n = int(m.group(1))
         return n, n
-    m_re = RE_BOUND_RE.search(s)
-    m_im = IM_BOUND_RE.search(s)
+    m_re = RE_BOUND_RE.search(s) or OLD_RE_BOUND_RE.search(s)
+    m_im = IM_BOUND_RE.search(s) or OLD_IM_BOUND_RE.search(s)
     return (int(m_re.group(1)) if m_re else None, int(m_im.group(1)) if m_im else None)
 
 
@@ -103,7 +118,7 @@ ALT_DPS = (2501, 2507, 2513, 2521, 2531, 2543)
 
 
 def check_match(got, want, re_bound, im_bound):
-    """Return None if `got` agrees with `want` (respecting any `0 to N digits` bounds), else a reason."""
+    """Return None if `got` agrees with `want` (respecting any `|Re|` / `|Im|` bounds), else a reason."""
     scale = max(abs(want), mp.mpf("1e-300"))
     if re_bound is None and im_bound is None:
         err = abs(got - want) / scale
@@ -112,7 +127,7 @@ def check_match(got, want, re_bound, im_bound):
     # Each part on its own. The whole-value test above cannot see a dropped tiny
     # part: -5 against -5 - 1e-236 i passes it. A certified exact 0 is wrong when
     # the true part is above the engine's 480-digit cap relative to the value;
-    # a nonzero part must carry its own digits; a `0 to N digits` bound claims
+    # a nonzero part must carry its own digits; a `|Re| < 10^−N` / `|Im| < 10^−N` bound claims
     # only |part| < 10^(-N).
     for name, g, w, bound in (
         ("re", got.real, want.real, re_bound),

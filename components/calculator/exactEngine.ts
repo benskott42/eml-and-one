@@ -1,3 +1,4 @@
+import { maskBoundDigits } from "@/lib/eml/exact-parts";
 import { type Node, evaluateReport } from "@/lib/eml/node";
 // The ball engine runs in exact.worker. The screen loads it only for the
 // fallback: no Worker, or a worker that failed. Once loaded it is kept,
@@ -54,12 +55,12 @@ export function loadedExactEngine(): ExactEngine | null {
   return exactEngine;
 }
 
-/** The screen's answer for a circuit, exact or float, as text to compare. "0 to N digits" depends on timing, so N is dropped. */
+/** The screen's answer for a circuit, exact or float, as text to compare. A tiny-part bound depends on timing, so N is dropped. */
 export function screenReading(engine: ExactEngine, node: Node, mode: "exact" | "float"): string {
   if (mode === "float") {
     const { re, im } = evaluateReport(node).value;
     return `${Object.is(re, -0) ? "-0" : re} ${Object.is(im, -0) ? "-0" : im}`;
   }
   const payload = engine.exactPayload(engine.ballExactReport(node, {}, { maxNodes: 80_000 }));
-  return (payload.unverified ? "unverified" : payload.text).replace(/0 to \d+ digits/g, "0 to N digits");
+  return maskBoundDigits(payload.unverified ? "unverified" : payload.text);
 }

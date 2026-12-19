@@ -14,8 +14,8 @@ For a plain-language account of what the answers mean, see [what-is-certified.md
 - **A refusal is never a wrong answer.** When exact mode cannot prove a value it prints
   "couldn't verify" and no number. A refusal can be too strict (a correct value left unprinted);
   that is a limitation, not an error.
-- **A part that cannot be told from 0 is shown as a bound** (`0 to N digits`, meaning
-  |part| < 10^(−N)), never as a bare `0`, unless the circuit proves it is exactly 0.
+- **A part that cannot be told from 0 is shown as a bound** (`|Re| < 10^−N` or
+  `|Im| < 10^−N`, meaning |part| < 10^(−N)), never as a bare `0`, unless the circuit proves it is exactly 0.
 - **Only the ball engine exists.** Exact mode runs one engine (`lib/eml/ball-report.ts`). The
   legacy point engine was removed and check 216 fails if it returns.
 
