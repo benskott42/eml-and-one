@@ -57,11 +57,11 @@ export const OP_NOTES: Readonly<Record<string, OpNote>> = {
   sinh: { proof: "Eml.sinh_correct'", proves: "Complex.sinh for all complex x" },
   cosh: { proof: "Eml.cosh_correct'", proves: "Complex.cosh for all complex x" },
   tanh: { proof: "Eml.AppOps.tanh_correct", proves: "Complex.tanh where e^(2x) + 1 ≠ 0" },
-  arctan: { proof: "Eml.AppOps.arctan_correct", proves: "−i·Log(√(1 + ix)/√(1 − ix)) for x ≠ ±i" },
+  arctan: { proof: "Eml.AppOps.arctan_correct", proves: "−i·Log(√(1 + ix)/√(1 − ix)) for x ≠ ±i, with no signed zero. On the imaginary-axis cuts the calculator follows C99 Annex G, which can be the other side" },
   sigma: { proof: "Eml.AppOps.sigma_correct", proves: "1/(1 + e^(−x)) where that is finite" },
-  arcsin: { proof: "Eml.AppAsin.asin_correct", proves: "−i·Log(i·x + √(1 − x)·√(1 + x)) for all complex x, which inverts sin, and Real.arcsin on [−1, 1]" },
-  arccos: { proof: "Eml.AppAsin.acos_correct", proves: "π/2 − arcsin x for all complex x, which inverts cos, and Real.arccos on [−1, 1]" },
-  arsinh: { proof: "Eml.AppAsin.asinh_correct", proves: "Log(x + √(1 − ix)·√(1 + ix)) for all complex x, which inverts sinh, and Real.arsinh on reals" },
+  arcsin: { proof: "Eml.AppAsin.asin_correct", proves: "−i·Log(i·x + √(1 − x)·√(1 + x)), with no signed zero, which inverts sin, and Real.arcsin on [−1, 1]. For real x > 1 the calculator takes C99 Annex G's +0 side instead (asin 2 = 1.5708 + 1.3170i)" },
+  arccos: { proof: "Eml.AppAsin.acos_correct", proves: "π/2 minus that arcsin formula, with no signed zero, which inverts cos, and Real.arccos on [−1, 1]. For real x > 1 the calculator takes C99 Annex G's +0 side instead (acos 2 = −1.3170i)" },
+  arsinh: { proof: "Eml.AppAsin.asinh_correct", proves: "Log(x + √(1 − ix)·√(1 + ix)), with no signed zero, which inverts sinh, and Real.arsinh on reals. On the imaginary-axis cuts the calculator follows C99 Annex G, which can be the other side" },
 };
 
 /** One line for a key's tooltip: what Lean proves about its circuit, and the shortest known word. */
