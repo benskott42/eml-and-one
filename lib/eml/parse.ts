@@ -734,17 +734,22 @@ function noteSuspect(args: Node[], out: Node): void {
   noteWordUnsafe(out);
 }
 
+/** Subexpressions written with an i: a stored word for −i·π/2 holds no i node. */
+const writtenI = new WeakSet<Ast>();
+const isWrittenI = (a: Ast): boolean => writtenI.has(a) || (a.k === "n" && (a.node === tI() || withI.has(a.node)));
+
 function guardTypedLossy(ast: Ast, node: Node): Node {
   if (ast.k === "n") return node;
   // A sum or product is folded flat, so its leaves are the folded operands.
   const kids = ast.k === "pre" ? [ast.arg] : ast.k === "bin" ? [ast.args[0], ast.args[1]] : ast.k === "+" || ast.k === "*" ? flattenAssoc(ast, ast.k) : ast.args;
+  if ((kids as Ast[]).some(isWrittenI)) writtenI.add(ast);
   // A sum or product of many terms is folded at once: read it two at a time only when it has two.
   if ((ast.k === "+" || ast.k === "*") && kids.length !== 2) {
     const terms = (kids as Ast[]).map((kid) => foldedNodes.get(kid) as Node);
     noteSuspect(terms, node);
     noteOffAxis(ast.k === "+" ? "add" : "mul", terms, node);
     if (terms.some((term) => lnNegZero.has(term))) lnNegZero.add(node);
-    if (rootTimesInfinity(ast.k === "*" ? "mul" : "add", terms)) return refusedForSign(refusedLeaf());
+    if (nonRealInfinityBuilt(ast.k === "*" ? "mul" : "add", terms, (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
     return node;
   }
   const name =
@@ -757,18 +762,24 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   const fn = UNARY_ALIAS[name] ?? name;
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
   if (dividesByInfinity(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
-  if (rootTimesInfinity(fn, args as Node[])) return refusedForSign(refusedLeaf());
-  if ((fn === "ln" || fn === "log") && args.length === 1 && lnDropsNegImagZero(typedOf.get((kids as Ast[])[0] as Ast), args[0] as Node)) return refusedForSign(refusedLeaf());
+  if (nonRealInfinityBuilt(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
+  if ((fn === "ln" || fn === "log") && (args as Node[]).some((arg, k) => lnZeroUnproved(typedOf.get((kids as Ast[])[k] as Ast), arg, isWrittenI((kids as Ast[])[k] as Ast)))) return refusedForSign(refusedLeaf());
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
 }
 
 /**
- * ln of a zero typed with imaginary −0 (0/i, (−i)·0) is −∞ − 0i, or −∞ − πi: where the zero's node
- * does not hold that sign the typed row printed −∞ with no −0i, so it is refused.
+ * ln of a zero reads −∞, −∞ − 0i or −∞ ± πi by the zero's two signs. Where a zero with an i in it
+ * does not have both proved, or the typed sign is not one the zero's node holds, it is refused:
+ * ln(exp(−i·π/2)·0) printed −∞ with no −0i, and so did ln(0/i).
  */
-function lnDropsNegImagZero(t: Typed | undefined, node: Node): boolean {
-  if (!t || !((t.t === "I" && t.im === "-0") || (t.t === "C" && t.im === "-0" && (t.re === "+0" || t.re === "-0")))) return false;
-  return !isUnverified(node) && certifiedZeroSign(node) !== null && !isNegImagComplexZero(node) && cutImagOf(node) !== -1 && !(node.type === "input" && Object.is(node.value.im, -0));
+function lnZeroUnproved(t: Typed | undefined, node: Node, written = false): boolean {
+  if (isUnverified(node) || certifiedZeroSign(node) === null) return false;
+  const signed = (p: PartSign) => p === "+0" || p === "-0";
+  const proved = !!t && (t.t === "R" ? signed(t.re) : t.t === "I" ? signed(t.im) : t.t === "C" && signed(t.re) && signed(t.im));
+  if (!proved) return written || withI.has(node) || node === tI();
+  const t2 = t as Exclude<Typed, { t: "free" }>;
+  if (t2.t !== "R" && t2.im === "-0" && !isNegImagComplexZero(node) && cutImagOf(node) !== -1 && !(node.type === "input" && Object.is(node.value.im, -0))) return true;
+  return t2.t === "C" && t2.re === "-0" && certifiedZeroSign(node) === 1;
 }
 
 /** Rows built from i on the keys: past float range their imaginary zero may be untyped. */
@@ -1468,18 +1479,24 @@ function withNegRealZero(t: Typed, node: Node): Node {
   return copy;
 }
 
-/** √ of an infinity that is not the real +∞ ((0 + ∞i)), and the infinities built on it, whatever wraps it. */
-const rootInf = new WeakSet<Node>();
-
 /** Rows with an i in them. */
 const withI = new WeakSet<Node>();
 
 /**
- * Such a root times any infinity has a NaN part by Annex G (√(−∞)·√(−∞) is −∞ + NaN·i, √∞·√(−∞)
- * is NaN + ∞i), which would print as ∓∞ or ∞i: refused.
+ * A power of a non-real infinity, or a product of infinities with anything non-real among its
+ * factors, is refused: ((−i)/0)^0.5 printed ∞ for ∞ − ∞i, and (0 + ∞i)² −∞ for −∞ + NaN·i.
  */
-function rootTimesInfinity(fn: string, args: Node[]): boolean {
-  return fn === "mul" && args.some((a, k) => rootInf.has(a) && args.some((b, j) => j !== k && holdsInfinity(b)));
+function nonRealInfinityBuilt(fn: string, args: Node[], typeOf: (k: number) => Typed["t"] | undefined): boolean {
+  if (fn === "pow" || fn === "sqr") {
+    const base = args[0] as Node;
+    return holdsInfinity(base) && !plainRealInf(base, typeOf(0));
+  }
+  if (fn !== "mul" || args.filter(holdsInfinity).length < 2) return false;
+  return args.some((a, k) => {
+    const t = typeOf(k);
+    if (a === tI() || withI.has(a) || t === "C" || t === "I") return true;
+    return readingOf(a)?.im !== 0;
+  });
 }
 
 /** A float reading that is surely not zero; cancellation dust counts as zero. */
@@ -1492,8 +1509,6 @@ function noteRoots(fn: string, args: Node[], out: Node): void {
   if (sharedRow(out)) return;
   if (args.some((arg) => arg === tI() || withI.has(arg))) withI.add(out);
   const [a, b] = args as [Node, Node | undefined];
-  const root = (fn === "sqrt" || (fn === "pow" && provenInteger(b!) === undefined)) && holdsInfinity(a) && realInfinitySign(out) !== 1;
-  if ((root || args.some((arg) => rootInf.has(arg))) && holdsInfinity(out)) rootInf.add(out);
   // 0/(−i) + 0 as a word read ln of it as −∞ + πi/2: a zero quotient by something with an i offers no word.
   const over = fn === "div" ? b : fn === "inv" ? a : undefined;
   if (over && (over === tI() || withI.has(over)) && !nonzeroRead(fn === "div" ? a : ONE)) wordSuspect.add(out);
@@ -1516,8 +1531,9 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
     noteSuspect(args, row);
-    if (rootTimesInfinity(fn, args)) return refusedForSign(refusedLeaf());
+    if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
+    if ((fn === "ln" || fn === "log") && args.some((arg) => lnZeroUnproved(nodeTyped(arg), arg))) return refusedForSign(refusedLeaf());
     return row;
   } finally {
     keyGuardDepth -= 1;
