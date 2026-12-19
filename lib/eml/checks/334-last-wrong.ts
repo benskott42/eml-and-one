@@ -142,6 +142,15 @@ const TYPED: [string, string][] = [
   ["0.5^ln(0)", "∞"],
   ["(-((exp(800)+i)-i))^0.5", R],
   // ln of 0 − 0i printed −∞ with no −0i.
+  // The same families under +0, *1 and -(-x).
+  ["(sqrt(-inf)+0)*(sqrt(-inf)+0)", R],
+  ["-(-((sqrt(-inf)+0)*(sqrt(-inf)+0)))*1", R],
+  ["sqrt(inf)*sqrt(-inf)+0", R],
+  ["sqrt(-inf)*inf", R],
+  ["sqrt(inf)*sqrt(inf)", "∞"],
+  ["(-1)/((0-inf*i)*1)", R],
+  ["(-3)/((0-inf*i)*1)+0", R],
+  ["(2*i)/(-(-((0-inf*i)*1)))", R],
   ["ln(0/i)", R],
   ["ln((1-1)/i)", R],
   ["ln((-i)*0)", R],
@@ -158,6 +167,10 @@ const FIELD = ["sqrt(x-4)", "x+2"];
 
 /** Typed circuits whose gates alone read the upper bank: no word may be copied from them. */
 const NO_WORD = [
+  // Loaded, ln of these read −∞ ± πi/2.
+  "ln(0/(-i)+0)",
+  "ln(0/(i*2)+0)*1",
+  "-(-(ln((1-1)/(-i)+0)))",
   "atanh(-((1+i)*(1-i)*10^67))",
   "atanh(-((1+i)*(1-i)*10^67))+1",
   "acosh(-((1+i)*(1-i)*10))+1",

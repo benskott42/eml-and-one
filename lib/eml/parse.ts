@@ -662,6 +662,7 @@ function noteOffAxis(fn: string, args: Node[], out: Node): void {
   const root = fn === "pow" ? provenInteger(args[1]!) === undefined : fn === "sqrt" || fn === "ln" || fn === "log";
   const onAxis = (arg: Node) => realInfinitySign(arg) === 1 || (fn === "sqrt" && realInfinitySign(arg) === -1);
   if (root && unbounded(out) && args.some((arg) => holdsInfinity(arg) && !onAxis(arg))) offAxisBuilt.add(out);
+  noteRoots(fn, args, out);
 }
 
 /** a / b, 1/b or a negative power of an off-axis infinity, and exp, e^ or a power to one. */
@@ -724,9 +725,10 @@ function imagInfinityUnder(fn: string, args: Node[], out: Node, shape: Shape): I
   // 1/0·i and i·exp(inf) read as real infinities; tan(π/2), with no i written, is one.
   const typed = nodeTyped(over).t;
   // 0 + inf·i may be the node of inf·i and reads wrong, so the product must be what is written.
-  if (fn === "div" && plainImag.has(over) && shape.product && nonzeroRead(a) && (!shape.keys || positiveReal(a))) return null;
+  const sum = shape.sum || infSums.has(over);
+  if (fn === "div" && plainImag.has(over) && shape.product && !infSums.has(over) && nonzeroRead(a) && (!shape.keys || positiveReal(a))) return null;
   if (typed === "R" || (!readingOf(over)?.im && !["I", "C"].includes(typed) && !shape.hasI)) return null;
-  return { over, top: fn === "div" ? a : fn === "inv" ? ONE : null, sum: shape.sum };
+  return { over, top: fn === "div" ? a : fn === "inv" ? ONE : null, sum };
 }
 
 /** ±i, ±i·(±∞), and an infinity that came of a division by zero. */
@@ -830,6 +832,7 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
     noteSuspect(terms, node);
     noteOffAxis(ast.k === "+" ? "add" : "mul", terms, node);
     if (terms.some((term) => lnNegZero.has(term))) lnNegZero.add(node);
+    if (rootTimesInfinity(ast.k === "*" ? "mul" : "add", terms)) return refusedForSign(refusedLeaf());
     return node;
   }
   const name =
@@ -844,6 +847,7 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   const under = divisor ? imagInfinityUnder(fn, args as Node[], node, shapeOf(divisor)) : null;
   if (under) imagQuotients.push({ ast, under });
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
+  if (rootTimesInfinity(fn, args as Node[])) return refusedForSign(refusedLeaf());
   if ((fn === "ln" || fn === "log") && args.length === 1 && lnDropsNegImagZero(typedOf.get((kids as Ast[])[0] as Ast), args[0] as Node)) return refusedForSign(refusedLeaf());
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
 }
@@ -1508,7 +1512,6 @@ function keepComplexZero(ast: Ast, node: Node): Node {
 
 /** Rows built on a sqrt of an infinity: their real zero can be −0 where the type says I (−sqrt(−∞) is −0 − ∞i). */
 const sqrtOfInfinity = new WeakSet<Node>();
-const timesI = new WeakSet<Node>();
 
 /**
  * A finite number over an infinity is a zero whose parts take signs from Annex G's quotient
@@ -1555,8 +1558,35 @@ function withNegRealZero(t: Typed, node: Node): Node {
   return copy;
 }
 
-/** Rows made by + or − on the keys, and their negations. */
-const keySums = new WeakSet<Node>();
+/** Infinite rows with a + or − in them, and whatever infinity is built on one. */
+const infSums = new WeakSet<Node>();
+
+/** √ of an infinity that is not the real +∞ ((0 + ∞i)), and the infinities built on it, whatever wraps it. */
+const rootInf = new WeakSet<Node>();
+
+/** Rows with an i in them. */
+const withI = new WeakSet<Node>();
+
+/**
+ * Such a root times any infinity has a NaN part by Annex G (√(−∞)·√(−∞) is −∞ + NaN·i, √∞·√(−∞)
+ * is NaN + ∞i), which would print as ∓∞ or ∞i: refused.
+ */
+function rootTimesInfinity(fn: string, args: Node[]): boolean {
+  return fn === "mul" && args.some((a, k) => rootInf.has(a) && args.some((b, j) => j !== k && holdsInfinity(b)));
+}
+
+function noteRoots(fn: string, args: Node[], out: Node): void {
+  if (sharedRow(out)) return;
+  if (args.some((arg) => arg === tI() || withI.has(arg))) withI.add(out);
+  const sum = fn === "add" || fn === "sub" || args.some((arg) => infSums.has(arg));
+  if (sum && holdsInfinity(out)) infSums.add(out);
+  const [a, b] = args as [Node, Node | undefined];
+  const root = (fn === "sqrt" || (fn === "pow" && provenInteger(b!) === undefined)) && holdsInfinity(a) && realInfinitySign(out) !== 1;
+  if ((root || args.some((arg) => rootInf.has(arg))) && holdsInfinity(out)) rootInf.add(out);
+  // 0/(−i) + 0 as a word read ln of it as −∞ + πi/2: a zero quotient by something with an i offers no word.
+  const over = fn === "div" ? b : fn === "inv" ? a : undefined;
+  if (over && (over === tI() || withI.has(over)) && !nonzeroRead(fn === "div" ? a : ONE)) wordSuspect.add(out);
+}
 
 /**
  * The parser's two operand guards, for a stack key: a refused operand refuses the
@@ -1574,10 +1604,10 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const types = args.map((arg) => nodeTyped(arg));
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
+    noteSuspect(args, row);
+    if (rootTimesInfinity(fn, args)) return refusedForSign(refusedLeaf());
     const over = args[fn === "div" ? 1 : 0];
-    // 0 − inf·i divides as a sum, as typed: (−1)/(0 − inf·i) printed 0 − 0i.
-    if (fn === "add" || fn === "sub" || ((fn === "neg" || fn === "minus") && keySums.has(args[0] as Node))) keySums.add(row);
-    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: keySums.has(over), hasI: builtOn(over, tI()), keys: true }) : null;
+    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: false, hasI: builtOn(over, tI()), keys: true }) : null;
     if (!under) return row;
     if (imagRootRefused(under)) return refusedOffAxis();
     // A shared zero or one is that value and cannot be marked.
@@ -1725,10 +1755,7 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     // A root of an infinity is a zero part beside an infinite one: times another infinity it is NaN in Annex G.
     // (Two roots of infinities are two imaginary types: their product is the real −∞, as the check on sqrt(−inf)·sqrt(−inf) has it.)
     // The ln of a complex zero (−∞ + 0i) is the same shape as a root of an infinity.
-    // Two roots, (0 + ∞i)², are −∞ + NaN·i by Annex G, not the real −∞: refused when neither is a real infinity.
-    const offReal = (n: Node): boolean => sqrtOfInfinity.has(n) && (mayBeInfinite(n) || infiniteLeaf(n) !== null) && realInfinitySign(n) === null;
-    const huge = (n: Node): boolean => mayBeInfinite(n) || infiniteLeaf(n) !== null || realInfinitySign(n) !== null;
-    if (sqrtOfInfinity.has(x) && sqrtOfInfinity.has(y) && !timesI.has(x) && !timesI.has(y) && ((offReal(x) && huge(y)) || (offReal(y) && huge(x)))) return refusedLeaf();
+    // (Two roots are refused before this, in rootTimesInfinity.)
     if ((sqrtOfInfinity.has(x) && !sqrtOfInfinity.has(y) && infinite(y)) || (sqrtOfInfinity.has(y) && !sqrtOfInfinity.has(x) && infinite(x)) || (lnOfComplexZeroRows.has(x) && infinite(y)) || (lnOfComplexZeroRows.has(y) && infinite(x))) return refusedLeaf();
   }
   // A zero over a root of an infinity (2/(0 + ∞i) is +0 − 0i): both parts are signed, and no row follows them.
@@ -1793,8 +1820,6 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   // The ln of a zero is −∞ (a complex one for a complex zero).
   if ((name === "ln" || name === "log") && !isUnverified(args[0] as Node) && certifiedZeroSign(args[0] as Node) !== null) infiniteRows.add(pushed);
   if ((UNARY_ALIAS[name] ?? name) === "arctan" && !isUnverified(pushed) && !isExactUnsure(pushed) && (mayBeInfinite(pushed) || recordedDirection(pushed) !== null)) sqrtOfInfinity.add(pushed);
-  // Written as something times i: it reads as imaginary, not as a complex root.
-  if (name === "mul" && args.includes(tI())) timesI.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x) || infiniteLeaf(x) !== null || infiniteRows.has(x)))) sqrtOfInfinity.add(pushed);
   if (imaginaryOddCall(ast) || (name === "minus" && oddImaginaryRows.has(args[0] as Node))) oddImaginaryRows.add(pushed);
   if (noted !== typed) lnOfZeroQuotients.add(pushed);
