@@ -3155,6 +3155,21 @@ function annexZero(reNeg: boolean, imNeg: boolean): Node {
   return leaf;
 }
 
+/**
+ * sin, tan, asin, atan, asinh and atanh of an imaginary number that stay on the imaginary axis.
+ * They are imaginary like i itself, with real part +0, though the circuit's float can read −0 there
+ * (asin is −i·ln(…)). Over a real ∞ they take the same word i does: asin(i)/∞ printed −0.
+ */
+function imagOddImage(node: Node): boolean {
+  return meaningsOf(node).some((m) => {
+    if (m.arg === node) return false;
+    if (m.fn !== "sin" && m.fn !== "tan" && m.fn !== "asin" && m.fn !== "atan" && m.fn !== "asinh" && m.fn !== "atanh") return false;
+    const x = floatOf(m.arg);
+    if (!x || x.re !== 0 || x.im === 0 || !Number.isFinite(x.im)) return false;
+    return (m.fn !== "atan" && m.fn !== "asinh") || Math.abs(x.im) < 1;
+  });
+}
+
 function annexInfQuotient(a: Node, b: Node): Node | null {
   const va = a.type === "one" ? { re: 1, im: 0 } : a.type === "input" ? a.value : floatOf(a);
   const vb = b.type === "input" ? b.value : floatOf(b);
@@ -3181,7 +3196,15 @@ function annexInfQuotient(a: Node, b: Node): Node | null {
   if ((numReal && denPureImag) || (isUnitImag(a) && denPureReal) || (cInf && dInf)) return null;
   const quot = (p: number, u: number): number => ((p < 0 || Object.is(p, -0)) !== (u < 0) ? -0 : 0);
   if (cInf && !dInf && vb.im === 0 && !Object.is(vb.im, -0) && !explicitImagOnInf.has(b)) {
-    const re = quot(va.re, vb.re);
+    // An odd function of an imaginary number has real part +0 whatever its float reads.
+    const odd = imagOddImage(a);
+    const re = quot(odd ? 0 : va.re, vb.re);
+    if (odd && va.im !== 0) {
+      // A complex zero, not a real one: negating it moves the imaginary zero too.
+      const leaf = annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
+      markComplexZero(leaf);
+      return leaf;
+    }
     if (va.im === 0 && !Object.is(va.im, -0)) return Object.is(re, -0) ? negativeZero() : tZero();
     return annexZero(Object.is(re, -0), Object.is(quot(va.im, vb.re), -0));
   }
