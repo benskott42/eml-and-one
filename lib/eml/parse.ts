@@ -591,8 +591,15 @@ function foldAst(ast: Ast): Node {
  */
 
 type Sign = 1 | -1;
-/** A quotient by an off-axis infinity (−∞ + i) with both zero parts +0, and what keeps those signs. */
+/*
+ * A quotient by an off-axis infinity (−∞ + i) is a zero whose two signs the gates do not keep, and
+ * what reads it (q + 2, sin q, a long sum) takes a bank from them. So such a quotient is read only as
+ * the whole answer: an expression or a key program that goes on from one is refused.
+ */
+/** Rows on the keys that are such a quotient, or were refused for reading one. */
 const zeroQuotient = new WeakSet<Node>();
+/** The quotients by an off-axis infinity written anywhere in the expression being folded. */
+let offAxisQuotients: Ast[] = [];
 /** ln of the real −0 is −∞ + πi, and what is built on it: as an exponent it has no defined power. */
 const lnNegZero = new WeakSet<Node>();
 
@@ -612,30 +619,38 @@ function quotientSigns(a: Node, b: { re: number; im: number }): { re: Sign; im: 
   return { re: signBit(re * c + im * d), im: signBit(im * c - re * d) };
 }
 
-/** An operation on a +0 + 0i quotient that leaves a −0 part: anything but +, q − x and a positive real factor. */
-function turnsZero(fn: string, args: Node[]): boolean {
+/** An infinity with one finite nonzero part: the leaf −∞ + i, or what is built on it, like −(∞ + i). */
+function offAxisDivisor(node: Node): boolean {
+  if (offAxisInfLeaf(node) !== null) return true;
+  if (!mayBeInfinite(node)) return false;
+  const v = readingOf(node);
+  // 2 + i/0 reads as nothing: built from i and maybe infinite, it is taken as off the axis.
+  if (!v || Number.isNaN(v.re) || Number.isNaN(v.im)) return builtOn(node, tI());
+  return (!Number.isFinite(v.re) && Number.isFinite(v.im) && v.im !== 0) || (!Number.isFinite(v.im) && Number.isFinite(v.re) && v.re !== 0);
+}
+
+/**
+ * Arithmetic on an off-axis infinity: −(∞ + i) and (∞ + i)·2 are off the axis too, but their float
+ * reading drops the finite part and no mark says so.
+ */
+const offAxisBuilt = new WeakSet<Node>();
+const CARRIES_OFF_AXIS = new Set(["add", "sub", "mul", "minus", "neg", "sqr", "pow", "avg", "half", "double"]);
+
+const isOffAxis = (node: Node): boolean => offAxisBuilt.has(node) || offAxisDivisor(node);
+
+function noteOffAxis(fn: string, args: Node[], out: Node): void {
+  const carried = fn === "div" ? args.slice(0, 1) : CARRIES_OFF_AXIS.has(fn) ? args : [];
+  if (carried.some(isOffAxis)) offAxisBuilt.add(out);
+}
+
+/** a / b, 1/b, or a negative power of an off-axis infinity. */
+function dividesByOffAxis(fn: string, args: Node[]): boolean {
   const [a, b] = args as [Node, Node | undefined];
-  if (fn === "minus" || fn === "neg") return true;
-  // x − (0 + 0i) is x − 0i.
-  if (fn === "sub") return !!b && zeroQuotient.has(b);
-  if (fn !== "mul" && fn !== "div") return false;
-  if (fn === "div" && b && zeroQuotient.has(b)) return true;
-  return !positiveReal(zeroQuotient.has(a) ? b : a);
-}
-
-function keepsZero(fn: string, args: Node[]): boolean {
-  if (fn === "mul" || fn === "div") return true;
-  if (fn !== "add" && fn !== "sub") return false;
-  return args.every((arg) => {
-    if (zeroQuotient.has(arg)) return true;
-    const v = readingOf(arg);
-    return !!v && v.re === 0 && v.im === 0;
-  });
-}
-
-function positiveReal(node: Node | undefined): boolean {
-  const v = node ? readingOf(node) : null;
-  return !!v && v.im === 0 && v.re > 0;
+  if (fn === "div") return !!b && isOffAxis(b);
+  if (fn === "inv") return isOffAxis(a);
+  if (fn !== "pow" || !b || !isOffAxis(a)) return false;
+  const v = readingOf(b);
+  return !v || v.re < 0;
 }
 
 function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node {
@@ -653,17 +668,15 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   // A fractional power reads √'s cut: (−((e^800 + i) − i))^0.5 printed +i for −i.
   if (fn === "pow" && b && provenInteger(b) === undefined && (unresolvedImagBank("sqrt", types[0], a) || keyCutUnread("sqrt", [a]))) return refuse();
 
-  // The gates do not hold the signs of such a zero, so one with a −0 part is refused: 100/(−∞ + i)
-  // printed 0 for −0 − 0i, and √((i/(∞ + i)) − 1) read the upper bank.
+  // The quotient as the whole answer: the gates do not hold the signs of the zero, so one with a
+  // −0 part is refused (100/(−∞ + i) printed 0 for −0 − 0i).
   const over = fn === "div" && b ? offAxisInfLeaf(b) : null;
   if (over && a.type !== "var") {
     const signs = quotientSigns(a, over);
     if (!signs || signs.re < 0 || signs.im < 0) return refuse();
-    zeroQuotient.add(out);
-  } else if (args.some((arg) => zeroQuotient.has(arg))) {
-    if (turnsZero(fn, args)) return refuse();
-    if (keepsZero(fn, args)) zeroQuotient.add(out);
   }
+  // Over a built one (−(∞ + i)) the signs are not read at all.
+  if (dividesByOffAxis(fn, args) && args.some((arg) => offAxisBuilt.has(arg))) return refuse();
 
   // atanh(−((1 + i)·(1 − i)·10^67)): the types put it on the lower bank, and the gates alone hold
   // cancellation dust where the imaginary zero is, so a word copied from them reads the upper one.
@@ -692,9 +705,9 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   if ((ast.k === "+" || ast.k === "*") && kids.length !== 2) {
     const terms = (kids as Ast[]).map((kid) => foldedNodes.get(kid) as Node);
     noteSuspect(terms, node);
+    noteOffAxis(ast.k === "+" ? "add" : "mul", terms, node);
     if (terms.some((term) => lnNegZero.has(term))) lnNegZero.add(node);
-    // A long product is not followed; a long sum keeps the quotient's signs or loses them to +0.
-    return ast.k === "*" && terms.some((term) => zeroQuotient.has(term)) ? refusedForSign(refusedLeaf()) : node;
+    return node;
   }
   const name =
     ast.k === "+" ? "add" : ast.k === "*" ? "mul" : ast.k === "pre" ? ast.name
@@ -702,6 +715,8 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
     : ast.name === "-" ? "sub" : ast.name === "/" ? "div" : ast.name === "^" ? "pow" : ast.name;
   const args = (kids as Ast[]).map((kid) => foldedNodes.get(kid));
   if (args.some((arg) => !arg)) return node;
+  if (dividesByOffAxis(UNARY_ALIAS[name] ?? name, args as Node[])) offAxisQuotients.push(ast);
+  noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
 }
 
@@ -1410,11 +1425,22 @@ function withNegRealZero(t: Typed, node: Node): Node {
 export function guardKey(name: string, args: Node[], out: Node): Node {
   keyGuardDepth += 1;
   try {
-    if (keyCutUnread(name, args)) return refusedForSign(refusedLeaf());
+    const fn = UNARY_ALIAS[name] ?? name;
+    if (keyCutUnread(name, args) || args.some((arg) => zeroQuotient.has(arg))) {
+      const refused = refusedForSign(refusedLeaf());
+      if (args.some((arg) => zeroQuotient.has(arg))) zeroQuotient.add(refused);
+      return refused;
+    }
     const built = guardKeyNow(name, args, out);
     noteKeyImag(args, built);
     const types = args.map((arg) => nodeTyped(arg));
-    return guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
+    const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
+    noteOffAxis(fn, args, row);
+    if (!dividesByOffAxis(fn, args)) return row;
+    // A shared zero or one cannot be marked, so such a quotient is not read at all.
+    const own = row === tZero() || row === ONE || row === negativeZero() || row.type === "one" ? refusedForSign(refusedLeaf()) : row;
+    zeroQuotient.add(own);
+    return own;
   } finally {
     keyGuardDepth -= 1;
   }
@@ -2975,7 +3001,10 @@ function stampLeaving(t: Typed, node: Node): Node {
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
   zeroOverInfinity = false;
+  offAxisQuotients = [];
   const node = compileExpression(source, {});
+  // A field is read by what is built on it, so it is not such a quotient either.
+  if (offAxisQuotients.length) return refusedForSign(refusedLeaf());
   const t = lastRootTyped;
   // A field on the imaginary axis keeps its type beside the node, so its exact facts
   // stay: x·x at the field i is −1 with imaginary +0, and asinh(2·x) knows the real
@@ -3257,7 +3286,9 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   if (!root || stack.length) throw new EmlError("The expression has an extra symbol.");
   zeroOverInfinity = false;
   infiniteTimesZeroPart = false;
+  offAxisQuotients = [];
   const node = foldAst(root);
+  if (offAxisQuotients.some((quotient) => quotient !== root)) return refusedForSign(refusedLeaf());
   noteHugeReal(root, node);
   if (infiniteTimesZeroPart) return refusedForSign(refusedLeaf());
   lastRootTyped = typedOf.get(root) ?? FREE;
