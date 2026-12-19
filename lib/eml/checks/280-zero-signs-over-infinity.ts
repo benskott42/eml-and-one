@@ -162,7 +162,7 @@ const checkModule: CheckModule = {
     }
     want("keys (3*pi/2)/(-sqrt(ln(0)))", keyed(() => div(threePiHalf(), neg(unary("sqrt", unary("ln", push("0")))))), R);
     want("keys 0.1/(-sqrt(ln(0)))", keyed(() => div(push("0.1"), neg(unary("sqrt", unary("ln", push("0")))))), R);
-    want("literal 1/(1/(pi*i-pi*i))", literal("1/(1/(pi*i-pi*i))"), "0");
+    want("literal 1/(1/(pi*i-pi*i))", literal("1/(1/(pi*i-pi*i))"), "refused");
     // Controls: a value, not a zero, and a real over a real infinity, stay.
     want("literal (1+i)/(-inf)+1", literal("(1+i)/(-inf)+1"), "1");
     want("literal exp((1+i)/(-inf))", literal("exp((1+i)/(-inf))"), "1");

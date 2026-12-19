@@ -174,34 +174,34 @@ const checkModule: CheckModule = {
     expectLoaded("(1/(pi*i-pi*i))*(-1)", "∞i");
     expectLoaded("(1/(1/(pi*i-pi*i)))*(-1)", ["refused", "no-word"]);
     const imagInf = binary("mul", push("inf"), push("i"));
-    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0 − 0i");
-    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0 − 0i");
-    // Multiplying that key's I(−0) by −1 is not a lattice step the press wrote (INV-K), so the key refuses.
-    // Typed folding is I(+0), which prints 0.
-    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", unary("inv", imagInf), push("-1"))), "refused");
-    expect("typed (1/(inf*i))*(-1)", typed("(1/(inf*i))*(-1)"), "0");
-
-    // Reciprocals of these imag zeros follow Annex G (∓∞i, never real ∞).
+    // A quotient by an imaginary infinity is refused on every route, and so is all that reads it.
+    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "refused");
     const uZeroInv = unary("inv", imagInf);
+    expect("keys (1/(inf*i))*(-1)", shown(binary("mul", uZeroInv, push("-1"))), "refused");
     expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "refused");
     expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "refused");
     expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "refused");
-    for (const [src, want] of [
-      ["1/(-(1/(inf*i)))", "−∞i"],
-      ["1/(-(i/inf))", "∞i"],
-      ["1/((1/(inf*i))*(-1))", "−∞i"],
-      ["1/((1/(inf*i))*(-2))", "−∞i"],
-      ["1/((i/inf)*(-2))", "∞i"],
-      ["1/((1/(inf*i))/(-2))", "−∞i"],
-    ] as const) {
-      expect(`typed ${src}`, typed(src), want);
-      expectLoaded(src, [want, "no-word", "refused"]);
+    for (const src of [
+      "1/(inf*i)",
+      "(1/(inf*i))*(-1)",
+      "1/(-(1/(inf*i)))",
+      "1/((1/(inf*i))*(-1))",
+      "1/((1/(inf*i))*(-2))",
+      "1/((1/(inf*i))/(-2))",
+      "(1/(inf*i))/(-2)",
+    ]) {
+      expect(`typed ${src}`, typed(src), "refused");
+      expectLoaded(src, ["refused", "no-word"]);
     }
-    expect("typed (1/(inf*i))/(-2)", typed("(1/(inf*i))/(-2)"), "0");
-    expectLoaded("(1/(inf*i))/(-2)", ["0", "no-word"]);
-    for (const src of ["(1/(inf*i))*x", "(i/inf)*x"]) {
-      expect(`typed ${src} x=-1`, typed(src, "-1", "0"), "0");
-      expectLoaded(src, "refused", { x: "-1" });
+    // i over a real infinity is a zero, not a non-finite divisor: these read as before.
+    for (const src of ["1/(-(i/inf))", "1/((i/inf)*(-2))"]) {
+      expect(`typed ${src}`, typed(src), "∞i");
+      expectLoaded(src, ["∞i", "no-word", "refused"]);
+    }
+    expect("typed (i/inf)*x x=-1", typed("(i/inf)*x", "-1", "0"), "0");
+    for (const src of ["(1/(inf*i))*x"]) {
+      expect(`typed ${src} x=-1`, typed(src, "-1", "0"), "refused");
+      expectLoaded(src, ["refused", "no-word"], { x: "-1" });
     }
     for (const src of ["(1/(inf*i))^(i*0)", "(i/inf)^(0*i)"]) {
       expect(`typed ${src}`, typed(src), "refused");

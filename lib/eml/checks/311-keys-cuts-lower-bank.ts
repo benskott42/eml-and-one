@@ -113,7 +113,7 @@ const checkModule: CheckModule = {
     const overIInf = B("div", P("1"), B("mul", P("i"), P("inf")));
     checkExact("ln(-inf-0*i)", "ln(-inf-0*i)", U("ln", negInfMinus0), `∞ ${LOW} ${PI}i`);
     checkExact("sqrt(-inf-0*i)", "sqrt(-inf-0*i)", U("sqrt", negInfMinus0), `${LOW}∞i`);
-    checkExact("sqrt(1/(i*inf)-4)", "sqrt(1/(i*inf)-4)", U("sqrt", B("sub", overIInf, P("4"))), `${LOW}2i`);
+    checkExact("sqrt(1/(i*inf)-4)", "sqrt(1/(i*inf)-4)", U("sqrt", B("sub", overIInf, P("4"))), R);
     checkExact("ln(ln(0)-0*i)", "ln(ln(0)-0*i)", U("ln", ln0Minus0), `∞ ${LOW} ${PI}i`);
     checkExact("sqrt(ln(0)-0*i)", "sqrt(ln(0)-0*i)", U("sqrt", ln0Minus0), `${LOW}∞i`);
   },
