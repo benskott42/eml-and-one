@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Powers and products of a non-real infinity, and `ln` of an unproved zero, refused (check 334)**: `((−i)/0)^0.5` printed `∞` for `∞ − ∞i`, `(0+inf·i)^2` and `(0+inf·i)·(0+inf·i)` `−∞` for `−∞ + NaN·i`, and `ln(exp(−i·π/2)·0)` `−∞` without its `−0i`. Also refused, though they read right: `(inf·i)^3`, `^4`, `^5`, `(inf·i)·(inf·i)`, `inf·(inf·i)`, `(ln(0)·i)^2` and `^3`.
+- **Powers and products of a non-real infinity, and `ln` of an unproved zero, refused (check 334)**: `((−i)/0)^0.5` printed `∞` for `∞ − ∞i`, `(0+inf·i)^2` and `(0+inf·i)·(0+inf·i)` `−∞` for `−∞ + NaN·i`, and `ln(exp(−i·π/2)·0)` `−∞` without its `−0i`. Also refused, though they read right: `(inf·i)^3`, `^4`, `^5`, `(inf·i)·(inf·i)`, `inf·(inf·i)`, `(ln(0)·i)^2` and `^3`, and `log(i·sin π)` and `atan(ln(i·sin π))`.
 
 - **One rule for quotients by a non-finite value (check 334)**: `ln((−i)/(i·∞))` printed `−∞ − πi`, `(−1)/((−i)·exp(∞))` `−0`, `(1/(0·i))^(−2)` `0` and, on the keys, `1/((−i)·(−∞))` `0`. A division by, negative power of, or log to the base of a non-finite value that is not a plain real infinity is now refused, as the whole answer too; the `±i·±∞` exemption is gone. This also refuses rows that read right, among them `1/(i·∞)`, `1/(inf·i)`, `2/(i·∞)`, `sqrt(1/(i·∞)−4)`, `(1+i)/atan(±i)`, `(inf·i)^(−1)`, `2·i/(i/0)`, and on typed `1/exp(∞)`, `1/2^(1/0)`. `1/0`, `i/0`, `1/i`, `1/(1/0)`, `1/(−∞)` and `exp(−1/0)` read as before.
 
