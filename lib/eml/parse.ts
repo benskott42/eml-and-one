@@ -599,6 +599,8 @@ function foldAst(ast: Ast): Node {
 const offAxisRefused = new WeakSet<Node>();
 /** The places in the expression being folded that would make one. */
 let offAxisZeros: Ast[] = [];
+/** The quotients by an imaginary infinity in it. */
+let imagQuotients: { ast: Ast; under: ImagUnder }[] = [];
 
 function refusedOffAxis(): Node {
   const node = refusedForSign(refusedLeaf());
@@ -648,6 +650,7 @@ function readsOffAxis(node: Node): boolean {
 }
 
 function noteOffAxis(fn: string, args: Node[], out: Node): void {
+  noteImagInfinity(fn, args, out);
   const carried = fn === "div" ? args.slice(0, 1) : CARRIES_OFF_AXIS.has(fn) ? args : [];
   const infinite = args.some(holdsInfinity) && unbounded(out);
   if (infinite) fromInfinity.add(out);
@@ -671,6 +674,101 @@ function zeroFromOffAxis(fn: string, args: Node[]): boolean {
   const v = readingOf(b);
   return !v || v.re < 0;
 }
+
+/*
+ * A zero quotient by an infinity on the imaginary axis: the gates do not keep its signs for every
+ * reader (√(1/(i/0) − 4) printed 2i for −2i, √(−4 − 1/(−i/0)) likewise). It is read only as the whole
+ * answer, and over a pole (i/0) only when both its parts are +0. Over the product ±i·(±∞) the gates
+ * do keep them.
+ */
+const imagZeros = new WeakSet<Node>();
+
+/** The divisor of such a quotient (a / b, 1/b, a negative power of b), with its numerator, or null. */
+/** How the divisor is written: as a product, as a sum, and with an i. A key row is read as a product. */
+type Shape = { product: boolean; sum: boolean; hasI: boolean };
+type ImagUnder = { over: Node; top: Node | null; sum: boolean };
+
+function shapeOf(ast: Ast): Shape {
+  const bare = ast.k === "pre" ? ast.arg : ast;
+  const sum = bare.k === "+" || (bare.k === "bin" && bare.name === "-");
+  const hasI = (node: Ast): boolean =>
+    node.k === "n" ? node.node === tI()
+    : node.k === "pre" ? hasI(node.arg)
+    : (node.args as Ast[]).some(hasI);
+  return { product: bare.k === "*", sum, hasI: hasI(ast) };
+}
+
+function imagInfinityUnder(fn: string, args: Node[], out: Node, shape: Shape): ImagUnder | null {
+  const [a, b] = args as [Node, Node | undefined];
+  let over: Node;
+  if (fn === "div" && b) over = b;
+  else if (fn === "inv") over = a;
+  else if (fn === "pow" && b && (readingOf(b)?.re ?? -1) < 0) over = a;
+  else return null;
+  if (!holdsInfinity(over) || realInfinitySign(over) !== null) return null;
+  // An infinite result is not a zero; the float reads NaN for some that are (1/(i·inf) on the keys).
+  const q = readingOf(out);
+  if (q && (Math.abs(q.re) === Infinity || Math.abs(q.im) === Infinity)) return null;
+  // 1/0·i and i·exp(inf) read as real infinities; tan(π/2), with no i written, is one.
+  const typed = nodeTyped(over).t;
+  // 0 + inf·i may be the node of inf·i and reads wrong, so the product must be what is written.
+  if (fn === "div" && plainImag.has(over) && shape.product) return null;
+  if (typed === "R" || (!readingOf(over)?.im && !["I", "C"].includes(typed) && !shape.hasI)) return null;
+  return { over, top: fn === "div" ? a : fn === "inv" ? ONE : null, sum: shape.sum };
+}
+
+/** ±i, ±i·(±∞), and an infinity that came of a division by zero. */
+const imagUnits = new WeakSet<Node>();
+const plainImag = new WeakSet<Node>();
+const poleBuilt = new WeakSet<Node>();
+/** −inf as written. */
+const negatedInf = new WeakSet<Node>();
+
+function noteImagInfinity(fn: string, args: Node[], out: Node): void {
+  const [a, b] = args as [Node, Node | undefined];
+  const unit = (n: Node) => n === tI() || imagUnits.has(n);
+  const isInf = (n: Node) => n.type === "input" && n.label === "inf" && realInfinitySign(n) !== null;
+  if (fn === "neg" || fn === "minus") {
+    if (isInf(a)) negatedInf.add(out);
+    if (unit(a)) imagUnits.add(out);
+    if (plainImag.has(a)) plainImag.add(out);
+  }
+  // A literal ±inf only: i·exp(inf) and ln(0)·i lose the signs.
+  const literal = (n: Node) => isInf(n) || negatedInf.has(n);
+  if (fn === "mul" && args.length === 2 && ((unit(a) && literal(b!)) || (unit(b!) && literal(a)))) plainImag.add(out);
+  if (!unbounded(out)) return;
+  const zero = fn === "div" && b && readingOf(b);
+  if ((zero && zero.re === 0 && zero.im === 0) || args.some((arg) => poleBuilt.has(arg))) poleBuilt.add(out);
+}
+
+/**
+ * As the whole answer a zero quotient prints right, except over a pole (i/0), or a sum with ∞ in it
+ * and a numerator that turns a sign: there one with a −0 part is refused.
+ */
+function imagRootRefused(under: ImagUnder): boolean {
+  const a = under.top && readingOf(under.top);
+  const turned = (x: number) => x < 0 || Object.is(x, -0);
+  if (!poleBuilt.has(under.over) && !(under.sum && a && (turned(a.re) || turned(a.im)))) return false;
+  return imagZeroSigned(under);
+}
+
+/** Whether such a quotient has a −0 part, by Annex G, or one that is not read. */
+function imagZeroSigned({ over, top }: ImagUnder): boolean {
+  const v = readingOf(over);
+  const a = top && readingOf(top);
+  if (!v || !a || v.re !== 0 || Number.isFinite(v.im) || Number.isNaN(v.im)) return true;
+  if (!Number.isFinite(a.re) || !Number.isFinite(a.im)) return true;
+  // Annex G recovery boxes the divisor: a signed 0 and ±1. A real or imaginary numerator is promoted with +0.
+  const c = Object.is(v.re, -0) ? -0 : 0;
+  const d = Math.sign(v.im);
+  const re = a.re === 0 ? 0 : a.re;
+  const im = a.im === 0 ? 0 : a.im;
+  const signed = (x: number) => x < 0 || Object.is(x, -0);
+  return signed(re * c + im * d) || signed(im * c - re * d);
+}
+
+/** Zero and one are shared by every expression. */
+const sharedRow = (row: Node) => row === tZero() || row === ONE || row === negativeZero() || row.type === "one";
 
 function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node {
   const fn = UNARY_ALIAS[name] ?? name;
@@ -724,7 +822,11 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
     : ast.name === "-" ? "sub" : ast.name === "/" ? "div" : ast.name === "^" ? "pow" : ast.name;
   const args = (kids as Ast[]).map((kid) => foldedNodes.get(kid));
   if (args.some((arg) => !arg)) return node;
-  if (zeroFromOffAxis(UNARY_ALIAS[name] ?? name, args as Node[])) offAxisZeros.push(ast);
+  if (zeroFromOffAxis(UNARY_ALIAS[name] ?? name, args as Node[]) || args.some((arg) => imagZeros.has(arg!))) offAxisZeros.push(ast);
+  const fn = UNARY_ALIAS[name] ?? name;
+  const divisor = fn === "div" ? (kids as Ast[])[1] : (kids as Ast[])[0];
+  const under = divisor ? imagInfinityUnder(fn, args as Node[], node, shapeOf(divisor)) : null;
+  if (under) imagQuotients.push({ ast, under });
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
 }
@@ -1435,13 +1537,19 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   keyGuardDepth += 1;
   try {
     const fn = UNARY_ALIAS[name] ?? name;
-    if (args.some((arg) => offAxisRefused.has(arg)) || zeroFromOffAxis(fn, args)) return refusedOffAxis();
+    if (args.some((arg) => offAxisRefused.has(arg) || imagZeros.has(arg)) || zeroFromOffAxis(fn, args)) return refusedOffAxis();
     if (keyCutUnread(name, args)) return refusedForSign(refusedLeaf());
     const built = guardKeyNow(name, args, out);
     noteKeyImag(args, built);
     const types = args.map((arg) => nodeTyped(arg));
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
+    const over = args[fn === "div" ? 1 : 0];
+    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: false, hasI: builtOn(over, tI()) }) : null;
+    if (!under) return row;
+    if (imagRootRefused(under)) return refusedOffAxis();
+    // A shared zero or one is that value and cannot be marked.
+    if (!sharedRow(row)) imagZeros.add(row);
     return row;
   } finally {
     keyGuardDepth -= 1;
@@ -3003,7 +3111,10 @@ function stampLeaving(t: Typed, node: Node): Node {
 export function compileField(source: string): Node {
   lastRootTyped = FREE;
   zeroOverInfinity = false;
+  imagQuotients = [];
   const node = compileExpression(source, {});
+  // A field is read by what is built on it.
+  if (imagQuotients.length) return refusedOffAxis();
   const t = lastRootTyped;
   // A field on the imaginary axis keeps its type beside the node, so its exact facts
   // stay: x·x at the field i is −1 with imaginary +0, and asinh(2·x) knows the real
@@ -3286,8 +3397,13 @@ function compileParsed(source: string, variables: Record<string, Node>): Node {
   zeroOverInfinity = false;
   infiniteTimesZeroPart = false;
   offAxisZeros = [];
+  imagQuotients = [];
   const node = foldAst(root);
   if (offAxisZeros.length || offAxisRefused.has(node)) return refusedOffAxis();
+  for (const { ast, under } of imagQuotients) {
+    if (ast !== root || imagRootRefused(under)) return refusedOffAxis();
+    if (!sharedRow(node)) imagZeros.add(node);
+  }
   noteHugeReal(root, node);
   if (infiniteTimesZeroPart) return refusedForSign(refusedLeaf());
   lastRootTyped = typedOf.get(root) ?? FREE;
