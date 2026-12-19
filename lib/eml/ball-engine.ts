@@ -2394,6 +2394,22 @@ export function engineEnclose(
         x.kind !== "imag" && x.kind !== "real" && isExactZero(x.re) && x.im.v.isFinite() && x.im.r.isFinite() && !isExactZero(x.im) && x.im.v.abs().gt(x.im.r);
       if (ys.every(denZero) && xs.every(numMixed)) fail("indeterminate");
     }
+    // An exact real −0 keeps its sign in a reciprocal. The gates log −0 as +0, so
+    // 1/(−0) walked to +∞. IEEE: 1/(−0) is −∞, 3/(−0) is −∞, and (−i)/(−0) is +∞i.
+    const exactRealNegZero = (b: Ball) => b.re.exact && b.im.exact && b.re.v.isZero() && b.re.v.isNeg() && b.im.v.isZero() && !b.im.v.isNeg();
+    if (op === "inv" && xs.length === 1 && xs[0] && exactRealNegZero(xs[0])) {
+      return [{ re: infinite(true), im: signedZero(false) }];
+    }
+    if (op === "div" && ys && xs.length === 1 && ys.length === 1 && xs[0] && ys[0] && exactRealNegZero(ys[0])) {
+      const num = xs[0];
+      const realNum = num.re.exact && num.im.exact && isExactZero(num.im) && !num.im.v.isNeg() && num.re.v.isFinite() && (isExactZero(num.re) || num.re.v.abs().gt(num.re.r));
+      if (realNum) {
+        if (isExactZero(num.re)) fail("indeterminate");
+        return [{ re: infinite(!num.re.v.isNeg()), im: signedZero(false) }];
+      }
+      const imagNum = num.re.exact && num.im.exact && isExactZero(num.re) && !num.re.v.isNeg() && num.im.v.isFinite() && num.im.v.abs().gt(num.im.r);
+      if (imagNum) return [{ re: signedZero(false), im: infinite(!num.im.v.isNeg()) }];
+    }
     if ((op === "min" || op === "max") && ys) {
       if (xs.length === 0 || ys.length === 0) return null;
       const hits: Ball[] = [];
@@ -2428,6 +2444,18 @@ export function engineEnclose(
       const im = comp(fin.im);
       return re && im ? { re, im } : null;
     };
+    // An exact imaginary ±∞ times a finite real or imaginary whose sign is proved.
+    // (∞i)·2 is ∞i, and (∞i)·i is −∞. The gates keep only a real direction.
+    const exactImagInf = (b: Ball) => isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg();
+    const imagInfTimesFinite = (inf: Ball, fin: Ball): Ball | null => {
+      if (!exactImagInf(inf)) return null;
+      if (!fin.re.v.isFinite() || !fin.im.v.isFinite() || !fin.re.r.isFinite() || !fin.im.r.isFinite()) return null;
+      const realFin = isExactZero(fin.im) && !fin.im.v.isNeg() && fin.re.exact && fin.re.v.abs().gt(fin.re.r);
+      if (realFin) return { re: signedZero(false), im: infinite(inf.im.v.isNeg() !== fin.re.v.isNeg()) };
+      const imagFin = isExactZero(fin.re) && !fin.re.v.isNeg() && fin.im.exact && fin.im.v.abs().gt(fin.im.r);
+      if (imagFin) return { re: infinite(inf.im.v.isNeg() === fin.im.v.isNeg()), im: signedZero(false) };
+      return null;
+    };
     // n·(∞ + i·qπ) and (∞ + i·qπ)/n for a positive integer n. ln of an axis
     // infinity is this shape (ln(−∞) = ∞ + iπ, ln(∞i) = ∞ + i·π/2). The mul and
     // div words are exp(ln a ± ln b), and ln of +∞ collapses any finite θ to a
@@ -2453,22 +2481,25 @@ export function engineEnclose(
       const coeff = divide ? qOf(B1, n) : qOf(n);
       return { re: infinite(false), im: fromQ(qMul(inf.im.q, coeff)) };
     };
-    if (op === "mul" && ys && xs.length > 0 && ys.length > 0) {
+    if ((op === "mul" || op === "mulTwo" || op === "twoMul") && xs.length > 0 && (op !== "mul" || (ys && ys.length > 0))) {
+      const factors: Ball[] = op === "mul" ? (ys as Ball[]) : [{ re: { v: new B(2), r: zeroU, exact: true }, im: ZERO }];
       // 0 · ∞ is NaN (Annex G). An exact zero vector times an infinite part must not
       // certify +0: (i·∞)·0 is I(NaN), and the gates rebuild that product as 0.
       const zeroTimesInf = (p: Ball, q: Ball) => zeroVector(p) && (isInf(q.re) || isInf(q.im));
-      for (const a of xs) for (const b of ys) if (zeroTimesInf(a, b) || zeroTimesInf(b, a)) fail("indeterminate");
+      for (const a of xs) for (const b of factors) if (zeroTimesInf(a, b) || zeroTimesInf(b, a)) fail("indeterminate");
       const hits: Ball[] = [];
       let decided = true;
       for (const a of xs) {
-        for (const b of ys) {
+        for (const b of factors) {
           const na = factorInt(a, ix);
-          const nb = factorInt(b, iy);
+          const nb = factorInt(b, op === "mul" ? iy : B2);
           const hit =
             exactRealInf(a) && exactRealInf(b)
               ? { re: infinite(a.re.v.isNeg() !== b.re.v.isNeg()), im: signedZero(false) }
               : infTimesFinite(a, b) ??
                 infTimesFinite(b, a) ??
+                imagInfTimesFinite(a, b) ??
+                imagInfTimesFinite(b, a) ??
                 (nb !== null ? angleScaled(a, nb, false) : null) ??
                 (na !== null ? angleScaled(b, na, false) : null);
           // A real ±∞ times a finite nonzero ball whose part signs the limit cannot read
@@ -2517,7 +2548,6 @@ export function engineEnclose(
       const realExact = d.re.exact && d.re.v.isFinite() && isExactZero(d.im) && !d.im.v.isNeg();
       if (realExact) return [{ re: infinite(xs[0].re.v.isNeg() !== d.re.v.isNeg()), im: signedZero(false) }];
     }
-    const exactImagInf = (b: Ball) => isInf(b.im) && b.im.exact && isExactZero(b.re) && !b.re.v.isNeg();
     if (op === "divTwo" && xs.length === 1 && xs[0] && exactImagInf(xs[0])) {
       return [{ re: signedZero(false), im: infinite(xs[0].im.v.isNeg()) }];
     }
@@ -2813,7 +2843,6 @@ export function engineEnclose(
   const sumOfInf = new Set<Node>();
   const belowSumOfInf = new Set<Node>();
   const offAxisInf = (b: Ball): boolean => !(isInf(b.re) && isInf(b.im)) && ((isInf(b.re) && !isExactZero(b.im)) || (isInf(b.im) && !isExactZero(b.re)));
-  const bothInf = (b: Ball): boolean => isInf(b.re) && isInf(b.im);
   const DIRECT_LIMIT_OPS = new Set(["mul", "div", "neg", "sq", "inv", "sqrt", "mulTwo", "twoMul", "divTwo", "abs"]);
   let opInternal = false;
   /** Reciprocals of an imaginary zero whose Annex G sign imaginaryReciprocal derived from signed factors. */
@@ -3367,7 +3396,22 @@ export function engineEnclose(
         if ((w && (w.op === "add" || w.op === "sub")) || (rots.has(n) && !rotFallback.has(n))) sumOfInf.add(n);
       }
       if (!arith && raw.some(isLnOfInfBall)) lnOfInf.add(n);
-      if ((arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some(arith ? offAxisInf : isMixedNonArith)) {
+      // A loaded sum or difference note is the operation. Apply it before the
+      // mixed-infinity check: a coincidental word match can decide a different
+      // operation, and the gates of x + 1 at ∞i lose the finite part.
+      const notedSum = sumOperandsOf(n);
+      const notedSub = notedSum ? undefined : subOperandsOf(n);
+      const notedArm = notedSum ?? notedSub;
+      if (notedArm && notedArm.left !== n && notedArm.right !== n && !(notedSub && isNaiveSubOf(n, notedArm.left, notedArm.right))) {
+        const left = memo.get(notedArm.left);
+        const right = memo.get(notedArm.right);
+        if (left?.length === 1 && right?.length === 1 && left[0] && right[0]) {
+          const hit = componentwiseAddSub(left[0], right[0], notedSum !== undefined);
+          if (hit) raw = [hit];
+        }
+      }
+      const notedInfinite = raw !== rawIn && raw.some(hasAnyInf);
+      if (!notedInfinite && (arith || (n.a.type !== "one" && n.b.type !== "one")) && raw.some(arith ? offAxisInf : isMixedNonArith)) {
         // The ln word's own gates (one on a side) hold angles of an infinity; arithmetic nodes do not.
         const word = ops.get(n);
         const decided = word !== undefined && !opFallback.has(n);
@@ -3375,7 +3419,9 @@ export function engineEnclose(
         const rotated = rots.has(n) && !rotFallback.has(n);
         const limit = decided && !rotated && DIRECT_LIMIT_OPS.has(word.op);
         const sums = (decided && (word.op === "add" || word.op === "sub")) || rotated;
-        if (!limit && !(sums && raw.every(bothInf))) mixedInf.add(n);
+        // A decided add or sub is the componentwise limit, including ∞ + i.
+        // The both-infinite exemption missed that sum and refused a proved ∞ + i.
+        if (!limit && !sums) mixedInf.add(n);
       }
       // A domain add or sub whose magnitude is unknown is a rotation (lowering's
       // rotSub). Its lemmas need finite operands: an infinite one comes out with
@@ -3914,6 +3960,22 @@ export function engineEnclose(
     };
     if (realAcos(m.arg) && (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" || m.fn === "acosh")) {
       args = args.map((b) => (b.im.exact && b.im.v.isZero() && b.im.v.isNeg() ? { ...b, im: ZERO } : b));
+    }
+    // arctan(±i) = ±∞i. The enclosure below is finite, and the gates of the loaded
+    // word lose the direction, so the pole is read from the argument itself.
+    if (m.fn === "atan") {
+      const poles: Ball[] = [];
+      let pole = args.length > 0;
+      for (const a of args) {
+        const re0 = a.re.exact && a.re.r.isZero() && a.re.v.isZero();
+        const im1 = a.im.exact && a.im.r.isZero() && a.im.v.abs().eq(1);
+        if (!re0 || !im1) {
+          pole = false;
+          break;
+        }
+        poles.push({ re: signedZero(false), im: infinite(a.im.v.isNeg()), key: atom(`Iatan:${m.arg.id}:${poles.length}`) });
+      }
+      if (pole) return poles;
     }
     if (m.fn === "asin" || m.fn === "acos" || m.fn === "atanh" || m.fn === "acosh") {
       const negZero = (b: Ball) => b.im.exact && b.im.v.isZero() && b.im.v.isNeg();

@@ -76,8 +76,9 @@ const checkModule: CheckModule = {
     const rows: Row[] = [];
     const want = (label: string, got: { app: string; wire: string }, w: string | readonly string[]) => rows.push([label, got, w]);
     // A negative infinity with −0i is on the lower bank: clog(−∞ − 0i) = ∞ − πi and
-    // csqrt(−∞ − 0i) = +0 − ∞i. A loaded word of ln(x) at an infinity stays refused:
-    // binding an infinity marks the word exact-unsure before the ball sees the bank.
+    // csqrt(−∞ − 0i) = +0 − ∞i. A loaded word of ln(x) at −∞ may print the upper
+    // bank. At −∞ − 0i the gates drop the imaginary −0, so the word stays refused
+    // rather than print the upper bank.
     const lowerInf = ["ln", "sqrt"] as const;
     for (const f of lowerInf) {
       const upper = f === "ln" ? "∞ + 3.14159265359i" : "∞i";

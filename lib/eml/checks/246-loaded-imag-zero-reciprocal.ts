@@ -62,7 +62,7 @@ const checkModule: CheckModule = {
       if (word !== want) ctx.fail("FAIL check 246 loaded", source, x, y, "got", word, "want", want);
       if (wired !== want) ctx.fail("FAIL check 246 loaded-wire", source, x, y, "got", wired, "want", want);
     }
-    // A −0 field stays refused. The gates still do not carry that sign.
+    // 1/(x*y) at y = −0 stays refused. The product's zero sign is not proved.
     const neg = loaded("1/(x*y)", "2i", "-0");
     const negText = cert(ballExactReport(neg, {}, { maxNodes: 80_000 }));
     if (negText !== "refused") ctx.fail("FAIL check 246 neg zero field", negText);

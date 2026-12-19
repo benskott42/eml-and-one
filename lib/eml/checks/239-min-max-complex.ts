@@ -171,8 +171,9 @@ const checkModule: CheckModule = {
     expect("typed ln(min(x,y))*(-1) x=1 y=1", typed("ln(min(x,y))*(-1)", "1", "1"), "−0");
     expect("typed 0-(x) x=max(0,0)", typed("0-(x)", "max(0,0)"), "0");
 
-    // Loaded route: signed zeros and abs(min/max) compositions match typed,
-    // and words reading a −0 field stay refused (check 223).
+    // Loaded route: signed zeros and abs(min/max) compositions match typed.
+    // min(x, y) at a −0 field prints that −0. A reciprocal whose sign the word
+    // cannot prove stays refused.
     const loadedRows: Array<[string, string, string, string]> = [
       ["max(-0,0)", "1", "2", "0"],
       ["1/min(-0,0)", "1", "2", "−∞"],
@@ -182,8 +183,8 @@ const checkModule: CheckModule = {
       ["1/abs(min(-0,0))", "1", "2", "∞"],
       ["ln(abs(min(-0,0)))", "1", "2", "−∞"],
       ["sqrt(abs(min(-0,0)))", "1", "2", "0"],
-      ["min(x,y)", "-0", "0", "refused"],
-      ["1/min(x,y)", "-0", "0", "refused"],
+      ["min(x,y)", "-0", "0", "−0"],
+      ["1/min(x,y)", "-0", "0", "−∞"],
       ["1/abs(min(x,y))", "-0", "0", "refused"],
       ["min(x,y)", "3", "4", "3"],
       ["max(x,y)", "3", "4", "4"],

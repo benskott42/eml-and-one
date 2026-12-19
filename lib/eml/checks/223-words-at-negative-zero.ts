@@ -12,9 +12,10 @@ import type { CheckModule } from "./_types";
 
 /**
  * A loaded program word is raw gates, and the gates do not carry the sign of a zero the
- * way the builders do. At x = −0 the word for 1/x read ∞ where typing reads −∞, exp(1/x)
- * read ∞ for 0, and x/y at y = −0 had the other sign. Exact mode refuses a word that
- * reads a −0 field.
+ * way the builders do. At x = −0 the word for 1/x used to read ∞ where typing reads −∞,
+ * exp(1/x) read ∞ for 0, and x/y at y = −0 had the other sign. The reciprocal of an
+ * exact real −0 is now read with that sign, so these words print the typed value.
+ * A sign the word cannot prove stays refused (checks 229 and 231).
  */
 function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
   const packed = packCircuit(item.target ?? item.node);
@@ -59,12 +60,12 @@ const checkModule: CheckModule = {
     ] as const;
     for (const [source, x, y, want] of rows) {
       expect(`typed ${source} x=${x} y=${y}`, typed(source, x, y), want);
-      expect(`word ${source} x=${x} y=${y}`, shown(load(source, x, y)), "refused");
+      expect(`word ${source} x=${x} y=${y}`, shown(load(source, x, y)), want);
     }
-    // A later key on the row stays refused.
+    // A later key on the recovered reciprocal is the typed key: exp(−∞) is 0.
     const row = load("1/x", "-0");
     const log = pressUnary("exp", row);
-    expect("key exp after", shown(entry(log.node, "exp", "exact", row.bound, row.boundNodes, row.skipAgreement, log.target)), "refused");
+    expect("key exp after", shown(entry(log.node, "exp", "exact", row.bound, row.boundNodes, row.skipAgreement, log.target)), "0");
 
     // The bare variable is the field itself, and a key on it is the typed key.
     const bare = load("x", "-0");

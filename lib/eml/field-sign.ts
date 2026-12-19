@@ -507,9 +507,10 @@ export function wordReadsAxisCut(
       const { re, im } = report.value;
       if (report.unverified || Number.isNaN(re) || Number.isNaN(im)) reads = true;
       else if (Math.abs(re) <= Math.abs(im) * 1e-9) {
+        // ±i is a pole (arctan(±i) = ±∞i), not the cut. The cut is strictly past ±i.
         // A −0 real part read on the field itself is the side the gates take.
-        if (im <= -0.999999999) reads = !negRealFields.has(arg);
-        else if (im >= 0.999999999) reads = [...axis].some((f) => negRealFields.has(f));
+        if (im < -1.000000001) reads = !negRealFields.has(arg);
+        else if (im > 1.000000001) reads = [...axis].some((f) => negRealFields.has(f));
       }
     } catch {
       reads = true;
@@ -629,6 +630,66 @@ export function privateZero(bound: Node, cache: Map<Node, Node>): Node {
  * prints +0 (exp(ln a − ln b) at ln(−∞) = ∞ ± iπ). Loaded 1/ln(x) at x = 0 read 0
  * where the value is −0; library tDivBuild refuses the same quotient when typed.
  */
+/**
+ * ln, sqrt, and the other cuts of −∞ − 0i take the lower bank. The field's
+ * imaginary −0 is not a finite axis stamp, and the gates drop it, so a loaded
+ * ln(x) at that field printed the upper bank. Refuse the word when a cut reads
+ * a value built from such a field and that value sits on the cut.
+ */
+export function wordReadsInfiniteLowerBank(root: Node, fields: readonly Node[]): boolean {
+  const banks = fields.filter((field) => {
+    try {
+      const report = evaluateReport(field);
+      return !report.unverified && !Number.isFinite(report.value.re) && Object.is(report.value.im, -0);
+    } catch {
+      return false;
+    }
+  });
+  if (banks.length === 0) return false;
+  const holdsBank = (node: Node): boolean => {
+    const seen = new Set<number>();
+    const stack: Node[] = [node];
+    while (stack.length) {
+      const n = stack.pop() as Node;
+      if (seen.has(n.id)) continue;
+      seen.add(n.id);
+      if (banks.includes(n)) return true;
+      if (n.type === "eml") stack.push(n.a, n.b);
+    }
+    return false;
+  };
+  const onCut = (arg: Node, cut: (re: number) => boolean): boolean => {
+    if (!holdsBank(arg)) return false;
+    try {
+      const report = evaluateReport(arg);
+      const { re, im } = report.value;
+      if (report.unverified || Number.isNaN(re) || Number.isNaN(im)) return true;
+      if (!Number.isFinite(re) && (im === 0 || Object.is(im, -0))) return cut(re);
+      return Number.isFinite(re) && Math.abs(im) <= Math.abs(re) * 1e-9 && cut(re);
+    } catch {
+      return true;
+    }
+  };
+  const seen = new Set<number>();
+  const stack: Node[] = [root];
+  const templates = getTemplates().filter((t) => CUT_TEMPLATES.has(t.name));
+  while (stack.length) {
+    const n = stack.pop() as Node;
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (n.type !== "eml") continue;
+    for (const template of templates) {
+      const bound = matchTemplate(n, template.tree);
+      if (!bound) continue;
+      const cut = template.name === "artanh" ? (re: number) => Math.abs(re) >= 1 : template.name === "arcosh" ? (re: number) => re < 1 : (re: number) => re < 0;
+      if (onCut(bound.x, cut)) return true;
+      if (template.name === "logBase" && bound.y && onCut(bound.y, (re) => re < 0)) return true;
+    }
+    stack.push(n.a, n.b);
+  }
+  return false;
+}
+
 export function wordDividesByInfinity(root: Node): boolean {
   const free = new Map<number, boolean>();
   const hasFree = (n: Node): boolean => {

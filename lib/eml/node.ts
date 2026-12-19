@@ -1,6 +1,7 @@
 import { type C, C1, eml, restoreLostRealSubtrahend } from "./complex";
-import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsZeroSign, axisField, cancels, markNegRealField, isNegRealField } from "./field-sign";
-import { cutImagOf, dependsOnUnverified, factsOf, isComplexZero, isUnverified, markExactUnsure, markUnverified, mayBeInfinite, noteDependsUnverified, provenInteger } from "./facts";
+import { privateZero, realPlusZero, wordHasSelfSub, wordDividesByInfinity, wordReadsAxisCut, wordReadsInfiniteLowerBank, wordReadsZeroSign, axisField, cancels, markNegRealField, isNegRealField } from "./field-sign";
+import { cutImagOf, dependsOnUnverified, isComplexZero, isUnverified, markUnverified, noteDependsUnverified } from "./facts";
+import { noteLoadedWordNotes } from "./loaded-notes";
 
 /**
  * A circuit in the grammar S → 1 | var | input | eml(S, S).
@@ -804,29 +805,20 @@ export function substitute(root: Node, bindings: Record<string, Node>): Node {
   });
 }
 
-/** Infinite, undefined, or possibly either. A value that only overflows float64 (exp(1000), 10^400) is finite. */
-function fieldMayBeInfinite(field: Node): boolean {
-  if (mayBeInfinite(field)) return true;
-  const value = evaluateReport(field).value;
-  if (Number.isFinite(value.re) && Number.isFinite(value.im)) return false;
-  return factsOf(field).infinity?.kind !== "overflow" && provenInteger(field) === undefined;
-}
-
 /**
  * A program word read with the x, y and z field circuits in place. A word has no
  * builder to guard it. A complex zero (i·0) is refused only where the result reads
  * its sign: ln of it printed −∞ + πi, and a sum or a negative factor would print one
  * sign of two. A sign-insensitive word (2^(i·0), (i·0)·1) keeps the gates' value.
  * A real +0 multiplied or divided by a negative, or negated, is refused too: the
- * gates print +0 where IEEE says −0. Exact mode also refuses one that reads an
- * infinite field: its gates have none of the notes a typed sum or product gets, so
- * x + 1 at x = 1/0 printed −∞i. It also refuses one that reads a −0 field: the gates
- * do not carry that sign the way the builders do, so 1/x at x = −0 printed ∞.
+ * gates print +0 where IEEE says −0. After the fields are in place the word is
+ * given the sum, difference, and inverse notes a typed builder leaves, where the
+ * gates are exactly a known program. Those notes are what let an infinite field
+ * or a −0 field compute: x + 1 at x = 1/0 is ∞, and 1/x at x = −0 is −∞. A sign
+ * or a bank the notes cannot prove stays refused.
  */
 export function substituteFields(root: Node, bindings: Record<string, Node>): Node {
   return isolateCircuit(() => {
-    let infinite = false;
-    let negativeZero = false;
     let complexZero = false;
     let plusZero = false;
     let onAxis = false;
@@ -835,10 +827,7 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
         const bound = substitute(n, bindings);
         if (isComplexZero(bound)) complexZero = true;
         else if (realPlusZero(bound)) plusZero = true;
-        if (fieldMayBeInfinite(bound)) infinite = true;
         if (axisField(bound)) onAxis = true;
-        // Every −0 a field can spell is this leaf. −10^(−400) is not one, though float reads −0.
-        if (bound.type === "input" && Object.is(bound.value.re, -0) && bound.value.im === 0) negativeZero = true;
         return bound;
       }
       // A part with no variable keeps its own nodes, and the facts a builder put on them.
@@ -848,6 +837,8 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
     if (root.type !== "eml") return out;
     // A finite number over −∞ or a complex infinity: the word prints +0 for that zero.
     if (wordDividesByInfinity(out)) return markUnverified(out);
+    // −∞ − 0i is the lower bank. The gates drop that imaginary −0.
+    if (wordReadsInfiniteLowerBank(out, Object.values(bindings))) return markUnverified(out);
     // The integer 0 program also sits inside constants. The sign check splices a
     // private leaf so those constants are not mistaken for the field, then throws
     // that copy away. The word that is evaluated is `out`, with the real field.
@@ -906,7 +897,8 @@ export function substituteFields(root: Node, bindings: Record<string, Node>): No
         if (wordReadsAxisCut(read, axis, lowerBank, blind, hidden)) return markUnverified(out);
       }
     }
-    return infinite || negativeZero ? markExactUnsure(out) : out;
+    noteLoadedWordNotes(out);
+    return out;
   });
 }
 

@@ -29,9 +29,9 @@ import type { CheckModule } from "./_types";
  * fail. A refusal next to a certificate does not, and the pins above keep their exact texts.
  * Check 220's infinite-field words are in the matrix. The #208 word-at-−0 cases are in it too.
  * 218-filed-negative-zero.json lists certified-value disagreements measured on the named main.
- * A loaded word that reads a −0 field refuses, so those rows are not filed. A −0 built
- * inside the word used to certify the other sign; the loaded route now refuses those, and
- * the list no longer carries them.
+ * A loaded word at a −0 field prints the typed value when that sign is proved, so
+ * those rows are not filed. A −0 built inside the word used to certify the other
+ * sign; the loaded route still refuses those, and the list no longer carries them.
  * The list waives nothing else, and each filed row names the text each route certified.
  * A route that certifies while every other route refuses or has no link is printed and
  * counted. That is not a failure: certify versus refuse is not a disagreement.

@@ -10,9 +10,11 @@ import { packCircuit } from "../wire";
 import type { CheckModule } from "./_types";
 
 /**
- * A loaded program word is raw gates, without the notes a typed sum or product gets.
- * At x = 1/0 the words for x + π and x + 1 read −∞i, and at x = i·∞ the word for 2x
- * read ∞ where typing reads ∞i. Exact mode refuses a word that reads an infinite field.
+ * A loaded program word used to be raw gates, without the notes a typed sum or
+ * product gets. At x = 1/0 the words for x + π and x + 1 read −∞i, and at x = i·∞
+ * the word for 2x read ∞ where typing reads ∞i. The substituted word now carries
+ * those notes where the gates are exactly a known program, so a proved infinite
+ * value prints. An indeterminate field (∞ − ∞) stays refused.
  */
 function shown(item: Pick<Entry, "node" | "target" | "boundNodes">): string {
   const packed = packCircuit(item.target ?? item.node);
@@ -45,15 +47,27 @@ const checkModule: CheckModule = {
     };
 
     const words = ["x+pi", "x-pi", "x+1", "x+i", "x*2", "x*i"].map((source) => [source, wordOf(source)] as const);
-    for (const x of ["1/0", "inf", "-inf", "ln(0)", "i*inf", "inf+1", "sqrt(-inf)", "inf-inf"]) {
-      for (const [source, word] of words) expect(`word ${source} x=${x}`, shown(load(word, { x })), "refused");
+    const proved: Record<string, Record<string, string>> = {
+      "1/0": { "x+pi": "∞", "x-pi": "∞", "x+1": "∞", "x+i": "∞ + i", "x*2": "∞", "x*i": "∞i" },
+      inf: { "x+pi": "∞", "x-pi": "∞", "x+1": "∞", "x+i": "∞ + i", "x*2": "∞", "x*i": "∞i" },
+      "-inf": { "x+pi": "−∞", "x-pi": "−∞", "x+1": "−∞", "x+i": "−∞ + i", "x*2": "−∞", "x*i": "−∞i" },
+      "ln(0)": { "x+pi": "−∞", "x-pi": "−∞", "x+1": "−∞", "x+i": "−∞ + i", "x*2": "−∞", "x*i": "−∞i" },
+      "i*inf": { "x+pi": "3.14159265359 + ∞i", "x-pi": "−3.14159265359 + ∞i", "x+1": "1 + ∞i", "x+i": "∞i", "x*2": "∞i", "x*i": "−∞" },
+      "inf+1": { "x+pi": "∞", "x-pi": "∞", "x+1": "∞", "x+i": "∞ + i", "x*2": "∞", "x*i": "∞i" },
+      "sqrt(-inf)": { "x+pi": "3.14159265359 + ∞i", "x-pi": "−3.14159265359 + ∞i", "x+1": "1 + ∞i", "x+i": "∞i", "x*2": "∞i", "x*i": "−∞" },
+    };
+    for (const [x, wants] of Object.entries(proved)) {
+      for (const [source, word] of words) expect(`word ${source} x=${x}`, shown(load(word, { x })), wants[source] as string);
     }
-    // A y field counts too, and a later key on the row stays refused.
-    expect("word x+y y=1/0", shown(load(wordOf("x+y"), { x: "1", y: "1/0" })), "refused");
+    // ∞ − ∞ is indeterminate. The word stays refused.
+    for (const [source, word] of words) expect(`word ${source} x=inf-inf`, shown(load(word, { x: "inf-inf" })), "refused");
+    // A y field counts too. A later add keeps the infinite sum. ln of that sum is
+    // not decided by the word's gates, so it stays refused.
+    expect("word x+y y=1/0", shown(load(wordOf("x+y"), { x: "1", y: "1/0" })), "∞");
     const row = load(wordOf("x+1"), { x: "1/0" });
     const one = entry(readScalar("1", "x"), "1", "exact");
     const sum = pressBinary("add", row, one);
-    expect("key add after", shown(entry(sum.node, "add", "exact", sum.bound, sum.boundNodes, sum.skipAgreement, sum.target)), "refused");
+    expect("key add after", shown(entry(sum.node, "add", "exact", sum.bound, sum.boundNodes, sum.skipAgreement, sum.target)), "∞");
     const log = pressUnary("ln", row);
     expect("key ln after", shown(entry(log.node, "ln", "exact", row.bound, row.boundNodes, row.skipAgreement, log.target)), "refused");
 

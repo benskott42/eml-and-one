@@ -186,8 +186,9 @@ const checkModule: CheckModule = {
     both("word x/y x=i y=0", loaded("x/y", "i", "0"), "∞i");
     both("word x^y x=i y=0", loaded("x^y", "i", "0"), "1");
 
-    // Section 8. Real +0. Both typed and loaded words now print IEEE −0 (#216);
-    // reciprocals of a word-made −0 and −0 fields still refuse.
+    // Section 8. Real +0. Both typed and loaded words now print IEEE −0 (#216).
+    // A −0 field prints where the reciprocal's sign is the field's own −0.
+    // The reciprocal of a −0 the word made stays refused.
     const real = (source: string, x: string, y: string, typedWant: string, wordWant: string) => {
       both(`typed ${source} x=${x} y=${y}`, compileSubmission(source, x, y).node, typedWant);
       both(`word ${source} x=${x} y=${y}`, loaded(source, x, y), wordWant);
@@ -205,9 +206,9 @@ const checkModule: CheckModule = {
     real("1/x", "0", "2", "∞", "∞");
     real("(-1)/x", "0", "2", "−∞", "−∞");
     real("x*2", "0", "2", "0", "0");
-    // A −0 field is still refused, including a positive scale.
-    real("x*2", "-0", "2", "−0", "refused");
-    real("1/x", "-0", "2", "−∞", "refused");
+    // A −0 field prints the typed sign when that sign is the field's own.
+    real("x*2", "-0", "2", "−0", "−0");
+    real("1/x", "-0", "2", "−∞", "−∞");
     // The reciprocal of the dropped sign stays refused, and exp of it is 1.
     real("1/(x*(-1))", "0", "2", "−∞", "refused");
     real("exp(x*(-1))", "0", "2", "1", "1");
