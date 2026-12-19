@@ -1573,7 +1573,7 @@ function exactFloatSum(x: number, y: number): number | null {
 const exactInfPart = new WeakSet<Node>();
 
 /** A leaf with one infinite part and a finite nonzero other part: ∞ + 2i, −3 + ∞i. */
-function offAxisInfLeaf(node: Node): { re: number; im: number } | null {
+export function offAxisInfLeaf(node: Node): { re: number; im: number } | null {
   if (node.type !== "input" || node.label !== "inf" || isUnverified(node) || isExactUnsure(node)) return null;
   const { re, im } = node.value;
   if (Number.isNaN(re) || Number.isNaN(im)) return null;
@@ -1982,6 +1982,13 @@ export function refusedForSign(node: Node): Node {
  * So is the word of a circuit holding a formula whose bank only the typed circuit
  * knows (mayReadOtherBank).
  */
+/** A value whose gates, read without the parser's types, take the other bank (parse.ts guardLossy). */
+const wordUnsafe = new WeakSet<Node>();
+
+export function noteWordUnsafe(node: Node): void {
+  wordUnsafe.add(node);
+}
+
 export function signStamped(root: Node): boolean {
   const seen = new Set<number>();
   const stack: Node[] = [root];
@@ -1992,7 +1999,7 @@ export function signStamped(root: Node): boolean {
     const stamp = cutImagOf(n);
     // A refused infinity inside (an infinity beside a finite non-real part, or its sum): a word reads only gates, with no note
     // of the refusal, and ln((ln 0 + i) + (−1 − i)) loaded as ∞ for ∞ + πi.
-    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || mayReadOtherBank(n) || bankBuilt.has(n) || (isUnverified(n) && mayBeInfinite(n))) return true;
+    if (stamp === -1 || stamp === 0 || axisRealZero.has(n) || signRefused.has(n) || wordUnsafe.has(n) || mayReadOtherBank(n) || bankBuilt.has(n) || (isUnverified(n) && mayBeInfinite(n))) return true;
     if (n.type === "eml") stack.push(n.a, n.b);
   }
   return false;
@@ -4236,7 +4243,7 @@ function cutSide(t: Node): 1 | -1 | 0 | null {
 /** i·t for a proven real t of known sign (arsinh's argument): its imaginary sign, which a float that overflowed cannot show. */
 const pureImag = new WeakMap<Node, 1 | -1>();
 
-function provenImagSign(t: Node): 1 | -1 | 0 | null {
+export function provenImagSign(t: Node): 1 | -1 | 0 | null {
   const pure = pureImag.get(t);
   if (pure !== undefined && !isUnverified(t) && !isExactUnsure(t) && !dependsOnUnverified(t)) return pure;
   if (provenInteger(t) !== undefined || exactDecimalOf(t) !== null || exactRationalOf(t) !== null || factsOf(t).real || realSigns.has(t)) return 0;
