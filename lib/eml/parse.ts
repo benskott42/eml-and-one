@@ -844,7 +844,17 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   const under = divisor ? imagInfinityUnder(fn, args as Node[], node, shapeOf(divisor)) : null;
   if (under) imagQuotients.push({ ast, under });
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
+  if ((fn === "ln" || fn === "log") && args.length === 1 && lnDropsNegImagZero(typedOf.get((kids as Ast[])[0] as Ast), args[0] as Node)) return refusedForSign(refusedLeaf());
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
+}
+
+/**
+ * ln of a zero typed with imaginary −0 (0/i, (−i)·0) is −∞ − 0i, or −∞ − πi: where the zero's node
+ * does not hold that sign the typed row printed −∞ with no −0i, so it is refused.
+ */
+function lnDropsNegImagZero(t: Typed | undefined, node: Node): boolean {
+  if (!t || !((t.t === "I" && t.im === "-0") || (t.t === "C" && t.im === "-0" && (t.re === "+0" || t.re === "-0")))) return false;
+  return !isUnverified(node) && certifiedZeroSign(node) !== null && !isNegImagComplexZero(node) && cutImagOf(node) !== -1 && !(node.type === "input" && Object.is(node.value.im, -0));
 }
 
 /** Rows built from i on the keys: past float range their imaginary zero may be untyped. */
@@ -1498,6 +1508,7 @@ function keepComplexZero(ast: Ast, node: Node): Node {
 
 /** Rows built on a sqrt of an infinity: their real zero can be −0 where the type says I (−sqrt(−∞) is −0 − ∞i). */
 const sqrtOfInfinity = new WeakSet<Node>();
+const timesI = new WeakSet<Node>();
 
 /**
  * A finite number over an infinity is a zero whose parts take signs from Annex G's quotient
@@ -1544,6 +1555,9 @@ function withNegRealZero(t: Typed, node: Node): Node {
   return copy;
 }
 
+/** Rows made by + or − on the keys, and their negations. */
+const keySums = new WeakSet<Node>();
+
 /**
  * The parser's two operand guards, for a stack key: a refused operand refuses the
  * result, and a zero with untracked signed parts keeps its mark or refuses.
@@ -1561,7 +1575,9 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
     const over = args[fn === "div" ? 1 : 0];
-    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: false, hasI: builtOn(over, tI()), keys: true }) : null;
+    // 0 − inf·i divides as a sum, as typed: (−1)/(0 − inf·i) printed 0 − 0i.
+    if (fn === "add" || fn === "sub" || ((fn === "neg" || fn === "minus") && keySums.has(args[0] as Node))) keySums.add(row);
+    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: keySums.has(over), hasI: builtOn(over, tI()), keys: true }) : null;
     if (!under) return row;
     if (imagRootRefused(under)) return refusedOffAxis();
     // A shared zero or one is that value and cannot be marked.
@@ -1708,7 +1724,11 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     if ((zeroPartRows.has(x) && infinite(y)) || (zeroPartRows.has(y) && infinite(x))) return refusedLeaf();
     // A root of an infinity is a zero part beside an infinite one: times another infinity it is NaN in Annex G.
     // (Two roots of infinities are two imaginary types: their product is the real −∞, as the check on sqrt(−inf)·sqrt(−inf) has it.)
-    // The ln of a complex zero (−∞ + 0i) is the same shape as a root of an infinity. (Two roots stay as check 241 pins them.)
+    // The ln of a complex zero (−∞ + 0i) is the same shape as a root of an infinity.
+    // Two roots, (0 + ∞i)², are −∞ + NaN·i by Annex G, not the real −∞: refused when neither is a real infinity.
+    const offReal = (n: Node): boolean => sqrtOfInfinity.has(n) && (mayBeInfinite(n) || infiniteLeaf(n) !== null) && realInfinitySign(n) === null;
+    const huge = (n: Node): boolean => mayBeInfinite(n) || infiniteLeaf(n) !== null || realInfinitySign(n) !== null;
+    if (sqrtOfInfinity.has(x) && sqrtOfInfinity.has(y) && !timesI.has(x) && !timesI.has(y) && ((offReal(x) && huge(y)) || (offReal(y) && huge(x)))) return refusedLeaf();
     if ((sqrtOfInfinity.has(x) && !sqrtOfInfinity.has(y) && infinite(y)) || (sqrtOfInfinity.has(y) && !sqrtOfInfinity.has(x) && infinite(x)) || (lnOfComplexZeroRows.has(x) && infinite(y)) || (lnOfComplexZeroRows.has(y) && infinite(x))) return refusedLeaf();
   }
   // A zero over a root of an infinity (2/(0 + ∞i) is +0 − 0i): both parts are signed, and no row follows them.
@@ -1773,6 +1793,8 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   // The ln of a zero is −∞ (a complex one for a complex zero).
   if ((name === "ln" || name === "log") && !isUnverified(args[0] as Node) && certifiedZeroSign(args[0] as Node) !== null) infiniteRows.add(pushed);
   if ((UNARY_ALIAS[name] ?? name) === "arctan" && !isUnverified(pushed) && !isExactUnsure(pushed) && (mayBeInfinite(pushed) || recordedDirection(pushed) !== null)) sqrtOfInfinity.add(pushed);
+  // Written as something times i: it reads as imaginary, not as a complex root.
+  if (name === "mul" && args.includes(tI())) timesI.add(pushed);
   if (args.some((x) => sqrtOfInfinity.has(x)) || (name === "sqrt" && args.some((x) => mayBeInfinite(x) || infiniteLeaf(x) !== null || infiniteRows.has(x)))) sqrtOfInfinity.add(pushed);
   if (imaginaryOddCall(ast) || (name === "minus" && oddImaginaryRows.has(args[0] as Node))) oddImaginaryRows.add(pushed);
   if (noted !== typed) lnOfZeroQuotients.add(pushed);

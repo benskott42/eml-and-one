@@ -128,9 +128,9 @@ const checkModule: CheckModule = {
       // 0·(1/i) is the imaginary −0 (Annex G): screen 0 − 0i, parts 0/−0.
       ["literal 0*(1/i)", literal("0*(1/i)"), "0 − 0i"],
       ["literal ((cos(2)*i)+0)*0", literal("((cos(2)*i)+0)*0"), ["0", "refused"]],
-      // ln(0 − 0i) = −∞ − 0i, read back from the exported word.
+      // ln(0 − 0i) = −∞ − 0i, read back from the exported word; the typed row is refused (check 334), so none may be offered.
       ...["0*(-i)", "(-i)*0", "(1/i)*0", "0*(i^3)", "0*exp(-i*pi/2)", "0.0*(-i)", "(-i)*0.0", "exp(-i*pi/2)*0"].map(
-        (inner): [string, { app: string; wire: string }, readonly string[]] => [`word ln(${inner})`, word(`ln(${inner})`), ["−∞", "refused"]],
+        (inner): [string, { app: string; wire: string }, readonly string[]] => [`word ln(${inner})`, word(`ln(${inner})`), ["−∞", "refused", "no-word"]],
       ),
       // An imaginary zero times i is a real zero: ln of it is −∞ + πi or refused.
       ["typed ln(x*i) at x=i*0", typed("ln(x*i)", "i*0"), "refused"],
