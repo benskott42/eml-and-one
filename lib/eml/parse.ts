@@ -660,7 +660,9 @@ function noteOffAxis(fn: string, args: Node[], out: Node): void {
   // The reading does not show it for an infinity off the positive real axis: ln(∞i) = ∞ + π/2·i, √(∞i) = ∞ + ∞i.
   const root = fn === "pow" ? provenInteger(args[1]!) === undefined : fn === "sqrt" || fn === "ln" || fn === "log";
   const onAxis = (arg: Node) => realInfinitySign(arg) === 1 || (fn === "sqrt" && realInfinitySign(arg) === -1);
-  if (root && unbounded(out) && args.some((arg) => holdsInfinity(arg) && !onAxis(arg))) offAxisBuilt.add(out);
+  // A power leaves the axes through its base: 2^(−1/0) is the real 0.
+  const rooted = fn === "pow" ? args.slice(0, 1) : args;
+  if (root && unbounded(out) && rooted.some((arg) => holdsInfinity(arg) && !onAxis(arg))) offAxisBuilt.add(out);
 }
 
 /** a / b, 1/b or a negative power of an off-axis infinity, and exp, e^ or a power to one. */
@@ -685,7 +687,13 @@ const imagZeros = new WeakSet<Node>();
 
 /** The divisor of such a quotient (a / b, 1/b, a negative power of b), with its numerator, or null. */
 /** How the divisor is written: as a product, as a sum, and with an i. A key row is read as a product. */
-type Shape = { product: boolean; sum: boolean; hasI: boolean };
+type Shape = { product: boolean; sum: boolean; hasI: boolean; keys?: boolean };
+
+/** On the keys the product is exempt only under a positive real: (−2 + 3i)/(i·∞) read on to √(−4 − q) printed 2i. */
+const positiveReal = (n: Node): boolean => {
+  const v = readingOf(n);
+  return !!v && v.im === 0 && !Object.is(v.im, -0) && v.re > 0;
+};
 type ImagUnder = { over: Node; top: Node | null; sum: boolean };
 
 function shapeOf(ast: Ast): Shape {
@@ -712,7 +720,7 @@ function imagInfinityUnder(fn: string, args: Node[], out: Node, shape: Shape): I
   // 1/0·i and i·exp(inf) read as real infinities; tan(π/2), with no i written, is one.
   const typed = nodeTyped(over).t;
   // 0 + inf·i may be the node of inf·i and reads wrong, so the product must be what is written.
-  if (fn === "div" && plainImag.has(over) && shape.product) return null;
+  if (fn === "div" && plainImag.has(over) && shape.product && (!shape.keys || positiveReal(a))) return null;
   if (typed === "R" || (!readingOf(over)?.im && !["I", "C"].includes(typed) && !shape.hasI)) return null;
   return { over, top: fn === "div" ? a : fn === "inv" ? ONE : null, sum: shape.sum };
 }
@@ -1545,7 +1553,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
     const over = args[fn === "div" ? 1 : 0];
-    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: false, hasI: builtOn(over, tI()) }) : null;
+    const under = over ? imagInfinityUnder(fn, args, row, { product: true, sum: false, hasI: builtOn(over, tI()), keys: true }) : null;
     if (!under) return row;
     if (imagRootRefused(under)) return refusedOffAxis();
     // A shared zero or one is that value and cannot be marked.

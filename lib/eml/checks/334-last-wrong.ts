@@ -100,6 +100,18 @@ const TYPED: [string, string][] = [
   ["sqrt(1/(1/0*i)^0.5-4)", R],
   ["exp(-1/0)", "0"],
   ["1/(1/0)", "0"],
+  // Over an imaginary infinity: the gates do not keep the zero's signs for what reads it.
+  ["sqrt(1/(i/0)-4)", R],
+  ["sqrt(-4-1/(-i/0))", R],
+  ["sqrt(-4+1/(0+inf*i))", R],
+  ["sqrt(1/(i*exp(inf))-4)", R],
+  ["1/(i/0)", R],
+  ["2*i/(i/0)", "0"],
+  ["sqrt(1/(i*inf)-4)", "−2i"],
+  // A finite base to an infinite power stays on the axes.
+  ["1/(2^(-1/0))", "∞"],
+  ["exp(2^(-1/0))", "1"],
+  ["1/(2^ln(0))", "∞"],
   ["0.5^(-ln(-0.0)/1)", R],
   ["0.5^(-ln(-0.0)*1*1)", R],
   ["(-1/(-1/0+i))*i", R],
