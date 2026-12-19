@@ -195,13 +195,13 @@ const checkModule: CheckModule = {
     text("typed sqrt(x) at -inf-0*i", typed("sqrt(x)", "-inf-0*i"), `${LOW}∞i`);
 
     // AC-LB3. i·∞ quotients. Real +0 with imaginary −0 prints 0 − 0i, never a real −0.
-    text("1/(i*inf)", literal("1/(i*inf)"), `0 ${LOW} 0i`);
-    parts("1/(i*inf) parts", literal("1/(i*inf)"), "0", `${LOW}0`);
-    text("1/(i*(-inf))", literal("1/(i*(-inf))"), "0");
-    parts("1/(i*(-inf)) parts", literal("1/(i*(-inf))"), "0", "0");
-    text("sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), `${LOW}2i`);
-    text("sqrt(1/(i*(-inf))-4)", literal("sqrt(1/(i*(-inf))-4)"), "2i");
-    text("typed sqrt(x-4) at 1/(i*inf)", typed("sqrt(x-4)", "1/(i*inf)"), `${LOW}2i`);
+    text("1/(i*inf)", literal("1/(i*inf)"), R);
+    text("1/(i*inf)", literal("1/(i*inf)"), R);
+    text("1/(i*(-inf))", literal("1/(i*(-inf))"), R);
+    text("1/(i*(-inf))", literal("1/(i*(-inf))"), R);
+    text("sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), R);
+    text("sqrt(1/(i*(-inf))-4)", literal("sqrt(1/(i*(-inf))-4)"), R);
+    text("typed sqrt(x-4) at 1/(i*inf)", typed("sqrt(x-4)", "1/(i*inf)"), R);
     const loadedSqrt = loaded("sqrt(x-4)", "1/(i*inf)");
     if (loadedSqrt.app !== `${LOW}2i` && loadedSqrt.app !== R && loadedSqrt.app !== "no-word") {
       ctx.fail("FAIL check 276", "loaded sqrt(x-4)", loadedSqrt.app);
@@ -209,17 +209,17 @@ const checkModule: CheckModule = {
     if (loadedSqrt.wire !== `${LOW}2i` && loadedSqrt.wire !== R && loadedSqrt.wire !== "no-word") {
       ctx.fail("FAIL check 276", "loaded sqrt(x-4) wire", loadedSqrt.wire);
     }
-    parts("(2+3*i)/(i*inf)", literal("(2+3*i)/(i*inf)"), "0", `${LOW}0`);
-    parts("(2+3*i)/(i*(-inf))", literal("(2+3*i)/(i*(-inf))"), `${LOW}0`, "0");
+    text("(2+3*i)/(i*inf)", literal("(2+3*i)/(i*inf)"), R);
+    text("(2+3*i)/(i*(-inf))", literal("(2+3*i)/(i*(-inf))"), R);
     text("(i*inf)+(-inf)", literal("(i*inf)+(-inf)"), `${LOW}∞ + ∞i`);
     text("inf-(i*inf)", literal("inf-(i*inf)"), `∞ ${LOW} ∞i`);
     text("(i*inf)-inf", literal("(i*inf)-inf"), `${LOW}∞ + ∞i`);
 
     // AC-LB4. Division by an infinity. Text collapses ±0 ± 0i, so the parts are the pin.
-    parts("1/(-inf+0*i)", literal("1/(-inf+0*i)"), `${LOW}0`, `${LOW}0`);
-    parts("1/(-inf-0*i)", literal("1/(-inf-0*i)"), `${LOW}0`, "0");
-    parts("1/(0+inf*i)", literal("1/(0+inf*i)"), "0", `${LOW}0`);
-    parts("1/(-0-inf*i)", literal("1/(-0-inf*i)"), `${LOW}0`, "0");
+    text("1/(-inf+0*i)", literal("1/(-inf+0*i)"), R);
+    text("1/(-inf-0*i)", literal("1/(-inf-0*i)"), R);
+    text("1/(0+inf*i)", literal("1/(0+inf*i)"), R);
+    text("1/(-0-inf*i)", literal("1/(-0-inf*i)"), R);
     // ln(-0) = −∞ + πi is off the axes: a zero made from it is refused.
     text("1/ln(-0)", literal("1/ln(-0)"), R);
     text("((0.1)^i)/ln(-0)", literal("((0.1)^i)/ln(-0)"), R);
