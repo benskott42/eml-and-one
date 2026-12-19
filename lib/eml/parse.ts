@@ -692,6 +692,11 @@ const positiveReal = (n: Node): boolean => {
   const v = readingOf(n);
   return !!v && v.im === 0 && !Object.is(v.im, -0) && v.re > 0;
 };
+/** A zero numerator is not exempt: asin(−0.0/(−i·∞) + 2) took the other side of the cut. Float dust counts as zero. */
+const nonzeroRead = (n: Node): boolean => {
+  const v = readingOf(n);
+  return !!v && Math.hypot(v.re, v.im) > 1e-6;
+};
 type ImagUnder = { over: Node; top: Node | null; sum: boolean };
 
 function shapeOf(ast: Ast): Shape {
@@ -718,7 +723,7 @@ function imagInfinityUnder(fn: string, args: Node[], out: Node, shape: Shape): I
   // 1/0·i and i·exp(inf) read as real infinities; tan(π/2), with no i written, is one.
   const typed = nodeTyped(over).t;
   // 0 + inf·i may be the node of inf·i and reads wrong, so the product must be what is written.
-  if (fn === "div" && plainImag.has(over) && shape.product && (!shape.keys || positiveReal(a))) return null;
+  if (fn === "div" && plainImag.has(over) && shape.product && nonzeroRead(a) && (!shape.keys || positiveReal(a))) return null;
   if (typed === "R" || (!readingOf(over)?.im && !["I", "C"].includes(typed) && !shape.hasI)) return null;
   return { over, top: fn === "div" ? a : fn === "inv" ? ONE : null, sum: shape.sum };
 }
@@ -753,6 +758,8 @@ function noteImagInfinity(fn: string, args: Node[], out: Node): void {
  */
 function imagRootRefused(under: ImagUnder): boolean {
   const a = under.top && readingOf(under.top);
+  // (1−1)/(0 + inf·i) printed 0 − 0i.
+  if (under.sum && under.top && !nonzeroRead(under.top)) return true;
   const turned = (x: number) => x < 0 || Object.is(x, -0);
   if (!poleBuilt.has(under.over) && !(under.sum && a && (turned(a.re) || turned(a.im)))) return false;
   return imagZeroSigned(under);

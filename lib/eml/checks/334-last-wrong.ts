@@ -108,6 +108,8 @@ const TYPED: [string, string][] = [
   ["1/(i/0)", R],
   ["2*i/(i/0)", "0"],
   ["sqrt(1/(i*inf)-4)", "−2i"],
+  ["sqrt(-4+0/((-i)*(-inf)))", R],
+  ["asin(-0.0/(-i*inf)+2)", R],
   // Restoring these printed 2 for 1/(2^(-1/0))+2 on loaded words, so they stay refused.
   ["1/(2^(-1/0))", R],
   ["1/(2^(-1/0))+2", R],
