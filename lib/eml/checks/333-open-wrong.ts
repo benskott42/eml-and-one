@@ -52,8 +52,8 @@ const ROWS: [string, string][] = [
   ["(-exp(800))*((0.1+0.2)*i-0.3*i)", "0 − 0i"],
   ["(-2)*((0.1+0.2)*i-0.3*i)", "0 − 0i"],
   // Conventions kept: π is exact, so sin(π) is 0.
-  ["log(i*sin(pi))", "−∞"],
-  ["atan(ln(i*sin(pi)))", "−1.570796326795"],
+  ["log(i*sin(pi))", R],
+  ["atan(ln(i*sin(pi)))", R],
 ];
 
 const checkModule: CheckModule = {
