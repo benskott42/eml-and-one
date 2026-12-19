@@ -220,8 +220,9 @@ const checkModule: CheckModule = {
     parts("1/(-inf-0*i)", literal("1/(-inf-0*i)"), `${LOW}0`, "0");
     parts("1/(0+inf*i)", literal("1/(0+inf*i)"), "0", `${LOW}0`);
     parts("1/(-0-inf*i)", literal("1/(-0-inf*i)"), `${LOW}0`, "0");
-    parts("1/ln(-0)", literal("1/ln(-0)"), `${LOW}0`, `${LOW}0`);
-    parts("((0.1)^i)/ln(-0)", literal("((0.1)^i)/ln(-0)"), "0", "0");
+    // ln(-0) = −∞ + πi is off the axes: a zero made from it is refused.
+    text("1/ln(-0)", literal("1/ln(-0)"), R);
+    text("((0.1)^i)/ln(-0)", literal("((0.1)^i)/ln(-0)"), R);
     parts("(i+pi/6)/ln(0)", literal("(i+pi/6)/ln(0)"), `${LOW}0`, `${LOW}0`);
     parts("1/(-inf) stays real", literal("1/(-inf)"), `${LOW}0`, "0");
 
