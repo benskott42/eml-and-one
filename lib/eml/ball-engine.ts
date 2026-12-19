@@ -3936,6 +3936,12 @@ export function engineEnclose(
       for (const b of ans.balls) out.push({ re: fromInv(b.re), im: fromInv(b.im), key: atom(`I${m.fn}:${m.arg.id}:${out.length}`) });
     }
     if (out.length === 0 || out.length > MAX_BRANCHES) return null;
+    // G.7: acos of a real on [−1, 1] is the real function, so acos(1) is +0, not the
+    // Annex G complex value 0 − 0i of acos(1 + 0i). A stamped or input complex
+    // argument keeps the template's imag sign.
+    if (m.fn === "acos" && m.arg.type !== "input" && m.arg.type !== "var" && cutImagOf(m.arg) === null && (provenInteger(m.arg) !== undefined || factsOf(m.arg).real === true || factsOf(m.arg).integer !== undefined || factsOf(m.arg).decimal != null || factsOf(m.arg).rational != null)) {
+      return out.map((b) => (b.im.exact && b.im.v.isZero() && b.im.v.isNeg() ? { ...b, im: ZERO } : b));
+    }
     return out;
   };
   /** The RPN word of each small pure subtree, for the recognized words above. */

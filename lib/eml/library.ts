@@ -1690,6 +1690,11 @@ function userSumBuild(a: Node, b: Node, sub: boolean): Node {
       const z = certifiedZeroSign(real);
       const iz = complexImagSign(imag);
       if (z === null || iz === null) return null;
+      // A computed complex zero that is the real +0 (0/√(−1)) stays that zero
+      // when a real +0 is added. Gluing it into +0 − 0i made the keys ln print
+      // −∞ − 0i, while the typed sum stays 0 and ln prints −∞. An input 0 − 0i
+      // (0/i) still carries its imag sign.
+      if (!minus && z === 1 && certifiedZeroSign(imag) === 1 && imag.type !== "input" && !isImagAxisZero(imag)) return null;
       const imagReal = realSignOfComplexZero(imag);
       const leftRe = imagOnRight ? z : imagReal;
       const rightRe = imagOnRight ? imagReal : z;
@@ -4602,9 +4607,9 @@ export function tArccos(t: Node): Node {
   const base = cutUnwrapped.get(t) ?? t;
   const exact = knownValue(base);
   const negZeroIm = (exact && Object.is(exact.im, -0)) || cutImagOf(t) === -1;
-  // Annex G: acos(±1 + 0i) has imag −0, acos(±1 − 0i) has imag +0. The real
-  // shortcuts are that +0 imag. A real argument is Im +0, so it stays marked
-  // and the ball attaches −0. Im −0 is already the real value.
+  // Annex G: acos(±1 + 0i) has imag −0, acos(±1 − 0i) has imag +0. A real
+  // argument is the real function (G.7): acos(1) is +0. The inv mark stays so
+  // the ball can read the real argument; Im −0 is already the real value.
   if (exact && imagZero(exact) && exact.re === 1) {
     return negZeroIm ? recognized(tZero()) : noteInvMeaning(recognized(tZero()), "acos", t);
   }
