@@ -1,8 +1,9 @@
 // The circuit a stack key builds from its operands. Kept outside the component so checks press the same keys.
 import { type C } from "@/lib/eml/complex";
 import { applyBinaryNode, applyUnaryNode } from "@/lib/eml/library";
+import { isExactUnsure, isUnverified } from "@/lib/eml/facts";
 import { E, type Node, input as inputNode, isolateCircuit, substituteFields } from "@/lib/eml/node";
-import { guardKey, keyArgument, keyDivNumerator, refusedKey } from "@/lib/eml/parse";
+import { guardKey, keyArgument, keyBase, keyDivNumerator, keyTwin, refusedKey, twinnedRow } from "@/lib/eml/parse";
 import { type Entry } from "@/components/calculator/entry";
 
 function usedVars(root: Node): Set<string> {
@@ -113,20 +114,34 @@ export function mergeOperands(x: Entry, y: Entry): {
  */
 export type Pressed = { node: Node; target?: Node };
 
+const TWIN_REFUSES = new Set(["sqrt", "pow", "artanh", "mul", "ln"]);
+
 function press(name: string, args: Node[]): Node {
   return isolateCircuit(() => {
-    const [a, b] = args as [Node, Node];
-    // arcsin and arccos read the row's imaginary zero, or refuse the press (parse.ts keyArgument).
-    const read = args.length === 1 ? keyArgument(name, a) : a;
-    if (!read) return refusedKey();
-    // A power base and both of log's operands read a −0 as the ln and √ keys do.
-    const lower = (node: Node) => keyArgument("sqrt", node) ?? node;
-    const built =
-      name === "eml" ? E(a, b)
-      : args.length === 1 ? applyUnaryNode(name, read)
-      : applyBinaryNode(name, name === "pow" || name === "log" ? lower(a) : name === "div" ? keyDivNumerator(a, b) : a, name === "log" ? lower(b) : b);
-    return guardKey(name, args, built);
+    const row = pressRow(name, args.map(keyBase));
+    if (!args.some((arg) => keyTwin(arg))) return row;
+    // The same key on the typed twins. It never gives the value: on a key that reads a cut or a
+    // zero's sign it refuses one the twin refuses.
+    const twin = pressRow(name, args.map((arg) => keyTwin(arg) ?? arg));
+    const refused = (node: Node) => isUnverified(node) || isExactUnsure(node);
+    if (refused(row)) return row;
+    if (refused(twin)) return TWIN_REFUSES.has(name) ? refusedKey() : row;
+    return twinnedRow(row, twin);
   });
+}
+
+function pressRow(name: string, args: Node[]): Node {
+  const [a, b] = args as [Node, Node];
+  // arcsin and arccos read the row's imaginary zero, or refuse the press (parse.ts keyArgument).
+  const read = args.length === 1 ? keyArgument(name, a) : a;
+  if (!read) return refusedKey();
+  // A power base and both of log's operands read a −0 as the ln and √ keys do.
+  const lower = (node: Node) => keyArgument("sqrt", node) ?? node;
+  const built =
+    name === "eml" ? E(a, b)
+    : args.length === 1 ? applyUnaryNode(name, read)
+    : applyBinaryNode(name, name === "pow" || name === "log" ? lower(a) : name === "div" ? keyDivNumerator(a, b) : a, name === "log" ? lower(b) : b);
+  return guardKey(name, args, built);
 }
 
 export function pressUnary(name: string, arg: Pick<Entry, "node" | "target">): Pressed {
