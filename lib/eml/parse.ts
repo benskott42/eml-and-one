@@ -778,13 +778,13 @@ function lnZeroUnproved(t: Typed | undefined, node: Node, row: Node, written = f
   // −0 node: ln prints ±πi from signs nothing proved (ln((0/√−1) + (−0)) printed −∞ − πi on the keys).
   if (keyGuardDepth > 0 && sign === -1 && t?.t === "C" && (t.re === "?" || (t.re === "-0" && t.im === "?"))) return true;
   if (sign === null) {
-    // A zero built from a complex one holds no sign at all. Where its ln prints ±πi, both signs have
-    // to be followed, and a followed −0i cannot print +πi.
+    // A zero built from a complex one holds no sign at all. A followed −0i is read from the type, and
+    // where its ln prints ±πi both signs have to be followed.
     if (t?.t !== "C") return false;
     const v = readingOf(node);
-    const printed = readingOf(row)?.im ?? 0;
-    if (!v || v.re !== 0 || v.im !== 0 || printed === 0) return false;
-    return t.re === "?" || t.im === "?" || (t.im === "-0" && printed > 0);
+    if (!v || v.re !== 0 || v.im !== 0) return false;
+    if (t.im === "-0") return !isNegImagComplexZero(node) && cutImagOf(node) !== -1;
+    return (readingOf(row)?.im ?? 0) !== 0 && (t.re === "?" || t.im === "?");
   }
   const signed = (p: PartSign) => p === "+0" || p === "-0";
   const proved = !!t && (t.t === "R" ? signed(t.re) : t.t === "I" ? signed(t.im) : t.t === "C" && signed(t.re) && signed(t.im));
@@ -1814,13 +1814,43 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
     }
   }
   // A complex zero folded onto a shared zero (exp(−i·π)·0 on the −0 leaf) would read as the real
-  // zero on the next key, and sqrt of that −4 printed 2i for −2i. The row takes its own node and type.
+  // zero on the next key, and sqrt of that −4 printed 2i for −2i. The row keeps reading as it did,
+  // and a twin with the complex type is pressed beside it (keyTwin), only to refuse.
   if (noted.t === "C" && sharedRow(pushed) && !isUnverified(pushed) && !isExactUnsure(pushed) && certifiedZeroSign(pushed) !== null) {
-    const own = ownCopy(pushed);
-    noteKeyType(own, noted);
-    if (own !== pushed) return own;
+    const typedTwin = ownCopy(pushed);
+    noteKeyType(typedTwin, noted);
+    return twinnedRow(pushed, typedTwin);
   }
   return pushed;
+}
+
+/** Rows whose complex type did not fit their node: the node the key really gave, and the one that carries the type. */
+const keyTwins = new WeakMap<Node, Node>();
+const keyBases = new WeakMap<Node, Node>();
+
+/** The node to press beside a row, when the row has lost its complex type. */
+export function keyTwin(row: Node): Node | undefined {
+  return keyTwins.get(row);
+}
+
+/** The node a key reads for a row: the one it would hold without its twin. */
+export function keyBase(row: Node): Node {
+  return keyBases.get(row) ?? row;
+}
+
+/** The row on a node of its own, reading as before, with its twin beside it. */
+export function twinnedRow(row: Node, twin: Node): Node {
+  const base = keyBase(row);
+  const shared = base.type === "input" || sharedRow(base);
+  const own = shared ? ownCopy(base) : base;
+  if (shared) {
+    if (own === base) return base;
+    const pressed = keyTypes.get(base);
+    if (pressed) keyTypes.set(own, pressed);
+    keyBases.set(own, base);
+  }
+  keyTwins.set(own, keyTwins.get(twin) ?? twin);
+  return own;
 }
 
 /**
