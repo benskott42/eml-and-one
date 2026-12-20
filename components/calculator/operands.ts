@@ -3,7 +3,7 @@ import { type C } from "@/lib/eml/complex";
 import { applyBinaryNode, applyUnaryNode } from "@/lib/eml/library";
 import { isExactUnsure, isUnverified } from "@/lib/eml/facts";
 import { E, type Node, input as inputNode, isolateCircuit, substituteFields } from "@/lib/eml/node";
-import { guardKey, keyArgument, keyBase, keyDivNumerator, keyTwin, refusedKey, twinnedRow } from "@/lib/eml/parse";
+import { guardKey, keyArgument, keyBase, keyDivNumerator, keyTwin, keyZeroUnconfirmed, refusedKey, twinnedRow } from "@/lib/eml/parse";
 import { type Entry } from "@/components/calculator/entry";
 
 function usedVars(root: Node): Set<string> {
@@ -124,6 +124,7 @@ function press(name: string, args: Node[]): Node {
     // zero's sign it refuses one the twin refuses.
     const twin = pressRow(name, args.map((arg) => keyTwin(arg) ?? arg));
     const refused = (node: Node) => isUnverified(node) || isExactUnsure(node);
+    if (name === "mul" && keyZeroUnconfirmed(row, twin)) return refusedKey();
     if (refused(row)) return row;
     if (refused(twin)) return TWIN_REFUSES.has(name) ? refusedKey() : row;
     return twinnedRow(row, twin);

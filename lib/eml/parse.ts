@@ -711,6 +711,9 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   if (args.length === 1 && (fn === "ln" || fn === "log") && first?.t === "R" && first.re === "-0") lnNegZero.add(out);
   if (arithmetic && args.some((arg) => lnNegZero.has(arg))) lnNegZero.add(out);
 
+  // asin(i)/∞ printed −0 for 0: the −0 real part of an odd function of i is the float's, not the value's.
+  if (fn === "div" && b && realInfinitySign(b) !== null && imagOddImage(a)) return refuse();
+
   // A fractional power reads √'s cut: (−((e^800 + i) − i))^0.5 printed +i for −i.
   if (fn === "pow" && b && provenInteger(b) === undefined && (unresolvedImagBank("sqrt", types[0], a) || keyCutUnread("sqrt", [a]))) return refuse();
 
@@ -723,6 +726,21 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   noteSuspect(args, out);
   return out;
 }
+
+/**
+ * sin, tan, asin, atan, asinh or atanh of an imaginary number, on the imaginary axis, whose float real
+ * part reads −0 (asin is −i·ln(…)) where the value's zero is not.
+ */
+function imagOddImage(node: Node): boolean {
+  if (!Object.is(readingOf(node)?.re, -0)) return false;
+  return meaningsOf(node).some((m) => {
+    if (m.arg === node || !IMAG_ODD.has(m.fn)) return false;
+    const x = readingOf(m.arg);
+    if (!x || x.re !== 0 || x.im === 0 || !Number.isFinite(x.im)) return false;
+    return (m.fn !== "atan" && m.fn !== "asinh") || Math.abs(x.im) < 1;
+  });
+}
+const IMAG_ODD = new Set<string>(["sin", "tan", "asin", "atan", "asinh", "atanh"]);
 
 /** Rows whose copied word would take the other bank, and what is built on them: no word is offered. */
 const wordSuspect = new WeakSet<Node>();
@@ -786,6 +804,9 @@ function lnZeroUnproved(t: Typed | undefined, node: Node, row: Node, written = f
     if (t.im === "-0") return !isNegImagComplexZero(node) && cutImagOf(node) !== -1;
     return (readingOf(row)?.im ?? 0) !== 0 && (t.re === "?" || t.im === "?");
   }
+  // A followed −0i beside an unfollowed real sign: ln is −∞ − 0i or −∞ − πi, and the node prints −∞ or
+  // −∞ + πi (ln((−ln(−1))·0), ln((ln(−1) − ln(−1))·(−0))).
+  if (t?.t === "C" && t.re === "?" && t.im === "-0") return true;
   const signed = (p: PartSign) => p === "+0" || p === "-0";
   const proved = !!t && (t.t === "R" ? signed(t.re) : t.t === "I" ? signed(t.im) : t.t === "C" && signed(t.re) && signed(t.im));
   if (!proved) return written || withI.has(node) || node === tI();
@@ -1543,6 +1564,7 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
     noteSuspect(args, row);
+    if (keySumZeroUnproved(fn, args, row)) return refusedForSign(refusedLeaf());
     if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if ((fn === "ln" || fn === "log") && args.some((arg) => lnZeroUnproved(nodeTyped(arg), arg, row))) return refusedForSign(refusedLeaf());
@@ -1550,6 +1572,16 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
   } finally {
     keyGuardDepth -= 1;
   }
+}
+
+/** (−0) + (0/√−1) printed −0 on the keys: a −0 sum of a complex zero whose real sign is not followed. */
+function keySumZeroUnproved(fn: string, args: Node[], row: Node): boolean {
+  if ((fn !== "add" && fn !== "sub") || row.type !== "input" || !Object.is(row.value.re, -0) || row.value.im !== 0) return false;
+  return args.some((arg) => {
+    if (!isComplexZero(arg)) return false;
+    const t = nodeTyped(arg);
+    return t.t === "C" && t.re === "?";
+  });
 }
 
 function guardKeyNow(name: string, args: Node[], out: Node): Node {
@@ -1831,6 +1863,18 @@ const keyBases = new WeakMap<Node, Node>();
 /** The node to press beside a row, when the row has lost its complex type. */
 export function keyTwin(row: Node): Node | undefined {
   return keyTwins.get(row);
+}
+
+/**
+ * A key row certifies a typed zero from the base node's type, and the twin of an operand says that
+ * type was lost: on ×, ((exp(−i·π) − exp(−i·π))·(exp(−i·π)·0))·i printed 0 − 0i. Unless the twins certify
+ * the same zero, the row is not believed.
+ */
+export function keyZeroUnconfirmed(row: Node, twin: Node): boolean {
+  const zero = typedZeroOf.get(row);
+  if (!zero) return false;
+  const other = typedZeroOf.get(twin);
+  return !other || !sameTyped(zero, other);
 }
 
 /** The node a key reads for a row: the one it would hold without its twin. */
