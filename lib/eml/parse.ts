@@ -822,7 +822,11 @@ function lnZeroUnproved(t: Typed | undefined, node: Node, row: Node, written = f
 const keyImag = new WeakSet<Node>();
 
 function noteKeyImag(args: Node[], out: Node): void {
-  if (args.some((arg) => arg === tI() || keyImag.has(arg) || ["I", "C"].includes(nodeTyped(arg).t))) keyImag.add(out);
+  if (args.some((arg) => arg === tI() || keyImag.has(arg) || ["I", "C"].includes(nodeTyped(arg).t))) {
+    keyImag.add(out);
+    const twin = keyTwin(out);
+    if (twin) keyImag.add(twin);
+  }
 }
 
 /**
@@ -3592,7 +3596,7 @@ function noteCompiledZeroForKeys(root: Ast, node: Node): Node {
   }
   const rootT = typedOf.get(root);
   if (holdsNonReal(root) && rootT?.t !== "I") cancelledComplexZeroRows.add(out);
-  if (holdsNonReal(root) && lnZeroUnproved(rootT, out, true)) unprovedLnZeros.add(out);
+  if (holdsNonReal(root) && lnZeroUnproved(rootT, out, out, true)) unprovedLnZeros.add(out);
   return out;
 }
 
