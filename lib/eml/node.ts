@@ -99,6 +99,9 @@ export function isolateCircuit<T>(build: () => T): T {
   const outer = circuitDepth === 0;
   if (outer) {
     cons.clear();
+    // Typed leaves too: a shared one (the −0 of negativeZero) would carry an
+    // earlier expression's marks, and the answer would depend on the history.
+    inputs.clear();
     for (const hook of isolateHooks) hook();
   }
   circuitDepth += 1;

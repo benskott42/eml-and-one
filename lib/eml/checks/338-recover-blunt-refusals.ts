@@ -12,7 +12,7 @@ import type { CheckModule } from "./_types";
 
 /**
  * Recover whole-answer quotients and negative integer powers of a recorded directed
- * infinity that the blunt non-finite divisor rule over-refused (check 335).
+ * infinity that the blunt non-finite divisor rule over-refused (check 338).
  *
  * Annex G: 1/(∞i) is I(+0, −0), (∞i)^(−1) is the unsigned 0, (∞i)^(−2) is −0,
  * 2i/(i/0) is +0, and (1+i)/atan(i) is C(+0, −0). A reader of a recovered zero
@@ -105,34 +105,34 @@ const GUARDS: [string, string][] = [
 ];
 
 const checkModule: CheckModule = {
-  id: 335,
+  id: 338,
   weight: 2500,
   run(ctx) {
     for (const [source, want, keys] of RECOVER) {
       const [typed, wire] = isolateCircuit(() => both(compileExpression(source, {})));
-      if (typed !== want) ctx.fail("FAIL check 335 typed", source, typed, "want", want);
-      if (wire !== want) ctx.fail("FAIL check 335 wire", source, wire, "want", want);
+      if (typed !== want) ctx.fail("FAIL check 338 typed", source, typed, "want", want);
+      if (wire !== want) ctx.fail("FAIL check 338 wire", source, wire, "want", want);
       const submitted = isolateCircuit(() => both(compileSubmission(source, "0", "0", "0").node));
-      if (submitted[0] !== want) ctx.fail("FAIL check 335 typed-submission", source, submitted[0], "want", want);
-      if (submitted[1] !== want) ctx.fail("FAIL check 335 typed-submission wire", source, submitted[1], "want", want);
+      if (submitted[0] !== want) ctx.fail("FAIL check 338 typed-submission", source, submitted[0], "want", want);
+      if (submitted[1] !== want) ctx.fail("FAIL check 338 typed-submission wire", source, submitted[1], "want", want);
       const [app, keyWire] = isolateCircuit(() => {
         const item = keys();
         return both(item.target ?? item.node);
       });
-      if (app !== want) ctx.fail("FAIL check 335 keys", source, app, "want", want);
-      if (keyWire !== want) ctx.fail("FAIL check 335 keys-wire", source, keyWire, "want", want);
+      if (app !== want) ctx.fail("FAIL check 338 keys", source, app, "want", want);
+      if (keyWire !== want) ctx.fail("FAIL check 338 keys-wire", source, keyWire, "want", want);
     }
 
     for (const [source, want] of GUARDS) {
       const [typed, wire] = isolateCircuit(() => both(compileExpression(source, {})));
-      if (typed !== want) ctx.fail("FAIL check 335 guard typed", source, typed, "want", want);
-      if (wire !== want && wire !== R) ctx.fail("FAIL check 335 guard wire", source, wire, "want", want);
+      if (typed !== want) ctx.fail("FAIL check 338 guard typed", source, typed, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 338 guard wire", source, wire, "want", want);
     }
 
     // A field is read by what is built on it, so a recovered zero refuses there.
     for (const source of ["sqrt(x-4)", "x+2"]) {
       const [typed, wire] = isolateCircuit(() => both(compileExpression(source, { x: compileField("1/(inf*i)") })));
-      if (typed !== R || (wire !== R && wire !== typed)) ctx.fail("FAIL check 335 field", source, typed, wire);
+      if (typed !== R || (wire !== R && wire !== typed)) ctx.fail("FAIL check 338 field", source, typed, wire);
     }
 
     // Typed, then a key that reads the recovered zero, must refuse.
@@ -142,14 +142,14 @@ const checkModule: CheckModule = {
       const pressed = pressUnary("ln", item);
       return both((pressed.target ?? pressed.node) as Node);
     });
-    if (typedThenKeys[0] !== R) ctx.fail("FAIL check 335 typed-then-keys", "ln(1/(inf*i))", typedThenKeys[0]);
+    if (typedThenKeys[0] !== R) ctx.fail("FAIL check 338 typed-then-keys", "ln(1/(inf*i))", typedThenKeys[0]);
 
     const keysConsumer = isolateCircuit(() => {
       const zero = U("inv", infI)();
       const pressed = pressBinary("mul", zero, push("-1"));
       return both(pressed.target ?? pressed.node);
     });
-    if (keysConsumer[0] !== R) ctx.fail("FAIL check 335 keys consumer", "(1/(inf*i))*(-1)", keysConsumer[0]);
+    if (keysConsumer[0] !== R) ctx.fail("FAIL check 338 keys consumer", "(1/(inf*i))*(-1)", keysConsumer[0]);
   },
 };
 

@@ -55,7 +55,7 @@ function shortcutTitle(node: Node, hint?: string): string {
   const presses = pressPreviewForNode(node);
   const lead = hint ? `${hint}. ` : "";
   if (!presses) return `${lead}Shortcut for the 1 and EML keys.`;
-  return `${lead}Presses ${presses.preview}${presses.truncated ? ` (${presses.presses} presses)` : ""}`;
+  return `${lead}Presses ${presses.preview}${presses.truncated ? ` (${presses.presses} ${presses.presses === BigInt(1) ? "press" : "presses"})` : ""}`;
 }
 
 /** The K caption under each key, for what that key would push onto this stack. */
