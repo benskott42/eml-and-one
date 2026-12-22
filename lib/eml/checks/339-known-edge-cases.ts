@@ -102,21 +102,21 @@ const TYPED_THEN_KEYS: [string, string, (inner: Entry) => Entry, string][] = [
 ];
 
 const checkModule: CheckModule = {
-  id: 335,
+  id: 339,
   weight: 4000,
   run(ctx) {
     for (const [source, want] of TYPED) {
       const [typed, wire] = isolateCircuit(() => both(compileExpression(source, {})));
-      if (typed !== want) ctx.fail("FAIL check 335 typed", source, typed, "want", want);
-      if (wire !== want && wire !== R) ctx.fail("FAIL check 335 wire", source, wire, "want", want);
+      if (typed !== want) ctx.fail("FAIL check 339 typed", source, typed, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 339 wire", source, wire, "want", want);
     }
     for (const [label, keys, want] of KEYS) {
       const [app, wire] = isolateCircuit(() => {
         const item = keys();
         return both(item.target ?? item.node);
       });
-      if (app !== want) ctx.fail("FAIL check 335 keys", label, app, "want", want);
-      if (wire !== want && wire !== R) ctx.fail("FAIL check 335 keys-wire", label, wire, "want", want);
+      if (app !== want) ctx.fail("FAIL check 339 keys", label, app, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 339 keys-wire", label, wire, "want", want);
     }
     for (const [inner, key, press, want] of TYPED_THEN_KEYS) {
       const [app, wire] = isolateCircuit(() => {
@@ -125,8 +125,8 @@ const checkModule: CheckModule = {
         return both(item.target ?? item.node);
       });
       // A refusal is safe; a certified value must be the Annex G reading.
-      if (app !== want && !(want !== R && app === R)) ctx.fail("FAIL check 335 typed-then-keys", `${key}(${inner})`, app, "want", want);
-      if (wire !== want && wire !== R) ctx.fail("FAIL check 335 typed-then-keys-wire", `${key}(${inner})`, wire, "want", want);
+      if (app !== want && !(want !== R && app === R)) ctx.fail("FAIL check 339 typed-then-keys", `${key}(${inner})`, app, "want", want);
+      if (wire !== want && wire !== R) ctx.fail("FAIL check 339 typed-then-keys-wire", `${key}(${inner})`, wire, "want", want);
     }
   },
 };

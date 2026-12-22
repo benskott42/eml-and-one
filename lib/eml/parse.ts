@@ -714,6 +714,9 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   if (args.length === 1 && (fn === "ln" || fn === "log") && first?.t === "R" && first.re === "-0") lnNegZero.add(out);
   if (arithmetic && args.some((arg) => lnNegZero.has(arg))) lnNegZero.add(out);
 
+  // asin(i)/∞ printed −0 for 0: the −0 real part of an odd function of i is the float's, not the value's.
+  if (fn === "div" && b && realInfinitySign(b) !== null && imagOddImage(a)) return refuse();
+
   // A fractional power reads √'s cut: (−((e^800 + i) − i))^0.5 printed +i for −i.
   if (fn === "pow" && b && provenInteger(b) === undefined && (unresolvedImagBank("sqrt", types[0], a) || keyCutUnread("sqrt", [a]))) return refuse();
 
@@ -726,6 +729,21 @@ function guardLossy(name: string, args: Node[], types: Typed[], out: Node): Node
   noteSuspect(args, out);
   return out;
 }
+
+/**
+ * sin, tan, asin, atan, asinh or atanh of an imaginary number, on the imaginary axis, whose float real
+ * part reads −0 (asin is −i·ln(…)) where the value's zero is not.
+ */
+function imagOddImage(node: Node): boolean {
+  if (!Object.is(readingOf(node)?.re, -0)) return false;
+  return meaningsOf(node).some((m) => {
+    if (m.arg === node || !IMAG_ODD.has(m.fn)) return false;
+    const x = readingOf(m.arg);
+    if (!x || x.re !== 0 || x.im === 0 || !Number.isFinite(x.im)) return false;
+    return (m.fn !== "atan" && m.fn !== "asinh") || Math.abs(x.im) < 1;
+  });
+}
+const IMAG_ODD = new Set<string>(["sin", "tan", "asin", "atan", "asinh", "atanh"]);
 
 /** Rows whose copied word would take the other bank, and what is built on them: no word is offered. */
 const wordSuspect = new WeakSet<Node>();
@@ -765,7 +783,7 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
   noteOffAxis(UNARY_ALIAS[name] ?? name, args as Node[], node);
   if (dividesByInfinity(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
   if (nonRealInfinityBuilt(fn, args as Node[], (k) => typedOf.get((kids as Ast[])[k] as Ast)?.t)) offAxisZeros.push(ast);
-  if ((fn === "ln" || fn === "log") && (args as Node[]).some((arg, k) => lnZeroUnproved(typedOf.get((kids as Ast[])[k] as Ast), arg, isWrittenI((kids as Ast[])[k] as Ast)))) return refusedForSign(refusedLeaf());
+  if ((fn === "ln" || fn === "log") && (args as Node[]).some((arg, k) => lnZeroUnproved(typedOf.get((kids as Ast[])[k] as Ast), arg, node, isWrittenI((kids as Ast[])[k] as Ast)))) return refusedForSign(refusedLeaf());
   return guardLossy(name, args as Node[], (kids as Ast[]).map((kid) => typedOf.get(kid) ?? FREE), node);
 }
 
@@ -774,8 +792,24 @@ function guardTypedLossy(ast: Ast, node: Node): Node {
  * does not have both proved, or the typed sign is not one the zero's node holds, it is refused:
  * ln(exp(−i·π/2)·0) printed −∞ with no −0i, and so did ln(0/i).
  */
-function lnZeroUnproved(t: Typed | undefined, node: Node, written = false): boolean {
-  if (isUnverified(node) || certifiedZeroSign(node) === null) return false;
+function lnZeroUnproved(t: Typed | undefined, node: Node, row: Node, written = false): boolean {
+  if (isUnverified(node)) return false;
+  const sign = certifiedZeroSign(node);
+  // A complex zero whose real sign is not followed, or is −0 beside an unfollowed imaginary one, on a
+  // −0 node: ln prints ±πi from signs nothing proved (ln((0/√−1) + (−0)) printed −∞ − πi on the keys).
+  if (keyGuardDepth > 0 && sign === -1 && t?.t === "C" && (t.re === "?" || (t.re === "-0" && t.im === "?"))) return true;
+  if (sign === null) {
+    // A zero built from a complex one holds no sign at all. A followed −0i is read from the type, and
+    // where its ln prints ±πi both signs have to be followed.
+    if (t?.t !== "C") return false;
+    const v = readingOf(node);
+    if (!v || v.re !== 0 || v.im !== 0) return false;
+    if (t.im === "-0") return !isNegImagComplexZero(node) && cutImagOf(node) !== -1;
+    return (readingOf(row)?.im ?? 0) !== 0 && (t.re === "?" || t.im === "?");
+  }
+  // A followed −0i beside an unfollowed real sign: ln is −∞ − 0i or −∞ − πi, and the node prints −∞ or
+  // −∞ + πi (ln((−ln(−1))·0), ln((ln(−1) − ln(−1))·(−0))).
+  if (t?.t === "C" && t.re === "?" && t.im === "-0") return true;
   const signed = (p: PartSign) => p === "+0" || p === "-0";
   const proved = !!t && (t.t === "R" ? signed(t.re) : t.t === "I" ? signed(t.im) : t.t === "C" && signed(t.re) && signed(t.im));
   if (!proved) return written || withI.has(node) || node === tI();
@@ -1533,18 +1567,29 @@ export function guardKey(name: string, args: Node[], out: Node): Node {
     const row = guardLossy(name, args, types, guardKeyAsin(name, args, types, built));
     noteOffAxis(fn, args, row);
     noteSuspect(args, row);
+    if (keySumZeroUnproved(fn, args, row)) return refusedForSign(refusedLeaf());
     if (nonRealInfinityBuilt(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if (dividesByInfinity(fn, args, (k) => nodeTyped(args[k] as Node).t)) return refusedOffAxis();
     if ((fn === "ln" || fn === "log") && args.some((arg) => {
       const t = nodeTyped(arg);
       // cos(i)·0 is C(+0, ?): the real zero is proved and the imag sign is not. A quotient such as 0/√(−1)+0 is C(?, ?), and ln of it stays −∞.
       const imagUnproved = t.t === "C" && t.re === "+0" && t.im !== "+0" && t.im !== "-0";
-      return unprovedLnZeros.has(arg) || lnZeroUnproved(t, arg, withI.has(arg) || (keyImag.has(arg) && imagUnproved));
+      return unprovedLnZeros.has(arg) || lnZeroUnproved(t, arg, row, withI.has(arg) || (keyImag.has(arg) && imagUnproved));
     })) return refusedForSign(refusedLeaf());
     return row;
   } finally {
     keyGuardDepth -= 1;
   }
+}
+
+/** (−0) + (0/√−1) printed −0 on the keys: a −0 sum of a complex zero whose real sign is not followed. */
+function keySumZeroUnproved(fn: string, args: Node[], row: Node): boolean {
+  if ((fn !== "add" && fn !== "sub") || row.type !== "input" || !Object.is(row.value.re, -0) || row.value.im !== 0) return false;
+  return args.some((arg) => {
+    if (!isComplexZero(arg)) return false;
+    const t = nodeTyped(arg);
+    return t.t === "C" && t.re === "?";
+  });
 }
 
 function guardKeyNow(name: string, args: Node[], out: Node): Node {
@@ -1638,6 +1683,18 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
   // Annex G's complex quotient (0/ln(i − i) is +0 − 0i), which the typed expression refuses and a row does not carry.
   const denominatorRow = name === "div" ? (args[1] as Node) : name === "inv" ? (args[0] as Node) : undefined;
   if (denominatorRow && !isUnverified(denominatorRow) && (lnOfComplexZeroRows.has(denominatorRow) || complexInfiniteRows.has(denominatorRow))) return refusedForSign(refusedLeaf());
+  // The same infinity over a zero: (ln(0·i)/(−0))·(−1) printed −∞, which the typed expression refuses.
+  if (name === "div" && !isUnverified(args[0] as Node) && lnOfComplexZeroRows.has(args[0] as Node) && certifiedZeroSign(args[1] as Node) !== null) return refusedForSign(refusedLeaf());
+  // C99 Annex G: cpow(0, ±0i) is NaN. A complex zero exponent whose signs are not followed is one too:
+  // exp((−0/√−4)^(exp(−3i)·0) + ln 0) printed 0.
+  // The exponent may be a zero whose own signs were refused: it is not known to be real.
+  const exponentZero = (x: Node): boolean => {
+    if (isUnverified(x)) return isZeroExponent(x) && typedZeroOf.get(x)?.t !== "R";
+    const t = nodeTyped(x);
+    const v = readingOf(x);
+    return t.t === "C" && !!v && v.re === 0 && v.im === 0;
+  };
+  if (name === "pow" && args.length === 2 && exponentZero(args[1] as Node) && isZeroOrBadBase(undefined, args[0])) return refusedForSign(refusedLeaf());
   // A quotient by a row built on an infinity that is not itself a real or directed infinity (atan(−∞) = −π/2, tan(i∞) = +0 + i): the
   // numerator's zero imaginary part or real sign meets a zero part the row does not carry (ln((2 + 0i)/atan(−∞)) has im −π), so the
   // quotient's signed parts are not followed. A real finite denominator (atan(±∞) = ±π/2) with a numerator whose parts are both nonzero
@@ -1799,7 +1856,56 @@ function guardKeyNow(name: string, args: Node[], out: Node): Node {
       return marked;
     }
   }
+  // A complex zero folded onto a shared zero (exp(−i·π)·0 on the −0 leaf) would read as the real
+  // zero on the next key, and sqrt of that −4 printed 2i for −2i. The row keeps reading as it did,
+  // and a twin with the complex type is pressed beside it (keyTwin), only to refuse.
+  if (noted.t === "C" && sharedRow(pushed) && !isUnverified(pushed) && !isExactUnsure(pushed) && certifiedZeroSign(pushed) !== null) {
+    const typedTwin = ownCopy(pushed);
+    noteKeyType(typedTwin, noted);
+    return twinnedRow(pushed, typedTwin);
+  }
   return pushed;
+}
+
+/** Rows whose complex type did not fit their node: the node the key really gave, and the one that carries the type. */
+const keyTwins = new WeakMap<Node, Node>();
+const keyBases = new WeakMap<Node, Node>();
+
+/** The node to press beside a row, when the row has lost its complex type. */
+export function keyTwin(row: Node): Node | undefined {
+  return keyTwins.get(row);
+}
+
+/**
+ * A key row certifies a typed zero from the base node's type, and the twin of an operand says that
+ * type was lost: on ×, ((exp(−i·π) − exp(−i·π))·(exp(−i·π)·0))·i printed 0 − 0i. Unless the twins certify
+ * the same zero, the row is not believed.
+ */
+export function keyZeroUnconfirmed(row: Node, twin: Node): boolean {
+  const zero = typedZeroOf.get(row);
+  if (!zero) return false;
+  const other = typedZeroOf.get(twin);
+  return !other || !sameTyped(zero, other);
+}
+
+/** The node a key reads for a row: the one it would hold without its twin. */
+export function keyBase(row: Node): Node {
+  return keyBases.get(row) ?? row;
+}
+
+/** The row on a node of its own, reading as before, with its twin beside it. */
+export function twinnedRow(row: Node, twin: Node): Node {
+  const base = keyBase(row);
+  const shared = base.type === "input" || sharedRow(base);
+  const own = shared ? ownCopy(base) : base;
+  if (shared) {
+    if (own === base) return base;
+    const pressed = keyTypes.get(base);
+    if (pressed) keyTypes.set(own, pressed);
+    keyBases.set(own, base);
+  }
+  keyTwins.set(own, keyTwins.get(twin) ?? twin);
+  return own;
 }
 
 /**
