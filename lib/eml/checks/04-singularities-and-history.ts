@@ -88,8 +88,8 @@ const checks: CheckModule[] = [
         ["(inf*i)*i", "−∞"],
         ["ln(0)*i*i", "∞"],
         ["sqrt(inf)^2", "∞"],
-        // A quotient by a non-real infinity, or a negative power of one, is refused (check 334).
-        ["1/(inf*i)", "unverified"],
+        // A whole-answer quotient or negative integer power of a directed infinity prints its Annex G zero (check 335).
+        ["1/(inf*i)", "−0"],
         ["(inf*i)*(inf*i)", "unverified"],
         ["inf*(inf*i)", "unverified"],
         ["(-inf)*(-inf)", "∞"],
@@ -97,8 +97,9 @@ const checks: CheckModule[] = [
         ["(inf*i)^3", "unverified"],
         ["(inf*i)^4", "unverified"],
         ["(inf*i)^5", "unverified"],
-        ["(inf*i)^-1", "unverified"],
-        ["(inf*i)^-2", "unverified"],
+        ["(inf*i)^-1", "0"],
+        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0. 1/(∞i) is I(−0), printed −0 in float and 0 − 0i in ball.
+        ["(inf*i)^-2", "−0"],
         ["(-inf)^3", "−∞"],
         ["(-inf)^2", "∞"],
         ["(inf*i)^0.5", "unverified"],
@@ -138,9 +139,11 @@ const checks: CheckModule[] = [
         const exactText = reportText(ex).replace(/\u200b/g, "");
         const flagged = want === "unverified";
         const undef = want === "undefined";
+        // Annex G: 1/(∞i) is I(−0) = +0 − 0i; ball keeps both zero signs visible, float prints −0.
+        const exactWant = source === "1/(inf*i)" ? "0 − 0i" : want;
         const floatOk = flagged ? hw.unverified === true && floatText !== "∞" : floatText === want;
-        const exactOk = flagged || undef ? ex.unverified === true && exactText !== "∞" : exactText === want;
-        if (!floatOk || !exactOk || (!flagged && !undef && floatText !== exactText)) {
+        const exactOk = flagged || undef ? ex.unverified === true && exactText !== "∞" : exactText === exactWant;
+        if (!floatOk || !exactOk || (!flagged && !undef && source !== "1/(inf*i)" && floatText !== exactText)) {
           ctx.fail("FAIL extended value", source, floatText, exactText, hw.singular, ex.singular, hw.unverified, ex.unverified);
         }
       }
@@ -161,8 +164,8 @@ const checks: CheckModule[] = [
         ["(inf*i)*i", "−∞"],
         ["ln(0)*i*i", "∞"],
         ["sqrt(inf)^2", "∞"],
-        // A quotient by a non-real infinity, or a negative power of one, is refused (check 334).
-        ["1/(inf*i)", "unverified"],
+        // A whole-answer quotient or negative integer power of a directed infinity prints its Annex G zero (check 335).
+        ["1/(inf*i)", "0 − 0i"],
         ["(inf*i)*(inf*i)", "unverified"],
         ["inf*(inf*i)", "unverified"],
         ["(-inf)*(-inf)", "∞"],
@@ -170,8 +173,9 @@ const checks: CheckModule[] = [
         ["(inf*i)^3", "unverified"],
         ["(inf*i)^4", "unverified"],
         ["(inf*i)^5", "unverified"],
-        ["(inf*i)^-1", "unverified"],
-        ["(inf*i)^-2", "unverified"],
+        ["(inf*i)^-1", "0"],
+        // (∞i)^(−2) = 1/(−∞) = −0. (∞i)^(−1) stays the unsigned 0. 1/(∞i) is I(−0), printed 0 − 0i.
+        ["(inf*i)^-2", "−0"],
         ["(-inf)^3", "−∞"],
         ["(-inf)^2", "∞"],
         ["(inf*i)^0.5", "unverified"],

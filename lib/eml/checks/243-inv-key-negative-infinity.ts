@@ -174,15 +174,16 @@ const checkModule: CheckModule = {
     expectLoaded("(1/(pi*i-pi*i))*(-1)", "∞i");
     expectLoaded("(1/(1/(pi*i-pi*i)))*(-1)", ["refused", "no-word"]);
     const imagInf = binary("mul", push("inf"), push("i"));
-    // A quotient by an imaginary infinity is refused on every route, and so is all that reads it.
-    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "refused");
+    // The whole-answer quotient is I(−0); whatever reads that zero is refused.
+    expect("keys 1/(inf*i)", shown(unary("inv", imagInf)), "0 − 0i");
+    expect("typed 1/(inf*i)", typed("1/(inf*i)"), "0 − 0i");
     const uZeroInv = unary("inv", imagInf);
     expect("keys (1/(inf*i))*(-1)", shown(binary("mul", uZeroInv, push("-1"))), "refused");
     expect("keys 1/(-(1/(inf*i)))", shown(unary("inv", unary("minus", uZeroInv))), "refused");
     expect("keys 1/((1/(inf*i))*(-1))", shown(unary("inv", binary("mul", uZeroInv, push("-1")))), "refused");
     expect("keys 1/((1/(inf*i))*(-2))", shown(unary("inv", binary("mul", uZeroInv, push("-2")))), "refused");
+    expectLoaded("1/(inf*i)", ["0 − 0i", "refused", "no-word"]);
     for (const src of [
-      "1/(inf*i)",
       "(1/(inf*i))*(-1)",
       "1/(-(1/(inf*i)))",
       "1/((1/(inf*i))*(-1))",

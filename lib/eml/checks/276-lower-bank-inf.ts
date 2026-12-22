@@ -195,10 +195,11 @@ const checkModule: CheckModule = {
     text("typed sqrt(x) at -inf-0*i", typed("sqrt(x)", "-inf-0*i"), `${LOW}∞i`);
 
     // AC-LB3. i·∞ quotients. Real +0 with imaginary −0 prints 0 − 0i, never a real −0.
-    text("1/(i*inf)", literal("1/(i*inf)"), R);
-    text("1/(i*inf)", literal("1/(i*inf)"), R);
-    text("1/(i*(-inf))", literal("1/(i*(-inf))"), R);
-    text("1/(i*(-inf))", literal("1/(i*(-inf))"), R);
+    // The whole answer prints; a reader of that zero stays refused.
+    text("1/(i*inf)", literal("1/(i*inf)"), `0 ${LOW} 0i`);
+    parts("1/(i*inf) parts", literal("1/(i*inf)"), "0", `${LOW}0`);
+    text("1/(i*(-inf))", literal("1/(i*(-inf))"), "0");
+    parts("1/(i*(-inf)) parts", literal("1/(i*(-inf))"), "0", "0");
     text("sqrt(1/(i*inf)-4)", literal("sqrt(1/(i*inf)-4)"), R);
     text("sqrt(1/(i*(-inf))-4)", literal("sqrt(1/(i*(-inf))-4)"), R);
     text("typed sqrt(x-4) at 1/(i*inf)", typed("sqrt(x-4)", "1/(i*inf)"), R);
@@ -209,8 +210,8 @@ const checkModule: CheckModule = {
     if (loadedSqrt.wire !== `${LOW}2i` && loadedSqrt.wire !== R && loadedSqrt.wire !== "no-word") {
       ctx.fail("FAIL check 276", "loaded sqrt(x-4) wire", loadedSqrt.wire);
     }
-    text("(2+3*i)/(i*inf)", literal("(2+3*i)/(i*inf)"), R);
-    text("(2+3*i)/(i*(-inf))", literal("(2+3*i)/(i*(-inf))"), R);
+    parts("(2+3*i)/(i*inf)", literal("(2+3*i)/(i*inf)"), "0", `${LOW}0`);
+    parts("(2+3*i)/(i*(-inf))", literal("(2+3*i)/(i*(-inf))"), `${LOW}0`, "0");
     text("(i*inf)+(-inf)", literal("(i*inf)+(-inf)"), `${LOW}∞ + ∞i`);
     text("inf-(i*inf)", literal("inf-(i*inf)"), `∞ ${LOW} ∞i`);
     text("(i*inf)-inf", literal("(i*inf)-inf"), `${LOW}∞ + ∞i`);

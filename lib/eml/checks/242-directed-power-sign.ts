@@ -93,10 +93,10 @@ const checkModule: CheckModule = {
     expect("ln(x^y)", typed("ln(x^y)", "-inf", "-1"), "−∞ + 3.14159265359i");
     expect("(1/(pi-pi)*(-1))^3", typed("(1/(pi-pi)*(-1))^3"), "−∞");
     // Unfiled neighbor: another quarter, same negative integer power.
-    expect("(inf*i)^-2", typed("(inf*i)^-2"), "refused");
+    expect("(inf*i)^-2", typed("(inf*i)^-2"), "−0");
 
     expect("(-1/0)^2", typed("(-1/0)^2"), "∞");
-    expect("(inf*i)^-1", typed("(inf*i)^-1"), "refused");
+    expect("(inf*i)^-1", typed("(inf*i)^-1"), "0");
     expect("(-inf)^(-2)", typed("(-inf)^(-2)"), "0");
     expect("(-inf)^3", typed("(-inf)^3"), "−∞");
 
