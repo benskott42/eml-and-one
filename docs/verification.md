@@ -19,7 +19,7 @@ the cases each mode still gets wrong or refuses.
    the ball engine, below, the only exact engine. The float result is never patched toward the
    exact one; a disagreement is shown. Float is a hardware view and is not certified
    ([what-is-certified.md](what-is-certified.md)).
-2. **The check suite** (`npm run eml:check`, 160 modules in `lib/eml/checks/`: every `*.ts`
+2. **The check suite** (`npm run eml:check`, 163 modules in `lib/eml/checks/`: every `*.ts`
    that does not start with `_`, so `_helpers.ts`, `_shown.ts`, and `_types.ts` are not checks;
    run in CI in six shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and

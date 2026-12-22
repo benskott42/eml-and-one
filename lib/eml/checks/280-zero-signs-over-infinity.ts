@@ -136,7 +136,7 @@ const checkModule: CheckModule = {
       "(acosh((pi/2))/(1+i))/atan((i))",
       "((i)+(3*pi/2))/((0)+(-inf))",
     ]) want(`literal ${src}`, literal(src), src.startsWith("(acosh((pi/2))/(1+i))/atan") ? ["−0", R] : "−0");
-    want("literal (1+i)/atan(i)", literal("(1+i)/atan(i)"), ["0 − 0i", R]);
+    want("literal (1+i)/atan(i)", literal("(1+i)/atan(i)"), "0 − 0i");
     want("keys (0-i)/ln(0)", keyed(() => div(binary("sub", push("0"), push("i")), unary("ln", push("0")))), "−0");
     want("keys (acosh(pi/2)/(1+i))/atan(i)", keyed(() => div(div(unary("arcosh", div(push("pi"), push("2"))), binary("add", push("1"), push("i"))), unary("arctan", push("i")))), ["−0", R]);
     // A complex number with both parts nonzero over a real infinity is part by part (G.5.1).
@@ -162,7 +162,7 @@ const checkModule: CheckModule = {
     }
     want("keys (3*pi/2)/(-sqrt(ln(0)))", keyed(() => div(threePiHalf(), neg(unary("sqrt", unary("ln", push("0")))))), R);
     want("keys 0.1/(-sqrt(ln(0)))", keyed(() => div(push("0.1"), neg(unary("sqrt", unary("ln", push("0")))))), R);
-    want("literal 1/(1/(pi*i-pi*i))", literal("1/(1/(pi*i-pi*i))"), "refused");
+    want("literal 1/(1/(pi*i-pi*i))", literal("1/(1/(pi*i-pi*i))"), "0");
     // Controls: a value, not a zero, and a real over a real infinity, stay.
     want("literal (1+i)/(-inf)+1", literal("(1+i)/(-inf)+1"), "1");
     want("literal exp((1+i)/(-inf))", literal("exp((1+i)/(-inf))"), "1");

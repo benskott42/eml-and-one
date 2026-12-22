@@ -21,6 +21,7 @@ import { registerFormatExact, type ExactReport } from "./report";
 import { partsText, zeroBoundOf, type ExactPart, type ExactParts } from "./exact-parts";
 import { besideSumOf, cutImagOf, decadeOf, dependsOnUnverified, invMeaningsOf, isExactUnsure, isMarkedExactInt, isSeriesShortcut, isUnverified, meaningsOf, provenInteger, seriesErrorExp, seriesMeaningsOf, seriesShortcutText, terminalZeroSign } from "./facts";
 import { EmlLimitError, SINGULAR_LN0, SINGULAR_NONFINITE, freshInput, type EvalBudget, type Node } from "./node";
+import { cancellationRewrite, tailCertificate } from "./tail-proof";
 
 registerFormatExact(formatExact);
 
@@ -288,12 +289,20 @@ function isPermanentFailure(reason: string): boolean {
  * bound part `value` holds 0 only as a placeholder: the claim is the bound, not that 0.
  */
 export function ballExactReport(root: Node, env: Record<string, BallValue> = {}, budget: EvalBudget = {}): ExactReport {
+  return ballExactReportInner(root, env, budget, true);
+}
+
+function ballExactReportInner(root: Node, env: Record<string, BallValue>, budget: EvalBudget, rewrite: boolean): ExactReport {
   // A refused zero product whose sign is certain (library.ts terminalZero), read as the
   // root itself: 0·10^400 is +0. Anything built on it stays refused.
   const zeroSign = terminalZeroSign(root);
   if (zeroSign !== null) return ballExactReport(freshInput({ re: zeroSign === 1 ? 0 : -0, im: cutImagOf(root) === -1 ? -0 : 0 }, zeroSign === 1 ? "0" : "-0"), env, budget);
+  // Exponential tails past Decimal's exponent range. Tried before the structural
+  // exact-unsure mark, which otherwise refuses 1 − tanh(10^100) rather than print 0.
+  const tail = tailCertificate(root, env, budget);
+  if (tail) return tail;
   const scan = scanCircuit(root);
-  if (scan.refusal) return refused(false, `structural:${scan.refusal}`);
+  if (scan.refusal) return finishReport(root, refused(false, `structural:${scan.refusal}`), env, budget, rewrite);
   const deadline = budget.deadline ?? performance.now() + DEFAULT_DEADLINE_MS;
   const envText = envKey(env);
   // A known decade starts each loop at the first rung that reaches it (the cap at most),
@@ -385,7 +394,7 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }), enc.zero)));
+      return finishReport(root, applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words }), enc.zero))), env, budget, rewrite);
     }
   }
   // The ordinary word walk sends an exact −0 to the gates, and a word whose
@@ -416,15 +425,26 @@ export function ballExactReport(root: Node, env: Record<string, BallValue> = {},
         reason = "undecided";
         break;
       }
-      return applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }), enc.zero)));
+      return finishReport(root, applyImagStamp(root, ballSingular(provedZeros(climbBound({ ...decided, touchedLn0: ln0, ...(nearCut(enc.balls, P) ? { nearCut: true } : {}) }, P, root, env, envText, scan.facts, { maxNodes: budget.maxNodes, deadline, words: true, signed: true }), enc.zero))), env, budget, rewrite);
     }
   }
   if (performance.now() > deadline) throw new EmlLimitError("Exact evaluation timed out.");
   if (!absBlocked && !signBlocked && !minmaxBlocked && !absGate && !zeroUnknown && WIDE_REASONS.has(reason)) {
     const wide = wideRead(root, env, envText, scan.facts, budget.maxNodes, deadline, ln0);
-    if (wide) return wide;
+    if (wide) return finishReport(root, wide, env, budget, rewrite);
   }
-  return refused(ln0, reason);
+  return finishReport(root, refused(ln0, reason), env, budget, rewrite);
+}
+
+/** A bound or a refusal may still be a cancellation whose rewritten form the walk certifies. */
+function finishReport(root: Node, report: ExactReport, env: Record<string, BallValue>, budget: EvalBudget, rewrite: boolean): ExactReport {
+  if (!rewrite) return report;
+  if (!report.unverified && !report.zeroBound) return report;
+  const next = cancellationRewrite(root, env, budget);
+  if (!next || next === root) return report;
+  const recovered = ballExactReportInner(next, env, budget, false);
+  if (recovered.unverified || recovered.zeroBound) return report;
+  return recovered;
 }
 
 /**
