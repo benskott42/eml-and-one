@@ -7,7 +7,7 @@ import type { CheckModule } from "./_types";
 
 /**
  * Asymptotic tails past decimal.js's exponent range, and cancellations rewritten
- * to a form the ball already certifies (check 335).
+ * to a form the ball already certifies (check 337).
  *
  * 1 − tanh(x) = 2e^(−2x)/(1+e^(−2x)). Past |x| ≈ 1.036×10^16 the exponential
  * underflows a Decimal, and printing 0 would be wrong. The tail proof prints the
@@ -83,31 +83,31 @@ print("ok" if bad == 0 else "fail")
 `;
 
 const checkModule: CheckModule = {
-  id: 335,
+  id: 337,
   weight: 8000,
   run(ctx) {
     for (const [source, want] of CERTIFIED) {
       const got = both(source);
-      if (got.app !== want) ctx.fail(`FAIL 335 app ${source} got="${got.app}" want="${want}"`);
-      if (got.wire !== want) ctx.fail(`FAIL 335 wire ${source} got="${got.wire}" want="${want}"`);
+      if (got.app !== want) ctx.fail(`FAIL 337 app ${source} got="${got.app}" want="${want}"`);
+      if (got.wire !== want) ctx.fail(`FAIL 337 wire ${source} got="${got.wire}" want="${want}"`);
       if (got.app === "0" || got.app === "−0" || got.wire === "0" || got.wire === "−0") {
-        ctx.fail(`FAIL 335 certified a nonzero tail as 0: ${source}`);
+        ctx.fail(`FAIL 337 certified a nonzero tail as 0: ${source}`);
       }
       if (!got.report.unverified && got.report.beyondFloat && (!got.report.wide || got.report.wide.re === "0")) {
-        ctx.fail(`FAIL 335 wide value missing or zero: ${source}`);
+        ctx.fail(`FAIL 337 wide value missing or zero: ${source}`);
       }
     }
     for (const source of REFUSED) {
       const got = both(source);
       if (!got.app.startsWith("REFUSED:") || !got.wire.startsWith("REFUSED:")) {
-        ctx.fail(`FAIL 335 expected refusal ${source} app="${got.app}" wire="${got.wire}"`);
+        ctx.fail(`FAIL 337 expected refusal ${source} app="${got.app}" wire="${got.wire}"`);
       }
     }
     const probe = spawnSync("python3", ["-c", "import mpmath"], { encoding: "utf8" });
     if (probe.status === 0) {
       const run = spawnSync("python3", ["-c", MPMATH], { encoding: "utf8", timeout: 60_000 });
       if (run.status !== 0 || !run.stdout.includes("ok")) {
-        ctx.fail(`FAIL 335 mpmath ${run.stdout} ${run.stderr}`);
+        ctx.fail(`FAIL 337 mpmath ${run.stdout} ${run.stderr}`);
       }
     }
   },
