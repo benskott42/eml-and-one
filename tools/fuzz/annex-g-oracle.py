@@ -1202,10 +1202,15 @@ def eval_annex_g(source: str, x_str: str = "0", y_str: str = "0", z_str: str = "
 # Reading parser & scorer
 # ---------------------------------------------------------------------------
 
-WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
-RE_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)$")
-IM_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)i$")
-SPLIT_COMPLEX_RE = re.compile(r"^(.+?)\s+([+-])\s+(\S*i)$")
+BOTH_BOUND_RE = re.compile(r"^\|Re\| < 10\^[−-](\d+), \|Im\| < 10\^[−-](\d+)$")
+WHOLE_RE_BOUND_RE = re.compile(r"^\|Re\| < 10\^[−-](\d+)$")
+WHOLE_IM_BOUND_RE = re.compile(r"^\|Im\| < 10\^[−-](\d+)$")
+RE_BOUND_PART_RE = re.compile(r"^\(\|Re\| < 10\^[−-](\d+)\)$")
+IM_BOUND_PART_RE = re.compile(r"^\(\|Im\| < 10\^[−-](\d+)\)$")
+OLD_WHOLE_BOUND_RE = re.compile(r"^0 to (\d+) digits$")
+OLD_RE_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)$")
+OLD_IM_BOUND_PART_RE = re.compile(r"^\(0 to (\d+) digits\)i$")
+SPLIT_COMPLEX_RE = re.compile(r"^(.+?)\s+([+-])\s+(\S*i|\(\|Im\| < 10\^[−-]\d+\)|\(0 to \d+ digits\)i)$")
 
 
 @dataclass
@@ -1255,7 +1260,16 @@ def parse_reading(text: Optional[str]) -> ParsedReading:
     if s == "undefined":
         return ParsedReading("unparsed")
 
-    m_whole = WHOLE_BOUND_RE.match(s)
+    m_both = BOTH_BOUND_RE.match(s)
+    if m_both:
+        return ParsedReading("val", re_bound=int(m_both.group(1)), im_bound=int(m_both.group(2)))
+    m_re_whole = WHOLE_RE_BOUND_RE.match(s)
+    if m_re_whole:
+        return ParsedReading("val", re_bound=int(m_re_whole.group(1)))
+    m_im_whole = WHOLE_IM_BOUND_RE.match(s)
+    if m_im_whole:
+        return ParsedReading("val", im_bound=int(m_im_whole.group(1)))
+    m_whole = OLD_WHOLE_BOUND_RE.match(s)
     if m_whole:
         n = int(m_whole.group(1))
         return ParsedReading("val", re_bound=n, im_bound=n)
@@ -1264,8 +1278,8 @@ def parse_reading(text: Optional[str]) -> ParsedReading:
     m_split = SPLIT_COMPLEX_RE.match(s_norm)
     if m_split:
         re_tok, op, im_tok = m_split.group(1).strip(), m_split.group(2), m_split.group(3).strip()
-        m_rb = RE_BOUND_PART_RE.match(re_tok)
-        m_ib = IM_BOUND_PART_RE.match(im_tok)
+        m_rb = RE_BOUND_PART_RE.match(re_tok) or OLD_RE_BOUND_PART_RE.match(re_tok)
+        m_ib = IM_BOUND_PART_RE.match(im_tok) or OLD_IM_BOUND_PART_RE.match(im_tok)
         re_bound = int(m_rb.group(1)) if m_rb else None
         im_bound = int(m_ib.group(1)) if m_ib else None
         re_part = Z_POS if m_rb else parse_scalar_token(re_tok)
@@ -1294,10 +1308,11 @@ def parse_reading(text: Optional[str]) -> ParsedReading:
             im_bound=im_bound,
         )
 
+    m_ib = IM_BOUND_PART_RE.match(s) or OLD_IM_BOUND_PART_RE.match(s_norm)
+    if m_ib:
+        return ParsedReading("val", re=Z_POS, im=Z_POS, re_shown=False, im_shown=False, im_bound=int(m_ib.group(1)))
+
     if s_norm.endswith("i"):
-        m_ib = IM_BOUND_PART_RE.match(s_norm)
-        if m_ib:
-            return ParsedReading("val", re=Z_POS, im=Z_POS, re_shown=False, im_shown=False, im_bound=int(m_ib.group(1)))
         body = s_norm[:-1].strip()
         if body in ("", "+"):
             body = "1"
@@ -1746,7 +1761,7 @@ def run_self_test() -> int:
     c4, _ = classify_reading("3.5×10^−479", eval_annex_g("3.5e-479"))
     check("classify 3.5×10^−479 right", c4 == "right", c4)
 
-    c5, _ = classify_reading("0 to 250 digits", eval_annex_g("1e-300"))
+    c5, _ = classify_reading("|Re| < 10^−250", eval_annex_g("1e-300"))
     check("classify bound right", c5 == "right", c5)
 
     c6, _ = classify_reading("0", eval_annex_g("1/0 - 1/0"))

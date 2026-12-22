@@ -9,7 +9,7 @@
  *   - the union of the candidates' intervals excludes 0 and both of its ends
  *     print the same text (rounding is monotone, so every point between does),
  *   - or, from 240 digits on, the interval contains 0: then the claim is the
- *     absolute bound |part| < 10^(−N), shown as "0 to N digits", never an exact 0.
+ *     absolute bound |part| < 10^(−N), shown as "|Re| < 10^−N" or "|Im| < 10^−N", never an exact 0.
  * Anything else is refused. There are no snaps, scrubs, gap retries or re-reads,
  * and nothing turns a ball near 0 or near an integer into that point. A bound part that the
  * circuit proves is exactly 0 (zero-part.ts, a proof that reads no digits near 0) prints as 0.
@@ -489,7 +489,7 @@ function provedZeros(report: ExactReport, zero: { re?: true; im?: true } | undef
 
 /**
  * A bound accepted below the cap only says the radius there still covered the part:
- * −5−10^(−300)·i shows "0 to 237 digits" at 240 and its digits at 480. Enclose once
+ * −5−10^(−300)·i shows "|Im| < 10^−237" at 240 and its digits at 480. Enclose once
  * more at the cap, the same way, and print that unless it says less than `held` anywhere.
  * `held` also stands when the cap's walk fails, does not decide, or runs out of time.
  */

@@ -2,6 +2,7 @@ import { entry } from "../../../components/calculator/entry";
 import { readScalar } from "../../../components/keyTables";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
+import { maskBoundDigits } from "../exact-parts";
 import { variableRpnFromNode } from "../export";
 import { nodeFromRpn, type Node, V } from "../node";
 import { reportUnpacked } from "../packed-eval";
@@ -13,14 +14,14 @@ import type { CheckModule } from "./_types";
 /**
  * A part that is exactly 0 prints as 0 (zero-part.ts), and a part that is only small does not.
  *
- * 4i + 0.5i read "(0 to 475 digits) + 4.5i" and a loaded sin(x) read
- * "0.8414… + (0 to 476 digits)i". Both zero parts are proved from the circuit. The rows
+ * 4i + 0.5i read "(|Re| < 10^−475) + 4.5i" and a loaded sin(x) read
+ * "0.8414… + (|Im| < 10^−476)". Both zero parts are proved from the circuit. The rows
  * below the first group have a part that is nonzero, or that no proof here covers: each
  * of those stays a bound. A value that is 0 in both parts is left as a bound too, since
  * "0" would claim the sign of a zero.
  */
 function cert(report: ExactReport): string {
-  return report.unverified ? "refused" : reportText(report).replace(/​/g, "").replace(/0 to \d+ digits/g, "0 to N digits");
+  return report.unverified ? "refused" : maskBoundDigits(reportText(report).replace(/​/g, ""));
 }
 
 function routes(node: Node): { app: string; wire: string } {
@@ -73,16 +74,16 @@ const checkModule: CheckModule = {
           // rational covers stays the bound the ball proved.
           ["((1+10^-500)-1)+i/2", "1×10^−500 + 0.5i"],
           ["(10^(-600)+i)+i", "1×10^−600 + 2i"],
-          ["pi+i*10^(-600)", "3.14159265359 + (0 to N digits)i"],
-          ["sin(1+i*10^(-600))", "0.841470984808 + (0 to N digits)i"],
-          ["sqrt(4+i*10^(-600))", "2 + (0 to N digits)i"],
-          ["sqrt(-4+i*10^(-600))", "(0 to N digits) + 2i"],
-          ["(2+i*exp(-2000))^2", "4 + (0 to N digits)i"],
+          ["pi+i*10^(-600)", "3.14159265359 + (|Im| < 10^−N)"],
+          ["sin(1+i*10^(-600))", "0.841470984808 + (|Im| < 10^−N)"],
+          ["sqrt(4+i*10^(-600))", "2 + (|Im| < 10^−N)"],
+          ["sqrt(-4+i*10^(-600))", "(|Re| < 10^−N) + 2i"],
+          ["(2+i*exp(-2000))^2", "4 + (|Im| < 10^−N)"],
           // asin just past 1 has an imaginary part of about 1.4×10^(−300).
-          ["asin(1+10^(-600))", "1.570796326795 + (0 to N digits)i"],
+          ["asin(1+10^(-600))", "1.570796326795 + (|Im| < 10^−N)"],
           // 0 in both parts: no sign is claimed.
-          ["6*i+(-6*i)", "0 to N digits"],
-          ["acos(pi/pi)", "0 to N digits"],
+          ["6*i+(-6*i)", "|Re| < 10^−N, |Im| < 10^−N"],
+          ["acos(pi/pi)", "|Re| < 10^−N, |Im| < 10^−N"],
         ] as const
       ).map(([source, want]): [string, { app: string; wire: string }, string] => [source, typed(source), want]),
       ["loaded sin(x) at 1", loaded("sin(x)", "1"), "0.841470984808"],

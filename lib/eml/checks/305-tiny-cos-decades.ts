@@ -4,6 +4,7 @@ import { screenReading, type ExactEngine } from "../../../components/calculator/
 import { entry } from "../../../components/calculator/entry";
 import { compileSubmission } from "../../../components/submitTurn";
 import { ballExactReport } from "../ball-report";
+import { isWholeBoundText } from "../exact-parts";
 import { compileExpression } from "../parse";
 import { reportUnpacked } from "../packed-eval";
 import { pressPreviewForNode } from "../presses";
@@ -91,11 +92,15 @@ function valueText(t: C): string {
 function sound(text: string, t: C): "digits" | "bound" | "refused" | "WRONG" {
   if (text === "refused") return "refused";
   if (text === valueText(t)) return "digits";
-  // A bound part: "0 to N digits" (whole value) or "(0 to N digits) ± part".
+  // A bound part: "|Re| < 10^−N" / "|Im| < 10^−N" (whole value) or "(|Re| < 10^−N) ± part".
   const bound = (v: Decimal, n: number) => v.isZero() || v.abs().lt(new D(10).pow(-n));
-  const whole = /^0 to (\d+) digits$/.exec(text);
-  if (whole) return bound(t.re, Number(whole[1])) && bound(t.im, Number(whole[1])) ? "bound" : "WRONG";
-  const reBound = /^\(0 to (\d+) digits\) ([+−]) (.+)i$/.exec(text);
+  const both = /^\|Re\| < 10\^[−-](\d+), \|Im\| < 10\^[−-](\d+)$/.exec(text);
+  if (both) return bound(t.re, Number(both[1])) && bound(t.im, Number(both[2])) ? "bound" : "WRONG";
+  const wholeRe = /^\|Re\| < 10\^[−-](\d+)$/.exec(text);
+  if (wholeRe) return bound(t.re, Number(wholeRe[1])) && t.im.isZero() ? "bound" : "WRONG";
+  const wholeIm = /^\|Im\| < 10\^[−-](\d+)$/.exec(text);
+  if (wholeIm) return t.re.isZero() && bound(t.im, Number(wholeIm[1])) ? "bound" : "WRONG";
+  const reBound = /^\(\|Re\| < 10\^[−-](\d+)\) ([+−]) (.+)i$/.exec(text);
   if (reBound) {
     const imWant = `${t.im.isNeg() ? "−" : "+"}`;
     const good = bound(t.re, Number(reBound[1])) && reBound[2] === imWant && reBound[3] === sci(t.im);
@@ -219,7 +224,7 @@ const checkModule: CheckModule = {
         ["app", got.app],
         ["wire", got.wire],
       ] as const) {
-        const verdict = text === "refused" ? "refused" : text === valueText(truthC) ? "digits" : (/^0 to \d+ digits$/.exec(text) ? sound(text, truthC) : "WRONG");
+        const verdict = text === "refused" ? "refused" : text === valueText(truthC) ? "digits" : (isWholeBoundText(text) ? sound(text, truthC) : "WRONG");
         if (verdict === "WRONG") ctx.fail(`FAIL tiny-cos exposed term (${where}) ${source}: ${text} truth ${tr}`);
       }
     }

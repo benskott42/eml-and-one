@@ -281,7 +281,7 @@ const checkModule: CheckModule = {
       for (const [route, got] of routes) {
         // The typed route certifies; another route may refuse but never take the other bank.
         // A loaded word may leave the real part of acos's 0 as a tiny enclosure.
-        const shown = got.replace(/^\(0 to \d+ digits\) \+ /, "");
+        const shown = got.replace(/^\(\|Re\| < 10\^[−-]\d+\) \+ /, "");
         const fine = got === want || (route !== "typed" && route !== "wire" && (got === "refused" || (route.startsWith("loaded") && shown === want)));
         if (!fine) ctx.fail(`FAIL check 240 ${route} ${label}: got ${got}, want ${want}`);
       }

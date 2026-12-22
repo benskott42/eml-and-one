@@ -1012,7 +1012,7 @@ theorem eml_gate_sound {bx by_ bexp bln : CBall} {x y : ℂ}
     (CBall.mk ⟨vre, rre, hrre⟩ ⟨vim, rim, hrim⟩).Contains (eml x y) :=
   CBall.sub_sound hexp hln hre_err hre_r him_err him_r
 
-/-- Certified `0 to N digits` bound readout (`ball-report.ts`):
+/-- Certified `|Re| < 10^−N` / `|Im| < 10^−N` bound readout (`ball-report.ts`):
     if `b` contains `x` and `|b.v| + b.r < 10^(-N)`, then `|x| < 10^(-N)`. -/
 theorem RBall.zero_bound_sound {b : RBall} {x : ℝ} {N : ℕ}
     (hx : b.Contains x) (hbound : |b.v| + b.r < (10 : ℝ) ^ (-(N : ℤ))) :

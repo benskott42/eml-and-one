@@ -320,7 +320,7 @@ function ieeeText(v: number): string {
 }
 /** The printed value, with a proved-small imaginary remainder of a real row dropped. */
 function plain(report: ExactReport): string {
-  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "").replace(/ \+ \(0 to \d+ digits\)i$/, "");
+  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "").replace(/ \+ \(\|Im\| < 10\^[−-]\d+\)$/, "");
 }
 function plainWire(node: Node): string {
   const packed = packCircuit(node);

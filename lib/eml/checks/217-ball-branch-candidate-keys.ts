@@ -24,7 +24,13 @@ const S = "sin(10^(-300))";
 
 /** A part reported as a bound reads "~0": the claim is only that it is tiny. */
 const text = (r: ReturnType<typeof ballExactReport>) =>
-  r.unverified ? "refused" : reportText(r).replace(/​/g, "").replace(/\(0 to \d+ digits\)/g, "~0");
+  r.unverified
+    ? "refused"
+    : (() => {
+        const raw = reportText(r).replace(/​/g, "");
+        if (/^\|(?:Re|Im)\| < 10\^[−-]\d+(?:, \|Im\| < 10\^[−-]\d+)?$/.test(raw)) return "~0";
+        return raw.replace(/\(\|(?:Re|Im)\| < 10\^[−-]\d+\)/g, "~0");
+      })();
 const app = (n: Node) => text(ballExactReport(n, {}, { maxNodes: 40_000 }));
 const wire = (n: Node) => {
   const p = packCircuit(n);
@@ -44,7 +50,7 @@ const NEAR_CUT: ReadonlyArray<readonly [string, string, string]> = [
   [`(ln(-1+i*D)+tan(10^(-300)))*1`, "~0 − 3.14159265359i", "~0 + 3.14159265359i"],
   // exp(ln(x)) returned the first candidate stored under the shared key.
   [`exp(ln(ln(-1+i*D)+${S}))`, "~0 − 3.14159265359i", "~0 + 3.14159265359i"],
-  [`(ln(-1+i*D)+${S})*i`, "3.14159265359 + ~0i", "−3.14159265359 + ~0i"],
+  [`(ln(-1+i*D)+${S})*i`, "3.14159265359 + ~0", "−3.14159265359 + ~0"],
   [`(ln(-1+i*D)+${S})*1-ln(-1)`, "~0 − 6.28318530718i", "~0"],
   [`(ln(-4+i*D)+${S})/7`, "0.198042051589 − 0.448798950513i", "0.198042051589 + 0.448798950513i"],
   [`(ln(-4+i*D)^2+${S})*1`, "−7.947792345417 − 8.710344361214i", "−7.947792345417 + 8.710344361214i"],
@@ -68,9 +74,11 @@ const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
 function tinyPartIsTrue(got: string, want: string): boolean {
   if (!want.includes("~0")) return false;
   const parts = (text: string): string[] | null => {
-    const m = /^(\S+)(?: ([+−-]) (\S*)i)?$/.exec(text.replace(/\s+/g, " ").trim());
+    const m = /^(\S+)(?: ([+−-]) (\S+))?$/.exec(text.replace(/\s+/g, " ").trim());
     if (m === null) return null;
-    return m[3] === undefined ? [m[1]] : [m[1], m[2] === "−" || m[2] === "-" ? "-" : "+", m[3] === "" ? "1" : m[3]];
+    if (m[3] === undefined) return [m[1]];
+    const body = m[3].endsWith("i") ? m[3].slice(0, -1) : m[3];
+    return [m[1], m[2] === "−" || m[2] === "-" ? "-" : "+", body === "" ? "1" : body];
   };
   const g = parts(got);
   const w = parts(want);
@@ -79,8 +87,8 @@ function tinyPartIsTrue(got: string, want: string): boolean {
     const m = /×10\^([−-]?\d+)$/.exec(t);
     return m === null ? 0 : Number(m[1].replace("−", "-"));
   };
-  const tinyOf = (t: string): boolean => /^[−-]?0$/.test(t) || exponent(t) <= -100;
-  const tiny = (t: string): boolean => /^[−-]?0$/.test(t) || exponent(t) <= -100;
+  const tinyOf = (t: string): boolean => t === "~0" || /^[−-]?0$/.test(t) || exponent(t) <= -100;
+  const tiny = (t: string): boolean => t === "~0" || /^[−-]?0$/.test(t) || exponent(t) <= -100;
   const same = (x: string, y: string): boolean => x === y || x.slice(0, 14) === y.slice(0, 14) || (y === "1" && /^1(\.0{12,}\d*)?$/.test(x));
   if (w.length === 1 && w[0] === "~0") return g.length === 1 ? tinyOf(g[0]) : tinyOf(g[0]) && tinyOf(g[2]);
   if (w.length === 1 || g.length !== w.length) return false;

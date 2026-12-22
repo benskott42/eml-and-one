@@ -86,9 +86,9 @@ const checkModule: CheckModule = {
     }
 
     const zero = exact("0");
-    const loose = certified(digits("−7"), bound(237), "−7 + (0 to 237 digits)i");
+    const loose = certified(digits("−7"), bound(237), "−7 + (|Im| < 10^−237)");
     const tight = certified(digits("−7"), digits("−1×10^−300"), "−7 − 1×10^−300i");
-    const wider = certified(digits("−7"), bound(470), "−7 + (0 to 470 digits)i");
+    const wider = certified(digits("−7"), bound(470), "−7 + (|Im| < 10^−470)");
     if (!readingsAgree(loose, tight) || !readingsAgree(loose, wider)) ctx.fail("FAIL same-reading: a tighter bound is the same certificate");
     // Neighbor of the timing pair: a part outside the bound is a different value.
     const outside = certified(digits("−7"), digits("1"), "−7 + i");

@@ -112,7 +112,7 @@ function forgeRefusal(before: ExactReport): ExactReport {
 
 function forgeBoundExcludes(before: ExactReport): ExactReport {
   const im = before.parts?.im ?? { kind: "exact" as const, text: "0" };
-  return { ...before, unverified: false, singular: null, text: "0 to 12 digits", parts: { re: { kind: "bound", n: 12 }, im } };
+  return { ...before, unverified: false, singular: null, text: "|Re| < 10^−12", parts: { re: { kind: "bound", n: 12 }, im } };
 }
 
 export function runStrip(options: { rows: readonly StripRow[]; mutant?: StripMutant; jsonPath?: string; setName?: string }): StripResult {

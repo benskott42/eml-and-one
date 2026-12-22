@@ -3,7 +3,7 @@ import type { ExactPart, ExactParts } from "../../lib/eml/exact-parts";
 
 /**
  * Two certified readings of one circuit. A 480-digit climb that runs out of its
- * 2 s cap keeps the 240-digit bound ("0 to 230 digits"); a later reading that
+ * 2 s cap keeps the 240-digit bound ("|Im| < 10^−230"); a later reading that
  * finishes the climb prints a tighter bound or the digits inside it. Both are
  * true, so they are the same certificate. A different value, an exact 0 in place
  * of a bound, or digits outside the bound are not.

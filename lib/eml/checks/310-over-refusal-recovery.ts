@@ -112,8 +112,8 @@ const checkModule: CheckModule = {
       // Real operand keeps real function (G.7).
       ["acos(acos(0))", "−1.023227478548i"],
       // 5. W2 rows stay sign-safe bounds.
-      ["6*i+(-6*i)", "0 to 474 digits"],
-      ["acos(((pi)/(pi)))", "0 to 238 digits"],
+      ["6*i+(-6*i)", "|Re| < 10^−474, |Im| < 10^−474"],
+      ["acos(((pi)/(pi)))", "|Re| < 10^−238, |Im| < 10^−238"],
     ];
     for (const [source, want] of exactTyped) {
       rows.push([`literal ${source}`, literal(source), [want]]);
@@ -125,7 +125,7 @@ const checkModule: CheckModule = {
       ["exp(800)/inf", ["0"]],
       ["(1/ln(0))^2", ["0"]],
       ["(1+i)/atan(i)", []],
-      ["acos(acos(0+0*i))", ["1.023227478548i", "(0 to 474 digits) + 1.023227478548i"]],
+      ["acos(acos(0+0*i))", ["1.023227478548i", "(|Re| < 10^−474) + 1.023227478548i"]],
       ["asin(acos(0.5+0*i))", ["1.570796326795 − 0.306042108613i"]],
     ] as const) {
       rows.push([`loaded ${source}`, loaded(source), [...want, R, W]]);

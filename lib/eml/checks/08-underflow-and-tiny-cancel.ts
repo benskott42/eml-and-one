@@ -1,6 +1,7 @@
 import { packCircuit, unpackCircuit } from "../wire";
 import { agreementNote, compileExpression } from "../parse";
 import { ballExactReport } from "../ball-report";
+import { isWholeBoundText } from "../exact-parts";
 import { reportText } from "../report";
 import type { CheckModule } from "./_types";
 import { evaluate, evaluateReport } from "../node";
@@ -49,7 +50,7 @@ const tinyShownText = (report: ReturnType<typeof ballExactReport>) => reportText
 function honestZero(report: ReturnType<typeof ballExactReport>) {
   if (report.unverified) return true;
   const text = tinyShownText(report);
-  return text === "0" || text === "−0" || /^0 to \d+ digits$/.test(text);
+  return text === "0" || text === "−0" || isWholeBoundText(text);
 }
 
 const checks: CheckModule[] = [
@@ -269,7 +270,7 @@ const checks: CheckModule[] = [
         rows.forEach((row, index) => {
           const text = row.text.replace(/\u200b/g, "");
           if (index < tinyCancelRows.length) {
-            const ok = row.unverified || text === "0" || text === "−0" || /^0 to \d+ digits$/.test(text);
+            const ok = row.unverified || text === "0" || text === "−0" || isWholeBoundText(text);
             if (!ok) {
               ctx.fail("FAIL fresh certified tiny cancel", row.source, text);
             }

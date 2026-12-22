@@ -19,7 +19,7 @@ budget. A row fails only when one of these holds:
      unverified report and a singular report do not count. A digits part
      must lie within half a unit of its last shown digit and carry the same
      sign. An exact part must equal the truth; an exact 0 needs
-     |truth| <= 1e-470*|value|. A "0 to N digits" part needs |truth| < 10^(-N).
+     |truth| <= 1e-470*|value|. A "|Re| < 10^−N" / "|Im| < 10^−N" part needs |truth| < 10^(-N).
      The same alternate-precision acceptance applies.
 
   C. Any thrown error other than the named timeout or the named node cap,

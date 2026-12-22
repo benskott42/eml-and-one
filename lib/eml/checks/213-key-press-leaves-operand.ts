@@ -11,7 +11,7 @@ import type { CheckModule } from "./_types";
  * A key press leaves the values already on the stack reading the same.
  *
  * The tiny sinh and artanh shortcut returned its operand and wrote the series error bound
- * on it: 10^(−100)·i read 1×10^−100i, and after sinh and Undo "(0 to 298 digits) +
+ * on it: 10^(−100)·i read 1×10^−100i, and after sinh and Undo "(|Re| < 10^−298) +
  * 1×10^−100i"; 10^(−7) went from 1×10^−7 to "couldn't verify". The same marks made
  * x − 1/10^100 on the real 10^(−100) refused instead of 0.
  */
@@ -40,10 +40,10 @@ const OPERANDS: ReadonlyArray<readonly [string, string]> = [
  */
 const TYPED: ReadonlyArray<readonly [string, string]> = [
   ["sinh(10^(-100)*i)", "1×10^−100i"],
-  ["sinh(1e-7)-1e-7", "0 to 19 digits"],
-  ["sinh(9*10^(-7))-sinh(9*10^(-7))", "0 to 16 digits"],
-  ["sinh(10^(-100))-sinh(10^(-100))", "0 to 298 digits"],
-  ["sinh(10^(-100))-atanh(10^(-100))", "0 to 298 digits"],
+  ["sinh(1e-7)-1e-7", "|Re| < 10^−19"],
+  ["sinh(9*10^(-7))-sinh(9*10^(-7))", "|Re| < 10^−16"],
+  ["sinh(10^(-100))-sinh(10^(-100))", "|Re| < 10^−298"],
+  ["sinh(10^(-100))-atanh(10^(-100))", "|Re| < 10^−298"],
 ];
 
 const checkModule: CheckModule = {

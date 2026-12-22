@@ -59,7 +59,7 @@ export type Entry = {
   exactBeside?: string;
   /**
    * Ball engine, exact rows: each part's decision. A bound part (|part| < 10^(−n), shown
-   * as "0 to n digits") holds 0 in `value` only as a placeholder, never as an exact 0.
+   * as "|Re| < 10^−n" or "|Im| < 10^−n") holds 0 in `value` only as a placeholder, never as an exact 0.
    */
   exactParts?: ExactParts;
   notice?: string | null;

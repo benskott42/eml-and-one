@@ -65,7 +65,7 @@ New `lib/eml/ball-engine.ts`, forked from `exact-ball.ts`, with these changes:
 - Keep doubling while any part is loose or contains 0 and is not exact.
 - Per part, take the union over candidates of [lo, hi], with lo/hi from a high-precision clone using FLOOR/CEIL.
 - A part is decided only if its text from lo equals its text from hi (rounding is monotone). Contains 0 and not exact → `zeroBound` N = floor(−log10(|v|+r)).
-- `formatExact` has heuristics (dust band, a full-integer print), so add a clean `text` field. Integers print in full only for exact parts. Reveal a hidden tail when the T value is not inside [lo, hi]. A bound shows as "0 to N digits" when both parts are bounds; otherwise it goes in a note.
+- `formatExact` has heuristics (dust band, a full-integer print), so add a clean `text` field. Integers print in full only for exact parts. Reveal a hidden tail when the T value is not inside [lo, hi]. A bound shows as "|Re| < 10^−N / |Im| < 10^−N" when both parts are bounds; otherwise it goes in a note.
 - Infinite part → `singular: "uses ln 0 = −∞"` (today's SINGULAR_LN0 text). Set `touchedLn0`.
 
 Flag:

@@ -6,7 +6,7 @@
  * certificate: an exact-on-cut row (side 0) may refuse, and so may any other
  * row. A digits or exact part has to agree with the table to 1e-6 relative,
  * which rejects a flipped sign of any component that large. A bound part
- * ("0 to N digits") claims only |part| < 10^(−N). The 0 stored on it is not
+ * ("|Re| < 10^−N" / "|Im| < 10^−N") claims only |part| < 10^(−N). The 0 stored on it is not
  * the value, and the truth has to lie inside the bound.
  *
  * A miss prints the id and the expression, then the process exits 1.

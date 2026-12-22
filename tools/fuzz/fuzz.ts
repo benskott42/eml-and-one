@@ -11,7 +11,7 @@
  * Those are not in the JSON rows the mpmath oracle reads.
  *
  * The page and the worker, read at the same moment, must print the same text.
- * A later reading may only tighten a "0 to N digits" bound: the 480-digit climb
+ * A later reading may only tighten a "|Re| < 10^−N" / "|Im| < 10^−N" bound: the 480-digit climb
  * runs out of its 2 s cap, then the delayed pass finishes it. That pair is one
  * certificate. The parts used for it are not written to the JSON.
  *

@@ -60,7 +60,7 @@ const ROWS: Array<[string, string | null]> = [
   // Builder facts are not exact points: the as-is ball printed exact 0 here.
   ["1+((0.5*10^300)+3*10^400)", null],
   // sinh x − x is about 1.7×10^(−22). The shortcut's result is its own node with a remainder ball, so the difference is a bound.
-  ["sinh(1e-7)-1e-7", "0 to 19 digits"],
+  ["sinh(1e-7)-1e-7", "|Re| < 10^−19"],
   // sinh(x)−x is the cubic x³/6. Its log is that cube's log, not a bound that might be 0.
   ["ln(sinh(1e-100)-1e-100)", "−692.567287367442"],
   ["inf-inf", null],

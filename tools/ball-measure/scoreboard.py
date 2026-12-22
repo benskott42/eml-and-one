@@ -10,7 +10,7 @@ from measure.ts runs with --ball engine, against 2,500-digit mpmath (tools/fuzz/
 
 "Certifies" means the screen shows a value: certified or singular for today, any
 non-refused report for the ball. The wrong rule is compare.py's (oracle.py's). A ball
-part shown as "0 to N digits" is also checked as a bound: the true part must be below
+part shown as "|Re| < 10^−N" / "|Im| < 10^−N" is also checked as a bound: the true part must be below
 10^(-N) in absolute value.
 
 Usage: python tools/ball-measure/scoreboard.py out/*.json [--list] [--md table.md]

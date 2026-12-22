@@ -18,7 +18,7 @@ import type { CheckModule } from "./_types";
  *
  * Row 11 is a Hölder disc. At 120 digits its radius is about 10^(−58); the
  * report climbs while a part is still a bound, so the printed certificate is
- * the 240-digit disc, "0 to 118 digits". It is not exact 0. No x/x rule.
+ * the 240-digit disc, "|Re| < 10^−118" / "|Im| < 10^−118". It is not exact 0. No x/x rule.
  * acos(0) is π/2 with imaginary part +0: an exact −0 imag makes cos skip its
  * axis rule, and the row would not certify. The value is the same real.
  *
@@ -36,7 +36,7 @@ const ROWS: Array<[string, string]> = [
   ["((-1)+cos(acos((-0))))", "−1"],
   ["asin(((pi)-(-i)))", "1.248543032813 + 1.86711439316i"],
   ["(acosh(((-1)+(exp(-300))))/acos(((-1)-(-0))))", "0.999999999999999999999999999999999999999999999999999999999999999997i"],
-  ["acos(((pi)/(pi)))", "0 to 238 digits"],
+  ["acos(((pi)/(pi)))", "|Re| < 10^−238, |Im| < 10^−238"],
 ];
 
 const WORDS: Array<[(z: Node) => Node, string, number, string]> = [

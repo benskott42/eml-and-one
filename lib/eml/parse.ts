@@ -84,6 +84,7 @@ import {
   signStamped,
 } from "./library";
 import { certifiedZeroSign, knownValue, mayBeInfinite, naiveSub, negativeZero, rangeOf, rawDiv, rawMul } from "./lowering";
+import { isWholeBoundText } from "./exact-parts";
 import { formatC, isUsable } from "./format";
 import { E, ONE, EmlError, freshE, freshInput, freshOne, input, isolateCircuit, precisionNoteOf, type Node } from "./node";
 import { type Gaussian, cutImagOf, exactDecimalOf, exactRationalOf, factsOf, gaussianArith, gaussianPow, invMeaningsOf, isComplexZero, isExactUnsure, isNonfiniteNode, isUnverified, learn, markComplexZero, markExactUnsure, markProvenReal, markRecognized, markTerminalZero, markUnverified, meaningsOf, provenInteger, recordedDirection, terminalZeroSign, dependsOnUnverified } from "./facts";
@@ -3680,8 +3681,8 @@ export function agreementNote(caption: string, value: C, variables: Record<strin
   const ref = referenceExpression(caption, variables);
   if (!ref || !isUsable(ref)) return null;
   const refZero = ref.re === 0 && (ref.im === 0 || Object.is(ref.im, -0));
-  // A ball bound "0 to N digits" is neither 0 nor a value a float reading can be checked against (ball-engine.md §4).
-  if (/^0 to \d+ digits$/.test(text.trim())) return null;
+  // A ball bound "|Re| < 10^−N" / "|Im| < 10^−N" is neither 0 nor a value a float reading can be checked against (ball-engine.md §4).
+  if (isWholeBoundText(text)) return null;
   const textZero = text.trim() === "0" || text.trim() === "−0" || text.trim() === "-0";
   if (refZero && !textZero) return "float underflows";
   if (isUsable(value) && formatC(value) === formatC(ref)) return "matches the usual value";

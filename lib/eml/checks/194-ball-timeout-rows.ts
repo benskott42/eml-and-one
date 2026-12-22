@@ -71,7 +71,7 @@ const CERTIFIED: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * Every round-10 row whose text changed from 0d95259 to 36101dc. A bound
- * ("0 to N digits") is allowed. A bare exact 0, real or imaginary, is not.
+ * ("|Re| < 10^−N" / "|Im| < 10^−N") is allowed. A bare exact 0, real or imaginary, is not.
  */
 const CHANGED: readonly string[] = [
   "exp(1e-300)-1-1e-300",
@@ -145,7 +145,7 @@ function digitsMatch(text: string, truth: Decimal): boolean {
 
 /**
  * A printed bare exact 0, as the whole value or as the real or imaginary
- * component. "0 to N digits" is a bound and is allowed. An exact 0 that the
+ * component. "|Re| < 10^−N" / "|Im| < 10^−N" is a bound and is allowed. An exact 0 that the
  * report omits (the imaginary part of a real, or the zero beside a bound)
  * is not printed.
  */

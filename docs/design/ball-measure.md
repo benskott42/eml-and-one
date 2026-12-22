@@ -110,7 +110,7 @@ There are 351 rows where the as-is ball refuses and today certifies, and today's
 
 | Class | Rows | Examples (today's value) | Closes with (ball-engine.md) |
 | --- | --- | --- | --- |
-| **One part is an exact 0.** A real result's imaginary ball, or an imaginary result's real ball, contains 0 | 118 (88 real results, 30 imaginary) | `tan(pi/3)` = 1.7320508…, `atan(9)`, `asinh(sqrt(pi))`; `sinh(-i)` = −0.8414709…i, `(-1)^0.5` = `i`, `tanh(i)` | **F3, per part**: the other part prints its digits and this part shows "0 to N digits" (N is about 470). The real digits and the imaginary digits of these rows are not in doubt. That is a display rule, not a heuristic. An exact `+0` for that part needs rule 9 (table) or C2 |
+| **One part is an exact 0.** A real result's imaginary ball, or an imaginary result's real ball, contains 0 | 118 (88 real results, 30 imaginary) | `tan(pi/3)` = 1.7320508…, `atan(9)`, `asinh(sqrt(pi))`; `sinh(-i)` = −0.8414709…i, `(-1)^0.5` = `i`, `tanh(i)` | **F3, per part**: the other part prints its digits and this part shows "|Re| < 10^−N" / "|Im| < 10^−N" (N is about 470). The real digits and the imaginary digits of these rows are not in doubt. That is a display rule, not a heuristic. An exact `+0` for that part needs rule 9 (table) or C2 |
 | **Ball fails.** A log of a rectangle that contains 0 or meets the cut, an overflow, or an `acos`/`acosh` path through the cut | 168 | `acos(3*pi/2)` = 2.2318893i, `acosh(-i)`, `atanh(tanh(-i))`, `cos(sinh(exp(-300)))` = `1`, `(acosh(pi/4))^0.5` | **Rule 5** (`ln(+0) = −∞` only for the exact point), **rules 6–7** (exp and real infinities), **rule 8 / B4** (gate log of an exact negative real on the lower bank). Where the circuit's `ln 0` or cut is structural (every `acos`/`acosh` lowering), only the closed rules certify it |
 | **Candidates differ.** The rectangle straddles the negative real axis, so the two log branches prove different values | 5 | `acosh(-2)` = 1.3169579 + 3.1415927i, `ln(-2-10^(-130)*i)`, `ln(-1+10^(-120)*i)+ln(-2+10^(-20)*i)`, `(-5-10^(-300)*i)^i` | **B4 / rule 8**. A point exactly on the cut (`acosh(-2)`) needs rule 8. A point `10^(−130)` below the cut needs more digits than 480 or the decade hint (§2, `decades`), not a rule |
 | **Timed out** at 15 s | 60 | `acos(0.2)`, `acos(pi/6)`, `cosh(sin(i))`, `acosh(0.1)` | Speed, not soundness. The ball re-walks `acos`/`acosh` words three times. The §5 cache (node, precision, bindings, facts) and the decade hint address this |
@@ -162,7 +162,7 @@ What the engine does, against `exact-ball.ts`, which today's engine still uses u
 - **Decision:**
   - Precisions 120, 240 and 480.
   - A part is printed only when both ends of the union of the candidates' intervals print the same text. Rounding is monotone, so every point in between prints it too.
-  - A part that contains 0 is held for one doubling, then shown as "0 to N digits", with N read from the exponent of the upper bound. It is never a bare 0. A float log10 overstated N by one: `asinh(atan(10^(-100)*i))` claimed `< 10^−100` for 1.0…05×10^−100, and that is fixed.
+  - A part that contains 0 is held for one doubling, then shown as "|Re| < 10^−N" / "|Im| < 10^−N", with N read from the exponent of the upper bound. It is never a bare 0. A float log10 overstated N by one: `asinh(atan(10^(-100)*i))` claimed `< 10^−100` for 1.0…05×10^−100, and that is fixed.
   - No snaps, scrubs, gap retries or re-reads.
 
 ### Scoreboard, round 3
@@ -239,7 +239,7 @@ Matching uses interned structural ids, so it is exact and costs O(1) on each wor
 
 Branch `claude/ball-display-dc7847` on round 6. No engine change: the report now carries each part (`parts`), the text puts a bound beside digits in its place in the sum, the worker and the in-process fallback post one `exactPayload`, and the screen has the switch. Same corpus and oracle; 16 processes in parallel.
 
-| Corpus | Rows | Ball wrong | Ball refuses, today right | Ball certifies, today refuses | One part digits, other "0 to N digits" | Whole value "0 to N digits" |
+| Corpus | Rows | Ball wrong | Ball refuses, today right | Ball certifies, today refuses | One part digits, other "|Re| < 10^−N" / "|Im| < 10^−N" | Whole value "|Re| < 10^−N" / "|Im| < 10^−N" |
 | --- | --- | --- | --- | --- | --- | --- |
 | golden | 203 | 0 (1 artifact) | 8 | 31 | 9 | 0 |
 | fuzz | 3000 | 0 (2 artifacts) | 171 | 117 | 250 | 7 |
@@ -256,7 +256,7 @@ At the time of this section the ball engine was an opt-in (`?engine=ball`, `EML_
 
 1. **The gap is closed or listed.** After round 9 the ball refuses 95 rows today certifies correctly (2.9%): series shortcuts with no bound 35, timeouts 29, undecided 13, enclosure fails 11, unverified 7. The ball also certifies 142 rows today refuses. When "ball refuses, today right" is under about 1% of the corpus and every remaining row is a §6 listed downgrade, the screen loses nothing it should keep.
 2. **Shadow in CI.** Run `EML_ENGINE=ball` over the golden harness, in process and `--wire`, with check 180 (open items) and check 181 (design rows) as gates. Then run the fuzz scoreboard each release, with 0 ball wrong certificates as the bar.
-3. **Display for bounds.** Done for the opt-in. The report carries each part (`parts`: digits, an exact point, or a bound; `lib/eml/exact-parts.ts`), the worker posts the same `exactPayload` the in-process fallback builds, and the screen shows a bound beside digits in its place in the sum: `tan(pi/3)` is `1.732050807569 + (0 to 232 digits)i`, `sinh(-i)` is `(0 to 236 digits) − 0.841470984808i`. The note adds `|Im| < 10^−232, not proved 0`, the inspector lists each part with a Copy value button, and a float reading inside the bound is not flagged as differing. §6(b)'s README rewording ships with the default switch.
+3. **Display for bounds.** Done for the opt-in. The report carries each part (`parts`: digits, an exact point, or a bound; `lib/eml/exact-parts.ts`), the worker posts the same `exactPayload` the in-process fallback builds, and the screen shows a bound beside digits in its place in the sum: `tan(pi/3)` is `1.732050807569 + (|Im| < 10^−232)`, `sinh(-i)` is `(|Re| < 10^−236) − 0.841470984808i`. The note adds `|Im| < 10^−232, not proved 0`, the inspector lists each part with a Copy value button, and a float reading inside the bound is not flagged as differing. §6(b)'s README rewording ships with the default switch.
 4. **Speed.** The ball's median is about twice today's, because a real result whose imaginary part is a ball pays a 240-digit pass, but its p95 is lower. That is acceptable for the worker. The 480 pass on acos/acosh words is where the §5 cache pays.
 
 ### Round 11 (2026-11-30, `main` @ `2f4d5ae`, pre-flip gate)
@@ -290,7 +290,7 @@ Ball says less than point, both certified:
 
 | Class | Rows | What the ball prints |
 | --- | --- | --- |
-| W1 | 42 | a `0 to N digits` bound where point prints a nonzero digit |
+| W1 | 42 | a `|Re| < 10^−N` / `|Im| < 10^−N` bound where point prints a nonzero digit |
 | W2 | 56 | a bound whose 2,500-digit oracle value is at most 10^−1000 (`ZERO_ABS`), not point's printed 0 |
 | W3 | 10 | 1–3 fewer printed digits of a long expansion. Both engines certify and the ball has no bound |
 

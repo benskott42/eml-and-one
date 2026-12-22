@@ -129,7 +129,7 @@ expr: 3.1*i+0.04 | exact: 0.04 + 3.1i | exact-notes: certified,ln0 | float: 0.04
 expr: 3*((1e-120*i)-(2e-120)) | exact: −6×10^−120 + 3×10^−120i | exact-notes: certified,ln0 | float: −6×10^−120 + 3×10^−120i | float-notes: ln0 | press: 63777+ | round-trip: OK
 expr: 4*i+0.5*i | exact: 4.5i | exact-notes: certified,ln0 | float: 4.5i | float-notes: ln0 | press: 581+ | round-trip: OK
 expr: 6.103e-120*i+6.103e-120*i | exact: 1.2206×10^−119i | exact-notes: certified,ln0 | float: 1.2206×10^−119i ≈ | float-notes: ln0 | press: 68593+ | round-trip: OK | # KNOWN-BUG v1.1-complex-half: exact mode shows half the sum
-expr: 6*i+(-6*i) | exact: 0 to 474 digits | exact-notes: certified,re:0-to-474-digits,im:0-to-474-digits,ln0 | float: −5.58059×10^−15 | float-notes: ln0,differs-from-exact | press: 783+ | round-trip: OK | # KNOWN-BUG roundtrip: pack/unpack text mismatch
+expr: 6*i+(-6*i) | exact: |Re| < 10^−474, |Im| < 10^−474 | exact-notes: certified,re:0-to-474-digits,im:0-to-474-digits,ln0 | float: −5.58059×10^−15 | float-notes: ln0,differs-from-exact | press: 783+ | round-trip: OK | # KNOWN-BUG roundtrip: pack/unpack text mismatch
 expr: acos(acos(0)) | exact: −1.023227478548i | exact-notes: certified | float: −1.02322747855i ≈ | float-notes: ln0 | press: 9541+ | round-trip: OK
 expr: acos(acos(0+0*i)) | exact: 1.023227478548i | exact-notes: certified | float: 1.02322747855i ≈ | float-notes: ln0 | press: 27741+ | round-trip: OK
 expr: acosh(-2-0*i) | exact: 1.316957896925 − 3.14159265359i | exact-notes: certified,ln0 | float: 1.31695789692 + 3.14159265359i | float-notes: ln0,near-cut,differs-from-exact | press: 213+ | round-trip: OK
@@ -140,7 +140,7 @@ expr: arcsin(1e-5)-1e-5 | exact: 1.666666666742×10^−16 | exact-notes: certifi
 expr: arcsin(2) | exact: 1.570796326795 + 1.316957896925i | exact-notes: certified | float: 1.57079632679 + 1.31695789692i | float-notes: ln0 | press: 719+ | round-trip: OK
 expr: arctan(10^(-45))-10^(-45) | exact: −3.333333333333×10^−136 | exact-notes: certified,ln0,series-shortcut | float: −3.333333×10^−136 ≈ | float-notes: ln0 | press: 1609+ | round-trip: OK
 expr: arctan(3*10^(-45))-3*10^(-45) | exact: −9×10^−135 | exact-notes: certified,ln0,series-shortcut | float: −9×10^−135 ≈ | float-notes: ln0 | press: 1741+ | round-trip: OK
-expr: artanh(1e-7)-1e-7 | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
+expr: artanh(1e-7)-1e-7 | exact: |Re| < 10^−19 | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
 expr: asinh(-2*i) | exact: 1.316957896925 − 1.570796326795i | exact-notes: certified,ln0 | float: 1.31695789692 − 1.57079632679i | float-notes: ln0 | press: 1635+ | round-trip: OK
 expr: asinh(1e200) | exact: 461.210165779369 | exact-notes: certified,ln0,series-shortcut | float: 461.210165779 | float-notes: ln0 | press: 150105+ | round-trip: OK
 expr: atan(-2*i) | exact: 1.570796326795 − 0.549306144334i | exact-notes: certified,ln0 | float: 1.57079632679 − 0.549306144334i | float-notes: ln0 | press: 2325+ | round-trip: OK
@@ -161,7 +161,7 @@ expr: cos(i*10^(-479))-1 | exact: 5×10^−959 | exact-notes: certified,ln0,seri
 expr: e | exact: 2.718281828459 | exact-notes: certified | float: 2.71828182846 | float-notes:  | press: 3 | round-trip: OK
 expr: exp(-1000)-exp(-1001) | exact: 3.20861797491×10^−435 | exact-notes: certified,ln0 | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 104943+ | round-trip: OK
 expr: exp(-1200) | exact: 7.024601888177×10^−522 | exact-notes: certified,ln0 | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 787+ | round-trip: OK
-expr: exp(((1+10^-500)-1)*i) | exact: 1 + (0 to 478 digits)i | exact-notes: certified,im:0-to-478-digits,ln0 | float: 1 | float-notes: ln0,underflowed | press: 947+ | round-trip: OK
+expr: exp(((1+10^-500)-1)*i) | exact: 1 + (|Im| < 10^−478) | exact-notes: certified,im:0-to-478-digits,ln0 | float: 1 | float-notes: ln0,underflowed | press: 947+ | round-trip: OK
 expr: exp(1) | exact: 2.718281828459 | exact-notes: certified | float: 2.71828182846 | float-notes:  | press: 3 | round-trip: OK
 expr: exp(10^(-1000))-1 | exact: 1×10^−1000 | exact-notes: certified,ln0,series-shortcut | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 923+ | round-trip: OK
 expr: exp(10^(-500))-1-10^(-500) | exact: 5×10^−1001 | exact-notes: certified,ln0,series-shortcut | float: 0 | float-notes: ln0,underflowed,differs-from-exact | press: 1821+ | round-trip: OK
@@ -202,9 +202,9 @@ expr: sin(1e22) | exact: −0.852200849767 | exact-notes: certified,ln0 | float:
 expr: sin(1e22)+1 | exact: — | exact-notes: couldn't verify | float: 1 − 0.5i | float-notes: ln0,underflowed | press: 10163+ | round-trip: OK
 expr: sin(9e-13+1e-120*i) | exact: 9×10^−13 + 1×10^−120i | exact-notes: certified,ln0 | float: 9×10^−13 ≈ | float-notes: ln0,differs-from-exact | press: 74319+ | round-trip: OK
 expr: sinh(0.00005*i) | exact: 0.00005i | exact-notes: certified,ln0 | float: 0.0000499999999792i ≈ | float-notes: ln0 | press: 8709+ | round-trip: OK
-expr: sinh(1e-7)-1e-7 | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
-expr: sinh(1e-7*i)-1e-7*i | exact: 0 to 19 digits | exact-notes: certified,re:0-to-19-digits,im:0-to-19-digits,ln0,series-shortcut | float: 0 | float-notes: ln0 | press: 3881+ | round-trip: OK
-expr: sinh(5e-7)-5e-7 | exact: 0 to 16 digits | exact-notes: certified,re:0-to-16-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3849+ | round-trip: OK
+expr: sinh(1e-7)-1e-7 | exact: |Re| < 10^−19 | exact-notes: certified,re:0-to-19-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3737+ | round-trip: OK
+expr: sinh(1e-7*i)-1e-7*i | exact: |Re| < 10^−19, |Im| < 10^−19 | exact-notes: certified,re:0-to-19-digits,im:0-to-19-digits,ln0,series-shortcut | float: 0 | float-notes: ln0 | press: 3881+ | round-trip: OK
+expr: sinh(5e-7)-5e-7 | exact: |Re| < 10^−16 | exact-notes: certified,re:0-to-16-digits,series-shortcut | float: 0 | float-notes: ln0 | press: 3849+ | round-trip: OK
 expr: sqrt(-0) | exact: −0 | exact-notes: certified | float: −0 | float-notes:  | press: N/A | round-trip: OK
 expr: sqrt(-3-0*i) | exact: −1.732050807569i | exact-notes: certified,ln0 | float: −1.73205080757i | float-notes: ln0 | press: 173+ | round-trip: OK
 expr: sqrt(1+10^(-500))-1-10^(-500)/2 | exact: −1.25×10^−1001 | exact-notes: certified,ln0,series-shortcut | float: −0 | float-notes: ln0,underflowed,differs-from-exact | press: 1911+ | round-trip: OK

@@ -1,6 +1,7 @@
 import { entry } from "../../../components/calculator/entry";
 import { readScalar } from "../../../components/keyTables";
 import { ballExactReport } from "../ball-report";
+import { maskBoundDigits } from "../exact-parts";
 import { variableRpnFromNode } from "../export";
 import { nodeFromRpn, type Node, V } from "../node";
 import { reportUnpacked } from "../packed-eval";
@@ -24,7 +25,7 @@ import type { CheckModule } from "./_types";
  * and atan's imaginary cuts/poles stay unchanged.
  */
 function cert(report: ExactReport): string {
-  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "").replace(/0 to \d+ digits/g, "0 to N digits");
+  return report.unverified ? "refused" : maskBoundDigits(reportText(report).replace(/\u200b/g, ""));
 }
 
 function routes(node: Node): { app: string; wire: string } {
@@ -50,14 +51,14 @@ function fresh(source: string): { app: string; wire: string } {
 function partState(text: string, part: "re" | "im"): "zero" | "bound" | "refused" | 1 | -1 {
   if (text === "refused" || text === "no-word") return "refused";
   if (part === "re") {
-    if (text.startsWith("(0 to")) return "bound";
-    if (text === "0 to N digits") return "bound";
+    if (text.startsWith("(|Re|") || text.startsWith("|Re|")) return "bound";
+    if (text.startsWith("|Im|")) return "zero";
     const hasSep = text.includes(" + ") || text.includes(" − ");
     if (!hasSep && text.endsWith("i")) return "zero";
     return text.startsWith("−") ? -1 : 1;
   }
-  if (text.includes("(0 to") && text.endsWith("i")) return "bound";
-  if (text === "0 to N digits") return "bound";
+  if (text.includes("|Im|")) return "bound";
+  if (text.startsWith("|Re|") || text.startsWith("(|Re|")) return "zero";
   if (text.includes(" + ")) return 1;
   if (text.includes(" − ")) return -1;
   if (text.endsWith("i")) return text.startsWith("−") ? -1 : 1;
@@ -160,12 +161,12 @@ const checkModule: CheckModule = {
     const exactOrRefused: Array<[string, string, string]> = [
       ["sinh(x)", "0", "refused"],
       ["sinh(x)", "-0", "refused"],
-      ["cosh(x)", "pi/2*i", "0 to N digits"],
-      ["cosh(x)", "3*pi/2*i", "0 to N digits"],
+      ["cosh(x)", "pi/2*i", "|Re| < 10^−N, |Im| < 10^−N"],
+      ["cosh(x)", "3*pi/2*i", "|Re| < 10^−N, |Im| < 10^−N"],
       ["cosh(x)", "0", "1"],
       ["cosh(x)", "pi*i", "−1"],
       ["cosh(x)", "-0", "refused"],
-      ["atan(x)", "0", "0 to N digits"],
+      ["atan(x)", "0", "|Im| < 10^−N"],
       ["atan(x)", "-0", "refused"],
       ["atan(x)", "0.5*i", "0.549306144334i"],
       ["atan(x)", "-0.5*i", "−0.549306144334i"],

@@ -2,6 +2,7 @@ import { entry } from "../../../components/calculator/entry";
 import { readScalar } from "../../../components/keyTables";
 import { divWordOf, ipiRotSubShape } from "../ball-engine";
 import { ballExactReport } from "../ball-report";
+import { maskBoundDigits } from "../exact-parts";
 import { variableRpnFromNode } from "../export";
 import { tAdd, tExp, tMinusOne } from "../library";
 import { rawDiv, rotSubCircuit } from "../lowering";
@@ -21,7 +22,7 @@ import type { CheckModule } from "./_types";
  * tan(0) and tan(−0) stay unsigned. Checks 117, 119, 141, and 265 are untouched.
  */
 function cert(report: ExactReport): string {
-  return report.unverified ? "refused" : reportText(report).replace(/\u200b/g, "").replace(/0 to \d+ digits/g, "0 to N digits");
+  return report.unverified ? "refused" : maskBoundDigits(reportText(report).replace(/\u200b/g, ""));
 }
 
 function routes(node: Node): { app: string; wire: string } {
@@ -42,7 +43,7 @@ function loaded(source: string, x: string): { app: string; wire: string } {
 /** "real" drops the imaginary part; "bound" contains 0; a number is the imag sign. */
 function imagOf(text: string): "real" | "bound" | "refused" | 1 | -1 {
   if (text === "refused" || text === "no-word") return "refused";
-  if (text.includes("(0 to")) return "bound";
+  if (text.includes("|Im|")) return "bound";
   if (text.includes(" + ")) return 1;
   if (text.includes(" − ")) return -1;
   if (text.endsWith("i")) return text.startsWith("−") ? -1 : 1;
@@ -50,7 +51,7 @@ function imagOf(text: string): "real" | "bound" | "refused" | 1 | -1 {
 }
 
 function realSign(text: string): -1 | 1 | 0 {
-  if (text === "refused" || text === "no-word" || text.includes("(0 to") || text === "0" || text === "−0") return 0;
+  if (text === "refused" || text === "no-word" || text.includes("|Re|") || text.startsWith("|Im|") || text === "0" || text === "−0") return 0;
   return text.startsWith("−") ? -1 : 1;
 }
 
@@ -102,7 +103,7 @@ const checkModule: CheckModule = {
       if (got.app !== want || got.wire !== want) ctx.fail("FAIL check 272 loaded tan", x, "got", got.app, got.wire, "want", want);
     }
     const zero = loaded("tan(x)", "0");
-    if (zero.app !== "0 to N digits" || zero.wire !== "0 to N digits") ctx.fail("FAIL check 272 tan(0) signed a zero", zero.app, zero.wire);
+    if (zero.app !== "|Im| < 10^−N" || zero.wire !== "|Im| < 10^−N") ctx.fail("FAIL check 272 tan(0) signed a zero", zero.app, zero.wire);
     const negZero = loaded("tan(x)", "-0");
     if (negZero.app !== "refused" || negZero.wire !== "refused") ctx.fail("FAIL check 272 tan(−0)", negZero.app, negZero.wire);
     const pole = loaded("tan(x)", "pi/2");

@@ -78,13 +78,13 @@ const checkModule: CheckModule = {
     );
 
     // 6. Series-shortcut error bounds survive algebraic cancellation AND scale amplification (*, /, exp, pow, ln, asin):
-    // either refused or reported as a proved absolute bound ("0 to N digits"), never certifying the dropped-term offset.
+    // either refused or reported as a proved absolute bound ("|Re| < 10^−N" / "|Im| < 10^−N"), never certifying the dropped-term offset.
     for (const [expr, wantBound] of [
-      ["sinh(1e-7) - (1e-7 + 1e-25)", "0 to 19 digits"],
-      ["atanh(1e-7) - (1e-7 + 1e-25)", "0 to 19 digits"],
-      ["(sinh(1e-7) + 1e-25) - 1e-7", "0 to 19 digits"],
-      ["(atanh(1e-7) + 1e-25) - 1e-7", "0 to 19 digits"],
-      ["asin(1e-65) - (1e-65 + 1e-198)", "0 to 193 digits"],
+      ["sinh(1e-7) - (1e-7 + 1e-25)", "|Re| < 10^−19"],
+      ["atanh(1e-7) - (1e-7 + 1e-25)", "|Re| < 10^−19"],
+      ["(sinh(1e-7) + 1e-25) - 1e-7", "|Re| < 10^−19"],
+      ["(atanh(1e-7) + 1e-25) - 1e-7", "|Re| < 10^−19"],
+      ["asin(1e-65) - (1e-65 + 1e-198)", "|Re| < 10^−193"],
     ] as const) {
       const rep = ballExactReport(compileExpression(expr, {}));
       assert(

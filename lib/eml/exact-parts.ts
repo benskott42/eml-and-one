@@ -7,16 +7,28 @@
  *   - "digits": the part's interval excludes 0 and both ends print `text`.
  *   - "exact":  a closed rule returned this point (`text` is "0", "2", "−∞", …).
  *   - "bound":  the interval contains 0 and is not an exact point. The only claim is
- *               |part| < 10^(−n), shown as "0 to n digits". It is never an exact 0:
- *               it never prints as a bare 0, and nothing downstream reads it as one.
+ *               |part| < 10^(−n), shown as "|Re| < 10^−n" or "|Im| < 10^−n". It is
+ *               never an exact 0: it never prints as a bare 0, and nothing downstream
+ *               reads it as one.
  */
 export type ExactPart = { kind: "digits"; text: string } | { kind: "exact"; text: string } | { kind: "bound"; n: number };
 
 export type ExactParts = { re: ExactPart; im: ExactPart };
 
 /** The label of a bound part. */
-export function boundLabel(n: number): string {
-  return `0 to ${n} digits`;
+export function boundLabel(part: "Re" | "Im", n: number): string {
+  return `|${part}| < 10^−${n}`;
+}
+
+/** Drop the digit count from a printed bound, for checks that ignore N. */
+export function maskBoundDigits(text: string): string {
+  return text.replace(/\|(Re|Im)\| < 10\^[−-]\d+/g, "|$1| < 10^−N");
+}
+
+/** A whole-value bound: one tiny part beside an exact 0, or both parts tiny. */
+export function isWholeBoundText(text: string): boolean {
+  const s = text.trim();
+  return /^\|(?:Re|Im)\| < 10\^[−-]\d+$/.test(s) || /^\|Re\| < 10\^[−-]\d+, \|Im\| < 10\^[−-]\d+$/.test(s);
 }
 
 function isZeroText(p: ExactPart): boolean {
@@ -24,23 +36,25 @@ function isZeroText(p: ExactPart): boolean {
 }
 
 /**
- * The display of a decided value. A bound beside an exact 0 or another bound is the
- * whole value "0 to N digits" (the smaller N, which both parts meet). A bound beside
- * digits keeps its place in the sum, so the screen never reads as a real or an
- * imaginary number with the other part dropped: "1.732050807569 + (0 to 232 digits)i".
+ * The display of a decided value. A bound beside an exact 0 is the whole value
+ * "|Re| < 10^−N" or "|Im| < 10^−N". Two bound parts print both claims. A bound
+ * beside digits keeps its place in the sum, so the screen never reads as a real
+ * or an imaginary number with the other part dropped:
+ * "1.732050807569 + (|Im| < 10^−232)".
  */
 export function partsText({ re, im }: ExactParts): string {
-  if ((re.kind === "bound" && (im.kind === "bound" || isZeroText(im))) || (im.kind === "bound" && isZeroText(re))) {
-    const n = Math.min(re.kind === "bound" ? re.n : Infinity, im.kind === "bound" ? im.n : Infinity);
-    return boundLabel(n);
+  if (re.kind === "bound" && im.kind === "bound") {
+    return `${boundLabel("Re", re.n)}, ${boundLabel("Im", im.n)}`;
   }
+  if (re.kind === "bound" && isZeroText(im)) return boundLabel("Re", re.n);
+  if (im.kind === "bound" && isZeroText(re)) return boundLabel("Im", im.n);
   const imag = (p: ExactPart): { neg: boolean; body: string } => {
-    if (p.kind === "bound") return { neg: false, body: `(${boundLabel(p.n)})i` };
+    if (p.kind === "bound") return { neg: false, body: `(${boundLabel("Im", p.n)})` };
     const neg = p.text.startsWith("−");
     const body = neg ? p.text.slice(1) : p.text;
     return { neg, body: body === "1" ? "i" : body === "∞" ? "∞i" : `${body}i` };
   };
-  const real = re.kind === "bound" ? `(${boundLabel(re.n)})` : re.text;
+  const real = re.kind === "bound" ? `(${boundLabel("Re", re.n)})` : re.text;
   if (im.kind !== "bound" && isZeroText(im)) {
     if (re.kind === "bound") return real;
     // Imaginary −0 beside a real +0 is +0 − 0i. A bare −0 would claim the real part
@@ -65,7 +79,7 @@ export function zeroBoundOf(parts: ExactParts): { re?: number; im?: number } | u
 
 /**
  * The note under the screen for each bound part, in the calculator's note style: what
- * "0 to N digits" proves, and that it is not an exact 0.
+ * "|Re| < 10^−N" / "|Im| < 10^−N" proves, and that it is not an exact 0.
  */
 export function boundNote(parts: ExactParts | undefined): string | null {
   if (!parts) return null;
@@ -76,9 +90,9 @@ export function boundNote(parts: ExactParts | undefined): string | null {
   return bits.length ? bits.join(" · ") : null;
 }
 
-/** One part as the inspector lists it: "1.732050807569", "exact 0", "0 to 232 digits (|Im| < 10^−232)". */
+/** One part as the inspector lists it: "1.732050807569", "exact 0", "|Im| < 10^−232". */
 export function partLine(name: "Re" | "Im", part: ExactPart): string {
-  if (part.kind === "bound") return `${boundLabel(part.n)} (|${name}| < 10^−${part.n})`;
+  if (part.kind === "bound") return boundLabel(name, part.n);
   if (part.kind === "exact") return `exact ${part.text}`;
   return part.text;
 }
