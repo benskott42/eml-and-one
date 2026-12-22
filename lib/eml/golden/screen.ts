@@ -55,7 +55,7 @@ export function screenOf(node: Node, report: ExactReport, maxNodes: number): Scr
   if (floatRep.nearCut) floatNotes.push("near-cut");
   if (!report.unverified && !floatRep.unverified) {
     const exactFloat = exactToFloat(report.value);
-    if (exactUnderflowsFloat(report.value) || beyondFloatBound(floatRep.value, exactFloat)) {
+    if (report.beyondFloat === true || exactUnderflowsFloat(report.value) || beyondFloatBound(floatRep.value, exactFloat)) {
       floatNotes.push("differs-from-exact");
     }
   }

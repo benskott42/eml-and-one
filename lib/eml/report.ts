@@ -64,6 +64,13 @@ export interface ExactReport {
   parts?: ExactParts;
   /** Ball engine: why it refused (structural mark, last enclosure failure, or an undecided part). */
   ballReason?: string;
+  /**
+   * Mantissa-and-exponent strings for a certified value past decimal.js's exponent
+   * range. `value` is a 0 placeholder; the claim is `text` and these strings.
+   */
+  wide?: { re: string; im: string };
+  /** The certified value is finite and nonzero, and float64 reads it as 0. */
+  beyondFloat?: boolean;
 };
 
 type FormatExact = (v: Z) => string;
@@ -139,7 +146,7 @@ export function exactPayload(report: ExactReport): ExactPayload {
     singular: report.singular,
     touchedLn0: report.touchedLn0,
     nearCut: report.nearCut === true,
-    underflowedExact: exactUnderflowsFloat(report.value),
+    underflowedExact: report.beyondFloat === true || exactUnderflowsFloat(report.value),
     overflowedExact: exactOverflowsFloat(report.value),
     exactInfRe: inf(report.value.re),
     exactInfIm: inf(report.value.im),

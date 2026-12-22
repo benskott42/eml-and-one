@@ -40,8 +40,10 @@ Each class below says "couldn't verify" (the examples were each run on this rele
 - **A pole or an infinity with no followed direction:** `tan(pi/2)`, `1/(i-i)`,
   `exp(ln(-inf))`, `(2+0*i)/atan(-exp(800))`.
 - **Overflow past the number range:** `exp(1e1000)`, `10^(1e20)`.
-- **A value that needs a proof the engine does not have:** `1-tanh(10^100)`
-  (`exp(-2x)` leaves the exponent range, so printing 0 would be wrong).
+- **A saturated `tanh` whose 12-digit display would be ±1:** `tanh(10^20)`,
+  `tanh(10^300)`. The value is not ±1, so printing 1 would be wrong. The tails
+  `1-tanh(10^100)`, `tanh(10^20)-1`, `exp(-10^20)` and `1/cosh(10^50)` are
+  certified scientific values (check 335), never 0.
 - **A sign of zero that the calculator does not follow.** Typed input follows C99 Annex G where
   it can (`sqrt(-4-0*i)` is `−2i`; `acos(acos(0))` is `−1.023227478548i`, `acos(acos(0+0*i))`
   is `+1.023227478548i`; checks 265, 283, 310, 313). Where a route would need a zero sign it does
