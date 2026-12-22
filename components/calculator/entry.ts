@@ -97,7 +97,7 @@ function programText(node: Node): string | null {
   // K is the press count (RPN length). Other tools count leaves or gates, so give those too:
   // a tree of K presses has (K + 1)/2 leaves and (K − 1)/2 gates, and "distinct" counts shared gates once.
   const gates = (stats.rpnLength - BigInt(1)) / BigInt(2);
-  const summary = `K ${stats.rpnLength} · ${gates + BigInt(1)} leaves · ${gates} gates, ${stats.dagGates} distinct · depth ${stats.depth}`;
+  const summary = `K ${stats.rpnLength} · ${gates + BigInt(1)} leaves · ${gates} ${gates === BigInt(1) ? "gate" : "gates"}, ${stats.dagGates} distinct · depth ${stats.depth}`;
   if (stats.dagGates <= 12 && stats.depth <= 10 && stats.rpnLength <= BigInt(48)) {
     const tokens = rpnTokens(node, 48);
     // The word is written as on the keys, 11E: the same spelling the program field takes.

@@ -1188,16 +1188,17 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
             old −71π &lt; Im(b) &lt; 73π strip. A subtrahend with a real part around 1.3×10^154 or
             larger overflows that scale, because b² overflows there, so x − y is
             undefined and flagged out of float range.
-            asin of a real greater than 1 is π/2 − i·arcosh(x), and asin of a real less
-            than −1 is the odd value. A point just above the arcsin cut has positive imaginary
-            part. arccos is π/2 − asin, so arccos(2) is +i·arcosh(2), about +1.317i, matching
-            mpmath. arsinh(z) is −i·asin(i·z). Float and exact
-            use that one branch. arctan of a pure imaginary iy with |y| &gt; 1 is i·artanh(y)
-            on this cut, so arctan(−2i) is −π/2 − (artanh 2)i in both modes. A variable just off the cut is not given a second
+            asin of a real greater than 1 is π/2 + i·arcosh(x), which is C99 Annex G for a +0
+            imaginary part, and asin of a real less than −1 is −π/2 + i·arcosh(−x). A point just
+            above the arcsin cut has positive imaginary part. arccos is π/2 − asin, so arccos(2)
+            is −i·arcosh(2), about −1.317i. mpmath takes the other side for a real greater than 1.
+            arsinh(z) is −i·asin(i·z). Float and exact use that one branch. arctan of a typed
+            imaginary iy with |y| &gt; 1 has real part +π/2, so arctan(−2i) is about
+            1.571 − 0.549i in both modes. A variable just off the cut is not given a second
             formula: when float and exact disagree, the flag shows the exact value.
             artanh of a real greater than 1 is
-            ½ ln|(1+x)/(1−x)| − iπ/2. That matches mpmath atanh. C99 catanh of the
-            same real, with a +0 imaginary part, returns +iπ/2.
+            ½ ln|(1+x)/(1−x)| + iπ/2, which is C99 catanh for a +0 imaginary part. mpmath atanh
+            returns −iπ/2 there.
             1+4i and 7i are inside the strip, so they use the unscaled rotation.
             A variable or a value outside the strip, such as 80π i, carries the scale.
             A proof is in docs/rotsub.md.
