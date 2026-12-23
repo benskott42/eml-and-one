@@ -32,6 +32,10 @@ The first run of this found −iπ (lower cut) without ln 0 at K 47: `11111E1E1E
 
 A component with absolute value ≤ 1e-12 shares one coarse bucket. A query that sits on that cut (its uncollapsed bit-bucket is the first nonzero tiny bucket, or a neighbor of it) also probes the other side, so a value just below 1e-12 still meets a value just above it. Queries deep in the zero bucket stay on bucket 0.
 
+**`v1.6.0` MITM & Spine scaling upgrade (`src/main.rs`):**
+- Replaced `HashMap` bucket indexes with `FxHashMap`, split the `(0, 0)` near-zero bucket into a sorted `val00` array with binary-search windowing, and replaced post-hoc hit deduplication with an atomic per-`(target, k)` hit cap (`MITM_CAP`, default 300; `SPINE_HEAP_CAP` for spine heap size).
+- Scales cleanly to **`n = 19`** (`K ≤ 37` pool → **`K ≤ 75`** MITM reach), with per-target `kmax` and live progress logging.
+
 ## Backward spine (`SPINE=1`)
 
 After the pool is built, each target is expanded best-first along a spine of gates. The off-spine sibling is a stored word with K ≤ `SPINE_SIB_K` (default 13). `SPINE_DEPTH` (default 3) is how many gates may be peeled. `SPINE_KMAX` (default 63) is the longest word kept, `SPINE_TOL` (default 1e-11) the float check after the word is evaluated again with `eml`. `SPINE_CAP` (default 300) is the most hits kept per target per length.
@@ -70,3 +74,20 @@ cargo build --release --bin evolve
 ```
 
 Pair with `npx tsx scripts/binary-mine.ts` (bit-motif & Tamari lattice miner) and `verify.py` (100/700-digit mpmath checker). Verified strict exact constructions found by `evolve` include `ln 3` at `K = 35` (`0x7fe262644`) and `√3` at `K = 71` (`0x7fc4c84ffe2626444a`).
+
+## 1-variable `{1, x, E}` operator searcher (`src/bin/vargolf.rs`)
+
+A multi-threaded bottom-up + MITM searcher for short unary EML circuits over `{1, x, E}` (pool up to `n = 11`, `K ≤ 21`, ~20.4M nodes, both `ln0` and `strict`). It evaluates each tree simultaneously at 4 complex sample points (`rhp` / `wide` / `nearreal`), deduplicates with a 128-bit coarse fingerprint, guards against fake `-∞` float underflows, and performs multi-point MITM last-gate inversion across 38 exact 1-gate, arithmetic, and projective Möbius wrappers:
+
+```bash
+cargo build --release --bin vargolf
+```
+
+Verified unary circuits found and checked to 110–120 digits in `mpmath` (lengths `ln0` / `strict`):
+- **`sigma(x) = 1/(1+e^{-x})`**: `K = 29` (global) / `31` (strip `Im(e^x) ∈ (−π, π]`) — 17.3× shorter than compiler `K = 503` (plus 1-use global bit-opcodes at `K = 31` / `33`).
+- **`softplus(x) = ln(1+e^x)`**: `K = 25` (global) / `27` (strip) — 11.3× shorter than compiler `K = 283`.
+- **`sinh(x)`**: `K = 45` (near-real) / `55` (global) (`47` / `57` strict) — up to 52.6× shorter than compiler `K = 2369`.
+- **`cosh(x)`**: `K = 49` (near-real) / `59` (strip) (`51` / `61` / `63` strict global) — up to 52.6× shorter than compiler `K = 2579`.
+- **`tanh(x)`**: `K = 65` / `67` (`Im(x) ∈ (−π/2, π/2), x ≠ 0`) — 12.8× shorter than compiler `K = 831`.
+- **`x/2` (`half`)**: `K = 29` / `31` on `ℝ \ {0}` and `|Im(e^e/x)| < π` (beating `best-known.json`'s global `K = 35` on that domain; global `ℂ \ {0}` remains `K = 35`).
+- **`x³`**: `K = 25` strict (vs. `K = 53`); **`asinh(x)`**: `K = 99` / `101` (227× shorter than `K = 22,517`); **`cos(x)`**: `K = 201` (branch-independent, vs. `K = 1,109`); **`sin(x)`**: `K = 243` (branch-independent, vs. `K = 1,157`).

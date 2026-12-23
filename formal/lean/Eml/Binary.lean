@@ -451,6 +451,82 @@ theorem evalRpn_wrap_mobiusNeg {α : Type} (one : α) (op : α → α → α)
   rw [hp']
   rfl
 
+/-- Projective Möbius circumfix `11101…010100010` (Δ = 14 bits):
+    computes the `e^e`-cancelling Möbius involution `v ↦ v / (v - 1)`. -/
+def wrapMobiusSubBits (p : List Bool) : List Bool :=
+  [true, true, true, false, true] ++ p ++
+    [false, true, false, true, false, false, false, true, false]
+
+/-- Projective Möbius circumfix `11…011010100010` (Δ = 14 bits):
+    computes the global `e^e`-cancelling Möbius map `v ↦ v / (1 - v)`. -/
+def wrapMobiusOneMinusBits (p : List Bool) : List Bool :=
+  [true, true] ++ p ++
+    [false, true, true, false, true, false, true, false, false, false, true, false]
+
+theorem wrapMobiusSubBits_length (p : List Bool) :
+    (wrapMobiusSubBits p).length = p.length + 14 := by
+  simp only [wrapMobiusSubBits, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+theorem wrapMobiusOneMinusBits_length (p : List Bool) :
+    (wrapMobiusOneMinusBits p).length = p.length + 14 := by
+  simp only [wrapMobiusOneMinusBits, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+/-- Wrapping with `wrapMobiusSubBits` (`11101…010100010`, +14 bits) preserves validity. -/
+theorem valid_wrap_mobiusSub (p : List Bool) (hp : IsValidProgram p) :
+    IsValidProgram (wrapMobiusSubBits p) := by
+  unfold IsValidProgram at hp ⊢
+  unfold wrapMobiusSubBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, runDepth]
+  rw [runDepth_append]
+  have hp' : runDepth p (0 + 3) = some (1 + 3) := runDepth_shift p 0 3 1 hp
+  simp only [Nat.zero_add] at hp'
+  rw [hp']
+  rfl
+
+/-- Wrapping with `wrapMobiusOneMinusBits` (`11…011010100010`, +14 bits) preserves validity. -/
+theorem valid_wrap_mobiusOneMinus (p : List Bool) (hp : IsValidProgram p) :
+    IsValidProgram (wrapMobiusOneMinusBits p) := by
+  unfold IsValidProgram at hp ⊢
+  unfold wrapMobiusOneMinusBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, runDepth]
+  rw [runDepth_append]
+  have hp' : runDepth p (0 + 2) = some (1 + 2) := runDepth_shift p 0 2 1 hp
+  simp only [Nat.zero_add] at hp'
+  rw [hp']
+  rfl
+
+/-- Stack semantics of `wrapMobiusSubBits` (`11101…010100010`). -/
+theorem evalRpn_wrap_mobiusSub {α : Type} (one : α) (op : α → α → α)
+    (p : List Bool) (v : α) (hp : evalRpn one op p [] = some [v]) :
+    evalRpn one op (wrapMobiusSubBits p) [] =
+      some [op (op one (op (op one one) (op (op (op one v) one) one))) one] := by
+  unfold wrapMobiusSubBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, evalRpn]
+  rw [evalRpn_append]
+  have hp' := evalRpn_shift one op p [] [v] [one, op one one, one] hp
+  simp only [List.nil_append, List.singleton_append] at hp'
+  rw [hp']
+  rfl
+
+/-- Stack semantics of `wrapMobiusOneMinusBits` (`11…011010100010`). -/
+theorem evalRpn_wrap_mobiusOneMinus {α : Type} (one : α) (op : α → α → α)
+    (p : List Bool) (v : α) (hp : evalRpn one op p [] = some [v]) :
+    evalRpn one op (wrapMobiusOneMinusBits p) [] =
+      some [op (op one (op (op one v) (op (op (op one one) one) one))) one] := by
+  unfold wrapMobiusOneMinusBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, evalRpn]
+  rw [evalRpn_append]
+  have hp' := evalRpn_shift one op p [] [v] [one, one] hp
+  simp only [List.nil_append, List.singleton_append] at hp'
+  rw [hp']
+  rfl
+
 /-! ### Tamari rotations and big-endian integer order -/
 
 /-- Left-associated Tamari tree `E(E(a, b), c)` compiles to a valid program. -/

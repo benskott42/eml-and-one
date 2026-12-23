@@ -8,7 +8,7 @@
  */
 export const APP_LONG_WORDS: Readonly<Record<string, { source: string; length: number; hash: string; lean: string }>> = {
   asin: { source: "asin(x)", length: 14871, hash: "#1rky5o311andqt", lean: "Eml.AppAsin.asinToks" },
-  acos: { source: "acos(x)", length: 104475, hash: "#3p3tic1h87mu4", lean: "Eml.AppAsin.acosToks" },
+  acos: { source: "acos(x)", length: 104473, hash: "#fq4w4c1bwz1fm", lean: "Eml.AppAsin.acosToks" },
   asinh: { source: "asinh(x)", length: 22517, hash: "#1j83t5yug5rpd", lean: "Eml.AppAsin.asinhToks" },
   min: { source: "min(x,y)", length: 4433, hash: "#m2qbi0z5t3ms", lean: "Eml.AppMinMax.minToks" },
   max: { source: "max(x,y)", length: 4447, hash: "#1u0xd61mu8oyh", lean: "Eml.AppMinMax.maxToks" },

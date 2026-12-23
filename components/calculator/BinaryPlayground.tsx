@@ -512,6 +512,78 @@ const MOBIUS_SHOWCASE: ReadonlyArray<{
   },
 ];
 
+const NEW_RECORD_SHOWCASE: ReadonlyArray<{
+  label: string;
+  formula: string;
+  note: string;
+  rpn: string;
+  hex: string;
+}> = [
+  {
+    label: "π (K 91)",
+    formula: "exp(−ln(1/π))",
+    note: "Beats K 93 by −2 (branch-independent, uses ln 0)",
+    rpn: "11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EE1E",
+    hex: "0x7d0ff89909fd0d427e86a12",
+  },
+  {
+    label: "π-strict (K 97)",
+    formula: "strict π (no ln 0)",
+    note: "Pure ℂ, branch-independent",
+    rpn: "111111111111EEE1EE11EE1EEEE1EE1111111E1E1EEE1EE11E1EEEE1EE111111E1E1EEE1EE11E1EEEE1EEE1EE11E1EE1E",
+    hex: "0x1ffe26427f513427ea26844d2",
+  },
+  {
+    label: "π² (K 71)",
+    formula: "−(iπ)²",
+    note: "20 presses shorter than π",
+    rpn: "11111E1EEEE1111111111E1EEEE11E1E1EEEEE1EE111111E1EEEE11E1E1EEEE1EE1E1EE",
+    hex: "0x7d0ffd0d413f435094",
+  },
+  {
+    label: "1/π (K 77)",
+    formula: "exp(E(ln(iπ/2), iπ))",
+    note: "Exact iπ/2 cancellation on both branches",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1E",
+    hex: "0x1ff13213fa1a84fd0d42",
+  },
+  {
+    label: "φ (K 127)",
+    formula: "(1 + √5)/2",
+    note: "Golden ratio via half(ln(5/4))",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111E1111111111111EEE1EE11EEE1EE11EEE1EE11EEE1EE11EE1EEE1E1EEEE1EE1E1111111E1EEEE11EEE11E1E1EEE1E1EE",
+    hex: "0x7fc4c84f7ffc4c4c4c4c8a12fe863514",
+  },
+  {
+    label: "−i (K 63)",
+    formula: "lower-cut −i",
+    note: "Exact −i on lower cut (+i principal)",
+    rpn: "111111111E1EEEE11E1E1EEE11EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E",
+    hex: "0x7fd0d4613fa1a84a",
+  },
+  {
+    label: "−ln 2 strict (K 29)",
+    formula: "strict −ln 2 (no ln 0)",
+    note: "0x1fd44d48 · pure ℂ",
+    rpn: "1111111E1E1EEE1EE11E1E1EE1EEE",
+    hex: "0x1fd44d48",
+  },
+  {
+    label: "3/4 (K 49)",
+    formula: "x/(x−1) on −3",
+    note: "Strict rational via Δ=14 projective opcode",
+    rpn: "111E111111111EEE1EE11EE1EEE11E1E1EEE11EEE1E1EEE1E",
+    hex: "0x1dff1323518a2",
+  },
+  {
+    label: "3/5 (K 45)",
+    formula: "x/(x−1) on −3/2",
+    note: "Rational via Δ=14 projective opcode",
+    rpn: "111E11111111E1EEEE11EEE11E1E1EEE11EEE1E1EEE1E",
+    hex: "0x1dfe863518a2",
+  },
+];
+
 function IntegerAndMobiusSection({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   const [nVal, setNVal] = useState(4);
   const intProg = useMemo(() => {
@@ -593,6 +665,23 @@ function IntegerAndMobiusSection({ onLoadProgram }: { onLoadProgram?: (program: 
             onClick={() => onLoadProgram?.(item.rpn)}
           >
             {item.label} · {item.hex}
+          </button>
+        ))}
+      </div>
+
+      <p className="ti-inspector-note">
+        <strong>New record showcase</strong> (700-digit &amp; ball-verified hits, click to load):
+      </p>
+      <div className="ti-manual-actions">
+        {NEW_RECORD_SHOWCASE.map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            className="ti-chip ti-chip-small"
+            title={`${item.formula} · ${item.note} · ${item.hex} · K ${item.rpn.length}`}
+            onClick={() => onLoadProgram?.(item.rpn)}
+          >
+            {item.label}
           </button>
         ))}
       </div>

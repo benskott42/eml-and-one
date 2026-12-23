@@ -45,8 +45,8 @@ theorem dirConst_ten : dirConst bits_ten' = .finite 10 := by
 
 
 
-def bits_pi' : List Bool := [true, true, true, true, true, true, true, true, true, true, false, true, false, false, false, false, true, true, false, true, false, true, false, false, false, false, true, false, false, false, true, false, false, true, true, true, true, true, true, true, true, true, false, false, false, true, false, false, true, true, false, false, true, false, false, false, false, true, false, false, true, true, true, true, true, true, true, false, true, false, false, false, false, true, true, false, true, false, true, false, false, false, false, true, false, false, true, false, true, false, false, true, false]
-def sPi : Sym := (Sym.exp (Sym.sub (Sym.ln (Sym.ipi 1)) (Sym.exp (Sym.sub (Sym.sub (Sym.e) (Sym.ln (Sym.int 2))) (Sym.sub (Sym.e) (Sym.ln (Sym.ipi 1)))))))
+def bits_pi' : List Bool := [true, true, true, true, true, false, true, false, false, false, false, true, true, true, true, true, true, true, true, true, false, false, false, true, false, false, true, true, false, false, true, false, false, false, false, true, false, false, true, true, true, true, true, true, true, false, true, false, false, false, false, true, true, false, true, false, true, false, false, false, false, true, false, false, true, true, true, true, true, true, false, true, false, false, false, false, true, true, false, true, false, true, false, false, false, false, true, false, false, true, false]
+def sPi : Sym := (Sym.exp (Sym.neg (Sym.sub (Sym.exp (Sym.sub (Sym.sub (Sym.e) (Sym.ln (Sym.int 2))) (Sym.sub (Sym.e) (Sym.ln (Sym.ipi 1))))) (Sym.ln (Sym.ipi 1)))))
 
 theorem certifyDir_pi : certifyDir bits_pi' = some (.fin sPi) := by decide +kernel
 
@@ -60,7 +60,8 @@ theorem sPi_denote : sPi.denote = (Real.pi : ℂ) := by
   have h1 : E - lowerLog ((2 : ℤ) : ℂ) - (E - L) = L - lowerLog 2 := by push_cast; ring
   have h2 : Complex.exp (L - lowerLog 2) = Real.pi * Complex.I / 2 := by
     rw [Complex.exp_sub, hL, exp_lowerLog (by norm_num)]
-  rw [h1, h2, Complex.exp_sub, hL]
+  rw [h1, h2, show -(Real.pi * Complex.I / 2 - L) = L - Real.pi * Complex.I / 2 by ring,
+    Complex.exp_sub, hL]
   have hI : Complex.exp (Real.pi * Complex.I / 2) = Complex.I := by
     rw [show (Real.pi : ℂ) * Complex.I / 2 = Real.pi / 2 * Complex.I by ring]
     exact Complex.exp_pi_div_two_mul_I

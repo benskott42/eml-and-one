@@ -41,7 +41,7 @@ const ROWS: Array<[string, string]> = [
 
 const WORDS: Array<[(z: Node) => Node, string, number, string]> = [
   [tArcsin, "asin", 14871, "8d000299308628b74aab9429aec5ce7f270aeb410e2307b86183a8070540d6b6"],
-  [tArccos, "acos", 104475, "3fe2631f613a815c6ec23092a06dd3df1205d1d1446ce5c808e0f6231c68231a"],
+  [tArccos, "acos", 104473, "bcd28dc16b547a220d46bf2d506731b67c19001fa16bf69f6f5ff81c14e4fe23"],
   [tArctan, "atan", 1711, "8cb52f04a96779bbaa1dda5f8016719f3a3e6dedffc32a73f13569b144bb87b7"],
   [tArcosh, "acosh", 3083, "0966ddc370fe98cf31a5fbc1f860fd647b7d65633da600e37c4d050f1cf864f8"],
   [tArtanh, "atanh", 617, "bc2e9edcbedac9a65bf3721ba0f54c79bc5aaa1746de8dd9953b42f07a0b0bea"],

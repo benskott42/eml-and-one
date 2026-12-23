@@ -25,14 +25,15 @@ import type { CheckModule } from "./_types";
  * decide `pi` and `-ipi` in EmlExt, and `-ipi-strict` in ℂ.
  */
 const CERTIFIED = [
-  "0", "2", "3", "4", "e", "ln2", "sqrt2", "1/2-strict", "-1/2-strict", "1/2-alt", "2/3", "-1/3",
-  "-3", "1/3-strict", "e^2", "3/2-strict", "-3/2-strict", "1/e-strict", "-e-strict", "2ipi", "-2ipi",
-  "ipi-strict", "-2/3-strict", "-ipi-strict",
+  "0", "2", "3", "4", "e", "ln2", "ln3", "sqrt2", "1/2-strict", "-1/2-strict", "1/2-alt", "2/3", "-1/3",
+  "-3", "1/3-strict", "e^2", "3/2-strict", "-3/2-strict", "5/2-strict", "-5/2-strict", "1/e-strict",
+  "-e-strict", "2ipi", "-2ipi", "ipi-strict", "-ln2-strict", "-2/3-strict", "-5/3-strict", "-ipi-strict",
+  "i-strict", "pi-strict",
 ];
 
 const EXT_ONLY = [
   "-inf", "-1", "-2", "1/2", "-1/2", "ipi", "i", "1/3", "3/2", "-3/2", "5/2", "-5/2", "1/e", "-e",
-  "-ln2", "-2/3", "-5/3", "pi", "-ipi",
+  "-ln2", "-2/3", "-5/3", "pi", "pi^2", "-ipi",
 ];
 
 type Cx = { re: number; im: number };

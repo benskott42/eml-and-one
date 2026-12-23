@@ -279,13 +279,13 @@ async function main() {
   }
   await clickNamed("π");
   const copyNumber = buttonByText("Copy number");
-  const piNumber = "#3125315318547434611379164";
+  const piNumber = "#1330521766053828320578489";
   const note = view.document.querySelector(".ti-lcd-note span");
   if (!(copyNumber instanceof view.HTMLButtonElement) || copyNumber.getAttribute("title") !== piNumber || note?.getAttribute("title") !== piNumber) {
     console.error("pi's full program number is not on the tooltip or the copy button", copyNumber?.getAttribute("title"), note?.getAttribute("title"), screenText());
     failed = true;
   }
-  if (!screenText().includes("#3125") || !screenText().includes("9164") || !screenText().includes("25 digits")) {
+  if (!screenText().includes("#1330") || !screenText().includes("8489") || !screenText().includes("25 digits")) {
     console.error("pi's shortened program number is missing", screenText());
     failed = true;
   }
@@ -848,6 +848,146 @@ async function main() {
         console.error("ln 3 (K 35) button did not load ln(3)", { ln3Val });
         failed = true;
       }
+    }
+    for (const recordLabel of [
+      "π (K 91)",
+      "π-strict (K 97)",
+      "π² (K 71)",
+      "1/π (K 77)",
+      "φ (K 127)",
+      "−i (K 63)",
+      "−ln 2 strict (K 29)",
+      "3/4 (K 49)",
+      "3/5 (K 45)",
+    ]) {
+      const recBtn = [...rotView.document.querySelectorAll("button")].find(
+        (b) => (b.textContent ?? "").trim() === recordLabel,
+      );
+      if (!recBtn) {
+        console.error(`missing ${recordLabel} button in BinaryPlayground new record showcase`);
+        failed = true;
+      }
+    }
+    const piSqBtn = [...rotView.document.querySelectorAll("button")].find(
+      (b) => (b.textContent ?? "").trim() === "π² (K 71)",
+    );
+    if (piSqBtn) {
+      await act(async () => {
+        piSqBtn.click();
+      });
+      await rotWait(50);
+      const piSqVal = rotView.document.querySelector(".ti-lcd-result")?.textContent ?? "";
+      if (!piSqVal.includes("9.8696044")) {
+        console.error("π² (K 71) button did not load π²", { piSqVal });
+        failed = true;
+      }
+    }
+    await openFold("Complex domain coloring");
+    const domainCanvas = rotView.document.querySelector("canvas.ti-domain-canvas");
+    if (!domainCanvas) {
+      console.error("DomainColoring missing domain-coloring canvas");
+      failed = true;
+    }
+    const domainDetails = domainCanvas?.closest("details");
+    for (const presetLabel of [
+      "eml(x, 1)",
+      "ln(x)",
+      "sqrt(x)",
+      "asin(x)",
+      "atanh(x)",
+      "1/(x^2+1)",
+      "sin(x)",
+      "eml(1, x)",
+    ]) {
+      const presetBtn = domainDetails
+        ? [...domainDetails.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === presetLabel)
+        : null;
+      if (!presetBtn) {
+        console.error(`DomainColoring missing preset ${presetLabel}`);
+        failed = true;
+      }
+    }
+    const asinPreset = domainDetails
+      ? [...domainDetails.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "asin(x)")
+      : null;
+    if (asinPreset) {
+      await act(async () => {
+        asinPreset.click();
+      });
+      const domainText = domainDetails?.textContent ?? "";
+      if (!domainText.includes("Dual branch cuts")) {
+        console.error("DomainColoring did not switch to asin(x) preset", { domainText });
+        failed = true;
+      }
+    }
+    const eml1xPreset = domainDetails
+      ? [...domainDetails.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === "eml(1, x)")
+      : null;
+    const loadPresetBtn = domainDetails
+      ? [...domainDetails.querySelectorAll("button")].find((b) =>
+          (b.textContent ?? "").includes("Load preset into calculator"),
+        )
+      : null;
+    if (eml1xPreset && loadPresetBtn) {
+      await act(async () => {
+        eml1xPreset.click();
+      });
+      await act(async () => {
+        loadPresetBtn.click();
+      });
+      await rotWait(50);
+      const afterLoad = rotView.document.querySelector(".ti-lcd-caption")?.textContent ?? "";
+      if (!afterLoad.includes("1xE")) {
+        console.error("DomainColoring Load preset did not load 1xE into calculator", { afterLoad });
+        failed = true;
+      }
+      const activeCircuitBtn = domainDetails
+        ? [...domainDetails.querySelectorAll("button")].find((b) =>
+            (b.textContent ?? "").includes("Active circuit (f(x))"),
+          )
+        : null;
+      if (!activeCircuitBtn || !(activeCircuitBtn.textContent ?? "").includes("●")) {
+        console.error("DomainColoring did not detect loaded 1xE as active f(x) circuit");
+        failed = true;
+      } else {
+        await act(async () => {
+          activeCircuitBtn.click();
+        });
+        if (!(domainDetails?.textContent ?? "").includes("Live active circuit")) {
+          console.error("DomainColoring did not activate live active circuit mode");
+          failed = true;
+        }
+      }
+      const toggleBtn = (label: string) =>
+        domainDetails
+          ? [...domainDetails.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim() === label)
+          : null;
+      for (const ctrl of ["Contours", "Cut overlay", "Zoom +", "Reset"]) {
+        const btn = toggleBtn(ctrl);
+        if (!btn) {
+          console.error(`DomainColoring missing control ${ctrl}`);
+          failed = true;
+        } else {
+          await act(async () => {
+            btn.click();
+          });
+        }
+      }
+      if (domainCanvas instanceof rotView.HTMLCanvasElement) {
+        domainCanvas.getBoundingClientRect = () =>
+          ({ left: 0, top: 0, width: 320, height: 220, right: 320, bottom: 220, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+        await act(async () => {
+          domainCanvas.dispatchEvent(new rotView.MouseEvent("pointermove", { bubbles: true, clientX: 80, clientY: 110 }));
+        });
+        const readoutText = domainDetails?.querySelector(".ti-domain-readout")?.textContent ?? "";
+        if (!readoutText.includes("→ f(z) =") || !readoutText.includes("arg ")) {
+          console.error("DomainColoring hover readout did not update on pointermove", { readoutText });
+          failed = true;
+        }
+      }
+    } else {
+      console.error("DomainColoring missing eml(1, x) preset or Load preset button");
+      failed = true;
     }
     await openFold("Complex-plane map");
     const constellationCanvas = rotView.document.querySelector("canvas.ti-constellation-canvas");

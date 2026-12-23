@@ -45,6 +45,7 @@ import { FunctionGallery } from "@/components/calculator/FunctionGallery";
 import { ChecksPanel, LimitsPanel } from "@/components/calculator/AboutPanels";
 import { LabPanel } from "@/components/calculator/LabPanel";
 import { ComplexMap } from "@/components/calculator/ComplexMap";
+import { DomainColoring } from "@/components/calculator/DomainColoring";
 import { BinaryPlayground } from "@/components/calculator/BinaryPlayground";
 import { CopyNumber, Fold, GolfPanel, KeyButton, PressLine } from "@/components/calculator/widgets";
 import { compileSubmission, nextTurn } from "@/components/submitTurn";
@@ -1151,6 +1152,14 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           onToggleLadderOpen={setLadderOpen}
         />
         {twoButtons ? null : <ComplexMap onLoadProgram={loadProgramText} />}
+        {twoButtons ? null : (
+          <DomainColoring
+            node={top?.node ?? null}
+            sourceExpr={top?.source && "expr" in top.source ? top.source.expr : null}
+            onLoadProgram={loadProgramText}
+            onLoadExpression={compute}
+          />
+        )}
         {twoButtons ? null : <BinaryPlayground onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <GolfPanel onLoadProgram={loadProgramText} />}
         {twoButtons ? null : <RecordsPanel onLoadProgram={loadProgramText} />}

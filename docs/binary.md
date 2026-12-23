@@ -46,7 +46,13 @@ Wrapping any valid binary EML program $p$ in a bit circumfix `prefix · p · suf
 | `dec` | `11 · X · 01001100` (`11…0x4c`) | +10 | $X - 1$ | Exact on $\mathbb{C} \setminus \{0\}$; proved in `Eml.BinaryAlgebra` |
 | `neg` | `11111010000 · X · 100` | +14 | $-X$ | Uses `ln 0 = −∞`; exact on $\operatorname{Im} X \in [-\pi, \pi)$ |
 | `inv` | `11111010000 · X · 010` | +14 | $1/X$ | Uses `ln 0 = −∞`; exact on $\mathbb{C} \setminus \{0\}$ |
+| `mobiusSub` | `11101 · X · 010100010` | +14 | $\frac{X}{X - 1}$ | Proved in `Eml.Binary` / `Eml.BinaryAlgebra`; $e^e$-cancelling Möbius involution (no `ln 0`) |
+| `mobiusOneMinus` | `11 · X · 011010100010` | +14 | $\frac{X}{1 - X}$ | Proved globally on $\mathbb{C}\setminus\{0,1\}$ in `Eml.Binary` / `Eml.BinaryAlgebra` (no `ln 0`) |
 | `mobiusNeg` (`0x1a8c`) | `11 · X · 01101010001100` | +16 | $\frac{2X - 1}{1 - X}$ | Proved globally on $\mathbb{C}\setminus\{0,1\}$ in `Eml.BinaryAlgebra` (`−2`, `−3/2`, `−3`, `−5/3`) |
+| `invSub1` | `11101 · X · 01010001100` | +16 | $\frac{1}{X - 1}$ | $x/(x-1) - 1$; swaps outer `10`→`1100` of `mobiusSub` (no `ln 0`) |
+| `negStrict` | `111 · X · 1000100110100` | +16 | $-X$ | Strict negation without `ln 0` for $X \neq e$ and $\operatorname{Im} X \in [-\pi, \pi)$ (`pi-strict`) |
+| `invStrict` | `111 · X · 0010011010010` | +16 | $1/X$ | Strict reciprocal without `ln 0` on $\mathbb{C} \setminus \{0, e^e\}$ |
+| `inc` | `111111000100 · X · 100100` | +18 | $X + 1$ | Exact on $\operatorname{Im} X \in (-\pi, \pi)$ without `ln 0` |
 | `mobiusHalf` (`0x3522`) | `11101 · X · 011010100100010` | +20 | $\frac{X}{2X - 1}$ | Proved in `Eml.BinaryAlgebra` (`1/2`, `1/3`, `2/3`; `0xd48c` swaps outer `10`→`1100` for $\frac{1-X}{2X-1}$) |
 
 - **Infinite positive-integer family (proved in Lean 4 without `ln 0`)**:
@@ -79,12 +85,20 @@ Wrapping any valid binary EML program $p$ in a bit circumfix `prefix · p · suf
 | `3` | 29 | 12 | 8 | `0x1fe26264` | `#1086729` |
 | `1/2` | 29 | 10 | 7 | `0x1df43522` | `#2246702` |
 | `−1/2` | 29 | 10 | 7 | `0x1fd0c6a2` | `#1131653` |
+| `−ln 2` (strict) | 29 | 11 | 7 | `0x1fd44d48` | `#1119665` |
 | `−3` | 35 | 12 | 8 | `0x7f8991a8c` | `#52112013` |
 | `1/3` | 35 | 12 | 8 | `0x77e863522` | `#108304485` |
+| `ln 3` | 35 | 15 | 10 | `0x7fe262644` | `#49253863` |
 | `4` | 39 | 16 | 10 | `0x7fe2626264` | `#664559518` |
 | `2/3` | 39 | 14 | 9 | `0x77f1323522` | `#1473445293` |
 | `−1/3` | 41 | 14 | 9 | `0x1dfc4c8d48c` | `#5474536393` |
+| `5/2` (strict) | 43 | 12 | 8 | `0x74fe268d464` | `#24657783127` |
+| `−5/2` (strict) | 43 | 14 | 9 | `0x7fc4d1a8c4c` | `#9326299933` |
+| `−5/3` (strict) | 43 | 14 | 9 | `0x7fc4c4d1a8c` | `#9326848462` |
 | `−iπ` | 45 | 11 | 7 | `0x1f50fa1f50a8` | `#51983093531` |
 | `i` | 57 | 15 | 9 | `0x1ff13213fa1a84a` | `#99292101684726` |
+| `i` (strict) | 59 | 15 | 9 | `0x7fc4c84fea2684a` | `#376866967238517` |
 | `√2` | 61 | 16 | 10 | `0x1ff13213fe26444a` | `#1432982456885549` |
-| `π` | 93 | 17 | 10 | `0x1ffa1a844ff89909fd0d4252` | `#3125315318547434611379164` |
+| `π²` | 71 | 17 | 11 | `0x7d0ffd0d413f435094` | `#1829718023252259562` |
+| `π` | 91 | 17 | 10 | `0x7d0ff89909fd0d427e86a12` | `#1330521766053828320578489` |
+| `π` (strict) | 97 | 21 | 12 | `0x1ffe26427f513427ea26844d2` | `#46023054260980354864901655` |

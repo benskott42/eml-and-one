@@ -53,6 +53,42 @@ const check: CheckModule = {
     const invE = applyBitOpcode(eBits, "inv");
     assert(close(evalBits(invE).re, 1 / Math.E) && close(evalBits(invE).im, 0), "1/e numeric", evalBits(invE));
 
+    const twoBits = integerBinaryProgram(2);
+    const threeBits = integerBinaryProgram(3);
+    const mobSub3 = applyBitOpcode(threeBits, "mobiusSub");
+    assert(mobSub3.length === threeBits.length + 14 && isValidBinaryProgram(BigInt(`0b${mobSub3}`)), "mobiusSub(3) valid");
+    assert(close(evalBits(mobSub3).re, 3 / 2) && close(evalBits(mobSub3).im, 0), "mobiusSub(3) == 3/2", evalBits(mobSub3));
+
+    const mob1m3 = applyBitOpcode(threeBits, "mobiusOneMinus");
+    assert(mob1m3.length === threeBits.length + 14 && isValidBinaryProgram(BigInt(`0b${mob1m3}`)), "mobiusOneMinus(3) valid");
+    assert(close(evalBits(mob1m3).re, -3 / 2) && close(evalBits(mob1m3).im, 0), "mobiusOneMinus(3) == -3/2", evalBits(mob1m3));
+
+    const invSub13 = applyBitOpcode(threeBits, "invSub1");
+    assert(invSub13.length === threeBits.length + 16 && isValidBinaryProgram(BigInt(`0b${invSub13}`)), "invSub1(3) valid");
+    assert(close(evalBits(invSub13).re, 1 / 2) && close(evalBits(invSub13).im, 0), "invSub1(3) == 1/2", evalBits(invSub13));
+
+    const inc2 = applyBitOpcode(twoBits, "inc");
+    assert(inc2.length === twoBits.length + 18 && isValidBinaryProgram(BigInt(`0b${inc2}`)), "inc(2) valid");
+    assert(close(evalBits(inc2).re, 3) && close(evalBits(inc2).im, 0), "inc(2) == 3", evalBits(inc2));
+
+    const negStrict2 = applyBitOpcode(twoBits, "negStrict");
+    assert(negStrict2.length === twoBits.length + 16 && isValidBinaryProgram(BigInt(`0b${negStrict2}`)), "negStrict(2) valid");
+    const negStrict2Rep = evaluateReport(nodeFromRpn(binaryToRpn(negStrict2).split("")));
+    assert(!negStrict2Rep.touchedLn0 && close(negStrict2Rep.value.re, -2) && close(negStrict2Rep.value.im, 0), "negStrict(2) == -2 without ln 0", negStrict2Rep);
+
+    const invStrict2 = applyBitOpcode(twoBits, "invStrict");
+    assert(invStrict2.length === twoBits.length + 16 && isValidBinaryProgram(BigInt(`0b${invStrict2}`)), "invStrict(2) valid");
+    const invStrict2Rep = evaluateReport(nodeFromRpn(binaryToRpn(invStrict2).split("")));
+    assert(!invStrict2Rep.touchedLn0 && close(invStrict2Rep.value.re, 0.5) && close(invStrict2Rep.value.im, 0), "invStrict(2) == 1/2 without ln 0", invStrict2Rep);
+
+    // Disassembly round-trips for newly mined opcodes
+    assert(disassembleBinary(mobSub3).layers[0]?.opcode.id === "mobiusSub", "disassemble mobiusSub(3)");
+    assert(disassembleBinary(mob1m3).layers[0]?.opcode.id === "mobiusOneMinus", "disassemble mobiusOneMinus(3)");
+    assert(disassembleBinary(invSub13).layers[0]?.opcode.id === "invSub1", "disassemble invSub1(3)");
+    assert(disassembleBinary(inc2).layers[0]?.opcode.id === "inc", "disassemble inc(2)");
+    assert(disassembleBinary(negStrict2).layers[0]?.opcode.id === "negStrict", "disassemble negStrict(2)");
+    assert(disassembleBinary(invStrict2).layers[0]?.opcode.id === "invStrict", "disassemble invStrict(2)");
+
     // 2. Infinite integer family matches best-known 2, 3, 4 and evaluates to n for n = 1..7
     const programs = bestKnown.programs as Record<string, string>;
     for (const n of [2, 3, 4]) {
