@@ -1404,6 +1404,127 @@ html.ti-two-buttons .ti-btn-eml {
   word-break: break-word;
 }
 
+.ti-gate-inspector {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(28, 36, 25, 0.16);
+}
+
+.ti-gate-meta {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.32;
+  margin-top: 6px;
+}
+
+.ti-gate-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.ti-gate-tok {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 22px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(28, 36, 25, 0.25);
+  background: rgba(255, 255, 255, 0.45);
+  color: #1c2419;
+  font-family: "VT323", ui-monospace, monospace;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ti-gate-tok.is-var {
+  background: rgba(29, 78, 137, 0.16);
+}
+
+.ti-gate-tok.is-slice {
+  background: rgba(29, 78, 137, 0.28);
+  border-color: #1d4e89;
+}
+
+.ti-gate-tok.is-selected {
+  background: #1c2419;
+  color: #c8ddb9;
+  border-color: #1c2419;
+}
+
+.ti-gate-tok-rpn {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.ti-gate-tok-bit {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+.ti-gate-tree-box {
+  margin-top: 8px;
+}
+
+.ti-gate-tree-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.ti-gate-edge {
+  stroke: rgba(28, 36, 25, 0.34);
+  stroke-width: 1.4;
+}
+
+.ti-gate-edge.is-slice {
+  stroke: #1d4e89;
+  stroke-width: 2.2;
+}
+
+.ti-gate-node {
+  cursor: pointer;
+}
+
+.ti-gate-node circle {
+  fill: #b4cca5;
+  stroke: #1c2419;
+  stroke-width: 1.2;
+}
+
+.ti-gate-node.is-var circle {
+  fill: #89b0d9;
+}
+
+.ti-gate-node.is-eml circle {
+  fill: #d8e5cc;
+}
+
+.ti-gate-node.is-slice circle {
+  stroke: #1d4e89;
+  stroke-width: 2;
+}
+
+.ti-gate-node.is-selected circle {
+  fill: #1c2419;
+  stroke: #1d4e89;
+  stroke-width: 2.4;
+}
+
+.ti-gate-node text {
+  fill: #1c2419;
+  font-family: "VT323", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ti-gate-node.is-selected text {
+  fill: #c8ddb9;
+}
+
 /* Touch targets: chips, fields, fold headings and the copy-link chip reach 40px on narrow or touch screens. */
 @media (max-width: 820px), (pointer: coarse) {
   .ti-chip,
