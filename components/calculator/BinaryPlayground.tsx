@@ -578,9 +578,37 @@ const NEW_RECORD_SHOWCASE: ReadonlyArray<{
   {
     label: "3/5 (K 45)",
     formula: "x/(x−1) on −3/2",
-    note: "Rational via Δ=14 projective opcode",
+    note: "Lean-proved rational via Δ=14 projective opcode",
     rpn: "111E11111111E1EEEE11EEE11E1E1EEE11EEE1E1EEE1E",
     hex: "0x1dfe863518a2",
+  },
+  {
+    label: "e^π (K 93)",
+    formula: "exp(π)",
+    note: "Gelfond's constant (branch-independent, Lean-proved)",
+    rpn: "11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EE1E1E",
+    hex: "0x1f43fe26427f43509fa1a84a",
+  },
+  {
+    label: "√3 (K 71)",
+    formula: "sqrt(3)",
+    note: "Strict pure ℂ (no ln 0, Lean-proved)",
+    rpn: "111111111EEE1EE11EE1EEEE1EE11111111111EEE1EE11EEE1EE11EE1EEE1EEE1EE1E1E",
+    hex: "0x7fc4c84ffe2626444a",
+  },
+  {
+    label: "1/√2 (K 63)",
+    formula: "exp(half(−ln 2))",
+    note: "Beats sqrt(1/2) K 71 by −8 (Lean-proved)",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111E111111E1EEEE11EEE1E1EEEE1EE1E1E",
+    hex: "0x7fc4c84f7d0c544a",
+  },
+  {
+    label: "1/4 (K 49)",
+    formula: "x/(2x−1) on −1/2",
+    note: "Lean-proved via 0x3522 Möbius involution (strict K 51)",
+    rpn: "111E11111111E1EEEE11EEE11E1E1EEE1EE11E1E1EE1EEE1E",
+    hex: "0x1dfe863513522",
   },
 ];
 
