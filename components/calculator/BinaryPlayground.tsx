@@ -1,0 +1,463 @@
+import { useMemo, useState } from "react";
+import {
+  balanceBitstring,
+  bigintToEmlBinary,
+  cycleOrbitAll,
+  emlBinaryToBigint,
+  emlBinaryToText,
+  textToEmlBinary,
+} from "@/lib/eml/binary-ops";
+import { binaryProgramInfo, binaryToRpn, isValidBinaryProgram } from "@/lib/eml/binary";
+import { formatC } from "@/lib/eml/format";
+import { evaluateReport, nodeFromRpn } from "@/lib/eml/node";
+import { Fold } from "./widgets";
+
+const MAX_WHEEL_BITS = 31;
+const MAX_CODEC_GATES = 250;
+
+function parseBitOrHex(raw: string): string | null {
+  const s = raw.trim().replace(/[\s_]/g, "");
+  if (!s) return null;
+  if (/^0x[0-9a-f]+$/i.test(s)) {
+    try {
+      const v = BigInt(s);
+      return v > BigInt(0) ? v.toString(2) : null;
+    } catch {
+      return null;
+    }
+  }
+  if (/^0b[01]+$/i.test(s)) return s.slice(2);
+  if (/^[01]+$/.test(s)) return s;
+  return null;
+}
+
+function evalPreview(rpn: string): string | null {
+  if (rpn.length > 201) return null;
+  try {
+    const rep = evaluateReport(nodeFromRpn(rpn.split("")));
+    if (rep.overflowed) return "overflow";
+    return formatC(rep.value);
+  } catch {
+    return null;
+  }
+}
+
+function CycleWheelSection({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
+  const [input, setInput] = useState("0x4e");
+  const [offset, setOffset] = useState<number | null>(null);
+
+  const parsed = useMemo(() => {
+    const rawBits = parseBitOrHex(input);
+    if (!rawBits) return { error: "Enter bits (1001110) or hex (0x4e)." };
+    if (rawBits.length > MAX_WHEEL_BITS) {
+      return { error: `Wheel shows up to ${MAX_WHEEL_BITS} bits (got ${rawBits.length}).` };
+    }
+    const balanced = balanceBitstring(rawBits);
+    if (balanced.length > MAX_WHEEL_BITS) {
+      return { error: `Balanced word needs ${balanced.length} bits (max ${MAX_WHEEL_BITS}).` };
+    }
+    try {
+      const wheel = cycleOrbitAll(balanced);
+      return {
+        rawBits,
+        padded: balanced !== rawBits,
+        wheel,
+        value: evalPreview(wheel.canonicalRpn),
+      };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Invalid bitstring." };
+    }
+  }, [input]);
+
+  const activeOffset =
+    "wheel" in parsed && parsed.wheel
+      ? Math.min(offset ?? 0, parsed.wheel.rotations.length - 1)
+      : 0;
+  const activeStep = "wheel" in parsed && parsed.wheel ? parsed.wheel.rotations[activeOffset] : null;
+
+  const size = 216;
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = 76;
+
+  return (
+    <div className="ti-bin-section">
+      <p className="ti-inspector-note">
+        <strong>Raney Cycle-Lemma Wheel</strong> — every balanced (2g+1)-bit ring has{" "}
+        <em>exactly one</em> valid rotation.
+      </p>
+      <div className="ti-manual-actions">
+        <input
+          type="text"
+          className="ti-field ti-bin-input"
+          aria-label="Bitstring or hex for Cycle-Lemma wheel"
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setOffset(0);
+          }}
+          placeholder="0x4e or 1001110"
+        />
+        <button
+          type="button"
+          className="ti-chip"
+          onClick={() => {
+            setInput("0x4e");
+            setOffset(0);
+          }}
+        >
+          0x4e → 0
+        </button>
+        <button
+          type="button"
+          className="ti-chip"
+          onClick={() => {
+            setInput("0x2e8");
+            setOffset(0);
+          }}
+        >
+          0x2e8 → −∞
+        </button>
+        <button
+          type="button"
+          className="ti-chip"
+          onClick={() => {
+            setInput("01011");
+            setOffset(0);
+          }}
+        >
+          01011 (K 5)
+        </button>
+      </div>
+
+      {"error" in parsed ? (
+        <p className="ti-inspector-note">{parsed.error}</p>
+      ) : (
+        <>
+          <div className="ti-manual-actions">
+            <button
+              type="button"
+              className="ti-chip"
+              onClick={() =>
+                setOffset((o) => ((o ?? 0) - 1 + parsed.wheel.rotations.length) % parsed.wheel.rotations.length)
+              }
+            >
+              ↺ Step
+            </button>
+            <button
+              type="button"
+              className="ti-chip"
+              onClick={() =>
+                setOffset((o) => ((o ?? 0) + 1) % parsed.wheel.rotations.length)
+              }
+            >
+              ↻ Step
+            </button>
+            <button
+              type="button"
+              className={
+                activeOffset === parsed.wheel.canonicalOffset ? "ti-chip ti-chip-active" : "ti-chip"
+              }
+              onClick={() => setOffset(parsed.wheel.canonicalOffset)}
+            >
+              Snap to valid cut (+{parsed.wheel.canonicalOffset})
+            </button>
+            {onLoadProgram ? (
+              <button
+                type="button"
+                className="ti-chip"
+                onClick={() => onLoadProgram(parsed.wheel.canonicalRpn)}
+              >
+                Load {parsed.wheel.canonicalHex ?? "program"}
+              </button>
+            ) : null}
+          </div>
+
+          <figure className="ti-svg-box">
+            <figcaption>
+              Orbit size {parsed.wheel.rotations.length} ({parsed.wheel.ones} ones, {parsed.wheel.zeros} zeros
+              {parsed.padded ? `, auto-balanced from ${parsed.rawBits}` : ""})
+            </figcaption>
+            <div className="ti-wheel-layout">
+              <svg
+                viewBox={`0 0 ${size} ${size}`}
+                className="ti-svg ti-wheel-svg"
+                role="img"
+                aria-label={`Cycle Lemma ring of ${parsed.wheel.rotations.length} bits`}
+              >
+                <circle cx={cx} cy={cy} r={radius} className="ti-svg-ring" />
+                {parsed.wheel.inputBits.split("").map((bit, idx) => {
+                  const n = parsed.wheel.inputBits.length;
+                  // Rotate ring visually so index `activeOffset` sits at the 12 o'clock cut.
+                  const visualIdx = (idx - activeOffset + n) % n;
+                  const angle = -Math.PI / 2 + (2 * Math.PI * visualIdx) / n;
+                  const x = cx + radius * Math.cos(angle);
+                  const y = cy + radius * Math.sin(angle);
+                  const isStart = idx === activeOffset;
+                  const isCanon = idx === parsed.wheel.canonicalOffset;
+                  const r = n > 19 ? 9 : 11.5;
+                  return (
+                    <g
+                      key={idx}
+                      className={`ti-wheel-bit ${bit === "1" ? "is-one" : "is-zero"} ${isStart ? "is-cut" : ""} ${isCanon ? "is-canon" : ""}`}
+                      onClick={() => setOffset(idx)}
+                    >
+                      <circle cx={x} cy={y} r={r} />
+                      <text x={x} y={y + 3.5} textAnchor="middle">
+                        {bit}
+                      </text>
+                      <title>{`Cut at +${idx}: bit ${bit}${isCanon ? " (unique valid Raney cut)" : ""}`}</title>
+                    </g>
+                  );
+                })}
+                {/* 12 o'clock read-head indicator */}
+                <polygon
+                  points={`${cx - 5},${cy - radius - 18} ${cx + 5},${cy - radius - 18} ${cx},${cy - radius - 11}`}
+                  className="ti-svg-dot"
+                />
+                <text x={cx} y={cy - 4} textAnchor="middle" className="ti-wheel-center">
+                  {activeStep?.valid ? "VALID" : `min h=${activeStep?.minHeight ?? 0}`}
+                </text>
+                <text x={cx} y={cy + 12} textAnchor="middle" className="ti-wheel-center-sub">
+                  rot +{activeOffset}
+                </text>
+              </svg>
+              <div className="ti-wheel-meta">
+                <div>
+                  <strong>Cut +{activeOffset}:</strong> <code>{activeStep?.bits}</code>
+                </div>
+                <div>
+                  Hex: <code>{activeStep?.hex ?? "—"}</code> ·{" "}
+                  {activeStep?.valid ? "Unique valid EML program ✓" : `Underflows (min stack ${activeStep?.minHeight})`}
+                </div>
+                <div>
+                  Canonical: <code>{parsed.wheel.canonicalHex}</code> ({parsed.wheel.canonicalRpn})
+                  {parsed.value ? ` = ${parsed.value}` : ""}
+                </div>
+              </div>
+            </div>
+          </figure>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CodecSection({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
+  const [mode, setMode] = useState<"encode" | "decode">("encode");
+  const [textInput, setTextInput] = useState("EML");
+  const [decodeInput, setDecodeInput] = useState("");
+
+  const encoded = useMemo(() => {
+    if (mode !== "encode") return null;
+    try {
+      const res = textToEmlBinary(textInput, MAX_CODEC_GATES);
+      const roundTrip = emlBinaryToText(res.bits);
+      const val = evalPreview(res.rpn);
+      return { res, roundTrip, val };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Text is too long for live Catalan unranking." };
+    }
+  }, [mode, textInput]);
+
+  const decoded = useMemo(() => {
+    if (mode !== "decode") return null;
+    const bits = parseBitOrHex(decodeInput);
+    if (!bits) return { error: "Enter a valid binary (110) or hex (0x74) EML program." };
+    try {
+      const n = BigInt(`0b${bits}`);
+      if (!isValidBinaryProgram(n)) {
+        return { error: "Not a valid Dyck-prefix binary EML program (try the Cycle-Lemma Wheel above)." };
+      }
+      const rank = emlBinaryToBigint(n);
+      const text = emlBinaryToText(n);
+      const rpn = binaryToRpn(bits);
+      const info = binaryProgramInfo(bits);
+      return {
+        rank,
+        text,
+        rpn,
+        hex: info?.hex ?? `0x${n.toString(16)}`,
+        k: bits.length,
+        val: evalPreview(rpn),
+      };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Could not decode program." };
+    }
+  }, [mode, decodeInput]);
+
+  const sampleRank = useMemo(() => {
+    try {
+      return bigintToEmlBinary(BigInt(5));
+    } catch {
+      return null;
+    }
+  }, []);
+
+  return (
+    <div className="ti-bin-section">
+      <p className="ti-inspector-note">
+        <strong>Anything → EML Complex Number Codec</strong> — lossless Catalan bijection between UTF-8 text and valid binary EML programs.
+      </p>
+      <div className="ti-manual-actions">
+        <button
+          type="button"
+          className={mode === "encode" ? "ti-chip ti-chip-active" : "ti-chip"}
+          onClick={() => setMode("encode")}
+        >
+          Text → EML Number
+        </button>
+        <button
+          type="button"
+          className={mode === "decode" ? "ti-chip ti-chip-active" : "ti-chip"}
+          onClick={() => {
+            setMode("decode");
+            if (!decodeInput && encoded && "res" in encoded && encoded.res) {
+              setDecodeInput(encoded.res.hex);
+            }
+          }}
+        >
+          EML Binary → Text / #Rank
+        </button>
+      </div>
+
+      {mode === "encode" ? (
+        <>
+          <div className="ti-manual-actions">
+            <input
+              type="text"
+              className="ti-field ti-bin-input"
+              aria-label="Text to encode as EML binary program"
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              placeholder="Type short text (e.g. hi, EML, 42)"
+            />
+            {["hi", "EML", "42", "π"].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="ti-chip"
+                onClick={() => setTextInput(preset)}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          {encoded && "error" in encoded ? (
+            <p className="ti-inspector-note">{encoded.error}</p>
+          ) : encoded && "res" in encoded ? (
+            <div className="ti-inspector-stack ti-codec-out" aria-live="polite">
+              <div>
+                <strong>&ldquo;{textInput}&rdquo;</strong> → rank <code>#{encoded.res.rank.toString()}</code> · K {encoded.res.k} ({encoded.res.gates} gates)
+              </div>
+              <div>
+                Hex: <code>{encoded.res.hex}</code>
+              </div>
+              <div>
+                Complex value: <strong>{encoded.val ?? "(K > 201, click Load to evaluate)"}</strong>
+              </div>
+              <div>
+                Lossless decode check: <code>{JSON.stringify(encoded.roundTrip)}</code>{" "}
+                {encoded.roundTrip === textInput ? "✓" : "✗"}
+              </div>
+              {onLoadProgram && encoded.res.k <= 201 ? (
+                <div className="ti-manual-actions">
+                  <button
+                    type="button"
+                    className="ti-chip"
+                    onClick={() => onLoadProgram(encoded.res.rpn)}
+                  >
+                    Load into calculator
+                  </button>
+                  <button
+                    type="button"
+                    className="ti-chip"
+                    onClick={() => {
+                      setDecodeInput(encoded.res.hex);
+                      setMode("decode");
+                    }}
+                  >
+                    Inspect in Decoder
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="ti-manual-actions">
+            <input
+              type="text"
+              className="ti-field ti-bin-input"
+              aria-label="Valid EML hex or binary to decode"
+              value={decodeInput}
+              onChange={(e) => setDecodeInput(e.target.value)}
+              placeholder={sampleRank ? `${sampleRank.hex} or 0x...` : "0x74"}
+            />
+            <button
+              type="button"
+              className="ti-chip"
+              onClick={() => setDecodeInput("0x74")}
+            >
+              0x74 (0)
+            </button>
+            <button
+              type="button"
+              className="ti-chip"
+              onClick={() => setDecodeInput(textToEmlBinary("EML", MAX_CODEC_GATES).hex)}
+            >
+              &ldquo;EML&rdquo; hex
+            </button>
+          </div>
+          {decoded && "error" in decoded ? (
+            <p className="ti-inspector-note">{decoded.error}</p>
+          ) : decoded && "rank" in decoded ? (
+            <div className="ti-inspector-stack ti-codec-out" aria-live="polite">
+              <div>
+                {decoded.hex} · K {decoded.k} · Catalan rank <code>#{decoded.rank.toString()}</code>
+              </div>
+              <div>
+                UTF-8 payload:{" "}
+                {decoded.text !== null ? (
+                  <strong>{JSON.stringify(decoded.text)}</strong>
+                ) : (
+                  <span>(raw integer rank #{decoded.rank.toString()}, not sentinel-framed UTF-8)</span>
+                )}
+              </div>
+              {decoded.val ? <div>Complex value: {decoded.val}</div> : null}
+              {onLoadProgram && decoded.k <= 201 ? (
+                <div className="ti-manual-actions">
+                  <button
+                    type="button"
+                    className="ti-chip"
+                    onClick={() => onLoadProgram(decoded.rpn)}
+                  >
+                    Load into calculator
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function BinaryPlaygroundBody({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
+  return (
+    <div className="ti-inspector">
+      <CycleWheelSection onLoadProgram={onLoadProgram} />
+      <CodecSection onLoadProgram={onLoadProgram} />
+    </div>
+  );
+}
+
+export function BinaryPlayground({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
+  return (
+    <Fold summary="Binary playground · Cycle wheel & text codec">
+      <BinaryPlaygroundBody onLoadProgram={onLoadProgram} />
+    </Fold>
+  );
+}

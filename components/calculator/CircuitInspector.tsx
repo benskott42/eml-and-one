@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { dyckProfile } from "@/lib/eml/binary";
+import {
+  applyBitOpcode,
+  disassembleBinary,
+  tamariNeighbors,
+  type BitOpcodeId,
+  type TamariMove,
+} from "@/lib/eml/binary-ops";
 import {
   layoutBinaryTree,
   leanTheoremForRpn,
@@ -8,8 +15,9 @@ import {
   nodeToLean4Snippet,
   traceRpnSteps,
 } from "@/lib/eml/export";
+import { formatC } from "@/lib/eml/format";
 import { certifyRpnForLean, certifyRpnForLeanExt } from "@/lib/eml/leanCert";
-import { type Node } from "@/lib/eml/node";
+import { evaluateReport, nodeFromRpn, type Node } from "@/lib/eml/node";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 import { nodeFromCompact } from "@/lib/eml/programs";
 import { describeStructure } from "@/lib/eml/structure";
@@ -21,6 +29,39 @@ import { Fold } from "./widgets";
 
 const MAX_TRACE_K = 201;
 const MAX_TREE_K = 63;
+
+const QUICK_OPCODES: ReadonlyArray<{ id: BitOpcodeId; label: string; bits: string }> = [
+  { id: "exp", label: "exp", bits: "..10" },
+  { id: "expMinus1", label: "exp−1", bits: "..0xc" },
+  { id: "ln", label: "ln", bits: "11..0x4" },
+  { id: "eMinus", label: "e−X", bits: "1..100" },
+  { id: "dec", label: "X−1", bits: "11..0x4c" },
+  { id: "eMinusLn", label: "e−ln", bits: "1..0" },
+];
+
+// Pentatonic frequencies (Hz) mapped to Dyck stack height.
+const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+
+function playDyckTone(ctx: AudioContext, depth: number, isEml: boolean): void {
+  try {
+    const idx = Math.max(0, Math.min(PENTATONIC_HZ.length - 1, depth - 1));
+    const freq = PENTATONIC_HZ[idx] ?? 329.63;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isEml ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  } catch {
+    // Ignore audio errors when autoplay/audio hardware is unavailable.
+  }
+}
 
 function copyText(text: string, onDone: () => void) {
   const clip = navigator.clipboard;
@@ -52,6 +93,7 @@ function CircuitInspectorBody({
   bound,
   boundNodes,
   target,
+  onLoadProgram,
   ballOpen,
   onToggleBallOpen,
   ballPrecision,
@@ -65,6 +107,7 @@ function CircuitInspectorBody({
   boundNodes?: Record<string, Node>;
   /** The circuit that was evaluated, when `node` reads a variable (operands.ts). */
   target?: Node;
+  onLoadProgram?: (program: string) => void;
   ballOpen?: boolean;
   onToggleBallOpen?: (open: boolean) => void;
   ballPrecision?: PrecisionOption;
@@ -103,6 +146,48 @@ function CircuitInspectorBody({
     }
   }, [traceable]);
 
+  const disassembly = useMemo(() => {
+    if (!traceable) return null;
+    try {
+      return disassembleBinary(traceable);
+    } catch {
+      return null;
+    }
+  }, [traceable]);
+
+  const tamari = useMemo(() => {
+    if (!traceable || traceable.length > MAX_TREE_K) return null;
+    try {
+      const baseVal = evaluateReport(nodeFromRpn(traceable.replace(/0/g, "E").split(""))).value;
+      const moves = tamariNeighbors(traceable);
+      const byEdge = new Map<string, TamariMove>();
+      const enriched = moves.map((m) => {
+        byEdge.set(`${m.parentId}:${m.childId}`, m);
+        const rep = evaluateReport(nodeFromRpn(m.rpn.split("")));
+        const val = rep.value;
+        let jump: string | null = null;
+        if (
+          Number.isFinite(baseVal.re) &&
+          Number.isFinite(baseVal.im) &&
+          Number.isFinite(val.re) &&
+          Number.isFinite(val.im) &&
+          !rep.overflowed
+        ) {
+          const d = Math.hypot(val.re - baseVal.re, val.im - baseVal.im);
+          jump = d >= 1000 || (d > 0 && d < 0.001) ? d.toExponential(1) : d.toFixed(2);
+        }
+        return {
+          move: m,
+          label: rep.overflowed ? "overflow" : formatC(val),
+          jump,
+        };
+      });
+      return { byEdge, list: enriched };
+    } catch {
+      return null;
+    }
+  }, [traceable]);
+
   const exports = useMemo(() => {
     if (!node) return null;
     return {
@@ -129,17 +214,29 @@ function CircuitInspectorBody({
   const maxStep = trace ? trace.length - 1 : 0;
   const [step, setStep] = useState(maxStep);
   const [playing, setPlaying] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const audioRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     if (!playing || step >= maxStep) return;
     const id = window.setTimeout(() => {
       const next = Math.min(maxStep, step + 1);
       setStep(next);
+      if (soundOn && trace && trace[next] && typeof window !== "undefined") {
+        const AudioCtor =
+          window.AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtor) {
+          if (!audioRef.current) audioRef.current = new AudioCtor();
+          const st = trace[next]!;
+          playDyckTone(audioRef.current, st.depth, st.token === "E");
+        }
+      }
       if (next >= maxStep) setPlaying(false);
     }, 420);
     return () => window.clearTimeout(id);
-  }, [playing, step, maxStep]);
+  }, [playing, step, maxStep, soundOn, trace]);
 
   // Binary tree SVG geometry
   const treeW = 420;
@@ -258,6 +355,46 @@ function CircuitInspectorBody({
         </p>
       ) : null}
 
+      {disassembly ? (
+        <div className="ti-proof">
+          <p className="ti-inspector-note">
+            <strong>Bit-opcode disassembler</strong> → {disassembly.expression}
+            {disassembly.layers.length > 0
+              ? ` (${disassembly.layers.length} bit ${disassembly.layers.length === 1 ? "wrapper" : "wrappers"})`
+              : " (irreducible core)"}
+          </p>
+          <div className="ti-bin-bits" aria-label="Disassembled binary bit segments">
+            {disassembly.segments.map((seg, idx) => (
+              <span
+                key={idx}
+                className={`ti-bin-seg ti-bin-seg-${seg.role}${seg.layerIndex !== null ? ` ti-bin-layer-${seg.layerIndex % 4}` : ""}`}
+                title={`${seg.role === "core" ? "Core" : `Opcode ${seg.label} (${seg.role})`}: ${seg.bits}`}
+              >
+                {seg.bits}
+              </span>
+            ))}
+          </div>
+          {onLoadProgram && traceable && traceable.length <= MAX_TRACE_K - 10 ? (
+            <div className="ti-manual-actions">
+              {QUICK_OPCODES.map((op) => (
+                <button
+                  key={op.id}
+                  type="button"
+                  className="ti-chip ti-chip-small"
+                  title={`Wrap current bits with ${op.label} (${op.bits})`}
+                  onClick={() => {
+                    const nextBits = applyBitOpcode(traceable, op.id);
+                    onLoadProgram(nextBits.replace(/0/g, "E"));
+                  }}
+                >
+                  +{op.label} ({op.bits})
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {proof && proof.steps.length > 0 ? (
         <div className="ti-proof">
           <p className="ti-inspector-note">
@@ -317,6 +454,14 @@ function CircuitInspectorBody({
               <button type="button" className="ti-chip" onClick={() => { setPlaying(false); setStep(maxStep); }} disabled={step >= maxStep}>
                 End
               </button>
+              <button
+                type="button"
+                className={soundOn ? "ti-chip ti-chip-active" : "ti-chip"}
+                onClick={() => setSoundOn((v) => !v)}
+                title="Play pentatonic tones mapped to Dyck stack height while stepping"
+              >
+                {soundOn ? "Sound: on" : "Sound: off"}
+              </button>
             </div>
             <label className="ti-inspector-slider">
               <span>
@@ -341,7 +486,13 @@ function CircuitInspectorBody({
 
           {tree && treeCoords ? (
             <figure className="ti-svg-box">
-              <figcaption>EML binary tree (K = {maxStep}, depth {tree.maxDepth})</figcaption>
+              <figcaption>
+                EML binary tree (K = {maxStep}, depth {tree.maxDepth}
+                {tamari && tamari.list.length > 0 && onLoadProgram
+                  ? " · click highlighted edges for Tamari rotation"
+                  : ""}
+                )
+              </figcaption>
               <svg viewBox={`0 0 ${treeW} ${treeH}`} className="ti-svg" role="img" aria-label={`EML binary tree with ${maxStep} nodes`}>
                 {tree.edges.map((edge, idx) => {
                   const a = treeCoords.get(edge.from);
@@ -349,6 +500,26 @@ function CircuitInspectorBody({
                   if (!a || !b) return null;
                   const parentNode = tree.nodes.find((n) => n.id === edge.from);
                   const active = parentNode ? parentNode.step <= current.step : false;
+                  const move = tamari?.byEdge.get(`${edge.from}:${edge.to}`) ?? null;
+                  if (move && onLoadProgram) {
+                    return (
+                      <g
+                        key={idx}
+                        className="ti-svg-edge-tamari"
+                        onClick={() => onLoadProgram(move.rpn)}
+                      >
+                        <line x1={a.cx} y1={a.cy} x2={b.cx} y2={b.cy} className="ti-svg-edge-hit" />
+                        <line
+                          x1={a.cx}
+                          y1={a.cy}
+                          x2={b.cx}
+                          y2={b.cy}
+                          className={active ? "ti-svg-edge is-active is-rotatable" : "ti-svg-edge is-rotatable"}
+                        />
+                        <title>{`Tamari rotate ${move.direction} → ${move.hex ?? move.rpn} (same K=${maxStep})`}</title>
+                      </g>
+                    );
+                  }
                   return (
                     <line
                       key={idx}
@@ -379,6 +550,28 @@ function CircuitInspectorBody({
                 })}
               </svg>
             </figure>
+          ) : null}
+
+          {tamari && tamari.list.length > 0 && onLoadProgram ? (
+            <div className="ti-proof">
+              <p className="ti-inspector-note">
+                <strong>Tamari neighbors</strong> (same K = {maxStep}, {tamari.list.length} single-edge {tamari.list.length === 1 ? "rotation" : "rotations"}):
+              </p>
+              <div className="ti-manual-actions">
+                {tamari.list.slice(0, 8).map((item, idx) => (
+                  <button
+                    key={`${item.move.parentId}-${item.move.childId}-${idx}`}
+                    type="button"
+                    className="ti-chip ti-chip-small"
+                    title={`${item.move.direction} rotation → ${item.move.hex ?? item.move.rpn} = ${item.label}${item.jump ? ` (|Δz| = ${item.jump})` : ""}`}
+                    onClick={() => onLoadProgram(item.move.rpn)}
+                  >
+                    {item.move.direction === "right" ? "↻" : "↺"} {item.move.hex ?? item.move.rpn}
+                    {item.jump ? ` · Δ${item.jump}` : ` · ${item.label}`}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : null}
 
           {dyckPoints ? (
@@ -427,6 +620,7 @@ export function CircuitInspector({
   bound,
   boundNodes,
   target,
+  onLoadProgram,
   open,
   onToggleOpen,
   ballOpen,
@@ -442,6 +636,7 @@ export function CircuitInspector({
   boundNodes?: Record<string, Node>;
   /** The circuit that was evaluated, when `node` reads a variable (operands.ts). */
   target?: Node;
+  onLoadProgram?: (program: string) => void;
   open?: boolean;
   onToggleOpen?: (open: boolean) => void;
   ballOpen?: boolean;
@@ -460,6 +655,7 @@ export function CircuitInspector({
         bound={bound}
         boundNodes={boundNodes}
         target={target}
+        onLoadProgram={onLoadProgram}
         ballOpen={ballOpen}
         onToggleBallOpen={onToggleBallOpen}
         ballPrecision={ballPrecision}
