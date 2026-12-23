@@ -16,7 +16,7 @@ import type { CheckModule } from "./_types";
  * acceptsConstantProgram. The other 18 closed words are rejected there too
  * (−∞, and names whose float is not a 240-digit target).
  */
-const BASELINE_ACCEPTED = 25;
+const BASELINE_ACCEPTED = 29;
 const BASELINE_IDS = [
   "-1",
   "-1/2",
@@ -26,6 +26,7 @@ const BASELINE_IDS = [
   "-3/2",
   "-3/2-strict",
   "-5/2",
+  "-5/2-strict",
   "-ipi",
   "-ipi-strict",
   "0",
@@ -38,11 +39,14 @@ const BASELINE_IDS = [
   "3/2-strict",
   "4",
   "5/2",
+  "5/2-strict",
   "e",
   "i",
+  "i-strict",
   "ipi",
   "ipi-strict",
   "pi",
+  "pi-strict",
 ] as const;
 
 function constantTarget(id: string): { re: number; im: number } | null {
@@ -58,8 +62,10 @@ function constantTarget(id: string): { re: number; im: number } | null {
     "-2ipi": [0, -2 * Math.PI],
     i: [0, 1],
     pi: [Math.PI, 0],
+    "pi^2": [Math.PI * Math.PI, 0],
     ln2: [Math.LN2, 0],
     "-ln2": [-Math.LN2, 0],
+    ln3: [Math.log(3), 0],
     sqrt2: [Math.SQRT2, 0],
     "-inf": [Number.NEGATIVE_INFINITY, 0],
     "0": [0, 0],

@@ -78,6 +78,7 @@ import {
   provenAboveOne,
   floatHuge,
   noteWordUnsafe,
+  isSymbolicTanPoleReciprocal,
   offAxisInfLeaf,
   provenImagSign,
   refusedForSign,
@@ -699,7 +700,22 @@ function plainRealInf(node: Node, t: Typed["t"] | undefined): boolean {
   return !!v && Math.abs(v.re) === Infinity && Object.is(v.im, 0);
 }
 
+function symbolicTanPoleReciprocal(fn: string, args: Node[], typeOf: (k: number) => Typed["t"] | undefined): boolean {
+  if (fn !== "div" && fn !== "inv") return false;
+  const num = fn === "div" ? args[0] : ONE;
+  const den = fn === "div" ? args[1] : args[0];
+  if (!num || !den) return false;
+  const tDen = typeOf(fn === "div" ? 1 : 0);
+  if (den === tI() || withI.has(den) || tDen === "C" || tDen === "I") return false;
+  if (fn === "div") {
+    const tNum = typeOf(0);
+    if (num === tI() || withI.has(num) || tNum === "C" || tNum === "I") return false;
+  }
+  return isSymbolicTanPoleReciprocal(num, den);
+}
+
 function dividesByInfinity(fn: string, args: Node[], typeOf: (k: number) => Typed["t"] | undefined): boolean {
+  if (symbolicTanPoleReciprocal(fn, args, typeOf)) return false;
   const k =
     fn === "div" ? 1
     : fn === "inv" ? 0

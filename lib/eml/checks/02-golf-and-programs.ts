@@ -394,7 +394,7 @@ const checks: CheckModule[] = [
         "1/2-strict": "8107003",
         sqrt2: "1432982456885549",
         i: "99292101684726",
-        pi: "3125315318547434611379164",
+        pi: "1330521766053828320578489",
       };
       for (const [id, indexText] of Object.entries(records)) {
         const index = BigInt(indexText);
