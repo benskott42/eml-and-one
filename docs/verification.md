@@ -129,7 +129,13 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   `sin`, and `tan`, `sinh`, `cosh`, and `tanh` of a real, are real (away from poles), including
   as the EML words `extEmlCos`, `extEmlSin`, `extEmlTan`, `extEmlSinh`, `extEmlCosh`, and
   `extEmlTanh`, and that `log` and `lowerLog` of a unit-modulus number have real part `0`.
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**2,946 declarations** across `Eml.*`
+- **Binary algebra & coding theory.** `Eml.Binary` and `Eml.BinaryAlgebra` prove that valid binary
+  EML programs form a suffix-free code (`valid_suffix_free`), that right Tamari rotation strictly
+  increases big-endian integer value (`tamari_bitsToNat_lt`), exact complex semantics for unary
+  bit-opcodes (`exp`, `e−X`, `ln`, `X−1`, and the mined $e^e$-cancelling Möbius bit-circumfixes
+  `0x3522` $v/(2v-1)$ and `0x1a8c` $(2v-1)/(1-v)$), strict `ln 3` at K = 35 (`0x7fe262644`), and
+  the infinite $(10n-1)$-bit positive-integer family over plain `ℂ` (`evalRpn_intProgramBits`).
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**3,030 declarations** across `Eml.*`
   modules)
   for `sorry` and custom axioms: only Lean's standard three are used.
 

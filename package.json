@@ -1,6 +1,6 @@
 {
   "name": "eml-and-one",
-  "version": "1.4.6",
+  "version": "1.5.0",
   "private": true,
   "description": "EML and One, a two-button calculator",
   "scripts": {

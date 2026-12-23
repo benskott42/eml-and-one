@@ -17,7 +17,7 @@ import {
 } from "@/lib/eml/export";
 import { formatC } from "@/lib/eml/format";
 import { certifyRpnForLean, certifyRpnForLeanExt } from "@/lib/eml/leanCert";
-import { evaluateReport, nodeFromRpn, type Node } from "@/lib/eml/node";
+import { evaluateReport, nodeFromRpn, circuitStats, type Node } from "@/lib/eml/node";
 import { pressPreviewForNode } from "@/lib/eml/presses";
 import { nodeFromCompact } from "@/lib/eml/programs";
 import { describeStructure } from "@/lib/eml/structure";
@@ -211,6 +211,36 @@ function CircuitInspectorBody({
     }
   }, [node]);
 
+  const dagCompression = useMemo(() => {
+    if (!node || node.type !== "eml") return null;
+    try {
+      const stats = circuitStats(node);
+      if (stats.dagGates <= 0 || stats.treeGates <= BigInt(stats.dagGates)) return null;
+      let dagBits = 1;
+      for (let k = 1; k <= stats.dagGates; k += 1) {
+        dagBits += 2 * Math.ceil(Math.log2(k + 1));
+      }
+      const treeBits = stats.rpnLength;
+      const treeStr =
+        treeBits <= BigInt(999_999_999)
+          ? Number(treeBits).toLocaleString("en-US")
+          : `~10^${treeBits.toString().length - 1}`;
+      const ratioBi = treeBits / BigInt(dagBits);
+      const ratioStr =
+        ratioBi >= BigInt(1000)
+          ? `${ratioBi <= BigInt(999_999_999) ? Number(ratioBi).toLocaleString("en-US") : `10^${ratioBi.toString().length - 1}`}×`
+          : `${(Number(treeBits) / dagBits).toFixed(1)}×`;
+      return {
+        dagGates: stats.dagGates,
+        dagBits,
+        treeStr,
+        ratioStr,
+      };
+    } catch {
+      return null;
+    }
+  }, [node]);
+
   const maxStep = trace ? trace.length - 1 : 0;
   const [step, setStep] = useState(maxStep);
   const [playing, setPlaying] = useState(false);
@@ -352,6 +382,12 @@ function CircuitInspectorBody({
       {structure ? (
         <p className="ti-inspector-note ti-structure">
           <strong>Structure</strong> {structure}
+        </p>
+      ) : null}
+
+      {dagCompression ? (
+        <p className="ti-inspector-note">
+          <strong>DAG vs. tree bits</strong> {dagCompression.dagGates} shared gates (~{dagCompression.dagBits} DAG bits) vs. {dagCompression.treeStr} raw Dyck tree bits ({dagCompression.ratioStr} compression)
         </p>
       ) : null}
 

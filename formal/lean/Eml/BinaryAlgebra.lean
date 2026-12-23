@@ -11,6 +11,11 @@
   - `evalRpn_intProgramBits`: for every `n ≥ 1`, the `(10 * n - 1)`-bit program
     `intProgramBits n` evaluates in plain `ℂ` to `(n : ℂ)`
   - Concrete bitstring verification for `n = 2, 3, 4` (`0x7e264`, `0x1fe26264`, `0x7fe2626264`)
+  - `evalRpn_ln3Bits` / `ln3Bits_hex`: strict 35-bit `ln 3` (`0x7fe262644`)
+  - `wrapMobiusHalf_eq` / `evalRpn_wrap_mobiusHalf_value` (`0x3522`, `v ↦ v / (2v - 1)`)
+    and `2/3` (`0x77f1323522`)
+  - `wrapMobiusNeg_eq` / `evalRpn_wrap_mobiusNeg_value` (`0x1a8c`, `v ↦ (2v - 1) / (1 - v)`)
+    and `-3` (`0x7f8991a8c`)
 -/
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Eml.Basic
@@ -132,5 +137,144 @@ theorem intProgramBits_4_hex : bitsToNat (intProgramBits 4) = 0x7fe2626264 := rf
 theorem intProgramBits_2_length : (intProgramBits 2).length = 19 := rfl
 theorem intProgramBits_3_length : (intProgramBits 3).length = 29 := rfl
 theorem intProgramBits_4_length : (intProgramBits 4).length = 39 := rfl
+
+/-! ### Strict `ln 3` (`0x7fe262644`, K = 35) -/
+
+/-- Strict (no `ln 0`) 35-bit binary EML program `ln3Bits` (`0x7fe262644`) evaluates
+    in plain `ℂ` to `Complex.log 3`. -/
+theorem evalRpn_ln3Bits :
+    evalRpn (1 : ℂ) eml ln3Bits [] = some [Complex.log 3] := by
+  unfold ln3Bits
+  simpa using evalRpn_wrap_ln_value (intProgramBits 3) (3 : ℂ)
+    (by simpa using evalRpn_intProgramBits 3 (by omega))
+
+theorem ln3Bits_hex : bitsToNat ln3Bits = 0x7fe262644 := rfl
+
+/-! ### Projective `e^e`-cancelling Möbius bit-opcodes (`0x3522` and `0x1a8c`) -/
+
+private theorem exp_exp_one_im : (Complex.exp (Complex.exp (1 : ℂ))).im = 0 := by
+  have h1 : Complex.exp (1 : ℂ) = ((Real.exp 1 : ℝ) : ℂ) := by
+    rw [← Complex.ofReal_one, Complex.ofReal_exp]
+  rw [h1, ← Complex.ofReal_exp, Complex.ofReal_im]
+
+/-- Shared projective `e^e` kernel of both Möbius wrappers:
+    for any `v ≠ 0`, `eml (eml 1 v) (eml (eml (eml 1 1) 1) 1) = e^e / v - e^e`. -/
+theorem mobiusKernel_eq {v : ℂ} (hv : v ≠ 0) :
+    eml (eml 1 v) (eml (eml (eml 1 1) 1) 1) =
+      Complex.exp (Complex.exp 1) / v - Complex.exp (Complex.exp 1) := by
+  have h1 : eml (1 : ℂ) 1 = Complex.exp 1 := cE_eq_exp_one
+  have h2 : eml (Complex.exp (1 : ℂ)) 1 = Complex.exp (Complex.exp 1) := emlExp_eq _
+  have h3 : eml (Complex.exp (Complex.exp (1 : ℂ))) 1 = Complex.exp (Complex.exp (Complex.exp 1)) :=
+    emlExp_eq _
+  rw [h1, h2, h3]
+  unfold eml
+  rw [Complex.exp_sub, exp_lowerLog hv, lowerLog_exp_of_im_zero exp_exp_one_im]
+
+/-- `0x3522` projective Möbius involution (`wrapMobiusHalfBits`):
+    `e^e` cancels identically to yield `v / (2v - 1)` for `v ≠ 0`, `2v - 1 ≠ 0`,
+    and `Im(e^e / v) ∈ [-π, π)` (in particular for every real `v ∉ {0, 1/2}`). -/
+theorem wrapMobiusHalf_eq {v : ℂ} (hv : v ≠ 0) (hv2 : 2 * v - 1 ≠ 0)
+    (h1 : -Real.pi ≤ (Complex.exp (Complex.exp 1) / v).im)
+    (h2 : (Complex.exp (Complex.exp 1) / v).im < Real.pi) :
+    eml (eml 1 (eml (eml 1 1) (eml (eml (eml 1 v) (eml (eml (eml 1 1) 1) 1)) 1))) 1 =
+      v / (2 * v - 1) := by
+  rw [mobiusKernel_eq hv]
+  set ee : ℂ := Complex.exp (Complex.exp 1)
+  have hee : ee ≠ 0 := Complex.exp_ne_zero _
+  have hBim : (ee / v - ee).im = (ee / v).im := by
+    simp [ee, exp_exp_one_im]
+  have hC : eml (eml 1 1) (eml (ee / v - ee) 1) = ee * (2 * v - 1) / v := by
+    rw [appendExp_eq, appendExp_eq]
+    unfold eml
+    rw [lowerLog_exp (by rw [hBim]; exact h1) (by rw [hBim]; exact h2)]
+    change ee - (ee / v - ee) = ee * (2 * v - 1) / v
+    field_simp [hv]
+    ring
+  rw [hC]
+  have hCne : ee * (2 * v - 1) / v ≠ 0 :=
+    div_ne_zero (mul_ne_zero hee hv2) hv
+  rw [appendExp_eq]
+  unfold eml
+  rw [Complex.exp_sub, exp_lowerLog hCne]
+  change ee / (ee * (2 * v - 1) / v) = v / (2 * v - 1)
+  field_simp [hee, hv, hv2]
+
+/-- End-to-end RPN semantics for `wrapMobiusHalfBits` (`11101…0x3522`) over plain `ℂ`. -/
+theorem evalRpn_wrap_mobiusHalf_value (p : List Bool) (v : ℂ)
+    (hp : evalRpn (1 : ℂ) eml p [] = some [v])
+    (hv : v ≠ 0) (hv2 : 2 * v - 1 ≠ 0)
+    (h1 : -Real.pi ≤ (Complex.exp (Complex.exp 1) / v).im)
+    (h2 : (Complex.exp (Complex.exp 1) / v).im < Real.pi) :
+    evalRpn (1 : ℂ) eml (wrapMobiusHalfBits p) [] = some [v / (2 * v - 1)] := by
+  rw [evalRpn_wrap_mobiusHalf (1 : ℂ) eml p v hp, wrapMobiusHalf_eq hv hv2 h1 h2]
+
+/-- `0x1a8c` projective Möbius map (`wrapMobiusNegBits`):
+    `e^e` cancels identically to yield `(2v - 1) / (1 - v)` globally for all `v ∈ ℂ \ {0, 1}`
+    (no branch-cut strip condition required). -/
+theorem wrapMobiusNeg_eq {v : ℂ} (hv : v ≠ 0) (hv1 : 1 - v ≠ 0) :
+    eml (eml 1 (eml (eml 1 v) (eml (eml (eml 1 1) 1) 1))) (eml 1 1) =
+      (2 * v - 1) / (1 - v) := by
+  rw [mobiusKernel_eq hv]
+  set ee : ℂ := Complex.exp (Complex.exp 1)
+  have hee : ee ≠ 0 := Complex.exp_ne_zero _
+  have hB : ee / v - ee = ee * (1 - v) / v := by
+    field_simp [hv]
+  rw [hB]
+  have hBne : ee * (1 - v) / v ≠ 0 :=
+    div_ne_zero (mul_ne_zero hee hv1) hv
+  change append0xc (eml 1 (ee * (1 - v) / v)) = (2 * v - 1) / (1 - v)
+  rw [append0xc_eq]
+  unfold eml
+  rw [Complex.exp_sub, exp_lowerLog hBne]
+  change ee / (ee * (1 - v) / v) - 1 = (2 * v - 1) / (1 - v)
+  field_simp [hee, hv, hv1]
+  ring
+
+/-- End-to-end RPN semantics for `wrapMobiusNegBits` (`11…0x1a8c`) over plain `ℂ`. -/
+theorem evalRpn_wrap_mobiusNeg_value (p : List Bool) (v : ℂ)
+    (hp : evalRpn (1 : ℂ) eml p [] = some [v])
+    (hv : v ≠ 0) (hv1 : 1 - v ≠ 0) :
+    evalRpn (1 : ℂ) eml (wrapMobiusNegBits p) [] = some [(2 * v - 1) / (1 - v)] := by
+  rw [evalRpn_wrap_mobiusNeg (1 : ℂ) eml p v hp, wrapMobiusNeg_eq hv hv1]
+
+/-! ### Concrete verification against `best-known.json` (`2/3` and `-3`) -/
+
+theorem mobiusHalf_int2_hex :
+    bitsToNat (wrapMobiusHalfBits (intProgramBits 2)) = 0x77f1323522 := rfl
+
+theorem mobiusHalf_int2_length :
+    (wrapMobiusHalfBits (intProgramBits 2)).length = 39 := rfl
+
+/-- `wrapMobiusHalfBits (intProgramBits 2)` (`0x77f1323522`, K = 39, `best-known.json` `"2/3"`)
+    evaluates in plain `ℂ` to `2 / 3`. -/
+theorem evalRpn_mobiusHalf_int2 :
+    evalRpn (1 : ℂ) eml (wrapMobiusHalfBits (intProgramBits 2)) [] = some [(2 : ℂ) / 3] := by
+  have him : (Complex.exp (Complex.exp (1 : ℂ)) / (2 : ℂ)).im = 0 := by
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, Complex.div_ofReal_im, exp_exp_one_im, zero_div]
+  have h := evalRpn_wrap_mobiusHalf_value (intProgramBits 2) (2 : ℂ)
+    (by simpa using evalRpn_intProgramBits 2 (by omega))
+    (by norm_num) (by norm_num)
+    (by rw [him]; linarith [Real.pi_pos])
+    (by rw [him]; exact Real.pi_pos)
+  rw [h]
+  congr 2
+  norm_num
+
+theorem mobiusNeg_int2_hex :
+    bitsToNat (wrapMobiusNegBits (intProgramBits 2)) = 0x7f8991a8c := rfl
+
+theorem mobiusNeg_int2_length :
+    (wrapMobiusNegBits (intProgramBits 2)).length = 35 := rfl
+
+/-- `wrapMobiusNegBits (intProgramBits 2)` (`0x7f8991a8c`, K = 35, `best-known.json` `"-3"`)
+    evaluates in plain `ℂ` to `-3`. -/
+theorem evalRpn_mobiusNeg_int2 :
+    evalRpn (1 : ℂ) eml (wrapMobiusNegBits (intProgramBits 2)) [] = some [-3] := by
+  have h := evalRpn_wrap_mobiusNeg_value (intProgramBits 2) (2 : ℂ)
+    (by simpa using evalRpn_intProgramBits 2 (by omega))
+    (by norm_num) (by norm_num)
+  rw [h]
+  congr 2
+  norm_num
 
 end Eml.BinaryAlgebra

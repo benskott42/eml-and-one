@@ -826,15 +826,56 @@ async function main() {
     if (
       !playText.includes("Raney Cycle-Lemma Wheel") ||
       !playText.includes("Anything → EML Complex Number Codec") ||
-      !playText.includes("Lossless decode check:")
+      !playText.includes("Lossless decode check:") ||
+      !playText.includes("Integer Family")
     ) {
-      console.error("BinaryPlayground missing wheel or lossless codec");
+      console.error("BinaryPlayground missing wheel, codec, or integer/Möbius lab");
       failed = true;
+    }
+    const ln3Btn = [...rotView.document.querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").includes("ln 3 (K 35)"),
+    );
+    if (!ln3Btn) {
+      console.error("missing ln 3 (K 35) button in BinaryPlayground");
+      failed = true;
+    } else {
+      await act(async () => {
+        ln3Btn.click();
+      });
+      await rotWait(50);
+      const ln3Val = rotView.document.querySelector(".ti-lcd-result")?.textContent ?? "";
+      if (!ln3Val.includes("1.098612288")) {
+        console.error("ln 3 (K 35) button did not load ln(3)", { ln3Val });
+        failed = true;
+      }
     }
     await openFold("Complex-plane map");
     const constellationCanvas = rotView.document.querySelector("canvas.ti-constellation-canvas");
     if (!constellationCanvas) {
       console.error("ComplexMap missing constellation canvas");
+      failed = true;
+    }
+    const mapDetails = constellationCanvas?.closest("details");
+    const jumpPhiBtn = mapDetails
+      ? [...mapDetails.querySelectorAll("button")].find((b) => b.textContent === "φ")
+      : null;
+    if (!jumpPhiBtn) {
+      console.error("ComplexMap missing φ target jump preset");
+      failed = true;
+    } else {
+      await act(async () => {
+        jumpPhiBtn.click();
+      });
+      const mapText = mapDetails?.textContent ?? "";
+      if (!mapText.includes("#1 ") || !mapText.includes("#3 ")) {
+        console.error("ComplexMap target jump did not render top-3 nearest chips");
+        failed = true;
+      }
+    }
+    await openFold("How the answers are checked");
+    const checksText = rotView.document.body.textContent ?? "";
+    if (!checksText.includes("164 check modules") || !checksText.includes("224 golden")) {
+      console.error("ChecksPanel stats out of date");
       failed = true;
     }
   }
