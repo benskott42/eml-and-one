@@ -45,7 +45,7 @@ const checkModule: CheckModule = {
     assert(
       "leanTheoremForRpn(pi)",
       leanTheoremForRpn(
-        "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E",
+        "11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EE1E",
       )?.model === "EmlExt",
     );
     assert("leanTheoremForRpn(unknown)", leanTheoremForRpn("111EE") === null);

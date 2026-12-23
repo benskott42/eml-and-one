@@ -182,6 +182,17 @@ function isSymbolicTanPole(arg: Node): boolean {
   return (twice / coeff.d) % BigInt(2) !== BigInt(0);
 }
 
+/** Positive finite real numerator over a symbolic real tan pole (π/2 + kπ), independent of float64 π rounding. */
+export function isSymbolicTanPoleReciprocal(a: Node, b: Node): boolean {
+  return (
+    meaningsOf(b).some((m) => m.fn === "tan" && isSymbolicTanPole(m.arg)) &&
+    !isUnverified(a) &&
+    !isExactUnsure(a) &&
+    !dependsOnUnverified(a) &&
+    (a.type === "one" || (provenFinite(a) && !mayBeInfinite(a) && factorIsReal(a) && nonzeroRealSign(a) === 1))
+  );
+}
+
 /** The coefficient of π in twelfths, mod 24 (one full turn), when it is a whole number of them. */
 function piTwelfths(arg: Node): number | null {
   const coeff = piOf(arg);
@@ -3292,6 +3303,8 @@ function tDivBuild(a: Node, b: Node): Node {
   const small = offAxisInfLeaf(b) !== null && provenInteger(a) === undefined ? exactDecimalOf(a) : null;
   if (small && small.n !== BigInt(0) && Math.abs(Number(small.n) / 10 ** small.s) < 0.01) return refusedForSign(markUnverified(rawDiv(a, b)));
   if ((mayBeInfinite(b) || directionOf(b) || realInfinitySign(b) !== null) && !hasVar(a) && !hasVar(b) && (provenFinite(a) || numFloatFinite(a)) && factsOf(b).infinity?.kind !== "overflow") {
+    // 1/tan(π/2 + kπ) = cot(π/2 + kπ) = 0, independent of whether float64's π rounds off-axis at the pole.
+    if (isSymbolicTanPoleReciprocal(a, b)) return tZero();
     const annexed = annexInfQuotient(a, b);
     if (annexed) return annexed;
     let vb: { re: number; im: number } | null = null;

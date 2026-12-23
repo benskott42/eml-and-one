@@ -705,7 +705,9 @@ export const LEAN_VERIFIED_THEOREMS: Record<string, LeanTheoremRef> = {
   "111111111EEE1EE11EE1EEEE1EE111111111EEE1EE11EE1EEE1EEE1EE1E1E": { theorem: "Eml.Records.evalRpn_sqrt2", file: "Records.lean", value: "√2", model: "C", lean: "((Real.sqrt 2 : ℂ) : ℂ)" },
   "11111E1E1EEEE11111E1EEEE11111E1E1EEEE1E1E1EEE": { theorem: "Eml.Extended.evalRpn_negIpi", file: "Extended.lean", value: "−iπ (lower cut)", model: "EmlExt", lean: "EmlExt.finite (-(Real.pi * Complex.I))" },
   "11111E1E1EEEE11111111E1E1EEEE1E1E1EEE1EE11E1EEE": { theorem: "Eml.Records.evalRpn_negIpi_strict", file: "Records.lean", value: "−iπ (lower cut, no ln 0)", model: "C", lean: "(-(Real.pi * Complex.I) : ℂ)" },
-  "1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E": { theorem: "Eml.Extended.evalRpn_pi", file: "Extended.lean", value: "π", model: "EmlExt", lean: "EmlExt.finite (Real.pi : ℂ)" },
+  "11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EE1E": { theorem: "Eml.Extended.evalRpn_pi", file: "Extended.lean", value: "π", model: "EmlExt", lean: "EmlExt.finite (Real.pi : ℂ)" },
+  "111111111111EEE1EE11EE1EEEE1EE1111111E1E1EEE1EE11E1EEEE1EE111111E1E1EEE1EE11E1EEEE1EEE1EE11E1EE1E": { theorem: "Eml.MoreRecords.evalRpn_pi_strict", file: "MoreRecords.lean", value: "π (no ln 0)", model: "C", lean: "(Real.pi : ℂ)" },
+  "111111111EEE1EE11EE1EEEE1EE1111111E1E1EEE1EE11E1EEEE1EE1E1E": { theorem: "Eml.MoreRecords.evalRpn_i_strict", file: "MoreRecords.lean", value: "i (no ln 0)", model: "C", lean: "(Complex.I : ℂ)" },
   "111111EEE1EE11EE1EE1E": { theorem: "Eml.MoreRecords.evalRpn_eSq", file: "MoreRecords.lean", value: "e²", model: "C", lean: "(Complex.exp 2 : ℂ)" },
   "11111EEE1EE11E1EE1E": { theorem: "Eml.MoreRecords.evalRpn_invE_strict", file: "MoreRecords.lean", value: "1/e (no ln 0)", model: "C", lean: "(Complex.exp (-1) : ℂ)" },
   "1111E11E1EEE1EE11E1E1EE": { theorem: "Eml.MoreRecords.evalRpn_negE_strict", file: "MoreRecords.lean", value: "−e (no ln 0)", model: "C", lean: "(-Complex.exp 1 : ℂ)" },
@@ -723,6 +725,12 @@ export const LEAN_VERIFIED_THEOREMS: Record<string, LeanTheoremRef> = {
   "111E111111E1EEEE11EEE11E1E1EE1EEE11EE": { theorem: "Eml.MoreRecords.evalRpn_negTwoThirds", file: "MoreRecords.lean", value: "−2/3", model: "EmlExt", lean: "EmlExt.finite (-(2 : ℂ) / 3)" },
   "111E111111EEE1EE11E1EEE11E1E1EE1EEE11EE": { theorem: "Eml.MoreRecords.evalRpn_negTwoThirds_strict", file: "MoreRecords.lean", value: "−2/3 (no ln 0)", model: "C", lean: "(-(2 : ℂ) / 3 : ℂ)" },
   "11111111E1EEEE11E1E1EEE11EEE11E1E1EEE11EE": { theorem: "Eml.MoreRecords.evalRpn_negFiveThirds", file: "MoreRecords.lean", value: "−5/3", model: "EmlExt", lean: "EmlExt.finite (-(5 : ℂ) / 3)" },
+  "1111111E1E1EEE1EE11E1E1EE1EEE": { theorem: "Eml.MoreRecords.evalRpn_negLn2_strict", file: "MoreRecords.lean", value: "−ln 2 (no ln 0)", model: "C", lean: "(-Complex.log 2 : ℂ)" },
+  "111E1EE1111111EEE1EE11E1EEE11E1E1EEE11EE1EE": { theorem: "Eml.MoreRecords.evalRpn_fiveHalves_strict", file: "MoreRecords.lean", value: "5/2 (no ln 0)", model: "C", lean: "((5 : ℂ) / 2 : ℂ)" },
+  "111111111EEE1EE11E1EEE11E1E1EEE11EEE1EE11EE": { theorem: "Eml.MoreRecords.evalRpn_negFiveHalves_strict", file: "MoreRecords.lean", value: "−5/2 (no ln 0)", model: "C", lean: "(-(5 : ℂ) / 2 : ℂ)" },
+  "111111111EEE1EE11EEE1EE11E1EEE11E1E1EEE11EE": { theorem: "Eml.MoreRecords.evalRpn_negFiveThirds_strict", file: "MoreRecords.lean", value: "−5/3 (no ln 0)", model: "C", lean: "(-(5 : ℂ) / 3 : ℂ)" },
+  "11111E1EEEE1111111111E1EEEE11E1E1EEEEE1EE111111E1EEEE11E1E1EEEE1EE1E1EE": { theorem: "Eml.MoreRecords.evalRpn_piSq", file: "MoreRecords.lean", value: "π²", model: "EmlExt", lean: "EmlExt.finite ((Real.pi : ℂ) * (Real.pi : ℂ))" },
+  "1111111111EEE1EE11EEE1EE11EE1EEE1EE": { theorem: "Eml.BinaryAlgebra.evalRpn_ln3Bits", file: "BinaryAlgebra.lean", value: "ln 3 (no ln 0)", model: "C", lean: "(Complex.log 3 : ℂ)" },
 };
 
 /** Look up the machine-checked Lean 4 theorem for an exact RPN program, if one exists. */

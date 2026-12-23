@@ -35,9 +35,37 @@
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::f64::consts::{LN_2, PI};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+#[derive(Default)]
+struct FxHasher(u64);
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.0;
+        for &b in bytes {
+            h = (h.rotate_left(5) ^ (b as u64)).wrapping_mul(0x517cc1b727220a95);
+        }
+        self.0 = h;
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517cc1b727220a95);
+    }
+    #[inline]
+    fn write_i64(&mut self, i: i64) { self.write_u64(i as u64); }
+    #[inline]
+    fn write_u128(&mut self, i: u128) {
+        self.write_u64(i as u64);
+        self.write_u64((i >> 64) as u64);
+    }
+}
+type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 
 #[derive(Clone, Copy)]
 struct C { re: f64, im: f64 }
@@ -211,7 +239,7 @@ fn word(p: &Pool, id: u32, out: &mut String) {
     }
 }
 
-struct Target { id: String, re: f64, im: f64 }
+struct Target { id: String, re: f64, im: f64, kmax: u32 }
 
 // --- backward spine -------------------------------------------------------
 // A state is a goal for the still-unbuilt inner expression.
@@ -333,8 +361,8 @@ struct Spine<'a> {
     // Pool values (or their exp) that fell in coarse bucket (0, 0), sorted by
     // the real component. A probe of that bucket binary-searches a window
     // instead of walking every tiny. The window is wider than `near` allows.
-    val_index: &'a HashMap<(i64, i64), u32>,
-    exp_index: &'a HashMap<(i64, i64), u32>,
+    val_index: &'a FxHashMap<(i64, i64), u32>,
+    exp_index: &'a FxHashMap<(i64, i64), u32>,
     val00: &'a [(f64, f64, u32)],
     exp00: &'a [(f64, f64, u32)],
     sibs: &'a [Sib],
@@ -346,6 +374,7 @@ struct Spine<'a> {
     cap: usize,
     paths: u8,
     pop_cap: usize,
+    heap_cap: usize,
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
@@ -356,7 +385,7 @@ fn env_f64(name: &str, default: f64) -> f64 {
 }
 
 impl Spine<'_> {
-    fn for_ids(&self, table: &[(i64, i64, u32)], index: &HashMap<(i64, i64), u32>, zeros: &[(f64, f64, u32)], q: C, mut f: impl FnMut(u32)) {
+    fn for_ids(&self, table: &[(i64, i64, u32)], index: &FxHashMap<(i64, i64), u32>, zeros: &[(f64, f64, u32)], q: C, mut f: impl FnMut(u32)) {
         let mut seen = [u32::MAX; 48];
         let mut sn = 0usize;
         fn emit(id: u32, seen: &mut [u32; 48], sn: &mut usize, f: &mut impl FnMut(u32)) {
@@ -400,13 +429,13 @@ impl Spine<'_> {
         if s.re != q.re || s.im != q.im { one(s, &mut seen, &mut sn); }
     }
 
-    fn consider(&self, steps: &[Step], st: St, pending: Option<Pending>, tip: u32, target: &Target, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
+    fn consider(&self, steps: &[Step], st: St, pending: Option<Pending>, tip: u32, target: &Target, target_kmax: u32, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
         if self.strict && self.pool.ln0[tip as usize] { return; }
         let add = pending.map(|p| p.k).unwrap_or(0);
         let gate_ln0 = st.ln0 == 1 || pending.map(|p| p.ln0 == 1).unwrap_or(false);
         if self.strict && gate_ln0 { return; }
         let k = st.k_acc + add + self.k_of[tip as usize];
-        if k == 0 || k > self.kmax { return; }
+        if k == 0 || k > target_kmax { return; }
         let side = pending.map(|p| p.side).unwrap_or(255);
         let sib = pending.map(|p| p.sib).unwrap_or(u32::MAX);
         if !sigs.insert((st.step, sib, tip, side)) { return; }
@@ -428,26 +457,27 @@ impl Spine<'_> {
         println!("CAND\t{}\t{}\t{}\t{}", target.id, k, flb, w);
     }
 
-    fn scan_val(&self, steps: &[Step], st: St, pending: Option<Pending>, re: f64, im: f64, target: &Target, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
+    fn scan_val(&self, steps: &[Step], st: St, pending: Option<Pending>, re: f64, im: f64, target: &Target, target_kmax: u32, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
         let q = C { re, im };
         self.for_ids(self.val_table, self.val_index, self.val00, q, |id| {
             let p = C { re: self.pool.re[id as usize], im: self.pool.im[id as usize] };
-            if near(q, p) { self.consider(steps, st, pending, id, target, sigs, caps, best, emitted, mismatch, out); }
+            if near(q, p) { self.consider(steps, st, pending, id, target, target_kmax, sigs, caps, best, emitted, mismatch, out); }
         });
     }
-    fn scan_exp(&self, steps: &[Step], st: St, pending: Option<Pending>, re: f64, im: f64, target: &Target, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
+    fn scan_exp(&self, steps: &[Step], st: St, pending: Option<Pending>, re: f64, im: f64, target: &Target, target_kmax: u32, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
         if !re.is_finite() || !im.is_finite() || (re == 0.0 && im == 0.0) { return; }
         let q = C { re, im };
         self.for_ids(self.exp_table, self.exp_index, self.exp00, q, |id| {
             let v = C { re: self.pool.re[id as usize], im: self.pool.im[id as usize] };
-            if near(q, cexp(v)) { self.consider(steps, st, pending, id, target, sigs, caps, best, emitted, mismatch, out); }
+            if near(q, cexp(v)) { self.consider(steps, st, pending, id, target, target_kmax, sigs, caps, best, emitted, mismatch, out); }
         });
     }
 
     fn search_target(&self, target: &Target, out: &Mutex<()>) -> (usize, usize, usize, Option<(usize, u8, String)>) {
+        let target_kmax = if target.kmax > 0 { self.kmax.min(target.kmax) } else { self.kmax };
         let mut steps: Vec<Step> = Vec::new();
         let mut heap: BinaryHeap<HeapItem> = BinaryHeap::new();
-        let mut seen: HashMap<(u8, u64, u64), (u32, u8)> = HashMap::new();
+        let mut seen: FxHashMap<(u8, u64, u64), (u32, u8)> = FxHashMap::default();
         let mut sigs: HashSet<(u32, u32, u32, u8)> = HashSet::new();
         let mut caps: HashMap<usize, usize> = HashMap::new();
         let mut best: Option<(usize, u8, String)> = None;
@@ -456,10 +486,10 @@ impl Spine<'_> {
         let mut emitted = 0usize;
         let mut mismatch = 0usize;
         let mut dropped = 0usize;
-        let push = |heap: &mut BinaryHeap<HeapItem>, seen: &mut HashMap<(u8, u64, u64), (u32, u8)>, seq: &mut u32, dropped: &mut usize, st: St| {
+        let push = |heap: &mut BinaryHeap<HeapItem>, seen: &mut FxHashMap<(u8, u64, u64), (u32, u8)>, seq: &mut u32, dropped: &mut usize, st: St| {
             if !goal_ok(st.mode, st.re, st.im) { return; }
-            if st.k_acc + 1 > self.kmax || st.depth > self.depth_max { return; }
-            if heap.len() > 2_000_000 { *dropped += 1; return; }
+            if st.k_acc + 1 > target_kmax || st.depth > self.depth_max { return; }
+            if heap.len() > self.heap_cap { *dropped += 1; return; }
             let key = (st.mode, st.re.to_bits(), st.im.to_bits());
             match seen.get_mut(&key) {
                 Some(s) => {
@@ -488,8 +518,8 @@ impl Spine<'_> {
                 let _ = std::io::stdout().flush();
             }
             match st.mode {
-                VAL => self.scan_val(&steps, st, None, st.re, st.im, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out),
-                EXP => self.scan_exp(&steps, st, None, st.re, st.im, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out),
+                VAL => self.scan_val(&steps, st, None, st.re, st.im, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out),
+                EXP => self.scan_exp(&steps, st, None, st.re, st.im, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out),
                 _ => {}
             }
             // Zero-cost rewrites. EXPEXP -> EXP(clog Z + 2πik); EXP -> VAL(clog W + 2πik).
@@ -504,12 +534,12 @@ impl Spine<'_> {
                             c.im = b.im;
                             push(&mut heap, &mut seen, &mut seq, &mut dropped, c);
                         } else if child_mode == VAL {
-                            self.scan_val(&steps, st, None, b.re, b.im, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                            self.scan_val(&steps, st, None, b.re, b.im, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                         } else {
-                            self.scan_exp(&steps, st, None, b.re, b.im, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                            self.scan_exp(&steps, st, None, b.re, b.im, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                             if let Some(inner) = log_branches(b.re, b.im) {
                                 for ib in inner {
-                                    self.scan_val(&steps, st, None, ib.re, ib.im, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                                    self.scan_val(&steps, st, None, ib.re, ib.im, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                                 }
                             }
                         }
@@ -519,7 +549,7 @@ impl Spine<'_> {
             if st.mode == EXPEXP || st.depth >= self.depth_max { continue; }
             let inline = st.depth + 1 >= self.depth_max;
             for sib in self.sibs.iter() {
-                if st.k_acc + sib.k + 2 > self.kmax { break; }
+                if st.k_acc + sib.k + 2 > target_kmax { break; }
                 // A = eml(C, s): ln is on the sibling.
                 let right_ln0 = sib.ln0 == 1 || sib.zero == 1;
                 if !(self.strict && right_ln0) {
@@ -527,13 +557,13 @@ impl Spine<'_> {
                         let wr = st.re + sib.clog_re;
                         let wi = st.im + sib.clog_im;
                         // s = 0 has clog_ok = 0 (ln 0 = -∞), so it never builds a finite EXP goal.
-                        self.spawn(st, sib, 0, EXP, wr, wi, right_ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                        self.spawn(st, sib, 0, EXP, wr, wi, right_ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                     } else if st.mode == VAL && sib.zero == 1 {
                         // ln 0 = -∞. exp(C) = V + (-∞) is not a finite nonzero EXP target.
                     }
                     if st.mode == EXP && sib.zero == 0 {
                         let z = cmul(C { re: st.re, im: st.im }, C { re: sib.re, im: sib.im });
-                        self.spawn(st, sib, 0, EXPEXP, z.re, z.im, right_ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                        self.spawn(st, sib, 0, EXPEXP, z.re, z.im, right_ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                     }
                 }
                 // A = eml(s, C): ln is on the spine child. Exact, no log branch on C.
@@ -545,14 +575,14 @@ impl Spine<'_> {
                         let c = cexp(C { re: ur, im: ui });
                         let child_zero = c.re == 0.0 && c.im == 0.0;
                         let ln0 = sib.ln0 == 1 || child_zero;
-                        self.spawn(st, sib, 1, VAL, c.re, c.im, ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                        self.spawn(st, sib, 1, VAL, c.re, c.im, ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                     }
                 }
                 if st.mode == EXP && sib.ee_ok == 1 && !(st.re == 0.0 && st.im == 0.0) {
                     let v = cdiv(C { re: sib.ee_re, im: sib.ee_im }, C { re: st.re, im: st.im });
                     let child_zero = v.re == 0.0 && v.im == 0.0;
                     let ln0 = sib.ln0 == 1 || child_zero;
-                    self.spawn(st, sib, 1, VAL, v.re, v.im, ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
+                    self.spawn(st, sib, 1, VAL, v.re, v.im, ln0, inline, &mut steps, &mut heap, &mut seen, &mut seq, &mut dropped, target, target_kmax, &mut sigs, &mut caps, &mut best, &mut emitted, &mut mismatch, out);
                 }
             }
         }
@@ -563,27 +593,27 @@ impl Spine<'_> {
         (popped, emitted, mismatch, best)
     }
 
-    fn spawn(&self, st: St, sib: &Sib, side: u8, mode: u8, re: f64, im: f64, ln0: bool, inline: bool, steps: &mut Vec<Step>, heap: &mut BinaryHeap<HeapItem>, seen: &mut HashMap<(u8, u64, u64), (u32, u8)>, seq: &mut u32, dropped: &mut usize, target: &Target, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
+    fn spawn(&self, st: St, sib: &Sib, side: u8, mode: u8, re: f64, im: f64, ln0: bool, inline: bool, steps: &mut Vec<Step>, heap: &mut BinaryHeap<HeapItem>, seen: &mut FxHashMap<(u8, u64, u64), (u32, u8)>, seq: &mut u32, dropped: &mut usize, target: &Target, target_kmax: u32, sigs: &mut HashSet<(u32, u32, u32, u8)>, caps: &mut HashMap<usize, usize>, best: &mut Option<(usize, u8, String)>, emitted: &mut usize, mismatch: &mut usize, out: &Mutex<()>) {
         if self.strict && ln0 { return; }
         if !goal_ok(mode, re, im) { return; }
         let pend = Pending { side, sib: sib.id, k: sib.k + 1, ln0: if ln0 { 1 } else { 0 } };
         if inline {
             let child_k = st.k_acc + pend.k;
-            if child_k + 1 > self.kmax { return; }
+            if child_k + 1 > target_kmax { return; }
             match mode {
-                VAL => self.scan_val(steps, st, Some(pend), re, im, target, sigs, caps, best, emitted, mismatch, out),
+                VAL => self.scan_val(steps, st, Some(pend), re, im, target, target_kmax, sigs, caps, best, emitted, mismatch, out),
                 EXP => {
-                    self.scan_exp(steps, st, Some(pend), re, im, target, sigs, caps, best, emitted, mismatch, out);
+                    self.scan_exp(steps, st, Some(pend), re, im, target, target_kmax, sigs, caps, best, emitted, mismatch, out);
                     if let Some(brs) = log_branches(re, im) {
-                        for b in brs { self.scan_val(steps, st, Some(pend), b.re, b.im, target, sigs, caps, best, emitted, mismatch, out); }
+                        for b in brs { self.scan_val(steps, st, Some(pend), b.re, b.im, target, target_kmax, sigs, caps, best, emitted, mismatch, out); }
                     }
                 }
                 _ => {
                     if let Some(brs) = log_branches(re, im) {
                         for b in brs {
-                            self.scan_exp(steps, st, Some(pend), b.re, b.im, target, sigs, caps, best, emitted, mismatch, out);
+                            self.scan_exp(steps, st, Some(pend), b.re, b.im, target, target_kmax, sigs, caps, best, emitted, mismatch, out);
                             if let Some(inner) = log_branches(b.re, b.im) {
-                                for ib in inner { self.scan_val(steps, st, Some(pend), ib.re, ib.im, target, sigs, caps, best, emitted, mismatch, out); }
+                                for ib in inner { self.scan_val(steps, st, Some(pend), ib.re, ib.im, target, target_kmax, sigs, caps, best, emitted, mismatch, out); }
                             }
                         }
                     }
@@ -599,8 +629,8 @@ impl Spine<'_> {
             k_acc: st.k_acc + pend.k,
             re, im,
         };
-        if !goal_ok(child.mode, child.re, child.im) || child.k_acc + 1 > self.kmax || child.depth > self.depth_max { return; }
-        if heap.len() > 2_000_000 { *dropped += 1; return; }
+        if !goal_ok(child.mode, child.re, child.im) || child.k_acc + 1 > target_kmax || child.depth > self.depth_max { return; }
+        if heap.len() > self.heap_cap { *dropped += 1; return; }
         let key = (child.mode, child.re.to_bits(), child.im.to_bits());
         match seen.get_mut(&key) {
             Some(s) => {
@@ -631,6 +661,7 @@ fn run_spine(pool: &Pool, targets: &[Target], strict: bool, threads: usize, star
     let cap = env_u64("SPINE_CAP", 300) as usize;
     let paths = env_u64("SPINE_PATHS", 3).clamp(1, 8) as u8;
     let pop_cap = env_u64("SPINE_POP_CAP", 3_000_000) as usize;
+    let heap_cap = env_u64("SPINE_HEAP_CAP", 2_000_000) as usize;
     let n = pool.re.len();
     let mut k_of = vec![0u32; n];
     for leaves in 1..pool.level.len().saturating_sub(1) {
@@ -706,8 +737,8 @@ fn run_spine(pool: &Pool, targets: &[Target], strict: bool, threads: usize, star
         });
     }
     sibs.sort_by_key(|s| (s.k, s.id));
-    fn bucket_index(table: &[(i64, i64, u32)]) -> HashMap<(i64, i64), u32> {
-        let mut index = HashMap::with_capacity(table.len());
+    fn bucket_index(table: &[(i64, i64, u32)]) -> FxHashMap<(i64, i64), u32> {
+        let mut index = FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
         let mut prev = (i64::MIN, i64::MIN);
         for (i, e) in table.iter().enumerate() {
             let key = (e.0, e.1);
@@ -722,7 +753,7 @@ fn run_spine(pool: &Pool, targets: &[Target], strict: bool, threads: usize, star
     let exp_index = bucket_index(&exp_table);
     println!("SPINE siblings={} val={} exp={} bucket00={} depth={} sib_k={} kmax={} tol={} t={:.1}s", sibs.len(), val_table.len(), exp_table.len(), val00.len(), depth_max, sib_k, kmax, tol, started.elapsed().as_secs_f64());
     std::io::stdout().flush().unwrap();
-    let spine = Spine { pool, k_of: &k_of, val_table: &val_table, exp_table: &exp_table, val_index: &val_index, exp_index: &exp_index, val00: &val00, exp00: &exp00, sibs: &sibs, tiny, depth_max, kmax, tol, strict, cap, paths, pop_cap };
+    let spine = Spine { pool, k_of: &k_of, val_table: &val_table, exp_table: &exp_table, val_index: &val_index, exp_index: &exp_index, val00: &val00, exp00: &exp00, sibs: &sibs, tiny, depth_max, kmax, tol, strict, cap, paths, pop_cap, heap_cap };
     let out = Mutex::new(());
     let results: Mutex<Vec<(String, usize, u8, String)>> = Mutex::new(Vec::new());
     let next = AtomicUsize::new(0);
@@ -786,7 +817,8 @@ fn main() {
         let line = line.unwrap();
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 3 { continue; }
-        targets.push(Target { id: f[0].to_string(), re: f[1].parse().unwrap(), im: f[2].parse().unwrap() });
+        let kmax = f.get(3).and_then(|s| s.parse().ok()).unwrap_or(0u32);
+        targets.push(Target { id: f[0].to_string(), re: f[1].parse().unwrap(), im: f[2].parse().unwrap(), kmax });
     }
     targets.sort_by(|a, b| a.re.partial_cmp(&b.re).unwrap());
     let max_target_re = targets.iter().map(|t| t.re.abs()).fold(1e4_f64, f64::max) + 1.0;
@@ -799,7 +831,7 @@ fn main() {
     let per_target_cap: usize = std::env::var("CAND_CAP").map(|v| v.parse().unwrap()).unwrap_or(64);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
     const SHARDS: usize = 4096;
-    let seen: Vec<Mutex<std::collections::HashMap<u128, u8>>> = (0..SHARDS).map(|_| Mutex::new(std::collections::HashMap::new())).collect();
+    let seen: Vec<Mutex<FxHashMap<u128, u8>>> = (0..SHARDS).map(|_| Mutex::new(FxHashMap::default())).collect();
     let slots: u8 = match std::env::var("SLOTS") {
         Ok(v) => v.parse().unwrap(),
         Err(_) if selftest => 3,
@@ -838,7 +870,7 @@ fn main() {
                 let (pool, tasks, next, seen, targets, cands, tcount, slots) = (&pool, &tasks, &next, &seen, &targets, &cands, &tcount, slots);
                 hs.push(s.spawn(move || {
                     let mut local: Vec<(f64, f64, u32, u32, bool)> = Vec::new();
-                    let mut local_full: std::collections::HashMap<u128, u8> = std::collections::HashMap::new();
+                    let mut local_full: FxHashMap<u128, u8> = FxHashMap::default();
                     loop {
                         let st = next.fetch_add(chunk, Ordering::Relaxed);
                         if st >= tasks.len() { break; }
@@ -916,6 +948,7 @@ fn main() {
         cs.clear();
         std::io::stdout().flush().unwrap();
     }
+    drop(seen);
     // MITM=1: invert the last gate. eml(a, b) = t  <=>  ln_lower(b) = exp(a) - t, so for
     // each stored a the needed b is exp(exp(a) - t), valid when Im(exp(a) - t) is in
     // [-pi, pi). b is looked up among all stored values by a coarse key (and the
@@ -928,64 +961,124 @@ fn main() {
         let mut table: Vec<(i64, i64, u32)> = (0..n).filter(|&i| pool.re[i].is_finite() && pool.im[i].is_finite())
             .map(|i| (coarse(pool.re[i]), coarse(pool.im[i]), i as u32)).collect();
         table.sort_unstable();
-        let leaves_of = |id: usize| -> usize { pool.level.partition_point(|&s| s <= id) - 1 };
-        println!("MITM table {} values, t={:.1}s", table.len(), started.elapsed().as_secs_f64());
+        let mut val00: Vec<(f64, f64, u32)> = Vec::new();
+        for &(kr, ki, id) in &table {
+            if kr == 0 && ki == 0 {
+                let i = id as usize;
+                val00.push((pool.re[i], pool.im[i], id));
+            }
+        }
+        val00.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let mut table_index: FxHashMap<(i64, i64), u32> = FxHashMap::with_capacity_and_hasher(table.len() / 2, Default::default());
+        let mut prev_key = (i64::MIN, i64::MIN);
+        for (idx, e) in table.iter().enumerate() {
+            let k = (e.0, e.1);
+            if idx == 0 || k != prev_key {
+                prev_key = k;
+                table_index.insert(k, idx as u32);
+            }
+        }
+        let mut k_of: Vec<u16> = vec![0; n];
+        for leaves in 1..pool.level.len().saturating_sub(1) {
+            let kv = (2 * leaves - 1) as u16;
+            for i in pool.level[leaves]..pool.level[leaves + 1] { k_of[i] = kv; }
+        }
+        println!("MITM table {} values ({} buckets, bucket00={}), t={:.1}s", table.len(), table_index.len(), val00.len(), started.elapsed().as_secs_f64());
+        std::io::stdout().flush().unwrap();
         let hits: Mutex<Vec<(usize, usize, u32, u32, bool)>> = Mutex::new(Vec::new());
         let next = AtomicUsize::new(0);
+        let done_a = AtomicUsize::new(0);
         let kmax: usize = std::env::var("MITM_KMAX").map(|v| v.parse().unwrap()).unwrap_or(99);
+        let cap: usize = std::env::var("MITM_CAP").map(|v| v.parse().unwrap()).unwrap_or(300);
         let tolerance: f64 = std::env::var("MITM_TOL").map(|v| v.parse().unwrap()).unwrap_or(1e-11);
+        let stride = kmax + 1;
+        let hit_counts: Vec<AtomicUsize> = (0..targets.len() * stride).map(|_| AtomicUsize::new(0)).collect();
+        let t_kmaxs: Vec<usize> = targets.iter().map(|t| if t.kmax > 0 { kmax.min(t.kmax as usize) } else { kmax }).collect();
+        let max_t_kmax = t_kmaxs.iter().copied().max().unwrap_or(kmax);
+        let out_mu = Mutex::new(());
         std::thread::scope(|sc| {
             for _ in 0..threads {
-                let (pool, table, targets, hits, next, kmax, tolerance, tiny) = (&pool, &table, &targets, &hits, &next, kmax, tolerance, tiny);
+                let (pool, table, table_index, val00, k_of, targets, t_kmaxs, hits, hit_counts, next, done_a, out_mu, cap, stride, tolerance, tiny) =
+                    (&pool, &table, &table_index, &val00, &k_of, &targets, &t_kmaxs, &hits, &hit_counts, &next, &done_a, &out_mu, cap, stride, tolerance, tiny);
                 sc.spawn(move || loop {
-                    let st = next.fetch_add(1024, Ordering::Relaxed);
+                    let st = next.fetch_add(4096, Ordering::Relaxed);
                     if st >= n { break; }
-                    for a in st..(st + 1024).min(n) {
+                    let end = (st + 4096).min(n);
+                    for a in st..end {
                         let av = C { re: pool.re[a], im: pool.im[a] };
                         if av.re == f64::INFINITY || av.re.is_nan() || !av.im.is_finite() || exp_underflows(av) || (av.re.is_finite() && av.re.exp() == f64::INFINITY) { continue; }
                         if strict && (pool.ln0[a] || !av.re.is_finite()) { continue; }
+                        let ka = k_of[a] as usize;
+                        if ka + 2 > max_t_kmax { continue; }
                         let ea = cexp(av);
-                        let ka = 2 * leaves_of(a) - 1;
                         for (ti, t) in targets.iter().enumerate() {
+                            let tkmax = t_kmaxs[ti];
+                            if ka + 2 > tkmax { continue; }
                             let w = C { re: ea.re - t.re, im: ea.im - t.im };
                             if !(w.im >= -PI - 1e-12 && w.im < PI + 1e-12) || !w.re.is_finite() || w.re > 709.0 || w.re < -700.0 { continue; }
                             let bv = cexp(w);
                             let snap = |x: f64, s: f64| if x.abs() <= 1e-13 * s { 0.0 } else { x };
                             let scale = bv.re.abs().max(bv.im.abs());
                             let tries = [bv, C { re: snap(bv.re, scale), im: snap(bv.im, scale) }];
+                            let tol = tolerance * t.re.abs().max(t.im.abs()).max(1.0);
+                            let check_b = |b: usize| {
+                                if strict && pool.ln0[b] { return; }
+                                let k = ka + k_of[b] as usize + 1;
+                                if k > tkmax { return; }
+                                let slot = ti * stride + k;
+                                if hit_counts[slot].load(Ordering::Relaxed) >= cap { return; }
+                                let lb = clog(C { re: pool.re[b], im: pool.im[b] });
+                                let vr = cancelled(ea.re - lb.re, ea.re, lb.re);
+                                let vi = cancelled(ea.im - lb.im, ea.im, lb.im);
+                                if !((vr - t.re).abs() <= tol && (vi - t.im).abs() <= tol) { return; }
+                                // No "best so far" filter: an impostor found early must not
+                                // hide a genuine longer word. Keep up to MITM_CAP per (target, k).
+                                if hit_counts[slot].fetch_add(1, Ordering::Relaxed) < cap {
+                                    hits.lock().unwrap().push((ti, k, a as u32, b as u32, pool.ln0[a] || pool.ln0[b] || (pool.re[b] == 0.0 && pool.im[b] == 0.0)));
+                                }
+                            };
                             for (ti2, bq) in tries.iter().enumerate() {
                                 if ti2 == 1 && bq.re == bv.re && bq.im == bv.im { continue; }
                                 let pr = probes_for(bq.re, tiny);
                                 let pi = probes_for(bq.im, tiny);
                                 for ir in 0..pr.n as usize { for ii in 0..pi.n as usize {
                                     let (qr, qi) = (pr.k[ir], pi.k[ii]);
-                                    let lo = table.partition_point(|e| (e.0, e.1) < (qr, qi));
-                                    let mut j = lo;
+                                    if qr == 0 && qi == 0 {
+                                        if bq.re.is_finite() && bq.im.is_finite() {
+                                            let sc00 = bq.re.abs().max(bq.im.abs());
+                                            let rad = if sc00 < 1e-16 { 1e-3 * sc00 } else { (1e-3 * sc00).max(1e-17) };
+                                            let lo = val00.partition_point(|e| e.0 < bq.re - rad);
+                                            let hi = val00.partition_point(|e| e.0 <= bq.re + rad);
+                                            for e in &val00[lo..hi] {
+                                                if (e.1 - bq.im).abs() > rad { continue; }
+                                                check_b(e.2 as usize);
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                    let Some(&lo) = table_index.get(&(qr, qi)) else { continue; };
+                                    let mut j = lo as usize;
                                     while j < table.len() && table[j].0 == qr && table[j].1 == qi {
                                         let b = table[j].2 as usize; j += 1;
-                                        if strict && pool.ln0[b] { continue; }
-                                        let v = eml(av, C { re: pool.re[b], im: pool.im[b] });
-                                        let tol = tolerance * t.re.abs().max(t.im.abs()).max(1.0);
-                                        if (v.re - t.re).abs() > tol || (v.im - t.im).abs() > tol { continue; }
-                                        let k = ka + 2 * leaves_of(b) - 1 + 1;
-                                        // No "best so far" filter: an impostor found early must not
-                                        // hide a genuine longer word. Keep everything up to MITM_KMAX.
-                                        if k <= kmax {
-                                            hits.lock().unwrap().push((ti, k, a as u32, b as u32, pool.ln0[a] || pool.ln0[b] || (pool.re[b] == 0.0 && pool.im[b] == 0.0)));
-                                        }
+                                        check_b(b);
                                     }
                                 } }
                             }
                         }
+                    }
+                    let prev = done_a.fetch_add(end - st, Ordering::Relaxed);
+                    let cur = prev + (end - st);
+                    if cur / 5_000_000 > prev / 5_000_000 {
+                        let _g = out_mu.lock().unwrap();
+                        println!("MITM progress {}/{} ({:.1}%) t={:.1}s", cur, n, 100.0 * cur as f64 / n as f64, started.elapsed().as_secs_f64());
+                        let _ = std::io::stdout().flush();
                     }
                 });
             }
         });
         let mut hs = hits.into_inner().unwrap();
         hs.sort_by_key(|h| (h.0, h.1));
-        let mut per: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
         for &(ti, k, a, b, fl) in hs.iter() {
-            let c = per.entry((ti, k)).or_insert(0); *c += 1; if *c > 300 { continue; }
             let mut w = String::new(); word(&pool, a, &mut w); word(&pool, b, &mut w); w.push('E');
             println!("CAND\t{}\t{}\t{}\t{}", targets[ti].id, k, if fl { 1 } else { 0 }, w);
         }

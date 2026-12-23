@@ -24,10 +24,16 @@ export type BitOpcodeId =
   | "eMinus"
   | "ln"
   | "dec"
+  | "inc"
   | "neg"
+  | "negStrict"
   | "inv"
+  | "invStrict"
   | "mobiusHalf"
-  | "mobiusNeg";
+  | "mobiusNeg"
+  | "mobiusSub"
+  | "mobiusOneMinus"
+  | "invSub1";
 
 export type BitOpcodeSpec = {
   id: BitOpcodeId;
@@ -57,6 +63,15 @@ export const BIT_OPCODES: readonly BitOpcodeSpec[] = [
     note: "Möbius involution x ↦ x/(2x − 1) behind 1/2, 1/3, and 2/3.",
   },
   {
+    id: "inc",
+    label: "X + 1",
+    formula: "e − (exp(ln(e − 1)) − X)",
+    prefix: "111111000100",
+    suffix: "100100",
+    deltaBits: 18,
+    note: "Exact on Im X ∈ (−π, π) without ln 0.",
+  },
+  {
     id: "mobiusNeg",
     label: "(2X − 1)/(1 − X)",
     formula: "projective e^e-cancelling Möbius map (0x1a8c)",
@@ -66,22 +81,49 @@ export const BIT_OPCODES: readonly BitOpcodeSpec[] = [
     note: "Möbius map x ↦ (2x − 1)/(1 − x) behind −2, −3/2, −3, and −5/3.",
   },
   {
-    id: "dec",
-    label: "X − 1",
-    formula: "exp(ln X) − 1",
-    prefix: "11",
-    suffix: "01001100",
-    deltaBits: 10,
-    note: "Exact for every X ≠ 0 in ℂ (prefix 11, suffix 0x4c).",
+    id: "invSub1",
+    label: "1/(X − 1)",
+    formula: "projective e^e-cancelling Möbius map x/(x − 1) − 1",
+    prefix: "11101",
+    suffix: "01010001100",
+    deltaBits: 16,
+    note: "Exact on X ≠ 0, 1 with Im(e^e / X) ∈ [−π, π); no ln 0.",
   },
   {
-    id: "ln",
-    label: "ln(X)",
-    formula: "eml(1, exp(eml(1, X)))",
+    id: "negStrict",
+    label: "−X (strict)",
+    formula: "eml(ln(e − X), exp(e))",
+    prefix: "111",
+    suffix: "1000100110100",
+    deltaBits: 16,
+    note: "Negation without ln 0 for X ≠ e and Im X ∈ [−π, π).",
+  },
+  {
+    id: "invStrict",
+    label: "1/X (strict)",
+    formula: "exp(eml(ln(e − ln X), exp(e)))",
+    prefix: "111",
+    suffix: "0010011010010",
+    deltaBits: 16,
+    note: "Reciprocal without ln 0 on ℂ \\ {0, e^e}.",
+  },
+  {
+    id: "mobiusSub",
+    label: "X/(X − 1)",
+    formula: "projective e^e-cancelling Möbius involution (Δ=14)",
+    prefix: "11101",
+    suffix: "010100010",
+    deltaBits: 14,
+    note: "Möbius involution x ↦ x/(x − 1) for X ≠ 0, 1 and Im(e^e / X) ∈ [−π, π); no ln 0.",
+  },
+  {
+    id: "mobiusOneMinus",
+    label: "X/(1 − X)",
+    formula: "projective e^e-cancelling Möbius map (Δ=14)",
     prefix: "11",
-    suffix: "0100",
-    deltaBits: 6,
-    note: "Principal logarithm on ℂ \\ {0} (prefix 11, suffix 0x4).",
+    suffix: "011010100010",
+    deltaBits: 14,
+    note: "Global Möbius map x ↦ x/(1 − x) on ℂ \\ {0, 1}; no ln 0.",
   },
   {
     id: "neg",
@@ -102,6 +144,24 @@ export const BIT_OPCODES: readonly BitOpcodeSpec[] = [
     deltaBits: 14,
     usesLn0: true,
     note: "Reciprocal on ℂ \\ {0}; uses ln 0 = −∞.",
+  },
+  {
+    id: "dec",
+    label: "X − 1",
+    formula: "exp(ln X) − 1",
+    prefix: "11",
+    suffix: "01001100",
+    deltaBits: 10,
+    note: "Exact for every X ≠ 0 in ℂ (prefix 11, suffix 0x4c).",
+  },
+  {
+    id: "ln",
+    label: "ln(X)",
+    formula: "eml(1, exp(eml(1, X)))",
+    prefix: "11",
+    suffix: "0100",
+    deltaBits: 6,
+    note: "Principal logarithm on ℂ \\ {0} (prefix 11, suffix 0x4).",
   },
   {
     id: "eMinus",
@@ -228,8 +288,10 @@ function getKnownBinaryLookup(): Map<string, string> {
     "-2ipi": "−2πi",
     ln2: "ln 2",
     "-ln2": "−ln 2",
+    ln3: "ln 3",
     sqrt2: "√2",
     pi: "π",
+    "pi^2": "π²",
     "-e": "−e",
     "e^2": "e²",
   };
@@ -315,10 +377,15 @@ export function disassembleBinary(bits: string, maxLayers = 16): BinaryDisassemb
       case "dec":
         expr = `(${expr}) − 1`;
         break;
+      case "inc":
+        expr = `(${expr}) + 1`;
+        break;
       case "neg":
+      case "negStrict":
         expr = `−(${expr})`;
         break;
       case "inv":
+      case "invStrict":
         expr = `1/(${expr})`;
         break;
       case "mobiusHalf":
@@ -326,6 +393,15 @@ export function disassembleBinary(bits: string, maxLayers = 16): BinaryDisassemb
         break;
       case "mobiusNeg":
         expr = `(2·(${expr}) − 1)/(1 − (${expr}))`;
+        break;
+      case "mobiusSub":
+        expr = `(${expr})/((${expr}) − 1)`;
+        break;
+      case "mobiusOneMinus":
+        expr = `(${expr})/(1 − (${expr}))`;
+        break;
+      case "invSub1":
+        expr = `1/((${expr}) − 1)`;
         break;
     }
   }

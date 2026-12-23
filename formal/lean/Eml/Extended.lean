@@ -23,7 +23,7 @@
       - `evalRpn_negHalf`   (K = 29) → `finite (-1 / 2)`
       - `evalRpn_third`     (K = 35) → `finite (1 / 3)`
       - `evalRpn_i`         (K = 57) → `finite Complex.I`
-      - `evalRpn_pi`        (K = 93) → `finite Real.pi`
+      - `evalRpn_pi`        (K = 91) → `finite Real.pi`
 
   Note: `EmlExt` is the phase-free extended model. Directed infinities (needed
   for `b = 0` on the *scaled* subtraction path `sub(5, 0)` in `docs/rotsub.md`)
@@ -691,16 +691,43 @@ theorem extCPi_eq_pi : extCPi = .finite (Real.pi : ℂ) := by
   congr 1
   rw [mul_div_cancel_right₀ _ Complex.I_ne_zero]
 
-/-- `π` (K = 93, `best-known.json`: `exp(eml(ln(ln(iπ)), i))`, uses `ln 0`). -/
+/-- `π` (K = 91, `best-known.json`: `exp(−(iπ/2 − ln(iπ)))`, uses `ln 0`, branch-independent). -/
 def bits_pi : List Bool :=
-  [true, true, true, true] ++ bits_0x1fa1a8 ++
-  [false, true, false, false, false, true, false, false] ++ bits_i ++ [false, true, false]
+  bits_0x7d0 ++ [true, true, true] ++ Eml.Records.bits_two ++
+  [false, false, true, false, false, true] ++ bits_0x1fa1a8 ++
+  [false, true, false, false] ++ bits_0x1fa1a8 ++
+  [false, true, false, false, true, false]
 
 theorem valid_pi : IsValidProgram bits_pi := rfl
 
 theorem evalRpn_pi :
     evalRpn (EmlExt.finite 1) extEml bits_pi [] = some [.finite (Real.pi : ℂ)] := by
   unfold bits_pi
+  have hnegInf_st : ∀ st, evalRpn (EmlExt.finite 1) extEml bits_0x7d0 st =
+      some (.negInf :: st) := by
+    intro st
+    have := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
+      (Eml.TreeBijection.fromRpn bits_0x7d0 valid_0x7d0) st
+    rw [Eml.TreeBijection.toRpn_fromRpn] at this
+    have h0 := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
+      (Eml.TreeBijection.fromRpn bits_0x7d0 valid_0x7d0) []
+    rw [Eml.TreeBijection.toRpn_fromRpn, evalRpn_0x7d0] at h0
+    injection h0 with hcons; injection hcons with hv
+    rwa [← hv] at this
+  have h2_st : ∀ st, evalRpn (EmlExt.finite 1) extEml Eml.Records.bits_two st =
+      some (.finite 2 :: st) := by
+    intro st
+    have h2 : evalRpn (EmlExt.finite 1) extEml Eml.Records.bits_two [] = some [.finite 2] := by
+      change some [extCTwo] = some [.finite 2]
+      rw [extCTwo_eq_two]
+    have := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
+      (Eml.TreeBijection.fromRpn Eml.Records.bits_two Eml.Records.valid_two) st
+    rw [Eml.TreeBijection.toRpn_fromRpn] at this
+    have h0 := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
+      (Eml.TreeBijection.fromRpn Eml.Records.bits_two Eml.Records.valid_two) []
+    rw [Eml.TreeBijection.toRpn_fromRpn, h2] at h0
+    injection h0 with hcons; injection hcons with hv
+    rwa [← hv] at this
   have hipi_st : ∀ st, evalRpn (EmlExt.finite 1) extEml bits_0x1fa1a8 st =
       some (.finite (Real.pi * Complex.I) :: st) := by
     intro st
@@ -712,64 +739,89 @@ theorem evalRpn_pi :
     rw [Eml.TreeBijection.toRpn_fromRpn, evalRpn_0x1fa1a8] at h0
     injection h0 with hcons; injection hcons with hv
     rwa [← hv] at this
-  have hi_st : ∀ st, evalRpn (EmlExt.finite 1) extEml bits_i st =
-      some (.finite Complex.I :: st) := by
-    intro st
-    have := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
-      (Eml.TreeBijection.fromRpn bits_i valid_i) st
-    rw [Eml.TreeBijection.toRpn_fromRpn] at this
-    have h0 := Eml.TreeBijection.evalRpn_toRpn (EmlExt.finite 1) extEml
-      (Eml.TreeBijection.fromRpn bits_i valid_i) []
-    rw [Eml.TreeBijection.toRpn_fromRpn, evalRpn_i] at h0
-    injection h0 with hcons; injection hcons with hv
-    rwa [← hv] at this
   have hstep : evalRpn (EmlExt.finite 1) extEml
-      ([true, true, true, true] ++ bits_0x1fa1a8 ++
-        [false, true, false, false, false, true, false, false] ++ bits_i ++ [false, true, false]) [] =
-      some [extEmlExp (extEml (extEmlLn (extEmlLn (.finite (Real.pi * Complex.I)))) (.finite Complex.I))] := by
+      (bits_0x7d0 ++ [true, true, true] ++ Eml.Records.bits_two ++
+        [false, false, true, false, false, true] ++ bits_0x1fa1a8 ++
+        [false, true, false, false] ++ bits_0x1fa1a8 ++
+        [false, true, false, false, true, false]) [] =
+      some [extEmlExp (extEml .negInf (extEmlExp (extEml
+        (extEml (extEmlLn (extEml (.finite 1) (.finite 2)))
+          (extEmlExp (extEml (.finite 1) (.finite (Real.pi * Complex.I)))))
+        (.finite (Real.pi * Complex.I)))))] := by
     simp only [List.append_assoc]
+    rw [evalRpn_append, hnegInf_st]; dsimp only
+    rw [evalRpn_append]; dsimp only [evalRpn]
+    rw [evalRpn_append, h2_st]; dsimp only
     rw [evalRpn_append]; dsimp only [evalRpn]
     rw [evalRpn_append, hipi_st]; dsimp only
     rw [evalRpn_append]; dsimp only [evalRpn]
-    rw [evalRpn_append, hi_st]; dsimp only
+    rw [evalRpn_append, hipi_st]; dsimp only
     rfl
   rw [hstep]
   have hipi_ne : (Real.pi : ℂ) * Complex.I ≠ 0 :=
     mul_ne_zero (Complex.ofReal_ne_zero.mpr (ne_of_gt Real.pi_pos)) Complex.I_ne_zero
-  have hlog_ipi : Complex.log ((Real.pi : ℂ) * Complex.I) =
+  have hlog_ipi : lowerLog ((Real.pi : ℂ) * Complex.I) =
       (Real.log Real.pi : ℂ) + (Real.pi / 2 : ℂ) * Complex.I := by
+    have hnot : ¬ isNegReal ((Real.pi : ℂ) * Complex.I) := by
+      simp [isNegReal, Real.pi_ne_zero]
+    rw [lowerLog_eq_log_of_not_isNegReal hnot]
     have hexp : Complex.exp ((Real.log Real.pi : ℂ) + (Real.pi / 2 : ℂ) * Complex.I) =
         (Real.pi : ℂ) * Complex.I := by
       rw [Complex.exp_add, ← Complex.ofReal_exp, Real.exp_log Real.pi_pos, Complex.exp_pi_div_two_mul_I]
     rw [← hexp, Complex.log_exp]
     · simp; linarith [Real.pi_pos]
     · simp; linarith [Real.pi_pos]
-  have hlog_ipi_ne : Complex.log ((Real.pi : ℂ) * Complex.I) ≠ 0 := by
-    intro h
-    have him : (Complex.log ((Real.pi : ℂ) * Complex.I)).im = 0 := by rw [h]; simp
-    rw [hlog_ipi] at him
-    have him2 : ((Real.log Real.pi : ℂ) + (Real.pi / 2 : ℂ) * Complex.I).im = Real.pi / 2 := by simp
-    rw [him2] at him
-    linarith [Real.pi_pos]
-  have hlog_I : lowerLog Complex.I = (Real.pi / 2 : ℂ) * Complex.I := by
-    have hnot : ¬ isNegReal Complex.I := by simp [isNegReal]
-    rw [lowerLog_eq_log_of_not_isNegReal hnot]
-    have him2 : ((Real.pi / 2 : ℂ) * Complex.I).im = Real.pi / 2 := by simp
-    calc Complex.log Complex.I
-        = Complex.log (Complex.exp ((Real.pi / 2 : ℂ) * Complex.I)) := by
-            rw [Complex.exp_pi_div_two_mul_I]
-      _ = (Real.pi / 2 : ℂ) * Complex.I :=
-            Complex.log_exp (by rw [him2]; linarith [Real.pi_pos])
-              (by rw [him2]; linarith [Real.pi_pos])
-  rw [extEmlLn_finite_ne_zero hipi_ne, extEmlLn_finite_ne_zero hlog_ipi_ne,
-    extEml_finite Complex.I_ne_zero, extEmlExp_eq]
+  have h12 : eml (1 : ℂ) 2 = ((Real.exp 1 - Real.log 2 : ℝ) : ℂ) := by
+    unfold eml
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, lowerLog_ofReal_pos (by norm_num),
+      ← Complex.ofReal_one, ← Complex.ofReal_exp]
+    push_cast; ring
+  have h12_ne : ((Real.exp 1 - Real.log 2 : ℝ) : ℂ) ≠ 0 := by
+    have hlt : Real.log 2 < 1 := by
+      rw [Real.log_lt_iff_lt_exp (by norm_num)]
+      linarith [Real.exp_one_gt_d9]
+    have hgt : (2 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    exact Complex.ofReal_ne_zero.mpr (by linarith)
+  have h1ipi_im : (Complex.exp (1 : ℂ) - lowerLog (Real.pi * Complex.I)).im = -(Real.pi / 2) := by
+    rw [hlog_ipi]
+    simp [Complex.exp_im]
+  rw [extEml_finite (by norm_num : (2 : ℂ) ≠ 0), h12, extEmlLn_finite_ne_zero h12_ne,
+    extEml_finite hipi_ne]
+  have hexp_1ipi : extEmlExp (.finite (eml (1 : ℂ) (Real.pi * Complex.I))) =
+      .finite (Complex.exp (eml 1 (Real.pi * Complex.I))) := by
+    rw [extEmlExp_eq]; rfl
+  rw [hexp_1ipi, extEml_finite (Complex.exp_ne_zero _)]
+  have hdiv : eml (Complex.log ((Real.exp 1 - Real.log 2 : ℝ) : ℂ))
+      (Complex.exp (eml 1 (Real.pi * Complex.I))) =
+      lowerLog (Real.pi * Complex.I) - (Real.log 2 : ℂ) := by
+    unfold eml
+    rw [Complex.exp_log h12_ne,
+      lowerLog_exp (by rw [h1ipi_im]; linarith [Real.pi_pos])
+        (by rw [h1ipi_im]; linarith [Real.pi_pos])]
+    rw [← Complex.ofReal_one, ← Complex.ofReal_exp]
+    push_cast; ring
+  rw [hdiv, extEml_finite hipi_ne]
+  have hmid : eml (lowerLog (Real.pi * Complex.I) - (Real.log 2 : ℂ)) (Real.pi * Complex.I) =
+      ((-Real.log Real.pi : ℝ) : ℂ) := by
+    unfold eml
+    rw [Complex.exp_sub, exp_lowerLog hipi_ne, ← Complex.ofReal_exp, Real.exp_log (by norm_num),
+      hlog_ipi]
+    push_cast; ring
+  rw [hmid]
+  have hexp_mid : extEmlExp (.finite ((-Real.log Real.pi : ℝ) : ℂ)) =
+      .finite (Complex.exp ((-Real.log Real.pi : ℝ) : ℂ)) := by
+    rw [extEmlExp_eq]; rfl
+  rw [hexp_mid]
+  have hneg : extEml .negInf (.finite (Complex.exp ((-Real.log Real.pi : ℝ) : ℂ))) =
+      .finite ((Real.log Real.pi : ℝ) : ℂ) := by
+    simp only [extEml, extExp, extLowerLog, Complex.exp_ne_zero, ↓reduceIte, extSub]
+    congr 1
+    rw [lowerLog_exp_of_im_zero (Complex.ofReal_im _)]
+    push_cast; ring
+  rw [hneg, extEmlExp_eq]
   simp only [extExp]
-  congr 3
-  unfold eml
-  rw [Complex.exp_log hlog_ipi_ne, hlog_ipi, hlog_I]
-  have hsub : (Real.log Real.pi : ℂ) + (Real.pi / 2 : ℂ) * Complex.I - (Real.pi / 2 : ℂ) * Complex.I =
-      (Real.log Real.pi : ℂ) := by ring
-  rw [hsub, ← Complex.ofReal_exp, Real.exp_log Real.pi_pos]
+  congr 2
+  rw [← Complex.ofReal_exp, Real.exp_log Real.pi_pos]
 
 /-- K = 45 word for `-iπ` on the lower cut using `ln 0 = -∞` (`-ipi` in `best-known.json`):
     `11111E1E1EEEE11111E1EEEE11111E1E1EEEE1E1E1EEE`. -/

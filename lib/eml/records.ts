@@ -41,9 +41,9 @@ export const CONSTANT_RECORDS: ConstantRecord[] = [
   { label: "2/3", ours: ["2/3"], paper: { compiler: 143, search: 39, searchNoInf: 39 } },
   { label: "−2/3", ours: ["-2/3", "-2/3-strict"], paper: { compiler: 159, search: 45, searchNoInf: 47 } },
   { label: "√2", ours: ["sqrt2"], paper: { compiler: 165, search: 47, timedOut: true }, elsewhere: "85 (eml-eval)" },
-  { label: "i", ours: ["i"], paper: { compiler: 131, search: 55, timedOut: true }, elsewhere: "75 (eml-eval)" },
+  { label: "i", ours: ["i", "i-strict"], paper: { compiler: 131, search: 55, timedOut: true }, elsewhere: "75 (eml-eval)" },
   { label: "e", ours: ["e"], paper: { compiler: 3, search: 3 } },
-  { label: "π", ours: ["pi"], paper: { compiler: 193, search: 53, timedOut: true }, elsewhere: "153 (eml-eval), 233 (exp-minus-log)" },
+  { label: "π", ours: ["pi", "pi-strict"], paper: { compiler: 193, search: 53, timedOut: true }, elsewhere: "153 (eml-eval), 233 (exp-minus-log)" },
 ];
 
 export type OperatorRecord = {

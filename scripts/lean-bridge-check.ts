@@ -170,7 +170,7 @@ const snippetCases: Array<{ name: string; node: ReturnType<typeof nodeFromRpn> }
   { name: "SnippetZero", node: nodeFromRpn("111E1EE".split("")) },
   { name: "SnippetE", node: E(ONE, ONE) },
   { name: "SnippetTwo", node: nodeFromRpn("111111EEE1EE11EE1EE".split("")) },
-  { name: "SnippetPi", node: nodeFromRpn("1111111111E1EEEE11E1E1EEEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E".split("")) },
+  { name: "SnippetPi", node: nodeFromRpn("11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EE1E".split("")) },
   { name: "SnippetVar", node: E(V("x"), ONE) },
   // exp(ln 0) = exp(−∞) = 0 (K 13): no theorem link, certified by certifyExt.
   { name: "SnippetExtZero", node: nodeFromRpn("11111E1EEEE1E".split("")) },

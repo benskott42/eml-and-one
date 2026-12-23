@@ -74,8 +74,10 @@ def fourToks : List Tok :=
 /-- `10i = (5 · 2) · i`, with `5` the body of `e · e⁴`. -/
 def tenIToks : List Tok := mulW (mulW (mulBodyW eToks (expW fourToks)) twoToks) iToks
 
-/-- `π = exp(ln(ln(iπ)) − ln i)` (K 93). -/
-def piToks : List Tok := expW (gateW (lnW (lnW ipiToks)) iToks)
+/-- `π = exp(−(iπ/2 − ln(iπ)))` (K 91). -/
+def piToks : List Tok :=
+  expW (gateW negInfToks (expW (gateW
+    (gateW (lnW (gateW [.one] twoToks)) (expW (gateW [.one] ipiToks))) ipiToks)))
 
 /-- `π/2 = π · ½`. -/
 def halfPiToks : List Tok := mulW piToks halfToks
@@ -91,7 +93,10 @@ noncomputable def dirCFour : EmlDir :=
 noncomputable def dirCTenI : EmlDir :=
   dirEmlMul (dirEmlMul (mulBody dirCE (dirEmlExp dirCFour)) dirCTwo) dirCI
 
-noncomputable def dirCPi : EmlDir := dirEmlExp (dirEml (dirEmlLn (dirEmlLn dirCIpi)) dirCI)
+noncomputable def dirCPi : EmlDir :=
+  dirEmlExp (dirEml dirNegInfWord (dirEmlExp (dirEml
+    (dirEml (dirEmlLn (dirEml (.finite 1) dirCTwo)) (dirEmlExp (dirEml (.finite 1) dirCIpi)))
+    dirCIpi)))
 
 noncomputable def dirCHalfPi : EmlDir := dirEmlMul dirCPi dirCHalf
 
@@ -122,7 +127,10 @@ theorem pushes_tenI : Computes x y tenIToks dirCTenI :=
     (pushes_two x y)) (pushes_i x y)
 
 theorem pushes_pi : Computes x y piToks dirCPi :=
-  Computes.expW (Computes.gateW (Computes.lnW (Computes.lnW (pushes_ipi x y))) (pushes_i x y))
+  Computes.expW (Computes.gateW (pushes_negInf x y) (Computes.expW (Computes.gateW
+    (Computes.gateW (Computes.lnW (Computes.gateW (computes_one x y) (pushes_two x y)))
+      (Computes.expW (Computes.gateW (computes_one x y) (pushes_ipi x y))))
+    (pushes_ipi x y))))
 
 theorem pushes_halfPi : Computes x y halfPiToks dirCHalfPi :=
   Computes.mulW (pushes_pi x y) (pushes_half x y)
@@ -309,24 +317,59 @@ theorem lowerLog_I : lowerLog Complex.I = (Real.pi / 2 : ℝ) * Complex.I := by
   push_cast
   ring
 
-/-- `π = exp(ln(ln(iπ)) − ln i)`. -/
+/-- `π = exp(−(iπ/2 − ln(iπ)))`. -/
 theorem dirCPi_eq : dirCPi = .finite (Real.pi : ℂ) := by
   have hpi : (Real.pi : ℂ) * Complex.I ≠ 0 :=
     mul_ne_zero (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero) Complex.I_ne_zero
-  have hL : Complex.log ((Real.pi : ℂ) * Complex.I) ≠ 0 := by
-    intro h
-    have h1 := Complex.exp_log hpi
-    rw [h, Complex.exp_zero] at h1
-    have h2 := congrArg Complex.im h1
-    simp at h2
-    exact Real.pi_ne_zero h2.symm
+  have hlog_ipi : lowerLog ((Real.pi : ℂ) * Complex.I) =
+      (Real.log Real.pi : ℂ) + (Real.pi / 2 : ℝ) * Complex.I := by
+    rw [lowerLog_eq_log_of_not_isNegReal (by simp [isNegReal, Real.pi_ne_zero]), log_pi_mul_I]
+  have h12 : eml (1 : ℂ) 2 = ((Real.exp 1 - Real.log 2 : ℝ) : ℂ) := by
+    unfold eml
+    rw [show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num, lowerLog_ofReal_pos (by norm_num),
+      ← Complex.ofReal_one, ← Complex.ofReal_exp]
+    push_cast; ring
+  have h12_ne : ((Real.exp 1 - Real.log 2 : ℝ) : ℂ) ≠ 0 := by
+    have hlt : Real.log 2 < 1 := by
+      rw [Real.log_lt_iff_lt_exp (by norm_num)]
+      linarith [Real.exp_one_gt_d9]
+    have hgt : (2 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    exact Complex.ofReal_ne_zero.mpr (by linarith)
+  have h1ipi_im : (Complex.exp (1 : ℂ) - lowerLog (Real.pi * Complex.I)).im = -(Real.pi / 2) := by
+    rw [hlog_ipi]
+    simp [Complex.exp_im]
   unfold dirCPi
-  rw [dirCIpi_eq, dirEmlLn_finite_ne_zero hpi, dirEmlLn_finite_ne_zero hL, dirCI_eq_I,
-    dirEml_finite Complex.I_ne_zero, dirEmlExp_finite']
+  rw [dirCTwo_eq_two, dirCIpi_eq, dirEml_finite (by norm_num : (2 : ℂ) ≠ 0), h12,
+    dirEmlLn_finite_ne_zero h12_ne, dirEml_finite hpi, dirEmlExp_finite',
+    dirEml_finite (Complex.exp_ne_zero _)]
+  have hdiv : eml (Complex.log ((Real.exp 1 - Real.log 2 : ℝ) : ℂ))
+      (Complex.exp (eml 1 (Real.pi * Complex.I))) =
+      lowerLog (Real.pi * Complex.I) - (Real.log 2 : ℂ) := by
+    unfold eml
+    rw [Complex.exp_log h12_ne,
+      lowerLog_exp (by rw [h1ipi_im]; linarith [Real.pi_pos])
+        (by rw [h1ipi_im]; linarith [Real.pi_pos]),
+      ← Complex.ofReal_one, ← Complex.ofReal_exp]
+    push_cast; ring
+  rw [hdiv, dirEml_finite hpi]
+  have hmid : eml (lowerLog (Real.pi * Complex.I) - (Real.log 2 : ℂ)) (Real.pi * Complex.I) =
+      ((-Real.log Real.pi : ℝ) : ℂ) := by
+    unfold eml
+    rw [Complex.exp_sub, exp_lowerLog hpi, ← Complex.ofReal_exp, Real.exp_log (by norm_num),
+      hlog_ipi]
+    push_cast; ring
+  rw [hmid, dirEmlExp_finite']
+  have hneg : dirEml dirNegInfWord (.finite (Complex.exp ((-Real.log Real.pi : ℝ) : ℂ))) =
+      .finite ((Real.log Real.pi : ℝ) : ℂ) := by
+    rw [dirNegInfWord_eq]
+    simp only [dirEml, dirExp, dirLowerLog, Complex.exp_ne_zero, Real.cos_zero,
+      show ¬ ((1 : ℝ) < 0) by norm_num, ↓reduceIte, dirSub]
+    congr 1
+    rw [lowerLog_exp_of_im_zero (Complex.ofReal_im _)]
+    push_cast; ring
+  rw [hneg, dirEmlExp_finite']
   congr 1
-  unfold eml
-  rw [Complex.exp_log hL, lowerLog_I, log_pi_mul_I, add_sub_cancel_right, ← Complex.ofReal_exp,
-    Real.exp_log Real.pi_pos]
+  rw [← Complex.ofReal_exp, Real.exp_log Real.pi_pos]
 
 theorem dirCHalfPi_eq : dirCHalfPi = .finite ((Real.pi : ℂ) / 2) := by
   unfold dirCHalfPi

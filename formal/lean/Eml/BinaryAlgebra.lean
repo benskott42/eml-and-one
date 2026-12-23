@@ -277,4 +277,72 @@ theorem evalRpn_mobiusNeg_int2 :
   congr 2
   norm_num
 
+/-! ### Newly mined Δ = 14 projective Möbius opcodes (`x/(x - 1)` and `x/(1 - x)`) -/
+
+/-- Δ = 14 projective Möbius involution (`wrapMobiusSubBits`, `11101…010100010`):
+    `e^e` cancels identically to yield `v / (v - 1)` for `v ≠ 0`, `v - 1 ≠ 0`,
+    and `Im(e^e / v) ∈ [-π, π)`. -/
+theorem wrapMobiusSub_eq {v : ℂ} (hv : v ≠ 0) (hv1 : v - 1 ≠ 0)
+    (h1 : -Real.pi ≤ (Complex.exp (Complex.exp 1) / v).im)
+    (h2 : (Complex.exp (Complex.exp 1) / v).im < Real.pi) :
+    eml (eml 1 (eml (eml 1 1) (eml (eml (eml 1 v) 1) 1))) 1 =
+      v / (v - 1) := by
+  set ee : ℂ := Complex.exp (Complex.exp 1)
+  have hee : ee ≠ 0 := Complex.exp_ne_zero _
+  have hA : eml (eml 1 v) 1 = ee / v := by
+    rw [appendExp_eq]
+    unfold eml
+    rw [Complex.exp_sub, exp_lowerLog hv]
+  rw [hA]
+  have hB : eml (eml 1 1) (eml (ee / v) 1) = ee * (v - 1) / v := by
+    rw [appendExp_eq, appendExp_eq]
+    unfold eml
+    rw [lowerLog_exp h1 h2]
+    change ee - ee / v = ee * (v - 1) / v
+    field_simp [hv]
+  rw [hB]
+  have hBne : ee * (v - 1) / v ≠ 0 :=
+    div_ne_zero (mul_ne_zero hee hv1) hv
+  rw [appendExp_eq]
+  unfold eml
+  rw [Complex.exp_sub, exp_lowerLog hBne]
+  change ee / (ee * (v - 1) / v) = v / (v - 1)
+  field_simp [hee, hv, hv1]
+
+/-- End-to-end RPN semantics for `wrapMobiusSubBits` (`11101…010100010`) over plain `ℂ`. -/
+theorem evalRpn_wrap_mobiusSub_value (p : List Bool) (v : ℂ)
+    (hp : evalRpn (1 : ℂ) eml p [] = some [v])
+    (hv : v ≠ 0) (hv1 : v - 1 ≠ 0)
+    (h1 : -Real.pi ≤ (Complex.exp (Complex.exp 1) / v).im)
+    (h2 : (Complex.exp (Complex.exp 1) / v).im < Real.pi) :
+    evalRpn (1 : ℂ) eml (wrapMobiusSubBits p) [] = some [v / (v - 1)] := by
+  rw [evalRpn_wrap_mobiusSub (1 : ℂ) eml p v hp, wrapMobiusSub_eq hv hv1 h1 h2]
+
+/-- Δ = 14 projective Möbius map (`wrapMobiusOneMinusBits`, `11…011010100010`):
+    `e^e` cancels identically to yield `v / (1 - v)` globally on `ℂ \ {0, 1}`
+    (no branch-cut strip condition required). -/
+theorem wrapMobiusOneMinus_eq {v : ℂ} (hv : v ≠ 0) (hv1 : 1 - v ≠ 0) :
+    eml (eml 1 (eml (eml 1 v) (eml (eml (eml 1 1) 1) 1))) 1 =
+      v / (1 - v) := by
+  rw [mobiusKernel_eq hv]
+  set ee : ℂ := Complex.exp (Complex.exp 1)
+  have hee : ee ≠ 0 := Complex.exp_ne_zero _
+  have hB : ee / v - ee = ee * (1 - v) / v := by
+    field_simp [hv]
+  rw [hB]
+  have hBne : ee * (1 - v) / v ≠ 0 :=
+    div_ne_zero (mul_ne_zero hee hv1) hv
+  rw [appendExp_eq]
+  unfold eml
+  rw [Complex.exp_sub, exp_lowerLog hBne]
+  change ee / (ee * (1 - v) / v) = v / (1 - v)
+  field_simp [hee, hv, hv1]
+
+/-- End-to-end RPN semantics for `wrapMobiusOneMinusBits` (`11…011010100010`) over plain `ℂ`. -/
+theorem evalRpn_wrap_mobiusOneMinus_value (p : List Bool) (v : ℂ)
+    (hp : evalRpn (1 : ℂ) eml p [] = some [v])
+    (hv : v ≠ 0) (hv1 : 1 - v ≠ 0) :
+    evalRpn (1 : ℂ) eml (wrapMobiusOneMinusBits p) [] = some [v / (1 - v)] := by
+  rw [evalRpn_wrap_mobiusOneMinus (1 : ℂ) eml p v hp, wrapMobiusOneMinus_eq hv hv1]
+
 end Eml.BinaryAlgebra
