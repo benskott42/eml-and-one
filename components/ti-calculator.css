@@ -1281,6 +1281,129 @@ html.ti-two-buttons .ti-btn-eml {
   line-height: 1.35;
 }
 
+.ti-hunter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 6px;
+}
+
+.ti-hunter-slider {
+  flex: 1 1 180px;
+  margin-top: 0;
+}
+
+.ti-hunter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.ti-hunter-best {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.38;
+  margin-top: 6px;
+}
+
+.ti-hunter-best-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ti-hunter-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ti-hunter-badge {
+  font-size: 0.78rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(28, 36, 25, 0.12);
+}
+
+.ti-hunter-badge.is-exact {
+  background: rgba(23, 94, 43, 0.22);
+  font-weight: 700;
+}
+
+.ti-hunter-spark {
+  margin-top: 6px;
+}
+
+.ti-hunter-spark-svg {
+  width: 100%;
+  max-width: 280px;
+  height: 54px;
+  display: block;
+}
+
+.ti-hunter-axis {
+  stroke: rgba(28, 36, 25, 0.28);
+  stroke-width: 1;
+}
+
+.ti-hunter-line {
+  fill: none;
+  stroke: #1d4e89;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ti-hunter-spark-cap {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.ti-hunter-board {
+  margin-top: 8px;
+}
+
+.ti-hunter-board-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.ti-hunter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ti-hunter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(28, 36, 25, 0.06);
+}
+
+.ti-hunter-rank {
+  font-weight: 700;
+  min-width: 22px;
+}
+
+.ti-hunter-meta {
+  flex: 1 1 200px;
+  word-break: break-word;
+}
+
 /* Touch targets: chips, fields, fold headings and the copy-link chip reach 40px on narrow or touch screens. */
 @media (max-width: 820px), (pointer: coarse) {
   .ti-chip,
