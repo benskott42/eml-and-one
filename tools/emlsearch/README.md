@@ -91,3 +91,20 @@ Verified unary circuits found and checked to 110–120 digits in `mpmath` (lengt
 - **`tanh(x)`**: `K = 65` / `67` (`Im(x) ∈ (−π/2, π/2), x ≠ 0`) — 12.8× shorter than compiler `K = 831`.
 - **`x/2` (`half`)**: `K = 29` / `31` on `ℝ \ {0}` and `|Im(e^e/x)| < π` (beating `best-known.json`'s global `K = 35` on that domain; global `ℂ \ {0}` remains `K = 35`).
 - **`x³`**: `K = 25` strict (vs. `K = 53`); **`asinh(x)`**: `K = 99` / `101` (227× shorter than `K = 22,517`); **`cos(x)`**: `K = 201` (branch-independent, vs. `K = 1,109`); **`sin(x)`**: `K = 243` (branch-independent, vs. `K = 1,157`).
+
+## 2-variable `{1, x, y, E}` operator searcher (`src/bin/vargolf2.rs`)
+
+A multi-threaded bottom-up + MITM searcher for binary EML operators over `{1, x, y, E}` across 32 two-variable targets (`avg`, `hypot`, `log_y(x)`, `pow`, `logsumexp`, `x² ± y²`, `e^x ± e^y`, `x^{1/y}`, `√(xy)`, `x/(x − y)`, etc.):
+
+```bash
+cargo build --release --bin vargolf2
+MITM_KMAX=65 ./target/release/vargolf2 8 0 8     # ln 0 allowed (~21s, 2.15M nodes)
+MITM_KMAX=65 ./target/release/vargolf2 8 1 8     # strict no ln 0 (~19s, 2.15M nodes)
+```
+
+Verified 2-variable circuits (checked to 130 digits in `mpmath`, with Lean 4 proofs in `Eml.UnaryOps`):
+- **`avg(x, y) = (x + y)/2`**: `K = 53` strict (`111111111EEE1EE11EE1EEEE1EE11111y1EEE1EEx1EE1EEE1EE1E`), beating the previous `K = 63` `ln 0` record by 10 tokens and eliminating `ln 0` (13.2× shorter than compiler `K = 699`).
+- **`hypot(x, y) = √(x² + y²)`**: `K = 93` strict (9.9× shorter than compiler `K = 921`).
+- **`e^x − e^y`**: `K = 7` strict (`xy1E1EE`, 3 gates); **`e^x + e^y`**: `K = 21` (`ln 0`) / `K = 23` strict.
+- **`logsumexp(x, y) = ln(e^x + e^y)`**: `K = 27` (`ln 0`) / `K = 29` strict.
+- **`x^{1/y}`**: `K = 25` strict (`111yEE1EE111xE1EEE1EE1E1E`); **`√(xy)`**: `K = 51` strict; **`x/(x − y)`**: `K = 23` strict (near-real) / `K = 27` strict (global).

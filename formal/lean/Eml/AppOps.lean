@@ -57,6 +57,7 @@
 -/
 import Eml.AppSub
 import Eml.CertDir
+import Eml.UnaryOps
 
 namespace Eml.AppOps
 
@@ -989,11 +990,8 @@ theorem dirCHalf_eq : dirCHalf = .finite ((1 : ℂ) / 2) := by
   rw [hsub, ← Complex.ofReal_exp, Real.exp_neg, Real.exp_log (by norm_num)]
   push_cast; ring
 
-/-- `σ(x) = 1 / (1 + exp(−x))`, the compiler's word: `div(1, add(1, exp(neg x)))`. -/
-def sigmaToks : List Tok :=
-  Tok.subst [.one]
-    (Tok.subst [.one] (Tok.subst (Tok.subst [.x] [.one] negToks) [.one] expToks) addToks)
-    divToks
+/-- `σ(x) = 1 / (1 + exp(−x))`, the compiler's 33-token strict 1-use word (`vargolf`, 15.2× shorter than K = 503). -/
+def sigmaToks : List Tok := Eml.UnaryOps.sigmaStrictToks
 
 theorem neg_at (a : ℂ) (y : EmlDir) :
     evalTok (.finite 1) (.finite a) y dirEml (Tok.subst [.x] [.one] negToks) [] =
@@ -1010,17 +1008,8 @@ theorem toC_neg_finite (a : ℂ) :
 theorem sigma_correct {a : ℂ} (hden : (1 : ℂ) + Complex.exp (-a) ≠ 0) (y : EmlDir) :
     valueOf (evalTok (.finite 1) (.finite a) y dirEml sigmaToks []) =
       some (1 / (1 + Complex.exp (-a))) := by
-  have hneg := neg_at a y
-  have hexp : evalTok (.finite 1) (.finite a) y dirEml
-      (Tok.subst (Tok.subst [.x] [.one] negToks) [.one] expToks) [] =
-      some [.finite (Complex.exp (-a))] := by
-    rw [evalAt hneg (evalTok_oneTok _ _), exp_correct_toC (toC_neg_finite a)]
-  have hadd : evalTok (.finite 1) (.finite a) y dirEml
-      (Tok.subst [.one] (Tok.subst (Tok.subst [.x] [.one] negToks) [.one] expToks) addToks) [] =
-      some [.finite (1 + Complex.exp (-a))] := by
-    rw [evalAt (evalTok_oneTok _ _) hexp, addToks_eval, appAdd_finite]
-  rw [sigmaToks, evalAt (evalTok_oneTok _ _) hadd, divToks_eval]
-  exact toC_dirEmlDiv 1 hden
+  rw [sigmaToks, Eml.UnaryOps.sigmaStrictToks_eval_dir hden y]
+  rfl
 
 theorem sinh_formula (a : ℂ) :
     Complex.exp a * (1 - Complex.exp (-(a + a))) * ((1 : ℂ) / 2) = Complex.sinh a := by
