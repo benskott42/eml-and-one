@@ -24,6 +24,8 @@ export type BitOpcodeId =
   | "eMinus"
   | "ln"
   | "dec"
+  | "oneMinus"
+  | "logit"
   | "inc"
   | "neg"
   | "negStrict"
@@ -33,7 +35,12 @@ export type BitOpcodeId =
   | "mobiusNeg"
   | "mobiusSub"
   | "mobiusOneMinus"
-  | "invSub1";
+  | "invSub1"
+  | "ln1p"
+  | "softplus"
+  | "softplusStrict"
+  | "xDiv1pX"
+  | "sigmaStrict";
 
 export type BitOpcodeSpec = {
   id: BitOpcodeId;
@@ -53,6 +60,52 @@ export type BitOpcodeSpec = {
  * of length `p.length + deltaBits`.
  */
 export const BIT_OPCODES: readonly BitOpcodeSpec[] = [
+  {
+    id: "sigmaStrict",
+    label: "σ(X)",
+    formula: "1 / (1 + exp(−X)) via strict e^e cancellation (1-use)",
+    prefix: "11",
+    suffix: "100111111000100110100010100010",
+    deltaBits: 32,
+    note: "Global logistic sigmoid on ℂ \\ {i(2k+1)π} without ln 0 (Lean: Eml.UnaryOps.evalRpn_wrap_sigmaStrict_value).",
+  },
+  {
+    id: "xDiv1pX",
+    label: "X/(1 + X)",
+    formula: "projective e^e-cancelling X/(1 + X) without ln 0",
+    prefix: "11",
+    suffix: "0111111000100110100010100010",
+    deltaBits: 30,
+    note: "Global rational map x ↦ x/(1 + x) on ℂ \\ {0, −1} without ln 0.",
+  },
+  {
+    id: "softplusStrict",
+    label: "ln(1 + e^X) (strict)",
+    formula: "strict softplus without ln 0",
+    prefix: "11111111000100",
+    suffix: "101001000100",
+    deltaBits: 26,
+    note: "Exact softplus ln(1 + e^X) for Im(e^X) ∈ (−π, π) without ln 0.",
+  },
+  {
+    id: "softplus",
+    label: "ln(1 + e^X)",
+    formula: "ln(eml(X, e^{−1}))",
+    prefix: "11",
+    suffix: "1111101000011001000100",
+    deltaBits: 24,
+    usesLn0: true,
+    note: "Global softplus ln(1 + e^X) on ℂ \\ {i(2k+1)π}; uses ln 0 = −∞.",
+  },
+  {
+    id: "ln1p",
+    label: "ln(1 + X)",
+    formula: "ln(e − (e − 1 − X))",
+    prefix: "11111111000100",
+    suffix: "1001000100",
+    deltaBits: 24,
+    note: "Exact ln(1 + X) on Im X ∈ (−π, π) without ln 0.",
+  },
   {
     id: "mobiusHalf",
     label: "X/(2X − 1)",
@@ -144,6 +197,24 @@ export const BIT_OPCODES: readonly BitOpcodeSpec[] = [
     deltaBits: 14,
     usesLn0: true,
     note: "Reciprocal on ℂ \\ {0}; uses ln 0 = −∞.",
+  },
+  {
+    id: "logit",
+    label: "ln(X/(1−X))",
+    formula: "e − ln(e^e/X − e^e)",
+    prefix: "11",
+    suffix: "0110101000",
+    deltaBits: 12,
+    note: "Logit −lowerLog((1 − X)/X), exact ln(X/(1 − X)) on (0, 1); no ln 0.",
+  },
+  {
+    id: "oneMinus",
+    label: "1 − X",
+    formula: "eml(0, exp X)",
+    prefix: "1110100",
+    suffix: "100",
+    deltaBits: 10,
+    note: "Exact 1 − X on Im X ∈ [−π, π) without ln 0.",
   },
   {
     id: "dec",

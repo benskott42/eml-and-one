@@ -24,6 +24,12 @@ const THEOREM_WORD: Record<string, () => string> = {
   "Eml.AppOps.pow_correct": () => APP_WORDS.pow!.word,
   "Eml.AppOps.logBase_correct": () => APP_WORDS.logBase!.word,
   "Eml.AppOps.avg_correct": () => APP_WORDS.avg!.word,
+  "Eml.AppOps.hypot_real_correct": () => APP_WORDS.hypot!.word,
+  "Eml.AppOps.sigma_correct": () => APP_WORDS.sigma!.word,
+  "Eml.AppOps.sinh_correct": () => APP_WORDS.sinh!.word,
+  "Eml.AppOps.cosh_correct": () => APP_WORDS.cosh!.word,
+  "Eml.AppOps.tanh_correct": () => APP_WORDS.tanh!.word,
+  "Eml.AppOps.cube_correct": () => APP_WORDS.cube!.word,
   "Eml.AppOps.neg_correct": () => APP_WORDS.neg!.word,
   "Eml.AppOps.inv_correct": () => APP_WORDS.inv!.word,
   "Eml.AppOps.subOne_correct": () => APP_WORDS.subOne!.word,
@@ -42,6 +48,53 @@ const SHORT_CHECK: Record<string, { want: (x: Cx, y: Cx) => Cx; points: [Cx, Cx]
   "x − y": { want: (x, y) => ({ re: x.re - y.re, im: x.im - y.im }), points: [[{ re: 3, im: 7 }, { re: -1, im: 3 }], [{ re: 0, im: 0 }, { re: 2, im: -3.1 }]] },
   "x + y": { want: (x, y) => ({ re: x.re + y.re, im: x.im + y.im }), points: [[{ re: 3, im: 0.5 }, { re: -1, im: 1 }], [{ re: 0, im: 0 }, { re: 5, im: 0 }]] },
   "(x + y)/2": { want: (x, y) => ({ re: (x.re + y.re) / 2, im: (x.im + y.im) / 2 }), points: [[{ re: 3, im: 0.5 }, { re: -1, im: 1 }]] },
+  "hypot(x, y)": {
+    want: (x, y) => {
+      const sRe = x.re * x.re - x.im * x.im + y.re * y.re - y.im * y.im;
+      const sIm = 2 * x.re * x.im + 2 * y.re * y.im;
+      const r = Math.hypot(sRe, sIm);
+      const a = Math.atan2(sIm, sRe) / 2;
+      return { re: Math.sqrt(r) * Math.cos(a), im: Math.sqrt(r) * Math.sin(a) };
+    },
+    points: [[{ re: 3, im: 0 }, { re: 4, im: 0 }], [{ re: 1.2, im: 0.3 }, { re: 0.7, im: -0.2 }]],
+  },
+  "σ(x)": {
+    want: (x) => {
+      const m = Math.exp(-x.re);
+      const dr = 1 + m * Math.cos(-x.im);
+      const di = m * Math.sin(-x.im);
+      const d = dr * dr + di * di;
+      return { re: dr / d, im: -di / d };
+    },
+    points: [[{ re: 1, im: 0 }, { re: 0, im: 0 }], [{ re: 0.7, im: 0.4 }, { re: 0, im: 0 }]],
+  },
+  "sinh x": {
+    want: (x) => ({ re: Math.sinh(x.re) * Math.cos(x.im), im: Math.cosh(x.re) * Math.sin(x.im) }),
+    points: [[{ re: 1.1, im: 0.3 }, { re: 0, im: 0 }], [{ re: -0.7, im: -0.4 }, { re: 0, im: 0 }]],
+  },
+  "cosh x": {
+    want: (x) => ({ re: Math.cosh(x.re) * Math.cos(x.im), im: Math.sinh(x.re) * Math.sin(x.im) }),
+    points: [[{ re: 1.1, im: 0.3 }, { re: 0, im: 0 }], [{ re: -0.7, im: -0.4 }, { re: 0, im: 0 }]],
+  },
+  "tanh x": {
+    want: (x) => {
+      const sr = Math.sinh(x.re) * Math.cos(x.im);
+      const si = Math.cosh(x.re) * Math.sin(x.im);
+      const cr = Math.cosh(x.re) * Math.cos(x.im);
+      const ci = Math.sinh(x.re) * Math.sin(x.im);
+      const d = cr * cr + ci * ci;
+      return { re: (sr * cr + si * ci) / d, im: (si * cr - sr * ci) / d };
+    },
+    points: [[{ re: 0.8, im: 0.3 }, { re: 0, im: 0 }], [{ re: -0.6, im: -0.2 }, { re: 0, im: 0 }]],
+  },
+  "x³": {
+    want: (x) => {
+      const r2 = x.re * x.re - x.im * x.im;
+      const i2 = 2 * x.re * x.im;
+      return { re: r2 * x.re - i2 * x.im, im: r2 * x.im + i2 * x.re };
+    },
+    points: [[{ re: 2, im: 0.5 }, { re: 0, im: 0 }], [{ re: -1.5, im: -0.3 }, { re: 0, im: 0 }]],
+  },
   "−x": { want: (x) => ({ re: -x.re, im: -x.im }), points: [[{ re: 3, im: 0.5 }, { re: 0, im: 0 }], [{ re: -7, im: -3 }, { re: 0, im: 0 }]] },
   "1/x": {
     want: (x) => {

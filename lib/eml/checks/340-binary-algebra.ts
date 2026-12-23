@@ -89,6 +89,46 @@ const check: CheckModule = {
     assert(disassembleBinary(negStrict2).layers[0]?.opcode.id === "negStrict", "disassemble negStrict(2)");
     assert(disassembleBinary(invStrict2).layers[0]?.opcode.id === "invStrict", "disassemble invStrict(2)");
 
+    // Newly proved vargolf 1-use unary bit-opcodes (Eml.UnaryOps)
+    const oneMinusE = applyBitOpcode(eBits, "oneMinus");
+    assert(oneMinusE.length === eBits.length + 10 && isValidBinaryProgram(BigInt(`0b${oneMinusE}`)), "oneMinus(e) valid");
+    assert(close(evalBits(oneMinusE).re, 1 - Math.E) && close(evalBits(oneMinusE).im, 0), "oneMinus(e) == 1-e", evalBits(oneMinusE));
+    assert(disassembleBinary(oneMinusE).layers[0]?.opcode.id === "oneMinus", "disassemble oneMinus(e)");
+
+    const halfBits = rpnToBinary((bestKnown.programs as Record<string, string>)["1/2-strict"]!);
+    const logitHalf = applyBitOpcode(halfBits, "logit");
+    assert(logitHalf.length === halfBits.length + 12 && isValidBinaryProgram(BigInt(`0b${logitHalf}`)), "logit(1/2) valid");
+    assert(close(evalBits(logitHalf).re, 0, 1e-10) && close(evalBits(logitHalf).im, 0, 1e-10), "logit(1/2) == 0", evalBits(logitHalf));
+    assert(disassembleBinary(logitHalf).layers[0]?.opcode.id === "logit", "disassemble logit(1/2)");
+
+    const ln1p2 = applyBitOpcode(twoBits, "ln1p");
+    assert(ln1p2.length === twoBits.length + 24 && isValidBinaryProgram(BigInt(`0b${ln1p2}`)), "ln1p(2) valid");
+    assert(close(evalBits(ln1p2).re, Math.log(3), 1e-10) && close(evalBits(ln1p2).im, 0), "ln1p(2) == ln 3", evalBits(ln1p2));
+    assert(disassembleBinary(ln1p2).layers[0]?.opcode.id === "ln1p", "disassemble ln1p(2)");
+
+    const softplus1 = applyBitOpcode("1", "softplus");
+    assert(softplus1.length === 25 && isValidBinaryProgram(BigInt(`0b${softplus1}`)), "softplus(1) valid");
+    assert(close(evalBits(softplus1).re, Math.log(1 + Math.E), 1e-10) && close(evalBits(softplus1).im, 0), "softplus(1) == ln(1+e)", evalBits(softplus1));
+    assert(disassembleBinary(softplus1).layers[0]?.opcode.id === "softplus", "disassemble softplus(1)");
+
+    const softplusStrict1 = applyBitOpcode("1", "softplusStrict");
+    assert(softplusStrict1.length === 27 && isValidBinaryProgram(BigInt(`0b${softplusStrict1}`)), "softplusStrict(1) valid");
+    const spStrictRep = evaluateReport(nodeFromRpn(binaryToRpn(softplusStrict1).split("")));
+    assert(!spStrictRep.touchedLn0 && close(spStrictRep.value.re, Math.log(1 + Math.E), 1e-10), "softplusStrict(1) strict == ln(1+e)", spStrictRep);
+    assert(disassembleBinary(softplusStrict1).layers[0]?.opcode.id === "softplusStrict", "disassemble softplusStrict(1)");
+
+    const xDiv1pX2 = applyBitOpcode(twoBits, "xDiv1pX");
+    assert(xDiv1pX2.length === twoBits.length + 30 && isValidBinaryProgram(BigInt(`0b${xDiv1pX2}`)), "xDiv1pX(2) valid");
+    const xDivRep = evaluateReport(nodeFromRpn(binaryToRpn(xDiv1pX2).split("")));
+    assert(!xDivRep.touchedLn0 && close(xDivRep.value.re, 2 / 3, 1e-10), "xDiv1pX(2) strict == 2/3", xDivRep);
+    assert(disassembleBinary(xDiv1pX2).layers[0]?.opcode.id === "xDiv1pX", "disassemble xDiv1pX(2)");
+
+    const sigmaStrict1 = applyBitOpcode("1", "sigmaStrict");
+    assert(sigmaStrict1.length === 33 && isValidBinaryProgram(BigInt(`0b${sigmaStrict1}`)), "sigmaStrict(1) valid");
+    const sigStrictRep = evaluateReport(nodeFromRpn(binaryToRpn(sigmaStrict1).split("")));
+    assert(!sigStrictRep.touchedLn0 && close(sigStrictRep.value.re, 1 / (1 + Math.exp(-1)), 1e-10), "sigmaStrict(1) strict == σ(1)", sigStrictRep);
+    assert(disassembleBinary(sigmaStrict1).layers[0]?.opcode.id === "sigmaStrict", "disassemble sigmaStrict(1)");
+
     // 2. Infinite integer family matches best-known 2, 3, 4 and evaluates to n for n = 1..7
     const programs = bestKnown.programs as Record<string, string>;
     for (const n of [2, 3, 4]) {
@@ -123,7 +163,7 @@ const check: CheckModule = {
     );
 
     const ln2Dis = disassembleBinary(rpnToBinary(programs["ln2"]!));
-    assert(ln2Dis.layers[0]?.opcode.id === "ln", "ln2 outer layer is ln", ln2Dis);
+    assert(ln2Dis.layers[0]?.opcode.id === "ln1p" && ln2Dis.coreName === "1", "ln2 disassembles as ln1p(1)", ln2Dis);
 
     const fourDis = disassembleBinary(rpnToBinary(programs["4"]!));
     assert(

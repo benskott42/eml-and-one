@@ -3895,7 +3895,10 @@ export function tHalfOf(t: Node): Node {
 }
 
 export function tSigmoid(t: Node): Node {
-  return tInv(tAdd(ONE, tExp(tNeg(t))));
+  if (mayBeInfinite(t) || isNonfiniteNode(t) || isUnverified(t) || isExactUnsure(t) || dependsOnUnverified(t)) {
+    return tInv(tAdd(ONE, tExp(tNeg(t))));
+  }
+  return applyProgram("sigma-strict", { x: t });
 }
 
 /**
