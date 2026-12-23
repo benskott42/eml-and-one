@@ -784,6 +784,59 @@ async function main() {
         failed = true;
       }
     }
+
+    // Binary interactive upgrades: bit-opcode disassembler, Tamari neighbor click,
+    // Cycle-Lemma wheel, lossless text codec, and Catalan constellation canvas.
+    await loadWord("0x74");
+    const openFold = async (summaryPrefix: string) => {
+      const summaries = [...rotView.document.querySelectorAll("summary")];
+      const match = summaries.find((el) => (el.textContent ?? "").includes(summaryPrefix));
+      const details = match?.parentElement;
+      if (details && details.tagName === "DETAILS" && !details.hasAttribute("open")) {
+        await act(async () => {
+          (match as HTMLElement).click();
+        });
+      }
+    };
+    await openFold("Tree, Dyck path");
+    const inspectorText = rotView.document.body.textContent ?? "";
+    if (!inspectorText.includes("Bit-opcode disassembler") || !inspectorText.includes("Tamari neighbors")) {
+      console.error("CircuitInspector missing bit-opcode disassembler or Tamari neighbors");
+      failed = true;
+    }
+    const expOpBtn = [...rotView.document.querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").includes("+exp (..10)"),
+    );
+    if (!expOpBtn) {
+      console.error("missing +exp (..10) bit-assembly button");
+      failed = true;
+    } else {
+      await act(async () => {
+        expOpBtn.click();
+      });
+      await rotWait(50);
+      const afterExp = rotView.document.querySelector(".ti-lcd-result")?.textContent ?? "";
+      if (!afterExp.includes("1")) {
+        console.error("+exp (..10) on 0x74 (0) did not load 1", { afterExp });
+        failed = true;
+      }
+    }
+    await openFold("Binary playground");
+    const playText = rotView.document.body.textContent ?? "";
+    if (
+      !playText.includes("Raney Cycle-Lemma Wheel") ||
+      !playText.includes("Anything → EML Complex Number Codec") ||
+      !playText.includes("Lossless decode check:")
+    ) {
+      console.error("BinaryPlayground missing wheel or lossless codec");
+      failed = true;
+    }
+    await openFold("Complex-plane map");
+    const constellationCanvas = rotView.document.querySelector("canvas.ti-constellation-canvas");
+    if (!constellationCanvas) {
+      console.error("ComplexMap missing constellation canvas");
+      failed = true;
+    }
   }
   await act(async () => {
     rotRoot.unmount();

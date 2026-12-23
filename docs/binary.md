@@ -32,17 +32,36 @@ There are $\binom{2g+1}{g+1} = (2g+1) C_g$ bitstrings of length `2g + 1` with `g
 
 For example, `0x4e` (`1001110₂`) is not a valid program as written, but rotating left by 3 bits produces `1110100₂ = 0x74 = 116` (`0`). The calculator's program loader accepts `0x...` hex and `0b...` binary strings directly and applies this rotation automatically.
 
-## Bit-Level Algebraic Patterns
+## Bit-Level Algebraic Opcodes & Mined Motifs
 
-- **The `0xc` (`1100₂ = 11EE`) nibble computes `exp(X) − 1`:**
-  - `0x7d0` (`−∞`, K 11) + nibble `0xc` → `0x7d0c` (`−1`, K 15) = $\exp(-\infty) - 1$
-  - `0x1fa1a8` (`+iπ`, K 21) + nibble `0xc` → `0x1fa1a8c` (`−2`, K 25) = $\exp(i\pi) - 1$
-  - Machine-checked Lean 4 proofs of the binary invariants (`valid_program_odd_length`, `valid_append_0xc`, `evalRpn_append_0xc`) and the algebraic identity (`append0xc_eq`) live in [`formal/lean/Eml/Binary.lean`](../formal/lean/Eml/Binary.lean) and [`formal/lean/Eml/Basic.lean`](../formal/lean/Eml/Basic.lean).
-- **Integer increment pattern (`2, 3, 4`):**
+Wrapping any valid binary EML program $p$ in a bit circumfix `prefix · p · suffix` produces a valid binary program that applies a unary algebraic function directly at the bit level (implemented in [`lib/eml/binary-ops.ts`](../lib/eml/binary-ops.ts) and interactively disassembled in `CircuitInspector`):
+
+| Opcode | Bit circumfix (`prefix · X · suffix`) | Δ bits | Algebraic action | Notes / `best-known.json` sightings |
+|---|---|---:|---|---|
+| `exp` | `X · 10` (`(N << 2) \| 0b10`) | +2 | $\exp(X)$ | Proved in `Eml.Binary` / `Eml.BinaryAlgebra` (`e^2`) |
+| `eMinusLn` | `1 · X · 0` | +2 | $e - \ln(X)$ | Proved in `Eml.Binary` |
+| `expMinus1` | `X · 1100` (append `0xc`) | +4 | $\exp(X) - 1$ | `0x7d0` (`−∞`) → `0x7d0c` (`−1`); `0x1fa1a8` (`+iπ`) → `0x1fa1a8c` (`−2`) |
+| `eMinus` | `1 · X · 100` | +4 | $e - X$ | Exact on lower strip $\operatorname{Im} X \in [-\pi, \pi)$; proved in `Eml.BinaryAlgebra` |
+| `ln` | `11 · X · 0100` (`11…0x4`) | +6 | $\ln(X)$ | `2` (`0x7e264`) → `ln 2` (`0x1fe2644`); `3` (`0x1fe26264`) → `ln 3` (`0x7fe262644`) |
+| `dec` | `11 · X · 01001100` (`11…0x4c`) | +10 | $X - 1$ | Exact on $\mathbb{C} \setminus \{0\}$; proved in `Eml.BinaryAlgebra` |
+| `neg` | `11111010000 · X · 100` | +14 | $-X$ | Uses `ln 0 = −∞`; exact on $\operatorname{Im} X \in [-\pi, \pi)$ |
+| `inv` | `11111010000 · X · 010` | +14 | $1/X$ | Uses `ln 0 = −∞`; exact on $\mathbb{C} \setminus \{0\}$ |
+| `mobiusNeg` (`0x1a8c`) | `11 · X · 01101010001100` | +16 | $\frac{2X - 1}{1 - X}$ | Projective $e^e$-cancelling Möbius map behind `−2`, `−3/2`, `−3`, `−5/3` |
+| `mobiusHalf` (`0x3522`) | `11101 · X · 011010100100010` | +20 | $\frac{X}{2X - 1}$ | Projective $e^e$-cancelling Möbius involution behind `1/2`, `1/3`, `2/3` (`0xd48c` swaps outer `10`→`1100` for $\frac{1-X}{2X-1}$ behind `−2/3`, `−1/3`) |
+
+- **Infinite positive-integer family (proved in Lean 4 without `ln 0`)**:
+  Starting from $e - 1$ (`11100₂`), applying `dec` ($X - 1$) $n - 1$ times and wrapping with `eMinus` ($e - X$) produces an explicit $(10n - 1)$-bit binary program evaluating to $n$ in plain $\mathbb{C}$ for **every** $n \ge 1$ (`Eml.BinaryAlgebra.evalRpn_intProgramBits`):
   - `2` (K 19) = `0x7e264`
   - `3` (K 29) = `0x1fe26264`
   - `4` (K 39) = `0x7fe2626264`
-  Each step inserts one `26` byte and shifts the leading `1`-run by 2 bits.
+  Each increment inserts one `26` byte (`01001100` shifted across nibble boundaries) and prepends `11`.
+
+## Coding Theory, Tamari Lattice & Search Tools
+
+- **Suffix-free (reverse-instantaneous) code**: proved in [`Eml.Binary.valid_suffix_free`](../formal/lean/Eml/Binary.lean) — no valid binary EML program is a proper suffix of another.
+- **Tamari lattice & binary integer order**: rotating `E(E(A, B), C)` → `E(A, E(B, C))` (`[A][B]0[C]0` → `[A][B][C]00`) preserves length $K$ and popcount, and **strictly increases** the unsigned binary integer value (`Eml.Binary.tamari_bitsToNat_lt`). Across $K = 5..13$ (mined via `npx tsx scripts/binary-mine.ts`), median Tamari complex jump stays near $11\text{–}13.4$ while the closest finite Tamari pair tightens to $|\Delta z| = 5.71 \times 10^{-7}$ at $K = 13$ (`0x1d68` ↔ `0x1d70`).
+- **Interactive playground**: `CircuitInspector` disassembles bit opcodes, supports one-click bit wrapping, clickable Tamari rotations on the binary tree, and optional Dyck-height pentatonic audio; `ComplexMap` renders a pan/zoom Catalan Constellation `<canvas>` up to $K \le 19$ (6,918 trees) with gate-count, binary-skew, and opcode color lenses plus Tamari edge overlay; `BinaryPlayground` adds an interactive Raney Cycle-Lemma wheel and lossless UTF-8 ↔ EML Complex Number Catalan codec.
+- **Evolutionary bit-search (`tools/emlsearch/src/bin/evolve.rs`)**: runs validity-preserving Tamari rotations, Dyck subtree crossover, and mined bit-opcode mutations (~2.5M evals/s). Verified exact strict constructions include `ln 3` at $K = 35$ (`0x7fe262644`) and `√3` at $K = 71$ (`0x7fc4c84ffe2626444a`), alongside extreme near-misses such as a 194-digit approximation to `−iπ` at $K = 41$.
 
 ## Binary Atlas of `best-known.json` Constants
 

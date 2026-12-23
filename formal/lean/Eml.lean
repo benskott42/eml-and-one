@@ -1,6 +1,7 @@
 import Eml.Basic
 import Eml.Binary
 import Eml.RpnSoundness
+import Eml.BinaryAlgebra
 import Eml.TreeBijection
 import Eml.CycleLemma
 import Eml.Arithmetic
