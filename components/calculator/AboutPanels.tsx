@@ -8,22 +8,29 @@ export function ChecksPanel() {
     <Fold summary="How the answers are checked">
       <ul className="ti-fold-list">
         <li>
-          <strong>Exact or nothing.</strong> Exact mode prints only digits it has certified, and says it
-          could not verify the result otherwise. Float mode runs the same gates in hardware and flags a
-          float that disagrees.
+          <strong>Exact or nothing.</strong> Exact mode prints only digits its adaptive ball-arithmetic
+          engine has certified, prints tiny-part bounds as <code>|Re| &lt; 10^−N</code> /{" "}
+          <code>|Im| &lt; 10^−N</code>, and refuses otherwise. Float mode runs the same gates in hardware
+          and flags a float that disagrees.
         </li>
         <li>
-          <strong>Tests.</strong> 31 check modules, 203 golden expressions in both modes, and a nightly
-          fuzzer that compares every certified value with 2,500-digit mpmath.
+          <strong>Tests.</strong> 164 check modules across 6 CI shards, 224 golden expressions in both
+          in-process and worker-wire modes, and a weekly differential fuzzer that compares 4,000
+          expressions against 2,500-digit mpmath.
         </li>
         <li>
-          <strong>Lean 4 proofs.</strong> Every key&apos;s circuit is proved to compute its function, on a
-          model of the gate with this log&apos;s cut and ln 0 = −∞: the asin key&apos;s 24,503 presses are
-          Real.arcsin on [−1, 1]. A script checks that the words Lean proves are the words the keys press.
+          <strong>Lean 4 proofs.</strong> 3,030 axiom-audited declarations across 44 Lean 4 +
+          Mathlib modules prove every key&apos;s circuit, all 43 closed constant records, ball-engine
+          interval/series/inverse-trig enclosure soundness, Raney&apos;s Cycle Lemma, Tamari binary
+          order, the projective <code>0x3522</code>/<code>0x1a8c</code> Möbius bit-opcodes, strict{" "}
+          <code>ln 3</code> (K = 35), and the infinite positive-integer binary family. A CI script
+          verifies the compiler&apos;s emitted words against Lean token for token.
         </li>
         <li>
-          <strong>Not proved.</strong> The engines that evaluate the circuits, the parser, and minimality
-          (only K 7 for 0 is proved shortest). Those are tested, not proved.
+          <strong>Not proved.</strong> The TypeScript implementation itself (Decimal.js wiring, parser,
+          and UI) and higher minimality bounds beyond K = 15 (checked by computer-assisted arb
+          certificates in <code>tools/minimality/</code>). Those are tested rather than extracted from
+          Lean.
         </li>
       </ul>
       <p className="ti-inspector-note">

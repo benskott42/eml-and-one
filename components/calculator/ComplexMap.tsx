@@ -182,6 +182,59 @@ const K_PRESETS: ReadonlyArray<{ k: MaxKOption; label: string }> = [
   { k: 19, label: "K ≤ 19 (6,918)" },
 ];
 
+type TargetPoint = { re: number; im: number; label: string };
+
+const TARGET_PRESETS: ReadonlyArray<TargetPoint> = [
+  { re: Math.PI, im: 0, label: "π" },
+  { re: (1 + Math.sqrt(5)) / 2, im: 0, label: "φ" },
+  { re: Math.SQRT2, im: 0, label: "√2" },
+  { re: 0, im: 1, label: "i" },
+  { re: 0.5772156649015329, im: 0, label: "γ" },
+  { re: Math.exp(Math.PI), im: 0, label: "e^π" },
+];
+
+function parseComplexTarget(raw: string): TargetPoint | null {
+  const s = raw.trim().replace(/\s+/g, "").replace(/−/g, "-").toLowerCase();
+  if (!s) return null;
+  const named: Record<string, TargetPoint> = {
+    pi: TARGET_PRESETS[0]!,
+    "π": TARGET_PRESETS[0]!,
+    phi: TARGET_PRESETS[1]!,
+    "φ": TARGET_PRESETS[1]!,
+    sqrt2: TARGET_PRESETS[2]!,
+    "√2": TARGET_PRESETS[2]!,
+    i: TARGET_PRESETS[3]!,
+    "-i": { re: 0, im: -1, label: "−i" },
+    gamma: TARGET_PRESETS[4]!,
+    "γ": TARGET_PRESETS[4]!,
+    e: { re: Math.E, im: 0, label: "e" },
+    "e^pi": TARGET_PRESETS[5]!,
+    "e^π": TARGET_PRESETS[5]!,
+  };
+  if (named[s]) return named[s]!;
+  // Pure real number
+  if (/^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/.test(s)) {
+    const re = Number(s);
+    return Number.isFinite(re) ? { re, im: 0, label: raw.trim() } : null;
+  }
+  // Pure imaginary like 3i, -2.5i, +i
+  const pureIm = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)?)(i)$/.exec(s);
+  if (pureIm) {
+    const coef = pureIm[1];
+    const im = coef === "" || coef === "+" ? 1 : coef === "-" ? -1 : Number(coef);
+    return Number.isFinite(im) ? { re: 0, im, label: raw.trim() } : null;
+  }
+  // Full a+bi or a-bi
+  const full = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))([+-](?:\d+(?:\.\d*)?|\.\d+)?)i$/.exec(s);
+  if (full) {
+    const re = Number(full[1]);
+    const c = full[2];
+    const im = c === "+" ? 1 : c === "-" ? -1 : Number(c);
+    return Number.isFinite(re) && Number.isFinite(im) ? { re, im, label: raw.trim() } : null;
+  }
+  return null;
+}
+
 function ComplexMapBody({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   const [maxK, setMaxK] = useState<MaxKOption>(11);
   const [lens, setLens] = useState<ColorLens>("k");
@@ -189,12 +242,40 @@ function ComplexMapBody({ onLoadProgram }: { onLoadProgram?: (program: string) =
   const [view, setView] = useState<ViewBox>(DEFAULT_VIEW);
   const [selected, setSelected] = useState<{ pt: MapPoint; dist: number } | null>(null);
   const [hovered, setHovered] = useState<MapPoint | null>(null);
+  const [targetInput, setTargetInput] = useState("");
+  const [target, setTarget] = useState<TargetPoint | null>(null);
   const [cert, setCert] = useState<MinimalityCertificate | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; startView: ViewBox; moved: boolean } | null>(null);
 
   const data = useMemo(() => collectPlanePoints(maxK), [maxK]);
+
+  const nearestToTarget = useMemo(() => {
+    if (!target) return [];
+    const scored = data.points.map((pt) => ({
+      pt,
+      dist: Math.hypot(pt.re - target.re, pt.im - target.im),
+    }));
+    scored.sort((a, b) => a.dist - b.dist || a.pt.k - b.pt.k);
+    return scored.slice(0, 3);
+  }, [data.points, target]);
+
+  const jumpToTarget = (pt: TargetPoint) => {
+    setTarget(pt);
+    setTargetInput(pt.label);
+    // Compute comfortable zoom box around target + closest hits
+    const scored = data.points
+      .map((p) => Math.hypot(p.re - pt.re, p.im - pt.im))
+      .sort((a, b) => a - b);
+    const radius = Math.max(0.6, Math.min(8, (scored[2] ?? 2) * 1.8));
+    setView({
+      xMin: pt.re - radius * 1.4,
+      xMax: pt.re + radius * 1.4,
+      yMin: pt.im - radius,
+      yMax: pt.im + radius,
+    });
+  };
 
   const inViewCount = useMemo(() => {
     let c = 0;
@@ -299,7 +380,31 @@ function ComplexMapBody({ onLoadProgram }: { onLoadProgram?: (program: string) =
     };
     if (hovered) drawHighlight(hovered, "#1c2419", 6);
     if (selected) drawHighlight(selected.pt, "#f7f4ee", 6.5);
-  }, [data, lens, showTamari, view, hovered, selected]);
+
+    // Draw target crosshair & rings around top-3 nearest Catalan programs
+    if (target) {
+      const tx = toCanvasX(target.re, view);
+      const ty = toCanvasY(target.im, view);
+      ctx.strokeStyle = "#8a1c1c";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(tx - 8, ty);
+      ctx.lineTo(tx + 8, ty);
+      ctx.moveTo(tx, ty - 8);
+      ctx.lineTo(tx, ty + 8);
+      ctx.stroke();
+
+      nearestToTarget.forEach((m, idx) => {
+        const mx = toCanvasX(m.pt.re, view);
+        const my = toCanvasY(m.pt.im, view);
+        ctx!.strokeStyle = idx === 0 ? "#8a1c1c" : "#1d4e89";
+        ctx!.lineWidth = idx === 0 ? 2 : 1.4;
+        ctx!.beginPath();
+        ctx!.arc(mx, my, 6 + idx * 1.2, 0, Math.PI * 2);
+        ctx!.stroke();
+      });
+    }
+  }, [data, lens, showTamari, view, hovered, selected, target, nearestToTarget]);
 
   const zoomBy = (factor: number, centerRe?: number, centerIm?: number) => {
     setView((v) => {
@@ -399,6 +504,75 @@ function ComplexMapBody({ onLoadProgram }: { onLoadProgram?: (program: string) =
           Reset
         </button>
       </div>
+
+      <div className="ti-manual-actions">
+        <input
+          type="text"
+          className="ti-field ti-bin-input"
+          aria-label="Jump to complex target a+bi"
+          value={targetInput}
+          onChange={(e) => setTargetInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              const parsed = parseComplexTarget(targetInput);
+              if (parsed) jumpToTarget(parsed);
+            }
+          }}
+          placeholder="Jump to target (e.g. π, 1+2i, φ)"
+        />
+        <button
+          type="button"
+          className="ti-chip ti-chip-small"
+          onClick={() => {
+            const parsed = parseComplexTarget(targetInput);
+            if (parsed) jumpToTarget(parsed);
+          }}
+        >
+          Jump
+        </button>
+        {TARGET_PRESETS.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            className={target?.label === preset.label ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+            onClick={() => jumpToTarget(preset)}
+          >
+            {preset.label}
+          </button>
+        ))}
+        {target ? (
+          <button
+            type="button"
+            className="ti-chip ti-chip-small"
+            onClick={() => {
+              setTarget(null);
+              setTargetInput("");
+              setView(DEFAULT_VIEW);
+            }}
+          >
+            Clear
+          </button>
+        ) : null}
+      </div>
+
+      {target && nearestToTarget.length > 0 ? (
+        <div className="ti-manual-actions" aria-live="polite">
+          {nearestToTarget.map((m, idx) => (
+            <button
+              key={m.pt.rpn}
+              type="button"
+              className="ti-chip ti-chip-small"
+              title={`Closest #${idx + 1} to ${target.label}: ${m.pt.label} · K ${m.pt.k} · ${m.pt.hex}`}
+              onClick={() => {
+                setSelected(m);
+                onLoadProgram?.(m.pt.rpn);
+              }}
+            >
+              #{idx + 1} {m.pt.hex} (K {m.pt.k}) · Δ{m.dist < 0.001 ? m.dist.toExponential(1) : m.dist.toFixed(3)}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <p className="ti-inspector-note">
         Showing {inViewCount} of {data.points.length} distinct finite values ({data.total} Catalan trees) in [{view.xMin.toFixed(1)}, {view.xMax.toFixed(1)}] × [{view.yMin.toFixed(1)}i, {view.yMax.toFixed(1)}i]. Drag to pan, wheel to zoom, click anywhere to snap to the nearest binary program.

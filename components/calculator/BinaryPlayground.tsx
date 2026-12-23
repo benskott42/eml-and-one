@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import {
+  applyBitOpcode,
   balanceBitstring,
   bigintToEmlBinary,
   cycleOrbitAll,
   emlBinaryToBigint,
   emlBinaryToText,
+  integerBinaryProgram,
   textToEmlBinary,
 } from "@/lib/eml/binary-ops";
 import { binaryProgramInfo, binaryToRpn, isValidBinaryProgram } from "@/lib/eml/binary";
@@ -445,18 +447,172 @@ function CodecSection({ onLoadProgram }: { onLoadProgram?: (program: string) => 
   );
 }
 
+const MOBIUS_SHOWCASE: ReadonlyArray<{
+  label: string;
+  formula: string;
+  seedLabel: string;
+  rpn: string;
+  hex: string;
+}> = [
+  {
+    label: "1/2",
+    formula: "0x3522(−∞)",
+    seedLabel: "∞/(2∞−1)",
+    rpn: "111E11111E1EEEE11E1E1EE1EEE1E",
+    hex: "0x1df43522",
+  },
+  {
+    label: "1/3",
+    formula: "0x3522(−1)",
+    seedLabel: "(−1)/(−3)",
+    rpn: "111E111111E1EEEE11EEE11E1E1EE1EEE1E",
+    hex: "0x77e863522",
+  },
+  {
+    label: "2/3",
+    formula: "0x3522(2)",
+    seedLabel: "2/(4−1)",
+    rpn: "111E1111111EEE1EE11EE1EEE11E1E1EE1EEE1E",
+    hex: "0x77f1323522",
+  },
+  {
+    label: "−2",
+    formula: "0x1a8c(∞)",
+    seedLabel: "lim (2x−1)/(1−x)",
+    rpn: "111111E1EEEE11E1E1EEE11EE",
+    hex: "0x1fa1a8c",
+  },
+  {
+    label: "−3/2",
+    formula: "0x1a8c(−1)",
+    seedLabel: "(−3)/(2)",
+    rpn: "1111111E1EEEE11EEE11E1E1EEE11EE",
+    hex: "0x7f4391a8c",
+  },
+  {
+    label: "−3",
+    formula: "0x1a8c(2)",
+    seedLabel: "(3)/(−1)",
+    rpn: "11111111EEE1EE11EE1EEE11E1E1EEE11EE",
+    hex: "0x7f8991a8c",
+  },
+  {
+    label: "ln 3 (K 35)",
+    formula: "11·[3]·0x4",
+    seedLabel: "strict ln(3)",
+    rpn: "1111111111EEE1EE11EEE1EE11EE1EEE1EE",
+    hex: "0x7fe262644",
+  },
+  {
+    label: "√3 (K 71)",
+    formula: "strict √3",
+    seedLabel: "evolve.rs verified",
+    rpn: "111111111EEE1EE11EE1EEEE1EE11111111111EEE1EE11EEE1EE11EE1EEE1EEE1EE1E1E",
+    hex: "0x7fc4c84ffe2626444a",
+  },
+];
+
+function IntegerAndMobiusSection({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
+  const [nVal, setNVal] = useState(4);
+  const intProg = useMemo(() => {
+    const bits = integerBinaryProgram(nVal);
+    const hex = `0x${BigInt(`0b${bits}`).toString(16)}`;
+    const rpn = binaryToRpn(bits);
+    const mobHalfBits = applyBitOpcode(bits, "mobiusHalf");
+    const mobNegBits = applyBitOpcode(bits, "mobiusNeg");
+    return {
+      bits,
+      hex,
+      rpn,
+      k: bits.length,
+      mobHalfRpn: binaryToRpn(mobHalfBits),
+      mobHalfFrac: `${nVal}/${2 * nVal - 1}`,
+      mobNegRpn: binaryToRpn(mobNegBits),
+      mobNegFrac: nVal === 1 ? "pole" : `${2 * nVal - 1}/${1 - nVal}`,
+    };
+  }, [nVal]);
+
+  return (
+    <div className="ti-bin-section">
+      <p className="ti-inspector-note">
+        <strong>Proved (10n−1)-bit Integer Family &amp; Möbius Bit-Opcodes</strong> — every integer n ≥ 1 is built in plain ℂ (no ln 0) by repeating the <code>0x26</code> hex motif, proved in <code>Eml.BinaryAlgebra</code>.
+      </p>
+      <label className="ti-inspector-slider">
+        <span>
+          Integer n = {nVal} · K = {intProg.k} (10×{nVal} − 1) · {intProg.hex}
+        </span>
+        <input
+          type="range"
+          min={1}
+          max={12}
+          value={nVal}
+          onChange={(e) => setNVal(Number(e.target.value))}
+        />
+      </label>
+      <div className="ti-inspector-stack ti-codec-out" aria-live="polite">
+        <div>
+          n = <strong>{nVal}</strong> → <code>{intProg.hex}</code> ({intProg.k} bits)
+        </div>
+        {onLoadProgram ? (
+          <div className="ti-manual-actions">
+            <button type="button" className="ti-chip ti-chip-small" onClick={() => onLoadProgram(intProg.rpn)}>
+              Load n = {nVal}
+            </button>
+            <button
+              type="button"
+              className="ti-chip ti-chip-small"
+              onClick={() => onLoadProgram(intProg.mobHalfRpn)}
+              title="Apply 0x3522 Möbius involution X/(2X−1)"
+            >
+              Apply 0x3522 → {intProg.mobHalfFrac}
+            </button>
+            {nVal > 1 ? (
+              <button
+                type="button"
+                className="ti-chip ti-chip-small"
+                onClick={() => onLoadProgram(intProg.mobNegRpn)}
+                title="Apply 0x1a8c Möbius map (2X−1)/(1−X)"
+              >
+                Apply 0x1a8c → {intProg.mobNegFrac}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <p className="ti-inspector-note">
+        <strong>Mined Möbius records &amp; evolve.rs strict hits</strong> (click to load):
+      </p>
+      <div className="ti-manual-actions">
+        {MOBIUS_SHOWCASE.map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            className="ti-chip ti-chip-small"
+            title={`${item.formula} (${item.seedLabel}) · ${item.hex} · K ${item.rpn.length}`}
+            onClick={() => onLoadProgram?.(item.rpn)}
+          >
+            {item.label} · {item.hex}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BinaryPlaygroundBody({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   return (
     <div className="ti-inspector">
       <CycleWheelSection onLoadProgram={onLoadProgram} />
       <CodecSection onLoadProgram={onLoadProgram} />
+      <IntegerAndMobiusSection onLoadProgram={onLoadProgram} />
     </div>
   );
 }
 
 export function BinaryPlayground({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   return (
-    <Fold summary="Binary playground · Cycle wheel & text codec">
+    <Fold summary="Binary playground · Cycle wheel, codec & Möbius lab">
       <BinaryPlaygroundBody onLoadProgram={onLoadProgram} />
     </Fold>
   );

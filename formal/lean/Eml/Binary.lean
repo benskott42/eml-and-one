@@ -375,6 +375,82 @@ theorem evalRpn_wrap_dec {α : Type} (one : α) (op : α → α → α)
   rw [heq]
   exact evalRpn_append_0xc one op _ _ (evalRpn_wrap_ln one op p v hp)
 
+/-- Projective Möbius circumfix `11101…011010100100010` (suffix `0x3522`, Δ = 20 bits):
+    computes the `e^e`-cancelling Möbius involution `v ↦ v / (2v - 1)`. -/
+def wrapMobiusHalfBits (p : List Bool) : List Bool :=
+  [true, true, true, false, true] ++ p ++
+    [false, true, true, false, true, false, true, false, false, true, false, false, false, true, false]
+
+/-- Projective Möbius circumfix `11…01101010001100` (suffix `0x1a8c`, Δ = 16 bits):
+    computes the `e^e`-cancelling Möbius map `v ↦ (2v - 1) / (1 - v)`. -/
+def wrapMobiusNegBits (p : List Bool) : List Bool :=
+  [true, true] ++ p ++
+    [false, true, true, false, true, false, true, false, false, false, true, true, false, false]
+
+theorem wrapMobiusHalfBits_length (p : List Bool) :
+    (wrapMobiusHalfBits p).length = p.length + 20 := by
+  simp only [wrapMobiusHalfBits, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+theorem wrapMobiusNegBits_length (p : List Bool) :
+    (wrapMobiusNegBits p).length = p.length + 16 := by
+  simp only [wrapMobiusNegBits, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+/-- Wrapping with `wrapMobiusHalfBits` (`11101…0x3522`, +20 bits) preserves validity. -/
+theorem valid_wrap_mobiusHalf (p : List Bool) (hp : IsValidProgram p) :
+    IsValidProgram (wrapMobiusHalfBits p) := by
+  unfold IsValidProgram at hp ⊢
+  unfold wrapMobiusHalfBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, runDepth]
+  rw [runDepth_append]
+  have hp' : runDepth p (0 + 3) = some (1 + 3) := runDepth_shift p 0 3 1 hp
+  simp only [Nat.zero_add] at hp'
+  rw [hp']
+  rfl
+
+/-- Wrapping with `wrapMobiusNegBits` (`11…0x1a8c`, +16 bits) preserves validity. -/
+theorem valid_wrap_mobiusNeg (p : List Bool) (hp : IsValidProgram p) :
+    IsValidProgram (wrapMobiusNegBits p) := by
+  unfold IsValidProgram at hp ⊢
+  unfold wrapMobiusNegBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, runDepth]
+  rw [runDepth_append]
+  have hp' : runDepth p (0 + 2) = some (1 + 2) := runDepth_shift p 0 2 1 hp
+  simp only [Nat.zero_add] at hp'
+  rw [hp']
+  rfl
+
+/-- Stack semantics of `wrapMobiusHalfBits` (`11101…011010100100010`). -/
+theorem evalRpn_wrap_mobiusHalf {α : Type} (one : α) (op : α → α → α)
+    (p : List Bool) (v : α) (hp : evalRpn one op p [] = some [v]) :
+    evalRpn one op (wrapMobiusHalfBits p) [] =
+      some [op (op one (op (op one one) (op (op (op one v) (op (op (op one one) one) one)) one))) one] := by
+  unfold wrapMobiusHalfBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, evalRpn]
+  rw [evalRpn_append]
+  have hp' := evalRpn_shift one op p [] [v] [one, op one one, one] hp
+  simp only [List.nil_append, List.singleton_append] at hp'
+  rw [hp']
+  rfl
+
+/-- Stack semantics of `wrapMobiusNegBits` (`11…01101010001100`). -/
+theorem evalRpn_wrap_mobiusNeg {α : Type} (one : α) (op : α → α → α)
+    (p : List Bool) (v : α) (hp : evalRpn one op p [] = some [v]) :
+    evalRpn one op (wrapMobiusNegBits p) [] =
+      some [op (op one (op (op one v) (op (op (op one one) one) one))) (op one one)] := by
+  unfold wrapMobiusNegBits
+  rw [List.append_assoc]
+  simp only [List.cons_append, List.nil_append, evalRpn]
+  rw [evalRpn_append]
+  have hp' := evalRpn_shift one op p [] [v] [one, one] hp
+  simp only [List.nil_append, List.singleton_append] at hp'
+  rw [hp']
+  rfl
+
 /-! ### Tamari rotations and big-endian integer order -/
 
 /-- Left-associated Tamari tree `E(E(a, b), c)` compiles to a valid program. -/
@@ -520,5 +596,15 @@ theorem intProgramBits_length (n : Nat) (hn : n ≥ 1) :
   simp only [intProgramBits, List.cons_append, List.length_cons, List.length_append,
     List.length_nil, eMinusKBits_length]
   omega
+
+/-- Strict (no `ln 0`) 35-bit binary EML program for `ln 3` (`0x7fe262644`):
+    wraps `intProgramBits 3` (`0x1fe26264`) with the `ln` circumfix `11…0100`. -/
+def ln3Bits : List Bool :=
+  [true, true] ++ intProgramBits 3 ++ [false, true, false, false]
+
+theorem valid_ln3Bits : IsValidProgram ln3Bits :=
+  valid_wrap_ln (intProgramBits 3) (valid_intProgramBits 3)
+
+theorem ln3Bits_length : ln3Bits.length = 35 := rfl
 
 end Eml.Binary

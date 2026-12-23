@@ -46,8 +46,8 @@ Wrapping any valid binary EML program $p$ in a bit circumfix `prefix · p · suf
 | `dec` | `11 · X · 01001100` (`11…0x4c`) | +10 | $X - 1$ | Exact on $\mathbb{C} \setminus \{0\}$; proved in `Eml.BinaryAlgebra` |
 | `neg` | `11111010000 · X · 100` | +14 | $-X$ | Uses `ln 0 = −∞`; exact on $\operatorname{Im} X \in [-\pi, \pi)$ |
 | `inv` | `11111010000 · X · 010` | +14 | $1/X$ | Uses `ln 0 = −∞`; exact on $\mathbb{C} \setminus \{0\}$ |
-| `mobiusNeg` (`0x1a8c`) | `11 · X · 01101010001100` | +16 | $\frac{2X - 1}{1 - X}$ | Projective $e^e$-cancelling Möbius map behind `−2`, `−3/2`, `−3`, `−5/3` |
-| `mobiusHalf` (`0x3522`) | `11101 · X · 011010100100010` | +20 | $\frac{X}{2X - 1}$ | Projective $e^e$-cancelling Möbius involution behind `1/2`, `1/3`, `2/3` (`0xd48c` swaps outer `10`→`1100` for $\frac{1-X}{2X-1}$ behind `−2/3`, `−1/3`) |
+| `mobiusNeg` (`0x1a8c`) | `11 · X · 01101010001100` | +16 | $\frac{2X - 1}{1 - X}$ | Proved globally on $\mathbb{C}\setminus\{0,1\}$ in `Eml.BinaryAlgebra` (`−2`, `−3/2`, `−3`, `−5/3`) |
+| `mobiusHalf` (`0x3522`) | `11101 · X · 011010100100010` | +20 | $\frac{X}{2X - 1}$ | Proved in `Eml.BinaryAlgebra` (`1/2`, `1/3`, `2/3`; `0xd48c` swaps outer `10`→`1100` for $\frac{1-X}{2X-1}$) |
 
 - **Infinite positive-integer family (proved in Lean 4 without `ln 0`)**:
   Starting from $e - 1$ (`11100₂`), applying `dec` ($X - 1$) $n - 1$ times and wrapping with `eMinus` ($e - X$) produces an explicit $(10n - 1)$-bit binary program evaluating to $n$ in plain $\mathbb{C}$ for **every** $n \ge 1$ (`Eml.BinaryAlgebra.evalRpn_intProgramBits`):

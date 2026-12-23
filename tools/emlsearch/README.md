@@ -58,3 +58,15 @@ SPINE=1 SPINE_DEPTH=3 SPINE_SIB_K=13 SPINE_KMAX=47 SLOTS=3 \
   ./target/release/emlsearch 16 1 /tmp/open6.tsv 16 > spine-strict.txt
 python firstpass.py spine-ln0.txt spine-strict.txt
 ```
+
+## Evolutionary & Tamari bit-search (`src/bin/evolve.rs`)
+
+A multi-threaded evolutionary searcher over valid Dyck binary programs (~2.5M evals/s on 16 cores) using four validity-preserving moves: Tamari tree rotations, Dyck subtree crossover, mined bit-opcode wrap/unwrap (`exp`, `exp−1`, `ln`, `e−X`, `X−1`, `0x3522`, `0x1a8c`), and value-guided subtree shrinking:
+
+```bash
+cargo build --release --bin evolve
+./target/release/evolve --secs 30 --seed 1           # ln 0 allowed
+./target/release/evolve --secs 30 --seed 1 --strict  # no ln 0
+```
+
+Pair with `npx tsx scripts/binary-mine.ts` (bit-motif & Tamari lattice miner) and `verify.py` (100/700-digit mpmath checker). Verified strict exact constructions found by `evolve` include `ln 3` at `K = 35` (`0x7fe262644`) and `√3` at `K = 71` (`0x7fc4c84ffe2626444a`).
