@@ -14,7 +14,7 @@ export function ChecksPanel() {
           and flags a float that disagrees.
         </li>
         <li>
-          <strong>Tests.</strong> 164 check modules across 6 CI shards, 224 golden expressions in both
+          <strong>Tests.</strong> 165 check modules across 6 CI shards, 224 golden expressions in both
           in-process and worker-wire modes, and a weekly differential fuzzer that compares 4,000
           expressions against 2,500-digit mpmath.
         </li>

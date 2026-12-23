@@ -824,13 +824,39 @@ async function main() {
     await openFold("Binary playground");
     const playText = rotView.document.body.textContent ?? "";
     if (
+      !playText.includes("Live EML Record Hunter") ||
       !playText.includes("Raney Cycle-Lemma Wheel") ||
       !playText.includes("Anything → EML Complex Number Codec") ||
       !playText.includes("Lossless decode check:") ||
       !playText.includes("Integer Family")
     ) {
-      console.error("BinaryPlayground missing wheel, codec, or integer/Möbius lab");
+      console.error("BinaryPlayground missing live hunter, wheel, codec, or integer/Möbius lab");
       failed = true;
+    }
+    const huntBtn = [...rotView.document.querySelectorAll("button")].find(
+      (b) => (b.textContent ?? "").trim() === "Hunt",
+    );
+    if (!huntBtn) {
+      console.error("BinaryPlayground missing Live Hunter Hunt button");
+      failed = true;
+    } else {
+      await act(async () => {
+        huntBtn.click();
+      });
+      await rotWait(60);
+      const hunterText = rotView.document.body.textContent ?? "";
+      if (!hunterText.includes("Best: K =") || !hunterText.includes("Load into Calculator")) {
+        console.error("Live Hunter did not produce live hits on Hunt click");
+        failed = true;
+      }
+      const stopBtn = [...rotView.document.querySelectorAll("button")].find(
+        (b) => (b.textContent ?? "").trim() === "Stop hunt",
+      );
+      if (stopBtn) {
+        await act(async () => {
+          stopBtn.click();
+        });
+      }
     }
     const ln3Btn = [...rotView.document.querySelectorAll("button")].find((b) =>
       (b.textContent ?? "").includes("ln 3 (K 35)"),
@@ -1014,7 +1040,7 @@ async function main() {
     }
     await openFold("How the answers are checked");
     const checksText = rotView.document.body.textContent ?? "";
-    if (!checksText.includes("164 check modules") || !checksText.includes("224 golden")) {
+    if (!checksText.includes("165 check modules") || !checksText.includes("224 golden")) {
       console.error("ChecksPanel stats out of date");
       failed = true;
     }

@@ -13,6 +13,7 @@ import { binaryProgramInfo, binaryToRpn, isValidBinaryProgram } from "@/lib/eml/
 import { formatC } from "@/lib/eml/format";
 import { evaluateReport, nodeFromRpn } from "@/lib/eml/node";
 import { Fold } from "./widgets";
+import { LiveHunterSection } from "./LiveHunterSection";
 
 const MAX_WHEEL_BITS = 31;
 const MAX_CODEC_GATES = 250;
@@ -720,6 +721,7 @@ function IntegerAndMobiusSection({ onLoadProgram }: { onLoadProgram?: (program: 
 function BinaryPlaygroundBody({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   return (
     <div className="ti-inspector">
+      <LiveHunterSection onLoadProgram={onLoadProgram} />
       <CycleWheelSection onLoadProgram={onLoadProgram} />
       <CodecSection onLoadProgram={onLoadProgram} />
       <IntegerAndMobiusSection onLoadProgram={onLoadProgram} />
@@ -729,7 +731,7 @@ function BinaryPlaygroundBody({ onLoadProgram }: { onLoadProgram?: (program: str
 
 export function BinaryPlayground({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {
   return (
-    <Fold summary="Binary playground · Cycle wheel, codec & Möbius lab">
+    <Fold summary="Binary playground · Live hunter, cycle wheel, codec & Möbius lab">
       <BinaryPlaygroundBody onLoadProgram={onLoadProgram} />
     </Fold>
   );
