@@ -609,18 +609,21 @@ export function createHunterSession(config: HunterConfig): HunterSession {
   function polishBits(bits: string, budget: number): number {
     let used = 0;
     polished.add(bits);
-    // Try every allowed opcode wrap + unwrap.
+    // Try every allowed opcode wrap + unwrap (skip already-seen words without burning budget).
     for (const op of allowedOpcodes) {
       if (used >= budget) return used;
       if (bits.length + op.deltaBits <= maxK) {
-        const ind = evaluateCandidate(`${op.prefix}${bits}${op.suffix}`, "polish");
-        used += 1;
-        if (ind) insertPopulation(ind);
+        const cand = `${op.prefix}${bits}${op.suffix}`;
+        if (!seen.has(cand)) {
+          const ind = evaluateCandidate(cand, "polish");
+          used += 1;
+          if (ind) insertPopulation(ind);
+        }
       }
       if (bits.length > op.deltaBits) {
         if ((!op.prefix || bits.startsWith(op.prefix)) && (!op.suffix || bits.endsWith(op.suffix))) {
           const inner = bits.slice(op.prefix.length, bits.length - op.suffix.length);
-          if (inner.length > 0 && isValidBinaryWord(inner)) {
+          if (inner.length > 0 && !seen.has(inner) && isValidBinaryWord(inner)) {
             const ind = evaluateCandidate(inner, "polish");
             used += 1;
             if (ind) insertPopulation(ind);
@@ -632,6 +635,7 @@ export function createHunterSession(config: HunterConfig): HunterSession {
     if (bits.length <= 65) {
       for (const nb of fastTamariNeighbors(bits)) {
         if (used >= budget) return used;
+        if (seen.has(nb)) continue;
         const ind = evaluateCandidate(nb, "polish");
         used += 1;
         if (ind) insertPopulation(ind);
@@ -657,13 +661,16 @@ export function createHunterSession(config: HunterConfig): HunterSession {
       const ind = evaluateCandidate(bits, "seed");
       if (ind) {
         seedPool.push(bits);
-        insertPopulation(ind);
+        population.push(ind);
       }
     }
     if (seedPool.length === 0) seedPool.push("1");
 
-    // 1-step opcode sweep over the closest individuals + compact best-known seeds.
+    // Retain the best-scoring seeds in the initial population before tournament replacement.
     sortPopulation();
+    if (population.length > POP_SIZE) population.length = POP_SIZE;
+
+    // 1-step opcode sweep over the closest individuals + compact best-known seeds.
     const sweepSet = new Set<string>();
     for (let i = 0; i < Math.min(32, population.length); i += 1) {
       sweepSet.add(population[i]!.bits);
@@ -675,24 +682,31 @@ export function createHunterSession(config: HunterConfig): HunterSession {
       for (const op of allowedOpcodes) {
         if (bits.length + op.deltaBits > maxK) continue;
         const ind = evaluateCandidate(`${op.prefix}${bits}${op.suffix}`, "opcode");
-        if (ind) insertPopulation(ind);
+        if (ind) population.push(ind);
       }
     }
-    // Pairwise EML combine among top 16 closest individuals for fast 2-operand discovery
-    // (critical for complex targets like 1+2i and general real targets like 42).
     sortPopulation();
-    const topSeeds = population.slice(0, Math.min(16, population.length)).map((p) => p.bits);
+    if (population.length > POP_SIZE) population.length = POP_SIZE;
+
+    // Pairwise EML combine among top 16 closest compact individuals (that can actually pair within maxK)
+    // for fast 2-operand discovery (critical for complex targets like 1+2i and general real targets like 42).
+    const compactCap = Math.max(19, Math.floor((maxK - 1) / 2));
+    const topSeeds = population
+      .filter((p) => p.k <= compactCap)
+      .slice(0, 16)
+      .map((p) => p.bits);
     for (let i = 0; i < topSeeds.length; i += 1) {
       for (let j = 0; j < topSeeds.length; j += 1) {
         const a = topSeeds[i]!;
         const b = topSeeds[j]!;
         if (a.length + b.length + 1 <= maxK) {
           const ind = evaluateCandidate(`${a}${b}0`, "combine");
-          if (ind) insertPopulation(ind);
+          if (ind) population.push(ind);
         }
       }
     }
     sortPopulation();
+    if (population.length > POP_SIZE) population.length = POP_SIZE;
   }
 
   function snapshot(): HunterSnapshot {
