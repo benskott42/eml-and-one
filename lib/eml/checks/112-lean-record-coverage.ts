@@ -23,11 +23,13 @@ const div = (a: Cx, b: Cx): Cx => {
 const cexp = (a: Cx): Cx => cx(Math.exp(a.re) * Math.cos(a.im), Math.exp(a.re) * Math.sin(a.im));
 /** Principal log, as Mathlib's Complex.log (Arg in (−π, π]). */
 const clog = (a: Cx): Cx => cx(Math.log(Math.hypot(a.re, a.im)), Math.atan2(a.im, a.re));
+const ccos = (a: Cx): Cx => cx(Math.cos(a.re) * Math.cosh(a.im), -Math.sin(a.re) * Math.sinh(a.im));
+const csin = (a: Cx): Cx => cx(Math.sin(a.re) * Math.cosh(a.im), Math.cos(a.re) * Math.sinh(a.im));
 
 /**
  * A numeric reading of the small Lean term language the theorems use: numerals,
- * `Real.pi`, `Complex.I`, `Complex.exp`, `Complex.log`, `Real.sqrt`, `Real.log`,
- * `+ - * /`, type ascriptions `(t : ℂ)`, and `EmlExt.finite` / `EmlExt.negInf`.
+ * `Real.pi`, `Complex.I`, `Complex.exp`, `Complex.log`, `Complex.cos`, `Complex.sin`,
+ * `Real.sqrt`, `Real.log`, `+ - * /`, type ascriptions `(t : ℂ)`, and `EmlExt.finite` / `EmlExt.negInf`.
  * Null for anything else, so an unknown form fails loudly instead of passing.
  */
 export function evalLeanTerm(text: string): Cx | "negInf" | null {
@@ -38,6 +40,8 @@ export function evalLeanTerm(text: string): Cx | "negInf" | null {
   const UNARY: Record<string, (a: Cx) => Cx> = {
     "Complex.exp": cexp,
     "Complex.log": clog,
+    "Complex.cos": ccos,
+    "Complex.sin": csin,
     "Real.sqrt": (a) => cx(Math.sqrt(a.re)),
     "Real.log": (a) => cx(Math.log(a.re)),
     "EmlExt.finite": (a) => a,

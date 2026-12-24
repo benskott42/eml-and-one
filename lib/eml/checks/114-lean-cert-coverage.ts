@@ -25,17 +25,19 @@ import type { CheckModule } from "./_types";
  * decide `pi` and `-ipi` in EmlExt, and `-ipi-strict` in ℂ.
  */
 const CERTIFIED = [
-  "0", "2", "3", "4", "5-strict", "-4-strict", "e", "ln2", "ln3", "ln4", "ln5", "sqrt2", "sqrt3", "sqrt5",
-  "1/2-strict", "-1/2-strict", "1/2-alt", "1/4-strict", "3/4", "-3/4", "2/3", "-1/3",
+  "0", "2", "3", "4", "5-strict", "-4-strict", "e", "ln2", "ln3", "ln4", "ln5", "ln10", "sqrt2", "sqrt3", "sqrt5",
+  "sqrt6", "cbrt2", "1/ln2-strict", "1/2-strict", "-1/2-strict", "1/2-alt", "1/4-strict", "3/4", "-3/4", "2/3", "-1/3",
   "-3", "1/3-strict", "e^2", "e^3", "3/2-strict", "-3/2-strict", "5/2-strict", "-5/2-strict", "1/e-strict",
   "-e-strict", "2ipi", "-2ipi", "ipi-strict", "-ln2-strict", "-2/3-strict", "-5/3-strict", "-ipi-strict",
-  "i-strict", "pi-strict", "1/pi-strict", "e^pi-strict",
+  "i-strict", "e^i-strict", "pi-strict", "ln_pi-strict", "1/pi-strict", "1/(2pi)-strict", "tau-strict",
+  "2/pi-strict", "pi/2-strict", "i^i-strict", "e^pi-strict", "phi-strict", "1/phi", "phi^2-strict",
 ];
 
 const EXT_ONLY = [
-  "-inf", "-1", "-2", "1/2", "-1/2", "1/4", "2/5", "3/5", "ipi", "i", "-i", "1/3", "3/2", "-3/2",
-  "5/2", "-5/2", "1/e", "1/e^2", "sqrt_e", "1/sqrt2", "-e", "-ln2", "-2/3", "-5/3", "pi", "1/pi",
-  "e^pi", "pi^2", "phi", "-ipi",
+  "-inf", "-1", "-2", "1/2", "-1/2", "1/4", "2/5", "3/5", "ipi", "i", "-i", "e^i", "1/3", "3/2", "-3/2",
+  "5/2", "-5/2", "1/e", "1/e^2", "sqrt_e", "1/sqrt2", "-e", "-ln2", "1/ln2", "-2/3", "-5/3", "pi", "ln_pi",
+  "1/pi", "1/(2pi)", "tau", "2/pi", "pi/2", "pi/4", "sqrt_pi", "i^i", "e^(pi/2)", "e^pi", "pi^2", "phi",
+  "cos1", "sin1", "-ipi",
 ];
 
 type Cx = { re: number; im: number };

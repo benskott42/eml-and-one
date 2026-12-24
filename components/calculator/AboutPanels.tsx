@@ -19,10 +19,12 @@ export function ChecksPanel() {
           expressions against 2,500-digit mpmath.
         </li>
         <li>
-          <strong>Lean 4 proofs.</strong> 3,175 axiom-audited declarations across 47 Lean 4 +
+          <strong>Lean 4 proofs.</strong> 3,242 axiom-audited declarations across 48 Lean 4 +
           Mathlib modules prove every key&apos;s circuit (including strict K = 33 <code>σ(x)</code>),
-          all 73 closed constant records (75 UI links, including <code>π</code> at K = 91,{" "}
-          <code>e^π</code> at K = 93, and <code>φ</code> at K = 127), ball-engine
+          all 100 closed constant records (102 UI links, including <code>π</code> at K = 91,{" "}
+          <code>e^π</code> at K = 93, <code>τ = 2π</code> at K = 101, <code>i^i</code> at K = 123,
+          <code>φ</code> at K = 127, <code>cos 1</code> at K = 173, and <code>sin 1</code> at
+          K = 223), ball-engine
           interval/series/inverse-trig enclosure soundness, Raney&apos;s Cycle Lemma, Tamari binary
           order, unary bit-opcodes (<code>Eml.UnaryOps</code>), the projective{" "}
           <code>0x3522</code>/<code>0x1a8c</code> and Δ = 14 <code>x/(x−1)</code>/
