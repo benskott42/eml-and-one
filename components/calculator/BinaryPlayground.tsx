@@ -611,6 +611,62 @@ const NEW_RECORD_SHOWCASE: ReadonlyArray<{
     rpn: "111E11111111E1EEEE11EEE11E1E1EEE1EE11E1E1EE1EEE1E",
     hex: "0x1dfe863513522",
   },
+  {
+    label: "τ = 2π (K 101)",
+    formula: "inv(1/(2π))",
+    note: "Circle constant via 2iπ K 31 (strict K 105, Lean-proved)",
+    rpn: "11111E1EEEE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1E1EEEE1EE1111E1E1EEE1EEE1EE1E",
+    hex: "0x1f43fe26427f43509fa1a84f4350a4",
+  },
+  {
+    label: "i^i (K 123)",
+    formula: "exp(−π/2)",
+    note: "Euler's real i^i = e^(−π/2) ≈ 0.20788 (strict K 129, Lean-proved)",
+    rpn: "111111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE111111E1EEEE11E1E1EEEE1EEE1EE11111111E1EEEE11EEE11E1E1EEE1EE1EE1E1E",
+    hex: "0x7ff13213fa1a84fd0d427e27f8635189a",
+  },
+  {
+    label: "e^i (K 59)",
+    formula: "cos 1 + i·sin 1",
+    note: "Unit-radian Euler phasor (strict K 61, Lean-proved)",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E1E",
+    hex: "0x7fc4c84fe86a1295",
+  },
+  {
+    label: "cos 1 (K 173)",
+    formula: "(e^i + e^(−i))/2",
+    note: "Cosine of 1 radian in pure 1 & EML (Lean-proved)",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E11111E1EEEE111111111E1EEEE11E1E1EEE11EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E1E1EE1EEE1EE1E",
+    hex: "0x1ff13213ff89909fd0d4253e87fa1a8c27f4350954524a",
+  },
+  {
+    label: "sin 1 (K 223)",
+    formula: "(e^i − e^(−i))/(2i)",
+    note: "Sine of 1 radian in pure 1 & EML (Lean-proved)",
+    rpn: "11111111111EEE1EE11EE1EEEE1EE1111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E111111111E1EEEE11E1E1EEE11EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1E1E1EEE1EEE1EE111111111EEE1EE11EE1EEEE1EE1111111E1EEEE11E1E1EEEE1EE1E1EE1E",
+    hex: "0x7ffc4c84ffe26427f435094fe86a309fd0d4255113fe26427f435094a",
+  },
+  {
+    label: "ln 10 (K 81)",
+    formula: "ln(2 · 5)",
+    note: "Strict pure ℂ (no ln 0, beats ln(int(10)) by −24, Lean-proved)",
+    rpn: "1111111111EEE1EE11EE1EEEE1EE111111111111EEE1EE11EEE1EE11EEE1EE11EEE1EE11EE1EEE1EE",
+    hex: "0x1ff13213ffe2626262644",
+  },
+  {
+    label: "∛2 (K 71)",
+    formula: "exp(ln 2 / 3)",
+    note: "Delian cube-doubling constant, strict pure ℂ (Lean-proved)",
+    rpn: "11111111111EEE1EE11EEE1EE11EE1EEEE1EE111111111EEE1EE11EE1EEE1EEE1EE1E1E",
+    hex: "0x7fe2626427fc4c8892",
+  },
+  {
+    label: "1/φ (K 127)",
+    formula: "(√5 − 1)/2",
+    note: "Golden ratio conjugate, strict pure ℂ (no ln 0, Lean-proved)",
+    rpn: "111111111EEE1EE11EE1EEEE1EE1111111111EEE1EE11EE1EEEE1EE111111111111111EEE1EE11EEE1EE11EEE1EE11EEE1EE11EE1EEE1EEE1EE1E11EEE1EE1E",
+    hex: "0x7fc4c84ffe26427fff13131313224584a",
+  },
 ];
 
 function IntegerAndMobiusSection({ onLoadProgram }: { onLoadProgram?: (program: string) => void }) {

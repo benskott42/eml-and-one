@@ -97,9 +97,10 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   `asin_real_correct` says the 24,503-token word the `asin` key presses is `Real.arcsin` on
   `[−1, 1]`, and `asin_correct` gives its value for every complex input. Some theorems hold
   "up to the sign of zero" (`(−1)·0` is `−0`, as in IEEE).
-- **The stored constants.** All 73 closed stored words in `best-known.json` (75 UI theorem links:
-  `0` at K 7, `−1`, `2`, `½`, `i` at K 57 / strict K 59, `π` at K 91 / strict K 97, `π²` K 71,
-  `e^π` K 93 / strict K 99, `1/π` K 77 / strict K 81, `φ` K 127, `ln 3` K 35, `√3` K 71, `√5` K 91, …)
+- **The stored constants.** All 100 closed stored words in `best-known.json` (102 UI theorem links:
+  `0` at K 7, `−1`, `2`, `½`, `i` at K 57 / strict K 59, `π` at K 91 / strict K 97, `τ = 2π` K 101 / strict K 105,
+  `π²` K 71, `e^π` K 93 / strict K 99, `1/π` K 77 / strict K 81, `i^i` K 123 / strict K 129, `e^i` K 59 / strict K 61,
+  `cos 1` K 173, `sin 1` K 223, `φ` K 127 / strict K 129, `1/φ` K 127, `∛2` K 71, `ln 10` K 81, `ln 3` K 35, `√3` K 71, `√5` K 91, …)
   are proved in Lean (`ℂ` or `EmlExt`). `Eml.MinimalityZero` proves `0` at K 7
   minimal over both `ℂ` and `EmlExt`, and `Eml.MinimalityExt` proves unconditional `EmlExt`
   (`ln 0 = -∞`) lower bounds `−∞` at K 11, `−1` at K 15, and `K > 13` for `2`, `−2`, `i`, `π`, and
@@ -139,7 +140,7 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   and `mobiusOneMinus` $X/(1-X)$, and the mined $e^e$-cancelling Möbius bit-circumfixes `0x3522`
   $v/(2v-1)$ and `0x1a8c` $(2v-1)/(1-v)$), strict `ln 3` at K = 35 (`0x7fe262644`), and the
   infinite $(10n-1)$-bit positive-integer family over plain `ℂ` (`evalRpn_intProgramBits`).
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**3,175 declarations** across 47
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**3,242 declarations** across 48
   `Eml.*` modules)
   for `sorry` and custom axioms: only Lean's standard three are used.
 
