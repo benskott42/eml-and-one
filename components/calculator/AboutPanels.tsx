@@ -19,10 +19,12 @@ export function ChecksPanel() {
           expressions against 2,500-digit mpmath.
         </li>
         <li>
-          <strong>Lean 4 proofs.</strong> 3,070 axiom-audited declarations across 44 Lean 4 +
-          Mathlib modules prove every key&apos;s circuit, all 51 closed constant records (53 UI
-          links, including <code>π</code> at K = 91), ball-engine interval/series/inverse-trig
-          enclosure soundness, Raney&apos;s Cycle Lemma, Tamari binary order, the projective{" "}
+          <strong>Lean 4 proofs.</strong> 3,175 axiom-audited declarations across 47 Lean 4 +
+          Mathlib modules prove every key&apos;s circuit (including strict K = 33 <code>σ(x)</code>),
+          all 73 closed constant records (75 UI links, including <code>π</code> at K = 91,{" "}
+          <code>e^π</code> at K = 93, and <code>φ</code> at K = 127), ball-engine
+          interval/series/inverse-trig enclosure soundness, Raney&apos;s Cycle Lemma, Tamari binary
+          order, unary bit-opcodes (<code>Eml.UnaryOps</code>), the projective{" "}
           <code>0x3522</code>/<code>0x1a8c</code> and Δ = 14 <code>x/(x−1)</code>/
           <code>x/(1−x)</code> Möbius bit-opcodes, strict <code>ln 3</code> (K = 35), and the
           infinite positive-integer binary family. A CI script verifies the compiler&apos;s emitted

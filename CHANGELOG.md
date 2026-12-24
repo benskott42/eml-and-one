@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.0 — 2026-12-23
+
+- **15.2× shorter live `sigma(x)` + 7 new unary bit-opcodes + 2-variable Rust searcher (`#322`, `Eml.UnaryOps`, `vargolf2.rs`)**:
+  - Upgraded the live calculator's `tSigmoid` (`sigma(x)`) **15.2×** from `K = 503` to **`K = 33`** strict 1-use (`11x1EE111111EEE1EE11E1EEE1E1EEE1E`, zero `ln 0`) across `lib/eml/library.ts`, `lib/eml/export.ts` (`APP_WORDS.sigma`), and `formal/lean/Eml/AppOps.lean` (`sigmaToks` / `sigma_correct`).
+  - Added 7 new 1-use unary bit-opcodes in `lib/eml/binary-ops.ts` and proved them in `formal/lean/Eml/UnaryOps.lean` (0 `sorry`): `oneMinus` ($1-x$), `logit` ($\ln(x/(1-x))$), `ln1p` ($\ln(1+x)$), `softplus`, `softplusStrict`, `xDiv1pX` ($x/(1+x)$), and `sigmaStrict` ($\sigma(x)$), plus multi-use circuits (`cubeStrict` K=25, `sinhStrict` K=57, `exSubEy` K=7, `xRootY` K=25, `avgStrict` K=53 strict beating K=63 `ln 0`), expanded `OPERATOR_RECORDS` (`lib/eml/records.ts`), and added 18 operator words to `best-known.json`.
+  - Added 2-variable `{1, x, y, E}` Rust searcher `tools/emlsearch/src/bin/vargolf2.rs` (32 binary targets, 2.15M nodes at `n = 8`).
+- **Round 2 Constant Record Hunt — +22 Lean 4 proved constant records (`#323`, `Eml.Round2Records`, check 114/210)**:
+  - Proved **22 new constant records** in `formal/lean/Eml/Round2Records.lean` (0 `sorry`): 12 strict `ℂ` (`5-strict` K=49, `-4-strict` K=45, `3/4` K=49, `-3/4` K=49, `1/4-strict` K=51, `e^3` K=31, `sqrt3` K=71, `sqrt5` K=91, `ln4` K=45, `ln5` K=55, `1/pi-strict` K=81, `e^pi-strict` K=99) and 10 `EmlExt` (`1/4` K=49, `3/5` K=45, `2/5` K=45, `1/e^2` K=27, `sqrt_e` K=31, `1/sqrt2` K=63, `-i` K=63, `1/pi` K=77, `e^pi` K=93, `phi` K=127).
+  - Expanded `lib/eml/best-known.json` to **73 Lean-proved closed words** (**75** UI theorem links, **267** `Cert.certify`/`certifyExt` cross-checks, **`3,175` axiom-audited declarations** across **47** Lean 4 + Mathlib modules).
+- **In-Browser Live EML Record Hunter (Web Worker) (`#324`, `live-hunter.ts`, `hunter.worker.ts`, `LiveHunterSection.tsx`, check 341)**:
+  - Added a real-time evolutionary Tamari + bit-opcode + Dyck subtree-crossover searcher running in a background Web Worker inside `BinaryPlayground.tsx`. Users type any real/complex constant or symbolic expression (`42`, `137`, `φ`, `e^π`, `√7`, `π/3`, `1+2i`, `22/7`), toggle `Strict (no ln 0)` and `Max K`, watch error & `K` shrink live with a convergence sparkline, and load winners directly into the calculator.
+- **Interactive Gate-by-Gate Domain Coloring & EML Tree Inspector (`#325`, `gate-inspector.ts`, `DomainColoring.tsx`, check 342)**:
+  - Linked `DomainColoring.tsx` to an interactive SVG binary tree and clickable RPN/binary bit-slice strip (with `σ(x)` K=33 and `x/(1−x)` presets): clicking any gate or stepping/animating through gates highlights its exact `[start, end)` bit-slice and replots how `f(z)` warps at that exact gate, alongside one-click live **Bit-Opcode Wraps** and **Tamari Rotations** (plus a Tape Gate Stepper for large circuits like `asin(x)`).
+- **Complete unconditional `K ≤ 21` / `K ≤ 23` Minimality Census (`#326`, `tools/minimality/census.py`, `docs/minimality.md`, check 343)**:
+  - Verified **85 / 85 unconditional proofs** across all 82,500 Catalan programs (`K ≤ 23`, 0 equal, 0 undecided, 82/82 soundness self-test passed, zero Schanuel assumptions): proved exact minimality for **51 elementary constants** at `K ≤ 23` (48 at `K ≤ 21` + 3 at `K = 23`, plus 14 distinct strict minimalities and 4 strict `K ≥ 25` bounds), and proved **`K ≥ 25`** for all 17 new Round-2 constant records (**47** targets total).
+  - Pre-release 4-seed `fuzz.yml` gate (run `51478535782`): **5/5 jobs green** (`check-189-full` + `fuzz (0..3)` — zero wrong certified values, zero wire/delayed mismatches, zero ball-containment violations).
+
 ## 1.6.0 — 2026-12-23
 
 - **New shortest-known constant records (`lib/eml/best-known.json`, `WORD_PI`, `records.ts`, checks 105/114/187/340)**:
