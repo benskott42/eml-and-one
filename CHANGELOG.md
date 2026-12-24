@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0 — 2026-12-23
+
+- **100 Machine-Checked Lean 4 Closed Constant Records — Round 3 Iconic Constant Hunt (`#328`, `Eml.Round3Records`, checks 112/114/210)**:
+  - Hunted, 720-digit verified, and proved **27 new iconic constant records** in `formal/lean/Eml/Round3Records.lean` (zero `sorry`, standard axioms only):
+    - **14 strict `ℂ` (no `ln 0`)**: `1/(2pi)-strict` (K = 89), `tau-strict` (K = 105), `ln_pi-strict` (K = 95), `2/pi-strict` (K = 115), `pi/2-strict` (K = 127), `i^i-strict` (K = 129), `e^i-strict` (K = 61), `phi-strict` (K = 129), `1/phi` (K = 127), `phi^2-strict` (K = 131), `ln10` (K = 81), `1/ln2-strict` (K = 41), `cbrt2` (K = 71), and `sqrt6` (K = 101).
+    - **13 `EmlExt` (`ln 0 = −∞`)**: `1/(2pi)` (K = 87), `tau` (K = 101), `ln_pi` (K = 89), `2/pi` (K = 111), `pi/2` (K = 121), `pi/4` (K = 141), `sqrt_pi` (K = 125), `i^i` (K = 123), `e^(pi/2)` (K = 123), `e^i` (K = 59), `cos1` (K = 173), `sin1` (K = 223), and `1/ln2` (K = 39).
+  - Reached **100 machine-proved closed constant records** in `lib/eml/best-known.json` (**57** in `ℂ` + **43** in `EmlExt`, **102** UI theorem links in `lib/eml/export.ts`, **294** kernel `Cert.certify`/`certifyExt` cross-checks in `scripts/lean-bridge-check.ts`, and **3,242 axiom-audited declarations** across **48** Lean 4 + Mathlib modules).
+  - Extended `evalLeanTerm` in `lib/eml/checks/112-lean-record-coverage.ts` for `Complex.cos` and `Complex.sin`.
+- **Binary Playground Showcase & Live Hunter Seeding/Polish Fix (`#328`, `BinaryPlayground.tsx`, `live-hunter.ts`)**:
+  - Added 8 verified Round 3 showcase chips in `BinaryPlayground.tsx` (`τ = 2π`, `i^i`, `e^i`, `cos 1`, `sin 1`, `ln 10`, `∛2`, `1/φ`).
+  - Improved `createHunterSession` in `lib/eml/live-hunter.ts` to sort initial seed populations before capping to `POP_SIZE`, cap pairwise-combine seeds to combinable lengths, and skip already-seen words during `polishBits()` so batch budget is spent on unseen candidates.
+
 ## 1.7.0 — 2026-12-23
 
 - **15.2× shorter live `sigma(x)` + 7 new unary bit-opcodes + 2-variable Rust searcher (`#322`, `Eml.UnaryOps`, `vargolf2.rs`)**:
