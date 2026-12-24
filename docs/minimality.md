@@ -162,3 +162,86 @@ Using the unmodified interval/tower/phase verifiers in `tools/minimality/{decide
 - **Universal K = 25 strict barrier (`w1`, `w2`).** The live 5,505,024-bit Arb certification confirms `cos θ = 0.6310621428895397344976608814115549436 ± 2.69×10^(−38) > 0` and `sin θ > 0` for `W = T4/z`. Consequently the same two K = 25 strict words **`w1`** = `11E1E1111E1E1EEEE1E1E1E1E` (`log2|Im V1| ≈ 6.71 × 10^1656518` bits) and **`w2`** = `11E1E1E1111E1E1EEEE1E1E1E` (`log2|Im V2| ≈ 3.36 × 10^1656520` bits) form a universal numerical enclosure barrier at K = 25 for any finite nonzero target, not only `−2`.
 - **Proved K ≥ 25 for 30 targets (exhaustive K ≤ 23 scan, 82,500 programs).** All 82,500 programs with K ≤ 23 are unconditionally excluded (**0 equal, 0 undecided**, verified by Catalan completeness and a soundness self-test confirming 25/25 `best-known.json` witnesses are never excluded) for 30 targets in the `(0.1, 25)` modulus annulus: **`−iπ`** (improving the unconditional lower bound from K > 21 to **K ≥ 25**), `3`, `±1/2`, `−ln 2`, `ln 3`, `−3`, `4`, `±1/3`, `±2/3`, `±3/2`, `±5/2`, `−5/3`, `±2iπ`, `i`, `π`, `√2`, `π²`, `−e²`, `−1/e`, `1/e²`, `e³`, and `−e − 1`.
 - **Exact strict minimality (without `ln 0`).** Exhaustive verification proves exact strict minimality for **`1 − e` at K = 13**, **`e − 2` at K = 15**, and **`2 − e` at K = 15**.
+
+## Complete K ≤ 21 / K ≤ 23 Minimality Census & Round-2 Lower Bounds (2026-12-23)
+
+Running [tools/minimality/census.py](../tools/minimality/census.py) (`python tools/minimality/census.py --max-k 23`) performs a complete unconditional census over all **23,714** Catalan programs with `K ≤ 21` and all **82,500** programs with `K ≤ 23` using unmodified `decide.py` + `towers.py` interval/symbolic/tower enclosures (82/82 soundness self-test passed, zero Schanuel assumptions, **85 / 85 claims PROVED**, with **0 equal** and **0 undecided**). Every exact minimality claim at `K ≤ 23` (64 claims) is proved with **zero** phase-oracle calls; the 21 `upto = 23` lower-bound claims exclude all 82,499 other programs without a phase oracle and exclude the sole remaining K = 23 tower `11E1E1111E1E1EEEE1E1E1E` (`exp(exp(T4/z))`) via the audited 5,505,024-bit Arb certificate above.
+
+### Catalan population breakdown (K = 1 … 23)
+
+| K | Total programs ($C_{(K-1)/2}$) | Finite | Strict finite | `ln 0` finite | Real finite | Complex finite | Infinite | Overflow (`\|Re x\| > 700`) | NaN |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 3 | 1 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 5 | 2 | 2 | 2 | 0 | 2 | 0 | 0 | 0 | 0 |
+| 7 | 5 | 5 | 5 | 0 | 5 | 0 | 0 | 0 | 0 |
+| 9 | 14 | 12 | 12 | 0 | 12 | 0 | 1 | 1 | 0 |
+| 11 | 42 | 34 | 34 | 0 | 33 | 1 | 3 | 5 | 0 |
+| 13 | 132 | 98 | 97 | 1 | 93 | 5 | 11 | 23 | 0 |
+| 15 | 429 | 302 | 296 | 6 | 277 | 25 | 33 | 93 | 1 |
+| 17 | 1,430 | 939 | 909 | 30 | 833 | 106 | 114 | 370 | 7 |
+| 19 | 4,862 | 3,029 | 2,899 | 130 | 2,587 | 442 | 358 | 1,436 | 39 |
+| 21 | 16,796 | 9,853 | 9,306 | 547 | 8,108 | 1,745 | 1,195 | 5,564 | 184 |
+| 23 | 58,786 | 32,694 | 30,494 | 2,200 | 25,889 | 6,805 | 3,889 | 21,383 | 820 |
+
+### Unconditionally proved exact minimalities (51 elementary constants at K ≤ 23)
+
+All 48 catalog constants appearing at `K ≤ 21` and 3 additional constants at `K = 23` are unconditionally proved minimal (both general and strict `no ln 0`, with `strict K ≥ 25` unconditionally proved for `1/e^e`, `e − 1 + iπ`, `2e`, and `1 + iπ`). Note that several strict near-impostors—such as `1111EE1E1E1EE11E1EE` (K = 19, equal to `−e + exp(e − exp(e^e / (e − 1))) ≈ −e + 10^(−2937)`)—are rigorously excluded by `towers.py`.
+
+| Constant | General minimal K | Domain | General witness (`hex`) | Strict (no `ln 0`) minimal K |
+|---|---:|---|---|---|
+| `1` | K = 1 | strict | `1` (`0x1`) | K = 1 (`1`, `0x1`) |
+| `e` | K = 3 | strict | `11E` (`0x6`) | K = 3 (`11E`, `0x6`) |
+| `e − 1` | K = 5 | strict | `111EE` (`0x1c`) | K = 5 (`111EE`, `0x1c`) |
+| `e^e` | K = 5 | strict | `11E1E` (`0x1a`) | K = 5 (`11E1E`, `0x1a`) |
+| `0` | K = 7 | strict | `111E1EE` (`0x74`) | K = 7 (`111E1EE`, `0x74`) |
+| `e − ln(e − 1)` | K = 7 | strict | `1111EEE` (`0x78`) | K = 7 (`1111EEE`, `0x78`) |
+| `e^(e − 1)` | K = 7 | strict | `111EE1E` (`0x72`) | K = 7 (`111EE1E`, `0x72`) |
+| `e^e − 1` | K = 7 | strict | `11E11EE` (`0x6c`) | K = 7 (`11E11EE`, `0x6c`) |
+| `e − e^e` | K = 9 | strict | `111E1E1EE` (`0x1d4`) | K = 9 (`111E1E1EE`, `0x1d4`) |
+| `e^(e − 1) − 1` | K = 9 | strict | `111EE11EE` (`0x1cc`) | K = 9 (`111EE11EE`, `0x1cc`) |
+| `e^e − e` | K = 9 | strict | `11E11E1EE` (`0x1b4`) | K = 9 (`11E11E1EE`, `0x1b4`) |
+| `e − ln(e^e − e)` | K = 11 | strict | `111E11E1EEE` (`0x768`) | K = 11 (`111E11E1EEE`, `0x768`) |
+| `ln(e − 1)` | K = 11 | strict | `11111EEE1EE` (`0x7c4`) | K = 11 (`11111EEE1EE`, `0x7c4`) |
+| `1 − e` | K = 13 | strict | `111E1EE11E1EE` (`0x1d34`) | K = 13 (`111E1EE11E1EE`, `0x1d34`) |
+| `1 − ln(e − 1)` | K = 13 | strict | `111E1EE111EEE` (`0x1d38`) | K = 13 (`111E1EE111EEE`, `0x1d38`) |
+| `ln(e^e − 1)` | K = 13 | strict | `1111E11EEE1EE` (`0x1ec4`) | K = 13 (`1111E11EEE1EE`, `0x1ec4`) |
+| `−1` | K = 15 | `ln 0` | `11111E1EEEE11EE` (`0x7d0c`) | K = 17 (`11111EEE1EE11E1EE`, `0x1f134`) |
+| `1 − e^e` | K = 15 | strict | `111E1EE11E1E1EE` (`0x74d4`) | K = 15 (`111E1EE11E1E1EE`, `0x74d4`) |
+| `2 − e` | K = 15 | strict | `111E1EE111EE1EE` (`0x74e4`) | K = 15 (`111E1EE111EE1EE`, `0x74e4`) |
+| `e − 2` | K = 15 | strict | `11111EEE1EE11EE` (`0x7c4c`) | K = 15 (`11111EEE1EE11EE`, `0x7c4c`) |
+| `e − ln(e − 1) + iπ` | K = 15 | strict | `1111E1EE11E1EEE` (`0x7a68`) | K = 15 (`1111E1EE11E1EEE`, `0x7a68`) |
+| `e/(e − 1)` | K = 15 | strict | `111E1EE111EEE1E` (`0x74e2`) | K = 15 (`111E1EE111EEE1E`, `0x74e2`) |
+| `e^(1 − e)` | K = 15 | strict | `111E1EE11E1EE1E` (`0x74d2`) | K = 15 (`111E1EE11E1EE1E`, `0x74d2`) |
+| `ln(e^e − e)` | K = 15 | strict | `1111E11E1EEE1EE` (`0x7b44`) | K = 15 (`1111E11E1EEE1EE`, `0x7b44`) |
+| `−e` | K = 17 | `ln 0` | `11111E1EEEE11E1EE` (`0x1f434`) | K = 23 (`11111E1EE11E1EEE1EE11EE`, `0x7d344c`) |
+| `−ln(e − 1)` | K = 17 | `ln 0` | `11111E1EEEE111EEE` (`0x1f438`) | K = 19 (`111111EEEE1EE11E1EE`, `0x7e134`) |
+| `1/(e − 1)` | K = 17 | strict | `111E1EE111EEE11EE` (`0x1d38c`) | K = 17 (`111E1EE111EEE11EE`, `0x1d38c`) |
+| `1/e` | K = 17 | `ln 0` | `11111E1EEEE11EE1E` (`0x1f432`) | K = 19 (`11111EEE1EE11E1EE1E`, `0x7c4d2`) |
+| `2e − 1` | K = 17 | strict | `1111E1EE11E1EE1EE` (`0x1e9a4`) | K = 17 (`1111E1EE11E1EE1EE`, `0x1e9a4`) |
+| `e + iπ` | K = 17 | `ln 0` | `111111E1EEEE11EEE` (`0x1fa18`) | K = 19 (`111111EEE1EE11E1EEE`, `0x7e268`) |
+| `−e^e` | K = 19 | `ln 0` | `111111E1EEEE11EEE1E` (`0x7e862`) | K = 21 (`111111EEE1EE11E1EEE1E`, `0x1f89a2`) |
+| `1/e − 1` | K = 19 | `ln 0` | `11111E1EEEE11EE11EE` (`0x7d0cc`) | K = 21 (`11111EEE1EE11E1EE11EE`, `0x1f134c`) |
+| `1/e^e` | K = 19 | `ln 0` | `11111E1EEEE11E1EE1E` (`0x7d0d2`) | K ≥ 25 (proved) |
+| `2` | K = 19 | strict | `111111EEE1EE11EE1EE` (`0x7e264`) | K = 19 (`111111EEE1EE11EE1EE`, `0x7e264`) |
+| `e + 1` | K = 19 | `ln 0` | `111111E1EEEE11EE1EE` (`0x7e864`) | K = 21 (`111111EEE1EE11E1EE1EE`, `0x1f89a4`) |
+| `e − 1 + iπ` | K = 19 | `ln 0` | `111111E1EEEE11E1EEE` (`0x7e868`) | K ≥ 25 (proved) |
+| `e^(1/e)` | K = 19 | `ln 0` | `11111E1EEEE11EE1E1E` (`0x7d0ca`) | K = 21 (`11111EEE1EE11E1EE1E1E`, `0x1f134a`) |
+| `e^e + iπ` | K = 19 | `ln 0` | `11E11111E1EEEE11EEE` (`0x6fa18`) | K = 21 (`11E11111EEE1EE11E1EEE`, `0x1be268`) |
+| `ln(e − 1) + iπ` | K = 19 | strict | `11111E1EE11E1EEE1EE` (`0x7d344`) | K = 19 (`11111E1EE11E1EEE1EE`, `0x7d344`) |
+| `+iπ` | K = 21 | `ln 0` | `1111111E1EEEE11EEE1EE` (`0x1fd0c4`) | K = 23 (`1111111EEE1EE11E1EEE1EE`, `0x7f1344`) |
+| `2e` | K = 21 | `ln 0` | `111111E1EEEE11E1EE1EE` (`0x1fa1a4`) | K ≥ 25 (proved) |
+| `e − 1/e` | K = 21 | `ln 0` | `111111E1EEEE11EE1E1EE` (`0x1fa194`) | K = 23 (`111111EEE1EE11E1EE1E1EE`, `0x7e2694`) |
+| `e − e²` | K = 21 | strict | `1111EE1111EEE1E1EEE1E` (`0x1e78a2`) | K = 21 (`1111EE1111EEE1E1EEE1E`, `0x1e78a2`) |
+| `e^(e + 1)` | K = 21 | `ln 0` | `111111E1EEEE11EE1EE1E` (`0x1fa192`) | K = 23 (`111111EEE1EE11E1EE1EE1E`, `0x7e2692`) |
+| `e²` | K = 21 | strict | `111111EEE1EE11EE1EE1E` (`0x1f8992`) | K = 21 (`111111EEE1EE11EE1EE1E`, `0x1f8992`) |
+| `e² − e` | K = 21 | strict | `11111EEE111EE1E1EEE1E` (`0x1f1ca2`) | K = 21 (`11111EEE111EE1E1EEE1E`, `0x1f1ca2`) |
+| `e^e + 1` | K = 21 | `ln 0` | `11E11111E1EEEE11EE1EE` (`0x1be864`) | K = 23 (`111111E1E1EEE1EE11EE1EE`, `0x7ea264`) |
+| `ln(e − 2)` | K = 21 | strict | `1111111EEE1EE11EEE1EE` (`0x1fc4c4`) | K = 21 (`1111111EEE1EE11EEE1EE`, `0x1fc4c4`) |
+| `1 + iπ` | K = 23 | `ln 0` | `1111111E1EEEE11E1EEE1EE` (`0x7f4344`) | K ≥ 25 (proved) |
+| `1 − 1/e` | K = 23 | strict | `1111111EEE1EEE1EE11EE1E` (`0x7f1132`) | K = 23 (`1111111EEE1EEE1EE11EE1E`, `0x7f1132`) |
+| `e² − 1` | K = 23 | strict | `111111EEE1EE11EE1EE11EE` (`0x7e264c`) | K = 23 (`111111EEE1EE11EE1EE11EE`, `0x7e264c`) |
+
+### Expanded K ≥ 25 lower bounds: 47 targets unconditionally proved
+
+In addition to the 30 targets proved `K ≥ 25` above, `census.py` unconditionally excludes all 82,500 programs with `K ≤ 23` (**0 equal, 0 undecided**) for all **17 new Round-2 constant records** (`lib/eml/best-known.json`): **`5`**, **`−4`**, **`3/4`**, **`−3/4`**, **`1/4`**, **`3/5`**, **`2/5`**, **`√e`**, **`√3`**, **`√5`**, **`1/√2`**, **`−i`**, **`ln 4`**, **`ln 5`**, **`1/π`**, **`e^π`**, and **`φ`** — bringing the total number of non-trivial targets with an unconditional `K ≥ 25` lower bound to **47** (plus strict `K ≥ 25` bounds for `1/e^e`, `e − 1 + iπ`, `2e`, and `1 + iπ`).

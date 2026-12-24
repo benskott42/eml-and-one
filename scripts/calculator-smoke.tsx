@@ -1085,7 +1085,7 @@ async function main() {
     }
     await openFold("How the answers are checked");
     const checksText = rotView.document.body.textContent ?? "";
-    if (!checksText.includes("166 check modules") || !checksText.includes("224 golden")) {
+    if (!checksText.includes("167 check modules") || !checksText.includes("224 golden")) {
       console.error("ChecksPanel stats out of date");
       failed = true;
     }
