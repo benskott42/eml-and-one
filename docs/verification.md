@@ -19,7 +19,7 @@ the cases each mode still gets wrong or refuses.
    the ball engine, below, the only exact engine. The float result is never patched toward the
    exact one; a disagreement is shown. Float is a hardware view and is not certified
    ([what-is-certified.md](what-is-certified.md)).
-2. **The check suite** (`npm run eml:check`, 164 modules in `lib/eml/checks/`: every `*.ts`
+2. **The check suite** (`npm run eml:check`, 167 modules in `lib/eml/checks/`: every `*.ts`
    that does not start with `_`, so `_helpers.ts`, `_shown.ts`, and `_types.ts` are not checks;
    run in CI in six shards):
    identities, branch cuts, records, the stored words, exact rationals, huge and tiny scales, and
@@ -97,9 +97,10 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   `asin_real_correct` says the 24,503-token word the `asin` key presses is `Real.arcsin` on
   `[−1, 1]`, and `asin_correct` gives its value for every complex input. Some theorems hold
   "up to the sign of zero" (`(−1)·0` is `−0`, as in IEEE).
-- **The stored constants.** All 51 closed stored words in `best-known.json` (53 UI theorem links:
-  `0` at K 7, `−1`, `2`, `½`, `i` at K 57 / strict K 59, `π` at K 91 / strict K 97, `π²` at K 71,
-  `ln 3` at K 35, …) are proved in Lean (`ℂ` or `EmlExt`). `Eml.MinimalityZero` proves `0` at K 7
+- **The stored constants.** All 73 closed stored words in `best-known.json` (75 UI theorem links:
+  `0` at K 7, `−1`, `2`, `½`, `i` at K 57 / strict K 59, `π` at K 91 / strict K 97, `π²` K 71,
+  `e^π` K 93 / strict K 99, `1/π` K 77 / strict K 81, `φ` K 127, `ln 3` K 35, `√3` K 71, `√5` K 91, …)
+  are proved in Lean (`ℂ` or `EmlExt`). `Eml.MinimalityZero` proves `0` at K 7
   minimal over both `ℂ` and `EmlExt`, and `Eml.MinimalityExt` proves unconditional `EmlExt`
   (`ln 0 = -∞`) lower bounds `−∞` at K 11, `−1` at K 15, and `K > 13` for `2`, `−2`, `i`, `π`, and
   `iπ`.
@@ -138,7 +139,7 @@ have a meaning (`EmlExt`, `EmlDir`). On that model:
   and `mobiusOneMinus` $X/(1-X)$, and the mined $e^e$-cancelling Möbius bit-circumfixes `0x3522`
   $v/(2v-1)$ and `0x1a8c` $(2v-1)/(1-v)$), strict `ln 3` at K = 35 (`0x7fe262644`), and the
   infinite $(10n-1)$-bit positive-integer family over plain `ℂ` (`evalRpn_intProgramBits`).
-- **No gaps.** `AxiomCheck.lean` audits every declaration (**3,070 declarations** across 44
+- **No gaps.** `AxiomCheck.lean` audits every declaration (**3,175 declarations** across 47
   `Eml.*` modules)
   for `sorry` and custom axioms: only Lean's standard three are used.
 
