@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatC } from "@/lib/eml/format";
+import {
+  GATE_QUICK_OPCODES,
+  MAX_INSPECT_TREE_K,
+  extractCompactVarRpn,
+  parseGateTree,
+  tamariMovesForRpn,
+  wrapRpnWithOpcode,
+  type GateTreeModel,
+  type GateTreeNode,
+} from "@/lib/eml/gate-inspector";
 import { V, evaluate, evaluateReport, nodeFromRpn, rpnTokens, type Node } from "@/lib/eml/node";
 import { compileExpression } from "@/lib/eml/parse";
 import { Fold } from "./widgets";
@@ -14,6 +24,8 @@ type ViewBox = {
 type PresetId =
   | "eml_x_1"
   | "ln"
+  | "sigma"
+  | "mobius"
   | "sqrt"
   | "asin"
   | "atanh"
@@ -78,6 +90,20 @@ const DOMAIN_PRESETS: readonly DomainPreset[] = [
     rpn: "11xE1EE",
     expr: "ln(x)",
     view: { xMin: -3.5, xMax: 3.5, yMin: -2.4, yMax: 2.4 },
+  },
+  {
+    id: "sigma",
+    label: "σ(x) (K 33)",
+    note: "Strict K=33 logistic sigmoid 1/(1 + e^−x) — poles at ±iπ, ±3iπ",
+    rpn: "11x1EE111111EEE1EE11E1EEE1E1EEE1E",
+    view: { xMin: -5.5, xMax: 5.5, yMin: -4.2, yMax: 4.2 },
+  },
+  {
+    id: "mobius",
+    label: "x/(1−x)",
+    note: "Δ=14 projective Möbius map — pole at 1, zero at 0 (no ln 0)",
+    rpn: "11xE11E1E1EEE1E",
+    view: { xMin: -3, xMax: 3.5, yMin: -2.2, yMax: 2.2 },
   },
   {
     id: "sqrt",
@@ -232,7 +258,7 @@ function compileCircuitTape(root: Node): CompiledTape | null {
   }
 
   const rootInfo = info.get(root);
-  if (!rootInfo || xReg === -1) return null;
+  if (!rootInfo) return null;
   return {
     size: initReList.length,
     xReg,
@@ -272,11 +298,15 @@ function evalTapeAt(
   regIm: Float64Array,
   zx: number,
   zy: number,
+  stopGateCount?: number,
+  overrideOutReg?: number,
 ): { re: number; im: number } {
-  regRe[tape.xReg] = zx;
-  regIm[tape.xReg] = zy;
+  if (tape.xReg >= 0) {
+    regRe[tape.xReg] = zx;
+    regIm[tape.xReg] = zy;
+  }
   const gates = tape.gates;
-  const n = gates.length;
+  const n = stopGateCount === undefined ? gates.length : Math.min(gates.length, stopGateCount);
 
   for (let i = 0; i < n; i += 1) {
     const g = gates[i]!;
@@ -348,7 +378,8 @@ function evalTapeAt(
     regIm[g.out] = outIm;
   }
 
-  return { re: regRe[tape.outReg]!, im: regIm[tape.outReg]! };
+  const outReg = overrideOutReg ?? tape.outReg;
+  return { re: regRe[outReg]!, im: regIm[outReg]! };
 }
 
 /** Lower-cut argument in [-pi, pi). */
@@ -480,6 +511,10 @@ function DomainColoringBody({
   const [showContours, setShowContours] = useState(true);
   const [showCuts, setShowCuts] = useState(true);
   const [hover, setHover] = useState<HoverProbe | null>(null);
+  const [customRpnStack, setCustomRpnStack] = useState<string[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
+  const [tapeGateStep, setTapeGateStep] = useState<number | null>(null);
+  const [playingGates, setPlayingGates] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
@@ -513,13 +548,80 @@ function DomainColoringBody({
   }, [sourceId]);
 
   const usingActive = sourceId === "active" && activeCircuit !== null;
+  const customRpn = customRpnStack.length > 0 ? customRpnStack[customRpnStack.length - 1]! : null;
 
-  const targetNode = useMemo<Node>(() => {
+  const rootNode = useMemo<Node>(() => {
+    if (customRpn) return nodeFromRpn(customRpn.split(""));
     if (usingActive && activeCircuit) return activeCircuit.node;
     return getPresetNode(currentPreset);
-  }, [usingActive, activeCircuit, currentPreset]);
+  }, [customRpn, usingActive, activeCircuit, currentPreset]);
+
+  const gateTree = useMemo<GateTreeModel | null>(() => {
+    const rpn = customRpn ?? extractCompactVarRpn(rootNode, MAX_INSPECT_TREE_K);
+    if (!rpn) return null;
+    return parseGateTree(rpn, MAX_INSPECT_TREE_K);
+  }, [customRpn, rootNode]);
+
+  const tamariMoves = useMemo(() => {
+    if (!gateTree) return [];
+    return tamariMovesForRpn(gateTree.rpn).slice(0, 8);
+  }, [gateTree]);
+
+  const selectedTreeNode: GateTreeNode | null = useMemo(() => {
+    if (!gateTree) return null;
+    if (selectedNodeId !== null && selectedNodeId >= 0 && selectedNodeId < gateTree.nodes.length) {
+      return gateTree.nodes[selectedNodeId]!;
+    }
+    return gateTree.nodes[gateTree.rootId]!;
+  }, [gateTree, selectedNodeId]);
+
+  const isSubGateSelected = Boolean(
+    gateTree && selectedTreeNode && selectedTreeNode.id !== gateTree.rootId,
+  );
+
+  const targetNode = useMemo<Node>(() => {
+    if (selectedTreeNode) return selectedTreeNode.subNode;
+    return rootNode;
+  }, [selectedTreeNode, rootNode]);
 
   const tape = useMemo(() => compileCircuitTape(targetNode), [targetNode]);
+
+  const activeTapeStep = useMemo<number | null>(() => {
+    if (gateTree || !tape || tape.gates.length === 0 || tapeGateStep === null) return null;
+    return Math.max(0, Math.min(tape.gates.length - 1, tapeGateStep));
+  }, [gateTree, tape, tapeGateStep]);
+
+  const xStepIndex = useMemo(() => {
+    if (!gateTree || !selectedTreeNode) return -1;
+    return gateTree.xStepIds.indexOf(selectedTreeNode.id);
+  }, [gateTree, selectedTreeNode]);
+
+  useEffect(() => {
+    if (!playingGates) return;
+    if (gateTree && gateTree.xStepIds.length > 1) {
+      const steps = gateTree.xStepIds;
+      const timer = setInterval(() => {
+        setSelectedNodeId((prev) => {
+          const curId = prev ?? gateTree.rootId;
+          const idx = steps.indexOf(curId);
+          const nextIdx = idx < 0 || idx >= steps.length - 1 ? 0 : idx + 1;
+          return steps[nextIdx]!;
+        });
+      }, 650);
+      return () => clearInterval(timer);
+    }
+    if (!gateTree && tape && tape.gates.length > 1) {
+      const total = tape.gates.length;
+      const timer = setInterval(() => {
+        setTapeGateStep((prev) => {
+          const cur = prev === null ? total - 1 : prev;
+          return cur >= total - 1 ? 0 : cur + 1;
+        });
+      }, 650);
+      return () => clearInterval(timer);
+    }
+    return undefined;
+  }, [playingGates, gateTree, tape]);
 
   const zoomBy = (factor: number, centerRe?: number, centerIm?: number) => {
     setView((v) => {
@@ -538,13 +640,17 @@ function DomainColoringBody({
   };
 
   const resetView = () => {
-    setView(usingActive ? DEFAULT_VIEW : currentPreset.view);
+    setView(usingActive || customRpn ? DEFAULT_VIEW : currentPreset.view);
   };
 
   const selectPreset = (preset: DomainPreset) => {
     setSourceId(preset.id);
     setView(preset.view);
     setHover(null);
+    setCustomRpnStack([]);
+    setSelectedNodeId(null);
+    setTapeGateStep(null);
+    setPlayingGates(false);
   };
 
   const selectActive = () => {
@@ -552,6 +658,26 @@ function DomainColoringBody({
     if (activeCircuit) {
       setView(DEFAULT_VIEW);
     }
+    setHover(null);
+    setCustomRpnStack([]);
+    setSelectedNodeId(null);
+    setTapeGateStep(null);
+    setPlayingGates(false);
+  };
+
+  const pushTransformedRpn = (nextRpn: string) => {
+    setCustomRpnStack((prev) => [...prev, nextRpn]);
+    setSelectedNodeId(null);
+    setTapeGateStep(null);
+    setPlayingGates(false);
+    setHover(null);
+  };
+
+  const undoTransform = () => {
+    setCustomRpnStack((prev) => prev.slice(0, -1));
+    setSelectedNodeId(null);
+    setTapeGateStep(null);
+    setPlayingGates(false);
     setHover(null);
   };
 
@@ -568,6 +694,23 @@ function DomainColoringBody({
     const zRe = view.xMin + fx * (view.xMax - view.xMin);
     const zIm = view.yMax - fy * (view.yMax - view.yMin);
     try {
+      if (activeTapeStep !== null && tape) {
+        const regRe = new Float64Array(tape.initRe);
+        const regIm = new Float64Array(tape.initIm);
+        const g = tape.gates[activeTapeStep]!;
+        const val = evalTapeAt(tape, regRe, regIm, zRe, zIm, activeTapeStep + 1, g.out);
+        const finite = Number.isFinite(val.re) && Number.isFinite(val.im);
+        setHover({
+          zRe,
+          zIm,
+          fRe: val.re,
+          fIm: val.im,
+          mag: finite ? Math.hypot(val.re, val.im) : Number.NaN,
+          arg: finite ? lowerCutArg(val.re, val.im) : Number.NaN,
+          singular: null,
+        });
+        return;
+      }
       const rep = evaluateReport(targetNode, { x: { re: zRe, im: zIm } });
       const { re: fRe, im: fIm } = rep.value;
       const finite = Number.isFinite(fRe) && Number.isFinite(fIm);
@@ -641,13 +784,15 @@ function DomainColoringBody({
 
     const dx = (view.xMax - view.xMin) / GRID_W;
     const dy = (view.yMax - view.yMin) / GRID_H;
+    const stopCount = activeTapeStep !== null ? activeTapeStep + 1 : undefined;
+    const outReg = activeTapeStep !== null ? tape.gates[activeTapeStep]!.out : undefined;
 
     for (let gy = 0; gy < GRID_H; gy += 1) {
       const zy = view.yMax - (gy + 0.5) * dy;
       const rowOff = gy * GRID_W;
       for (let gx = 0; gx < GRID_W; gx += 1) {
         const zx = view.xMin + (gx + 0.5) * dx;
-        const val = evalTapeAt(tape, regRe, regIm, zx, zy);
+        const val = evalTapeAt(tape, regRe, regIm, zx, zy, stopCount, outReg);
         const idx = rowOff + gx;
         grid.re[idx] = val.re;
         grid.im[idx] = val.im;
@@ -794,9 +939,13 @@ function DomainColoringBody({
       ctx.strokeText("Im", axX + 4, 13);
       ctx.fillText("Im", axX + 4, 13);
     }
-  }, [tape, view, showContours, showCuts]);
+  }, [tape, activeTapeStep, view, showContours, showCuts]);
 
   const handleLoadIntoCalculator = () => {
+    if (selectedTreeNode && onLoadProgram && (customRpn || isSubGateSelected)) {
+      onLoadProgram(selectedTreeNode.subRpn);
+      return;
+    }
     if (usingActive) return;
     if (currentPreset.rpn && onLoadProgram) {
       onLoadProgram(currentPreset.rpn);
@@ -812,13 +961,25 @@ function DomainColoringBody({
     }
   };
 
-  const titleLabel = usingActive && activeCircuit ? activeCircuit.label : currentPreset.label;
+  const baseTitleLabel = customRpn
+    ? `Transformed (${customRpn.length} tokens)`
+    : usingActive && activeCircuit
+      ? activeCircuit.label
+      : currentPreset.label;
+  const titleLabel =
+    isSubGateSelected && selectedTreeNode
+      ? `${selectedTreeNode.formula} [gate slice ${selectedTreeNode.start}..${selectedTreeNode.end - 1}]`
+      : activeTapeStep !== null && tape
+        ? `${baseTitleLabel} · gate ${activeTapeStep + 1}/${tape.gates.length}`
+        : baseTitleLabel;
   const activeHint =
-    sourceId === "active" && !activeCircuit
+    sourceId === "active" && !activeCircuit && !customRpn
       ? "No 1-variable f(x) circuit on the stack — showing ln(x)."
-      : usingActive
-        ? `Live active circuit (${activeCircuit?.label}) · ${tape?.gates.length ?? 0} dynamic EML gates`
-        : currentPreset.note;
+      : customRpn
+        ? `Live transformed circuit (K = ${customRpn.length}${gateTree?.hex ? `, skeleton ${gateTree.hex}` : ""}) · ${tape?.gates.length ?? 0} dynamic EML gates`
+        : usingActive
+          ? `Live active circuit (${activeCircuit?.label}) · ${tape?.gates.length ?? 0} dynamic EML gates`
+          : currentPreset.note;
 
   return (
     <div className="ti-inspector">
@@ -876,13 +1037,13 @@ function DomainColoringBody({
         <button type="button" className="ti-chip ti-chip-small" onClick={resetView}>
           Reset
         </button>
-        {!usingActive && (onLoadProgram || onLoadExpression) ? (
+        {(!usingActive || customRpn || isSubGateSelected) && (onLoadProgram || onLoadExpression) ? (
           <button
             type="button"
             className="ti-chip ti-chip-small"
             onClick={handleLoadIntoCalculator}
           >
-            Load preset into calculator
+            {customRpn || isSubGateSelected ? "Load plotted gate into calculator" : "Load preset into calculator"}
           </button>
         ) : null}
       </div>
@@ -966,6 +1127,326 @@ function DomainColoringBody({
           "Hover or tap plot to inspect z = a + bi → f(z) = u + vi and arg ∈ [−π, π). Drag to pan, wheel to zoom."
         )}
       </div>
+
+      {gateTree && selectedTreeNode ? (
+        <div className="ti-gate-inspector">
+          <p className="ti-inspector-note">
+            <strong>Gate-by-Gate EML Tree &amp; Bit-Slice Inspector</strong> — click any gate in the tree or
+            token strip below to highlight its exact bit-slice and plot how <code>f(z)</code> warps at that
+            exact gate.
+          </p>
+
+          <div className="ti-manual-actions">
+            <button
+              type="button"
+              className="ti-chip ti-chip-small"
+              disabled={gateTree.xStepIds.length <= 1}
+              onClick={() => {
+                setPlayingGates(false);
+                const idx = xStepIndex <= 0 ? gateTree.xStepIds.length - 1 : xStepIndex - 1;
+                setSelectedNodeId(gateTree.xStepIds[idx]!);
+              }}
+            >
+              ◀ Prev gate
+            </button>
+            <button
+              type="button"
+              className="ti-chip ti-chip-small"
+              disabled={gateTree.xStepIds.length <= 1}
+              onClick={() => {
+                setPlayingGates(false);
+                const idx =
+                  xStepIndex < 0 || xStepIndex >= gateTree.xStepIds.length - 1 ? 0 : xStepIndex + 1;
+                setSelectedNodeId(gateTree.xStepIds[idx]!);
+              }}
+            >
+              Next gate ▶
+            </button>
+            <button
+              type="button"
+              className={playingGates ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+              disabled={gateTree.xStepIds.length <= 1}
+              onClick={() => setPlayingGates((p) => !p)}
+            >
+              {playingGates ? "Pause gates" : "Play gates"}
+            </button>
+            <button
+              type="button"
+              className={!isSubGateSelected ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+              onClick={() => {
+                setPlayingGates(false);
+                setSelectedNodeId(null);
+              }}
+            >
+              Root (full f)
+            </button>
+            {customRpnStack.length > 0 ? (
+              <button type="button" className="ti-chip ti-chip-small" onClick={undoTransform}>
+                Undo transform ({customRpnStack.length})
+              </button>
+            ) : null}
+          </div>
+
+          {gateTree.xStepIds.length > 1 ? (
+            <label className="ti-inspector-slider">
+              <span>
+                x-Gate step {xStepIndex >= 0 ? xStepIndex + 1 : gateTree.xStepIds.length} /{" "}
+                {gateTree.xStepIds.length} ·{" "}
+                {selectedTreeNode.gateNumber !== null
+                  ? `EML gate #${selectedTreeNode.gateNumber}`
+                  : `leaf '${selectedTreeNode.token}'`}
+                {" · "}slice [{selectedTreeNode.start}..{selectedTreeNode.end - 1}] (K_sub ={" "}
+                {selectedTreeNode.subRpn.length}
+                {selectedTreeNode.subHex ? `, ${selectedTreeNode.subHex}` : ""})
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={gateTree.xStepIds.length - 1}
+                value={xStepIndex >= 0 ? xStepIndex : gateTree.xStepIds.length - 1}
+                onChange={(e) => {
+                  setPlayingGates(false);
+                  const stepIdx = Number(e.target.value);
+                  setSelectedNodeId(gateTree.xStepIds[stepIdx] ?? null);
+                }}
+              />
+            </label>
+          ) : null}
+
+          <div className="ti-inspector-stack ti-gate-meta" aria-live="polite">
+            <div>
+              <strong>Plotted subtree:</strong> <code>{selectedTreeNode.formula}</code>{" "}
+              {!selectedTreeNode.hasX ? "(constant — independent of z)" : ""}
+            </div>
+            <div>
+              RPN slice: <code>{selectedTreeNode.subRpn}</code> · skeleton bits{" "}
+              <code>{selectedTreeNode.subMaskBits}</code>
+              {selectedTreeNode.subHex ? (
+                <>
+                  {" "}
+                  (<code>{selectedTreeNode.subHex}</code>)
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="ti-gate-strip" role="group" aria-label="EML RPN and binary bit-slice strip">
+            {gateTree.nodes.map((gn) => {
+              const inSlice = gn.id >= selectedTreeNode.start && gn.id < selectedTreeNode.end;
+              const isSel = gn.id === selectedTreeNode.id;
+              const cls = [
+                "ti-gate-tok",
+                gn.kind === "x" ? "is-var" : gn.kind === "eml" ? "is-eml" : "is-one",
+                inSlice ? "is-slice" : "",
+                isSel ? "is-selected" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <button
+                  key={gn.id}
+                  type="button"
+                  className={cls}
+                  aria-pressed={isSel}
+                  title={`Token #${gn.id} (${gn.token} / bit ${gn.bit}) · ${gn.formula}`}
+                  onClick={() => {
+                    setPlayingGates(false);
+                    setSelectedNodeId(gn.id);
+                  }}
+                >
+                  <span className="ti-gate-tok-rpn">{gn.token}</span>
+                  <span className="ti-gate-tok-bit">{gn.bit}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <figure className="ti-svg-box ti-gate-tree-box">
+            <figcaption>
+              EML circuit tree (K = {gateTree.k}, {gateTree.gateCount} gates
+              {gateTree.hex ? `, skeleton ${gateTree.hex}` : ""}) — click any node
+            </figcaption>
+            <svg
+              viewBox={`0 0 ${gateTree.width} ${gateTree.height}`}
+              className="ti-svg ti-gate-tree-svg"
+              role="img"
+              aria-label={`Interactive EML binary tree with ${gateTree.k} nodes`}
+            >
+              {gateTree.edges.map((edge) => {
+                const parent = gateTree.nodes[edge.parentId]!;
+                const child = gateTree.nodes[edge.childId]!;
+                const inSlice =
+                  parent.id >= selectedTreeNode.start &&
+                  parent.id < selectedTreeNode.end &&
+                  child.id >= selectedTreeNode.start &&
+                  child.id < selectedTreeNode.end;
+                return (
+                  <line
+                    key={`${edge.parentId}-${edge.childId}`}
+                    x1={parent.x}
+                    y1={parent.y}
+                    x2={child.x}
+                    y2={child.y}
+                    className={inSlice ? "ti-gate-edge is-slice" : "ti-gate-edge"}
+                  />
+                );
+              })}
+              {gateTree.nodes.map((gn) => {
+                const inSlice = gn.id >= selectedTreeNode.start && gn.id < selectedTreeNode.end;
+                const isSel = gn.id === selectedTreeNode.id;
+                const r = gateTree.k > 35 ? 6.2 : gateTree.k > 19 ? 7.6 : 9.5;
+                const cls = [
+                  "ti-gate-node",
+                  gn.kind === "x" ? "is-var" : gn.kind === "eml" ? "is-eml" : "is-one",
+                  inSlice ? "is-slice" : "",
+                  isSel ? "is-selected" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                return (
+                  <g
+                    key={gn.id}
+                    className={cls}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Inspect node ${gn.id}: ${gn.formula}`}
+                    onClick={() => {
+                      setPlayingGates(false);
+                      setSelectedNodeId(gn.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setPlayingGates(false);
+                        setSelectedNodeId(gn.id);
+                      }
+                    }}
+                  >
+                    <circle cx={gn.x} cy={gn.y} r={r} />
+                    <text x={gn.x} y={gn.y + 3.5} textAnchor="middle">
+                      {gn.token}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </figure>
+
+          <p className="ti-inspector-note">
+            <strong>Wrap with a bit-opcode</strong> (live complex composition):
+          </p>
+          <div className="ti-manual-actions">
+            {GATE_QUICK_OPCODES.map((op) => {
+              const disabled = gateTree.k + op.deltaBits > MAX_INSPECT_TREE_K;
+              return (
+                <button
+                  key={op.id}
+                  type="button"
+                  className="ti-chip ti-chip-small"
+                  disabled={disabled}
+                  title={
+                    disabled
+                      ? `Needs K ${gateTree.k + op.deltaBits} (inspector cap K ${MAX_INSPECT_TREE_K})`
+                      : `Wrap current circuit in ${op.label} (+${op.deltaBits} bits)`
+                  }
+                  onClick={() => {
+                    const wrapped = wrapRpnWithOpcode(gateTree.rpn, op.id);
+                    if (wrapped) pushTransformedRpn(wrapped);
+                  }}
+                >
+                  {op.label} (+{op.deltaBits})
+                </button>
+              );
+            })}
+          </div>
+
+          {tamariMoves.length > 0 ? (
+            <>
+              <p className="ti-inspector-note">
+                <strong>Tamari tree rotations</strong> (same K = {gateTree.k} — watch branch cuts jump):
+              </p>
+              <div className="ti-manual-actions">
+                {tamariMoves.map((mv) => (
+                  <button
+                    key={`${mv.parentId}-${mv.childId}-${mv.direction}`}
+                    type="button"
+                    className="ti-chip ti-chip-small"
+                    title={`Tamari ${mv.direction} rotation at edge #${mv.childId}→#${mv.parentId} · ${mv.rpn}`}
+                    onClick={() => pushTransformedRpn(mv.rpn)}
+                  >
+                    {mv.direction === "right" ? "↻" : "↺"} #{mv.childId}→#{mv.parentId}
+                    {mv.hex ? ` · ${mv.hex}` : ""}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : tape && tape.gates.length > 1 ? (
+        <div className="ti-gate-inspector">
+          <p className="ti-inspector-note">
+            <strong>Gate-by-Gate Tape Stepper</strong> — step through all {tape.gates.length} dynamic{" "}
+            <code>x</code>-dependent EML gates of <code>{baseTitleLabel}</code>:
+          </p>
+          <div className="ti-manual-actions">
+            <button
+              type="button"
+              className="ti-chip ti-chip-small"
+              onClick={() => {
+                setPlayingGates(false);
+                const cur = activeTapeStep ?? tape.gates.length - 1;
+                setTapeGateStep(cur <= 0 ? tape.gates.length - 1 : cur - 1);
+              }}
+            >
+              ◀ Prev gate
+            </button>
+            <button
+              type="button"
+              className="ti-chip ti-chip-small"
+              onClick={() => {
+                setPlayingGates(false);
+                const cur = activeTapeStep ?? tape.gates.length - 1;
+                setTapeGateStep(cur >= tape.gates.length - 1 ? 0 : cur + 1);
+              }}
+            >
+              Next gate ▶
+            </button>
+            <button
+              type="button"
+              className={playingGates ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+              onClick={() => setPlayingGates((p) => !p)}
+            >
+              {playingGates ? "Pause gates" : "Play gates"}
+            </button>
+            <button
+              type="button"
+              className={activeTapeStep === null ? "ti-chip ti-chip-small ti-chip-active" : "ti-chip ti-chip-small"}
+              onClick={() => {
+                setPlayingGates(false);
+                setTapeGateStep(null);
+              }}
+            >
+              Root (gate {tape.gates.length})
+            </button>
+          </div>
+          <label className="ti-inspector-slider">
+            <span>
+              Tape gate {(activeTapeStep ?? tape.gates.length - 1) + 1} / {tape.gates.length}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={tape.gates.length - 1}
+              value={activeTapeStep ?? tape.gates.length - 1}
+              onChange={(e) => {
+                setPlayingGates(false);
+                const idx = Number(e.target.value);
+                setTapeGateStep(idx === tape.gates.length - 1 ? null : idx);
+              }}
+            />
+          </label>
+        </div>
+      ) : null}
     </div>
   );
 }

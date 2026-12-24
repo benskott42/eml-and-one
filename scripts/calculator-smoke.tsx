@@ -1011,6 +1011,51 @@ async function main() {
           failed = true;
         }
       }
+      // Item 4: Gate-by-Gate EML Tree & Bit-Slice Inspector + live Tamari/opcode transforms
+      const lnPresetBtn = toggleBtn("ln(x)");
+      if (lnPresetBtn) {
+        await act(async () => {
+          lnPresetBtn.click();
+        });
+        const gateText = domainDetails?.textContent ?? "";
+        if (
+          !gateText.includes("Gate-by-Gate EML Tree") ||
+          !gateText.includes("RPN slice: 11xE1EE")
+        ) {
+          console.error("DomainColoring missing Gate-by-Gate tree inspector on ln(x)");
+          failed = true;
+        }
+        const prevGateBtn = toggleBtn("◀ Prev gate");
+        if (!prevGateBtn) {
+          console.error("DomainColoring missing Prev gate stepper button");
+          failed = true;
+        } else {
+          await act(async () => {
+            prevGateBtn.click();
+          });
+          if (!(domainDetails?.textContent ?? "").includes("RPN slice: 1xE1E")) {
+            console.error("Prev gate did not step ln(x) to 1xE1E sub-gate");
+            failed = true;
+          }
+        }
+        const expWrapBtn = domainDetails
+          ? [...domainDetails.querySelectorAll("button")].find((b) =>
+              (b.textContent ?? "").includes("exp(f) (+2)"),
+            )
+          : null;
+        if (!expWrapBtn) {
+          console.error("DomainColoring missing exp(f) opcode wrap chip");
+          failed = true;
+        } else {
+          await act(async () => {
+            expWrapBtn.click();
+          });
+          if (!(domainDetails?.textContent ?? "").includes("RPN slice: 11xE1EE1E")) {
+            console.error("exp(f) wrap did not transform 11xE1EE into 11xE1EE1E");
+            failed = true;
+          }
+        }
+      }
     } else {
       console.error("DomainColoring missing eml(1, x) preset or Load preset button");
       failed = true;
@@ -1040,7 +1085,7 @@ async function main() {
     }
     await openFold("How the answers are checked");
     const checksText = rotView.document.body.textContent ?? "";
-    if (!checksText.includes("165 check modules") || !checksText.includes("224 golden")) {
+    if (!checksText.includes("166 check modules") || !checksText.includes("224 golden")) {
       console.error("ChecksPanel stats out of date");
       failed = true;
     }
