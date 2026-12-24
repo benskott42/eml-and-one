@@ -8,6 +8,7 @@ python decide.py --open         # +iπ at K 21 (K 23 without ln 0), −2 at K 25
 python decide.py --open --deep  # the same, and deep.py's phases for the programs left open (about 80 minutes on 16 cores)
 python decide.py --word WORD --upto K [--strict] [--expect NAME] [--witness WORD]
 python deep.py [word ...]       # towers.py with deep.py's phases for these words (default: the K 23 and K 25 programs on T4/z)
+python census.py [--max-k 23]   # complete K <= 21 / K <= 23 census (51 exact minimalities + 17 Round-2 K >= 25 lower bounds)
 ```
 
 A program is excluded only when it certainly differs from the target. Its value may be ±∞, an invalid ∞ − ∞, or a tower far outside float range, or the target may lie outside the interval rectangle that encloses the value. Three devices keep that decisive:
