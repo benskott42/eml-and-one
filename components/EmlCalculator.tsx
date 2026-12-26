@@ -11,6 +11,7 @@ import {
 } from "@/lib/eml/library";
 import { ONE, type Node, evaluateReport, nodeFromRpn } from "@/lib/eml/node";
 import table from "@/lib/eml/best-known.json";
+import pkg from "@/package.json";
 import { FLOAT_DIFFERS, FLOAT_UNVERIFIED, applyModeSwitch, drainQueue, modeRequest, undoHistory } from "@/lib/eml/history";
 import { INITIAL_X, INITIAL_Y, INITIAL_Z, type KeyTable, type KeyTables, keyCostEntries, keyCosts, keyExpansions, readScalar } from "@/components/keyTables";
 import { parseProgramInput, rankProgram, stepProgram, unnumberedReason, unrankProgram } from "@/lib/eml/programIndex";
@@ -1274,6 +1275,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           <a href="https://arxiv.org/abs/2603.21852">All elementary functions from a single operator</a>
           . The negative real axis uses the branch that makes this ln the principal logarithm.
         </p>
+        <p className="ti-version">v{pkg.version}</p>
       </div>
     </main>
   );
