@@ -6,7 +6,8 @@ import "@/components/ti-calculator.css";
 export const metadata: Metadata = {
   applicationName: "EML and One",
   title: "EML and One",
-  description: "a two-button calculator",
+  description:
+    "Certified EML calculator: two keys build eml(x, y) = exp(x) − ln(y). Exact mode prints only digits its ball-arithmetic engine proves.",
 };
 
 export default function Page() {

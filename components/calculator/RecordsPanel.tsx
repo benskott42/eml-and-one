@@ -100,7 +100,8 @@ export function RecordsPanel({ onLoadProgram }: Props) {
     <Fold summary="Shortest known words, against the paper">
       <p>
         K is the number of presses (the RPN length). These are the shortest words known here, each
-        proved in Lean; only K 7 for 0 is proved minimal. The paper columns are Table 4 of{" "}
+        proved in Lean. 0, −1, 2, +iπ on this cut, −2, ln 2, −e, 1/e, e + 1, and e² are proved
+        minimal; every other length here is shortest known. The paper columns are Table 4 of{" "}
         <a href="https://arxiv.org/abs/2603.21852" target="_blank" rel="noreferrer">
           Odrzywołek, arXiv 2603.21852
         </a>

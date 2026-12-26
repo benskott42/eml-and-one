@@ -8,8 +8,8 @@ For a plain-language account of what the answers mean, see [what-is-certified.md
 
 - **Exact mode is built so that a certified value is never wrong.** That is the target and the
   design rule, and it is tested, not proved: the weekly fuzz compares every certified finite value
-  with 2,500-digit mpmath, and the last recorded release gate (CHANGELOG 1.4.4) found 0 wrong
-  certified values on 20 fresh seeds. Lean proves the algorithms and the circuits, not the
+  with 2,500-digit mpmath, and the last recorded release gate (v1.8.0, `33dd5647`, pre-release
+  fuzz on `4e232270`) found 0 wrong certified values. Lean proves the algorithms and the circuits, not the
   TypeScript code ([verification.md](verification.md)).
 - **A refusal is never a wrong answer.** When exact mode cannot prove a value it prints
   "couldn't verify" and no number. A refusal can be too strict (a correct value left unprinted);
