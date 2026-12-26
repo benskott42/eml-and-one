@@ -1275,7 +1275,7 @@ export function EmlCalculator({ initialKeys }: { initialKeys?: KeyTables } = {})
           <a href="https://arxiv.org/abs/2603.21852">All elementary functions from a single operator</a>
           . The negative real axis uses the branch that makes this ln the principal logarithm.
         </p>
-        <p className="ti-version">v{pkg.version}</p>
+        <p className="ti-version">{`v${pkg.version}`}</p>
       </div>
     </main>
   );

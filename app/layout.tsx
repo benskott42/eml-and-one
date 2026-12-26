@@ -3,6 +3,7 @@ import "./globals.css";
 
 const SITE_URL = "https://benskott42.github.io/eml-and-one/";
 const OG_IMAGE = "https://benskott42.github.io/eml-and-one/og-image.png";
+const BASE_PATH = process.env.PAGES_BASE_PATH || process.env.BASE_PATH || "";
 const DESCRIPTION =
   "Certified EML calculator: two keys build eml(x, y) = exp(x) − ln(y). Exact mode prints only digits its ball-arithmetic engine proves.";
 
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   title: "EML and One",
   description: DESCRIPTION,
   icons: {
-    icon: [{ url: "/favicon.ico", type: "image/x-icon" }],
+    icon: [{ url: `${BASE_PATH}/favicon.ico`, type: "image/x-icon" }],
   },
   openGraph: {
     title: "EML and One",
